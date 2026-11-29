@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 
-export type DockTab = 'transfers' | 'tail' | 'terminal' | 'activity' | 'monitor' | 'edits'
+export type DockTab = 'transfers' | 'tail' | 'terminal' | 'activity' | 'monitor' | 'edits' | 'tunnels'
 
 const COLLAPSED_KEY = 'ferry:ui:dockCollapsed'
 const LEGACY_COLLAPSED_KEY = 'ferry:dock:collapsed'

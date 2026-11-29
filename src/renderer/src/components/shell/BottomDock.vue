@@ -13,6 +13,7 @@ import {
   useUiStore
 } from '../../stores/ui.store'
 import { useEditSessionsStore } from '../../stores/editSessions.store'
+import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
@@ -24,6 +25,7 @@ import TerminalView from '../terminal/TerminalView.vue'
 import ActivityPanel from '../activity/ActivityPanel.vue'
 import MonitorPanel from '../monitor/MonitorPanel.vue'
 import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
+import TunnelsPanel from '../tunnels/TunnelsPanel.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 
 const tailStreams = useTailStreamsStore()
@@ -32,6 +34,7 @@ const transfers = useTransferQueueStore()
 const operations = useOperationsStore()
 const ui = useUiStore()
 const editSessions = useEditSessionsStore()
+const tunnels = useTunnelsStore()
 const companion = useCompanionStore()
 
 // Dock open/tab state is shared via useDockState so other components (e.g.
@@ -69,7 +72,8 @@ const dockTabs = computed(() => [
   { id: 'tail' as const, label: 'Log Tail', icon: 'i-lucide-scroll-text', tooltip: 'Live remote log tail', badge: tailStreams.tabs.length },
   { id: 'terminal' as const, label: 'Terminal', icon: 'i-lucide-terminal', tooltip: 'Terminal (Ctrl+`)', badge: 0 },
   { id: 'monitor' as const, label: 'Monitor', icon: 'i-lucide-activity', tooltip: 'Remote resource monitor', badge: 0 },
-  { id: 'edits' as const, label: 'Edits', icon: 'i-lucide-file-pen', tooltip: 'External file edits', badge: editSessions.activeCount }
+  { id: 'edits' as const, label: 'Edits', icon: 'i-lucide-file-pen', tooltip: 'External file edits', badge: editSessions.activeCount },
+  { id: 'tunnels' as const, label: 'Tunnels', icon: 'i-lucide-network', tooltip: 'SSH port forwarding tunnels', badge: tunnels.activeCount }
 ])
 
 const dockSlideX = ref(0)
@@ -506,6 +510,7 @@ watch(
           <ActivityPanel v-else-if="tab === 'activity'" />
           <MonitorPanel v-else-if="tab === 'monitor'" />
           <OpenEditsPanel v-else-if="tab === 'edits'" />
+          <TunnelsPanel v-else-if="tab === 'tunnels'" />
         </Transition>
       </div>
     </Transition>

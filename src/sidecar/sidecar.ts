@@ -5,6 +5,7 @@ import { initHistoryRecorder } from '../main/history/HistoryRecorder'
 import { HistoryStore } from '../main/history/HistoryStore'
 import { EditSessionManager } from '../main/edit/EditSessionManager'
 import { TailManager } from '../main/tail/TailManager'
+import { PortForwardingManager } from '../main/ssh/PortForwardingManager'
 import { AppSettingsStore } from '../main/app/AppSettingsStore'
 import { BookmarkStore } from '../main/bookmarks/BookmarkStore'
 import { TransferQueue } from '../main/transfer/TransferQueue'
@@ -56,6 +57,7 @@ export function initSidecarServices(): void {
 
 export async function shutdownSidecarServices(): Promise<void> {
   TailManager.getInstance().stopAll()
+  await PortForwardingManager.getInstance().stopAll().catch(() => undefined)
   HistoryStore.getInstance().flush()
   await EditSessionManager.getInstance().disposeAll()
   await cleanupAllStagedDrops().catch(() => undefined)

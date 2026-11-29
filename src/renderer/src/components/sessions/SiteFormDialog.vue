@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteInput } from '@shared/contract'
+import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteInput, TunnelRule, TunnelType } from '@shared/contract'
 import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
@@ -75,6 +75,50 @@ function emptyHop(): JumpHopForm {
   }
 }
 
+interface TunnelRuleForm {
+  id: string
+  name: string
+  type: TunnelType
+  bindHost: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+  autoStart: boolean
+}
+
+const activeTab = ref<'general' | 'tunnels'>('general')
+const tunnelRules = ref<TunnelRuleForm[]>([])
+const tunnelTypeOptions: { label: string; value: TunnelType }[] = [
+  { label: 'Local (-L)', value: 'local' },
+  { label: 'Remote (-R)', value: 'remote' }
+]
+
+function emptyTunnelRule(): TunnelRuleForm {
+  return {
+    id: crypto.randomUUID(),
+    name: '',
+    type: 'local',
+    bindHost: '127.0.0.1',
+    bindPort: 5432,
+    targetHost: '127.0.0.1',
+    targetPort: 5432,
+    autoStart: false
+  }
+}
+
+function addTunnelRule(): void {
+  tunnelRules.value.push(emptyTunnelRule())
+}
+
+function removeTunnelRule(index: number): void {
+  tunnelRules.value.splice(index, 1)
+}
+
+function isExposedHost(rawHost: string): boolean {
+  const normalized = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  return normalized !== '' && !['127.0.0.1', 'localhost', '::1'].includes(normalized)
+}
+
 const useJumpHost = ref(false)
 const jumpHops = ref<JumpHopForm[]>([])
 const advancedOpen = ref(false)
@@ -135,7 +179,8 @@ function currentSnapshot(): string {
     proxyHost: proxyHost.value,
     proxyPort: proxyPort.value,
     proxyUsername: proxyUsername.value,
-    proxyPassword: proxyPassword.value
+    proxyPassword: proxyPassword.value,
+    tunnelRules: tunnelRules.value
   })
 }
 
@@ -175,6 +220,17 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   proxyPort.value = seed?.proxy?.port ?? 1080
   proxyUsername.value = seed?.proxy?.username ?? ''
   proxyPassword.value = ''
+  activeTab.value = 'general'
+  tunnelRules.value = (seed?.tunnels ?? []).map((rule) => ({
+    id: rule.id || crypto.randomUUID(),
+    name: rule.name ?? '',
+    type: rule.type,
+    bindHost: rule.bindHost ?? '127.0.0.1',
+    bindPort: rule.bindPort,
+    targetHost: rule.targetHost,
+    targetPort: rule.targetPort,
+    autoStart: Boolean(rule.autoStart)
+  }))
   advancedOpen.value = shouldExpandAdvanced(
     seed ? { jumpHosts: seed.jumpHosts as Site['jumpHosts'], proxyMode: seed.proxyMode } : null
   )
@@ -262,7 +318,22 @@ const canSave = computed(
           (hop.authMethod !== 'privateKey' || hop.privateKeyPath.trim().length > 0)
       )) &&
     (proxyMode.value !== 'custom' ||
-      (proxyHost.value.trim().length > 0 && isValidPort(proxyPort.value)))
+      (proxyHost.value.trim().length > 0 && isValidPort(proxyPort.value))) &&
+    tunnelRules.value.every(
+      (rule) =>
+        rule.targetHost.trim().length > 0 &&
+        isValidPort(rule.bindPort) &&
+        isValidPort(rule.targetPort)
+    )
+)
+
+const tunnelsIncomplete = computed(() =>
+  tunnelRules.value.some(
+    (rule) =>
+      rule.targetHost.trim().length === 0 ||
+      !isValidPort(rule.bindPort) ||
+      !isValidPort(rule.targetPort)
+  )
 )
 
 /** True while an incomplete jump host is the reason Save is disabled — used to force the Advanced section open so the offending fields are never hidden. */
@@ -351,7 +422,10 @@ async function save(andConnect = false): Promise<void> {
   showValidation.value = true
   if (!canSave.value) {
     if (jumpHostIncomplete.value || proxyIncomplete.value) {
+      activeTab.value = 'general'
       advancedOpen.value = true
+    } else if (tunnelsIncomplete.value) {
+      activeTab.value = 'tunnels'
     }
     return
   }
@@ -396,7 +470,22 @@ async function save(andConnect = false): Promise<void> {
     proxyMode: proxyMode.value,
     proxy,
     group: (form.group ?? '').trim() || undefined,
-    environment: environment.value === 'none' ? undefined : environment.value
+    environment: environment.value === 'none' ? undefined : environment.value,
+    tunnels:
+      tunnelRules.value.length > 0
+        ? tunnelRules.value.map(
+            (rule): TunnelRule => ({
+              id: rule.id,
+              name: rule.name.trim() || undefined,
+              type: rule.type,
+              bindHost: rule.bindHost.trim() || '127.0.0.1',
+              bindPort: Number(rule.bindPort),
+              targetHost: rule.targetHost.trim(),
+              targetPort: Number(rule.targetPort),
+              autoStart: rule.autoStart
+            })
+          )
+        : undefined
   }
   try {
     const saved = props.site
@@ -442,6 +531,40 @@ async function save(andConnect = false): Promise<void> {
         @generated="onKeyGenerated"
       />
       <form v-else id="ferry-site-form" class="flex flex-col gap-3" @submit.prevent="save(false)">
+        <div role="tablist" aria-label="Site settings sections" class="flex gap-1 border-b border-default pb-2">
+          <UButton
+            type="button"
+            role="tab"
+            size="xs"
+            icon="i-lucide-server"
+            :color="activeTab === 'general' ? 'primary' : 'neutral'"
+            :variant="activeTab === 'general' ? 'soft' : 'ghost'"
+            :aria-selected="activeTab === 'general'"
+            @click="activeTab = 'general'"
+          >
+            General
+          </UButton>
+          <UButton
+            type="button"
+            role="tab"
+            size="xs"
+            icon="i-lucide-network"
+            :color="activeTab === 'tunnels' ? 'primary' : 'neutral'"
+            :variant="activeTab === 'tunnels' ? 'soft' : 'ghost'"
+            :aria-selected="activeTab === 'tunnels'"
+            @click="activeTab = 'tunnels'"
+          >
+            Tunnels
+            <span
+              v-if="tunnelRules.length > 0"
+              class="ml-1 rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-3xs font-semibold tabular-nums text-primary"
+            >
+              {{ tunnelRules.length }}
+            </span>
+          </UButton>
+        </div>
+
+        <template v-if="activeTab === 'general'">
         <div class="flex flex-col gap-3 sm:flex-row">
           <UFormField label="Name" hint="Optional" class="flex-1">
             <UInput v-model="form.name" :placeholder="form.host || 'Defaults to hostname'" class="w-full" />
@@ -660,6 +783,112 @@ async function save(andConnect = false): Promise<void> {
             </div>
           </template>
         </UCollapsible>
+        </template>
+
+        <div v-else class="flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <p class="text-xs text-muted">
+              Define Local (-L) or Remote (-R) SSH port-forwarding rules for this site.
+            </p>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-plus"
+              @click="addTunnelRule"
+            >
+              Add tunnel
+            </UButton>
+          </div>
+
+          <div
+            v-if="tunnelRules.length === 0"
+            class="flex flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-default px-4 py-6 text-center"
+          >
+            <UIcon name="i-lucide-network" class="size-5 text-muted" />
+            <p class="text-xs font-medium text-default">No tunnels configured</p>
+            <p class="text-2xs text-muted">Add a rule to forward local or remote ports when connected.</p>
+          </div>
+
+          <div
+            v-for="(rule, index) in tunnelRules"
+            :key="rule.id"
+            class="flex flex-col gap-2.5 rounded-md border border-default p-3"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <UInput
+                v-model="rule.name"
+                placeholder="Rule name (e.g. Postgres)"
+                size="sm"
+                class="flex-1"
+              />
+              <USelect
+                v-model="rule.type"
+                :items="tunnelTypeOptions"
+                size="sm"
+                class="w-32"
+              />
+              <UButton
+                type="button"
+                icon="i-lucide-trash-2"
+                color="error"
+                variant="ghost"
+                size="xs"
+                aria-label="Remove tunnel rule"
+                @click="removeTunnelRule(index)"
+              />
+            </div>
+
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="flex gap-2">
+                <UFormField label="Bind host" class="flex-1">
+                  <UInput v-model="rule.bindHost" placeholder="127.0.0.1" size="sm" class="w-full" />
+                </UFormField>
+                <UFormField
+                  label="Bind port"
+                  required
+                  :error="showValidation && !isValidPort(rule.bindPort) ? '1-65535' : undefined"
+                  class="w-24"
+                >
+                  <UInput v-model.number="rule.bindPort" type="number" min="1" max="65535" size="sm" class="w-full" />
+                </UFormField>
+              </div>
+              <div class="flex gap-2">
+                <UFormField
+                  label="Target host"
+                  required
+                  :error="showValidation && !rule.targetHost.trim() ? 'Required' : undefined"
+                  class="flex-1"
+                >
+                  <UInput v-model="rule.targetHost" placeholder="127.0.0.1" size="sm" class="w-full" />
+                </UFormField>
+                <UFormField
+                  label="Target port"
+                  required
+                  :error="showValidation && !isValidPort(rule.targetPort) ? '1-65535' : undefined"
+                  class="w-24"
+                >
+                  <UInput v-model.number="rule.targetPort" type="number" min="1" max="65535" size="sm" class="w-full" />
+                </UFormField>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <div class="flex items-center gap-2">
+                <USwitch v-model="rule.autoStart" :aria-label="`Auto-start ${rule.name || 'tunnel'}`" />
+                <span class="text-xs text-muted">Auto-start when connected</span>
+              </div>
+              <span
+                v-if="isExposedHost(rule.bindHost)"
+                class="inline-flex items-center gap-1 text-2xs text-warning"
+              >
+                <UIcon name="i-lucide-shield-alert" class="size-3.5 shrink-0" />
+                Exposes port beyond localhost
+              </span>
+            </div>
+          </div>
+        </div>
 
         <UAlert v-if="error" role="alert" color="error" variant="soft" :title="error" />
       </form>
