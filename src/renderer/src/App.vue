@@ -9,6 +9,7 @@ import { useSessionsStore } from './stores/sessions.store'
 import { useOperationsStore } from './stores/operations.store'
 import { useTransferQueueStore } from './stores/transferQueue.store'
 import { useEditSessionsStore } from './stores/editSessions.store'
+import { useTunnelsStore } from './stores/tunnels.store'
 import { useSettingsStore } from './stores/settings.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
@@ -115,6 +116,7 @@ if (typeof requestAnimationFrame === 'function') {
       useOperationsStore().ensureSubscription()
       useTransferQueueStore().ensureSubscription()
       useEditSessionsStore().ensureSubscription()
+      useTunnelsStore().ensureSubscription()
     }, 0)
   })
 } else {
@@ -123,6 +125,7 @@ if (typeof requestAnimationFrame === 'function') {
     useOperationsStore().ensureSubscription()
     useTransferQueueStore().ensureSubscription()
     useEditSessionsStore().ensureSubscription()
+    useTunnelsStore().ensureSubscription()
   }, 0)
 }
 
