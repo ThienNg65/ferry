@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
-import type { ActiveTunnelInfo, TunnelRule, TunnelStatusEvent } from '@shared/contract'
-import { listTunnels, onTunnelStatus, startTunnel, stopTunnel } from '../api'
+import {
+  EVENT_CHANNELS,
+  INVOKE_CHANNELS,
+  type ActiveTunnelInfo,
+  type TunnelRule,
+  type TunnelStatusEvent
+} from '@shared/contract'
+import { invoke, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
 
 interface TunnelsState {
@@ -42,7 +48,7 @@ export const useTunnelsStore = defineStore('tunnels', {
       if (this.unsubscribe) {
         return
       }
-      this.unsubscribe = onTunnelStatus((evt) => {
+      this.unsubscribe = onEvent<TunnelStatusEvent>(EVENT_CHANNELS.tunnelsStatus, (evt) => {
         this.applyEvent(evt)
       })
       if (!this.hydrated) {
@@ -54,7 +60,7 @@ export const useTunnelsStore = defineStore('tunnels', {
     },
 
     async hydrate(): Promise<void> {
-      this.tunnels = await listTunnels()
+      this.tunnels = await invoke<ActiveTunnelInfo[]>(INVOKE_CHANNELS.tunnelsList)
     },
 
     applyEvent(evt: TunnelStatusEvent): void {
@@ -69,6 +75,7 @@ export const useTunnelsStore = defineStore('tunnels', {
 
       if (evt.status === 'stopped') {
         this.tunnels = this.tunnels.filter((t) => !(t.sessionId === evt.sessionId && t.ruleId === evt.ruleId))
+        delete this.errorsByKey[key]
         return
       }
 
@@ -109,7 +116,7 @@ export const useTunnelsStore = defineStore('tunnels', {
       this.pendingKeys[key] = true
       delete this.errorsByKey[key]
       try {
-        const info = await startTunnel({ sessionId, rule })
+        const info = await invoke<ActiveTunnelInfo>(INVOKE_CHANNELS.tunnelsStart, { sessionId, rule })
         this.upsertTunnel(info)
         return info
       } catch (e) {
@@ -127,7 +134,7 @@ export const useTunnelsStore = defineStore('tunnels', {
       const key = tunnelKey(sessionId, ruleId)
       this.pendingKeys[key] = true
       try {
-        await stopTunnel({ sessionId, ruleId })
+        await invoke<void>(INVOKE_CHANNELS.tunnelsStop, { sessionId, ruleId })
         this.tunnels = this.tunnels.filter((t) => !(t.sessionId === sessionId && t.ruleId === ruleId))
         delete this.errorsByKey[key]
       } catch (e) {

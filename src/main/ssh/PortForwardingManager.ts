@@ -497,7 +497,18 @@ export class PortForwardingManager {
     }
     const normalized = validated.data
 
-    const state = await this.ensureSessionState(sessionId, sshClient)
+    let state = this.sessions.get(sessionId)
+    if (!state || state.client !== sshClient || state.disposed) {
+      if (state) {
+        await this.stopAllForSession(sessionId, { requestUnforwardIn: true })
+      }
+      const afterStop = this.sessions.get(sessionId)
+      state =
+        afterStop && afterStop.client === sshClient && !afterStop.disposed
+          ? afterStop
+          : this.createSessionState(sessionId, sshClient)
+    }
+
     if (state.tunnels.has(normalized.id) || state.startingRules.has(normalized.id)) {
       return {
         ok: false,
@@ -549,6 +560,7 @@ export class PortForwardingManager {
       if (state.disposed || this.sessions.get(sessionId) !== state) {
         state.tunnels.delete(normalized.id)
         await this.teardownTunnel(state.client, started.data, false)
+        this.emit({ sessionId, ruleId: normalized.id, status: 'stopped' })
         return {
           ok: false,
           error: {
@@ -716,18 +728,10 @@ export class PortForwardingManager {
     return null
   }
 
-  private async ensureSessionState(
+  private createSessionState(
     sessionId: string,
     client: PortForwardingSshClient
-  ): Promise<SessionTunnelState> {
-    const existing = this.sessions.get(sessionId)
-    if (existing && existing.client === client && !existing.disposed) {
-      return existing
-    }
-    if (existing) {
-      await this.stopAllForSession(sessionId, { requestUnforwardIn: true })
-    }
-
+  ): SessionTunnelState {
     const state: SessionTunnelState = {
       sessionId,
       client,
