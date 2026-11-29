@@ -34,6 +34,8 @@ export type IpcErrorCode =
   | 'AUTH'
   | 'HOST_KEY_MISMATCH'
   | 'PROXY_CONNECT'
+  | 'INVALID_TARGET'
+  | 'INVALID_PORT'
 
 /** Successful response wrapper. */
 export interface IpcOk<T> {
@@ -1014,6 +1016,8 @@ export interface UpdateState {
   progress?: UpdateProgress
   error?: string
   lastCheckedAt?: string
+  /** Set when an app store owns updates (e.g. "the Mac App Store"); the UI hides update controls. */
+  managedBy?: string
 }
 
 export interface CheckUpdateResult {
