@@ -14,6 +14,7 @@ import { connectViaProxy } from './ProxyConnector'
 import { evaluateHostKey, fingerprintHostKey, KnownHostsStore } from './KnownHostsStore'
 import { mergeAnswers, partitionPrompts } from './keyboardInteractive'
 import { SiteStore } from '../sites/SiteStore'
+import { PortForwardingManager, type PortForwardingSshClient } from './PortForwardingManager'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { parseRemoteHostInfo, REMOTE_HOST_PROBE_COMMAND } from './remoteHostProbe'
 import {
@@ -146,6 +147,14 @@ export class SessionManager {
       SessionManager.instance = new SessionManager()
     }
     return SessionManager.instance
+  }
+
+  client(sessionId: string): Client | null {
+    const entry = this.sessions.get(sessionId)
+    if (!entry || entry.status !== 'connected') {
+      return null
+    }
+    return entry.client
   }
 
   /** Returns the RemoteShell for a connected session, or throws NOT_FOUND. */
@@ -309,12 +318,13 @@ export class SessionManager {
         sessionId,
         resolve: (responses) => {
           clearTimeout(timer)
+          this.resumeConnectTimer(sessionId)
           resolve(responses)
         }
       })
       const payload: KeyboardInteractiveRequestEvent = { requestId, sessionId, name, instructions, prompts }
       getHost().broadcast(EVENT_CHANNELS.keyboardInteractivePrompt, payload)
-    }).finally(() => this.resumeConnectTimer(sessionId))
+    })
   }
 
   /**
@@ -358,6 +368,10 @@ export class SessionManager {
       site.remoteInitialPath ?? '.',
       trustedHostKey
     )
+    if (site.tunnels && site.tunnels.some((rule) => rule.autoStart)) {
+      const activeClient = this.client(sessionId) as unknown as PortForwardingSshClient | null
+      void PortForwardingManager.getInstance().startAutoTunnels(sessionId, activeClient, site.tunnels)
+    }
     return site.localInitialPath ? { ...result, localInitialPath: site.localInitialPath } : result
   }
 
