@@ -16,9 +16,9 @@ import {
 } from './PortForwardingManager'
 
 type MockSshClient = EventEmitter & {
-  forwardOut: ReturnType<typeof vi.fn>
-  forwardIn: ReturnType<typeof vi.fn>
-  unforwardIn: ReturnType<typeof vi.fn>
+  forwardOut: ReturnType<typeof vi.fn<PortForwardingSshClient['forwardOut']>>
+  forwardIn: ReturnType<typeof vi.fn<PortForwardingSshClient['forwardIn']>>
+  unforwardIn: ReturnType<typeof vi.fn<PortForwardingSshClient['unforwardIn']>>
 }
 
 function createMockSshClient(): MockSshClient {
@@ -407,8 +407,8 @@ describe('PortForwardingManager local (-L) tunnels', () => {
     const manager = createManager()
     const client = createMockSshClient()
     client.forwardOut.mockImplementationOnce(
-      (_srcIP: string, _srcPort: number, _dstIP: string, _dstPort: number, cb: (err?: Error) => void) => {
-        cb(new Error('Administratively prohibited'))
+      (_srcIP: string, _srcPort: number, _dstIP: string, _dstPort: number, cb) => {
+        cb(new Error('Administratively prohibited'), undefined as unknown as SshForwardChannel)
       }
     )
 
