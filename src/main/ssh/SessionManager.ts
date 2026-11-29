@@ -318,13 +318,12 @@ export class SessionManager {
         sessionId,
         resolve: (responses) => {
           clearTimeout(timer)
-          this.resumeConnectTimer(sessionId)
           resolve(responses)
         }
       })
       const payload: KeyboardInteractiveRequestEvent = { requestId, sessionId, name, instructions, prompts }
       getHost().broadcast(EVENT_CHANNELS.keyboardInteractivePrompt, payload)
-    })
+    }).finally(() => this.resumeConnectTimer(sessionId))
   }
 
   /**

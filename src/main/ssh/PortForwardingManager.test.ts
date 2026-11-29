@@ -668,11 +668,11 @@ describe('PortForwardingManager lifecycle, concurrency, cancellation, and autoSt
 
     await vi.waitFor(() => {
       expect(manager.getActiveTunnels('sess-disc')).toHaveLength(0)
+      expect(events.filter((e) => e.status === 'stopped')).toHaveLength(2)
     })
     expect(client.unforwardIn).not.toHaveBeenCalled()
     expect(client.listenerCount('tcp connection')).toBe(0)
     expect(client.listenerCount('close')).toBe(0)
-    expect(events.filter((e) => e.status === 'stopped')).toHaveLength(2)
   })
 
   it('calls unforwardIn when stopAllForSession or client replacement runs on a live SSH client', async () => {
