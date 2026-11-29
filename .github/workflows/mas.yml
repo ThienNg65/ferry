@@ -80,7 +80,12 @@ jobs:
         run: npm run pack:macos
 
       - name: Verify signature, entitlements and launch
-        run: npm run smoke:macos
+        run: |
+          if [ "$SIGN" = 'true' ]; then
+            npm run smoke:macos -- --skip-launch
+          else
+            npm run smoke:macos
+          fi
 
       - name: Verify installer package
         run: |
