@@ -5,12 +5,24 @@ On macOS Ferry runs as a native Swift app (`macos/`) that hosts the Vue UI in a 
 ## Build and check
 
 ```bash
-npm run pack:macos      # universal (arm64 + x86_64) Ferry.app in dist/macos, ad-hoc signed
+npm run pack:macos      # universal (arm64 + x86_64) Ferry.app and Ferry-unsigned.pkg in dist/macos, ad-hoc signed
 npm run smoke:macos     # structure, signature, entitlements, real launch
 node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 ```
 
-Real signing, the `.pkg` and CI are Phase 3 of the store epic (#211).
+## Store packaging (Phase 3)
+
+`npm run pack:macos` also does the store signing and packaging: it embeds the provisioning profile, signs inside-out (nested code with the child entitlements, then the app, never `--deep`) and runs `productbuild` to make the `.pkg`. Every input is optional (`--sign <identity>` overrides the app identity):
+
+| Variable | Purpose |
+| --- | --- |
+| `FERRY_MAS_APP_IDENTITY` | Apple Distribution / 3rd Party Mac Developer Application identity. Unset: ad-hoc. |
+| `FERRY_MAS_INSTALLER_IDENTITY` | 3rd Party Mac Developer Installer identity. Unset: `Ferry-unsigned.pkg`, not uploadable. |
+| `FERRY_MAS_PROFILE` | Mac App Store `.provisionprofile`; embedded, and its application and team identifiers are added to the signing entitlements. |
+| `FERRY_MAS_KEYCHAIN` | Keychain that holds the identities (the CI temporary keychain). |
+| `FERRY_BUILD_NUMBER` | `CFBundleVersion`; must increase on every App Store upload (CI uses the run number). |
+
+`.github/workflows/mas.yml` builds unsigned on pull requests and signed on releases or a manual run with `sign`. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
 
 ## Sandbox behaviour
 
