@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events'
 import { promises as fs } from 'fs'
 import type { FileHandle } from 'fs/promises'
 import * as os from 'os'
@@ -544,5 +545,172 @@ describe('sftpPipeline.transferPipelined', () => {
     setTimeout(() => controller.abort(), 15)
     await expect(p).rejects.toMatchObject({ code: 'CANCELLED' })
     expect(Date.now() - started).toBeLessThan(3500)
+  })
+
+  it('aborts blackholed sftp.open and closes late-resolving remote handles', async () => {
+    const localFile = path.join(tmpDir, 'blackholed-open.bin')
+    await fs.writeFile(localFile, Buffer.from('payload'))
+    const fake = createFakeSftp()
+    let pendingOpenCb: ((err: Error | null, handle?: Buffer) => void) | null = null
+    const captureOpen = (cb: (err: Error | null, handle?: Buffer) => void): void => {
+      pendingOpenCb = cb
+    }
+    ;(fake.sftp as unknown as { open: typeof fake.sftp.open }).open = ((
+      _remotePath: string,
+      _flags: string,
+      _mode: number,
+      cb: (err: Error | null, handle?: Buffer) => void
+    ) => {
+      captureOpen(cb)
+    }) as typeof fake.sftp.open
+    const closeSpy = vi.spyOn(fake.sftp, 'close')
+    const controller = new AbortController()
+
+    const p = transferPipelined({
+      sftp: fake.sftp,
+      kind: 'upload',
+      localPath: localFile,
+      remotePath: '/remote/blackholed-open.bin',
+      size: 7,
+      offset: 0,
+      signal: controller.signal,
+      rateLimiter: new RateLimiter(),
+      onProgress: () => undefined
+    })
+
+    setTimeout(() => controller.abort(), 15)
+    await expect(p).rejects.toMatchObject({ code: 'CANCELLED' })
+
+    const lateHandle = Buffer.from([0, 0, 0, 99])
+    ;(pendingOpenCb as ((err: Error | null, handle?: Buffer) => void) | null)?.(null, lateHandle)
+    await vi.waitFor(() => expect(closeSpy).toHaveBeenCalledWith(lateHandle, expect.any(Function)))
+  })
+
+  it('unblocks blackholed sftp.read on idle timeout and on sftp close event', async () => {
+    const emitter = new EventEmitter()
+    const fake = createFakeSftp()
+    fake.files.set('/remote/stalled.bin', Buffer.alloc(1024, 1))
+    const sftpWithEvents = Object.assign(emitter, fake.sftp) as unknown as SFTPWrapper
+    ;(sftpWithEvents as unknown as { read: () => void }).read = () => {
+      // Never invoke callback.
+    }
+
+    const dest1 = path.join(tmpDir, 'stalled-timeout.bin')
+    await expect(transferPipelined({
+      sftp: sftpWithEvents,
+      kind: 'download',
+      localPath: dest1,
+      remotePath: '/remote/stalled.bin',
+      size: 1024,
+      offset: 0,
+      signal: new AbortController().signal,
+      rateLimiter: new RateLimiter(),
+      onProgress: () => undefined,
+      sftpOpTimeoutMs: 40
+    })).rejects.toMatchObject({ code: 'SFTP', message: /timed out/i })
+
+    const dest2 = path.join(tmpDir, 'stalled-close.bin')
+    const p2 = transferPipelined({
+      sftp: sftpWithEvents,
+      kind: 'download',
+      localPath: dest2,
+      remotePath: '/remote/stalled.bin',
+      size: 1024,
+      offset: 0,
+      signal: new AbortController().signal,
+      rateLimiter: new RateLimiter(),
+      onProgress: () => undefined,
+      sftpOpTimeoutMs: 10_000
+    })
+    setTimeout(() => emitter.emit('close'), 20)
+    await expect(p2).rejects.toMatchObject({ code: 'SFTP', message: /closed/i })
+  })
+
+  it('unblocks blackholed sftp.write on abort and on sftp error event', async () => {
+    const localFile = path.join(tmpDir, 'stalled-write.bin')
+    await fs.writeFile(localFile, Buffer.alloc(1024, 3))
+    const emitter = new EventEmitter()
+    const fake = createFakeSftp()
+    const sftpWithEvents = Object.assign(emitter, fake.sftp) as unknown as SFTPWrapper
+    ;(sftpWithEvents as unknown as { write: () => void }).write = () => {
+      // Never invoke callback.
+    }
+
+    const controller = new AbortController()
+    const p1 = transferPipelined({
+      sftp: sftpWithEvents,
+      kind: 'upload',
+      localPath: localFile,
+      remotePath: '/remote/stalled-write-1.bin',
+      size: 1024,
+      offset: 0,
+      signal: controller.signal,
+      rateLimiter: new RateLimiter(),
+      onProgress: () => undefined,
+      sftpOpTimeoutMs: 10_000
+    })
+    setTimeout(() => controller.abort(), 20)
+    await expect(p1).rejects.toMatchObject({ code: 'CANCELLED' })
+
+    const p2 = transferPipelined({
+      sftp: sftpWithEvents,
+      kind: 'upload',
+      localPath: localFile,
+      remotePath: '/remote/stalled-write-2.bin',
+      size: 1024,
+      offset: 0,
+      signal: new AbortController().signal,
+      rateLimiter: new RateLimiter(),
+      onProgress: () => undefined,
+      sftpOpTimeoutMs: 10_000
+    })
+    setTimeout(() => emitter.emit('error', new Error('channel reset')), 20)
+    await expect(p2).rejects.toMatchObject({ code: 'SFTP', message: /channel reset/i })
+  })
+
+  it('preserves localDownloadRoot containment across single-file retry(id, true)', async () => {
+    const data = Buffer.from('single-file-contained')
+    const fake = createFakeSftp()
+    fake.files.set('/remote/nested/probe.txt', data)
+    const root = path.join(tmpDir, 'pull-root')
+    const outside = path.join(tmpDir, 'outside')
+    await fs.mkdir(root)
+    await fs.mkdir(outside)
+
+    const sessions = SessionManager.getInstance()
+    vi.spyOn(sessions, 'connectedTransferSession').mockReturnValue('session')
+    let shouldFail = true
+    vi.spyOn(sessions, 'shell').mockReturnValue({
+      stat: async () => ({ size: data.length, mtime: 1 }),
+      sftp: async () => {
+        if (shouldFail) {
+          shouldFail = false
+          throw new Error('transient error')
+        }
+        return fake.sftp
+      }
+    } as unknown as RemoteShell)
+
+    const events = vi.spyOn(testHost, 'broadcast')
+    const queue = new TransferQueue()
+    const dest = path.join(root, 'sub', 'probe.txt')
+    const transferId = queue.enqueue('session', 'download', dest, '/remote/nested/probe.txt', true, root)
+    const terminalEvents = (): TransferEvent[] => events.mock.calls
+      .filter(([channel]) => channel === EVENT_CHANNELS.transferEvent)
+      .map(([, event]) => event as TransferEvent)
+      .filter((event) => event.transferId === transferId && event.state === 'error')
+
+    try {
+      await vi.waitFor(() => expect(terminalEvents().length).toBe(1))
+      await fs.rm(path.join(root, 'sub'), { recursive: true, force: true })
+      await fs.symlink(outside, path.join(root, 'sub'), process.platform === 'win32' ? 'junction' : 'dir')
+
+      queue.retry(transferId, true)
+      await vi.waitFor(() => expect(terminalEvents().length).toBe(2))
+      expect(terminalEvents().at(-1)?.error).toMatch(/symbolic links and reparse points/)
+      expect(await fs.readdir(outside)).toEqual([])
+    } finally {
+      queue.cancel(transferId)
+    }
   })
 })

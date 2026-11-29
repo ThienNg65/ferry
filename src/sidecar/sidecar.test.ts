@@ -7,7 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const calls: string[] = []
 
 const historyStoreMock = { flush: () => calls.push('history-flush'), pruneExpired: () => 0 }
-const editSessionManagerMock = { disposeAll: async () => calls.push('edit-dispose') }
+const editSessionManagerMock = {
+  disposeAll: async () => calls.push('edit-dispose'),
+  reapOrphanTempDirs: async () => undefined
+}
 const tailManagerMock = { stopAll: () => calls.push('tail-stop-all') }
 const sessionManagerMock = { closeAll: () => calls.push('session-close-all') }
 

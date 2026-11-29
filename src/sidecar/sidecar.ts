@@ -53,6 +53,7 @@ export function initSidecarServices(): void {
     console.error('sidecar: bookmarks.json unreadable at startup:', e)
   }
   void cleanupAllStagedDrops().catch(() => undefined)
+  void EditSessionManager.getInstance().reapOrphanTempDirs().catch(() => undefined)
   if (host().isPackaged && settings && settings.termsAcceptance !== null) {
     setTimeout(() => void initAutoUpdater(), 5000).unref?.()
   }

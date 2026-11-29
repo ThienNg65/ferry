@@ -110,8 +110,8 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
 
     await new Promise((r) => setTimeout(r, 1500))
     await fs.writeFile(localTempPath, 'my edit again')
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(events.filter((e) => e.editId === editId && e.state === 'remote-changed')).toHaveLength(1)
+    await waitFor(() => events.filter((e) => e.editId === editId && e.state === 'remote-changed').length >= 2)
+    expect(events.filter((e) => e.editId === editId && e.state === 'remote-changed').map((e) => e.conflictRevision)).toEqual([1, 2])
     await fs.writeFile(localTempPath, 'my edit')
     await manager.forceReupload(editId)
     expect(await readRemote(remotePath)).toBe('my edit')

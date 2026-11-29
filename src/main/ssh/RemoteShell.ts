@@ -162,6 +162,148 @@ export class RemoteShell {
     })
   }
 
+  execStream(
+    command: string,
+    opts: {
+      stdinStream?: NodeJS.ReadableStream
+      stdoutStream?: NodeJS.WritableStream
+      timeoutMs?: number
+      signal?: AbortSignal
+    } = {}
+  ): Promise<{ code: number | null; stderr: string }> {
+    const timeoutMs = opts.timeoutMs ?? 120_000
+    return new Promise((resolve, reject) => {
+      if (opts.signal?.aborted) {
+        reject(new SshError('CANCELLED', 'Command cancelled'))
+        return
+      }
+      let settled = false
+      let activeStream: ClientChannel | null = null
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let streamClosed = false
+      let exitCode: number | null = null
+      let stdoutFinished = !opts.stdoutStream
+      const stderrChunks: Buffer[] = []
+      let stderrBytes = 0
+      const MAX_STDERR_BYTES = 64 * 1024
+
+      const maybeDestroy = (s: unknown): void => {
+        if (s && typeof (s as { destroy?: unknown }).destroy === 'function') {
+          ;(s as { destroy: () => void }).destroy()
+        }
+      }
+
+      const destroyStdinStream = (): void => {
+        const stdin = opts.stdinStream
+        if (!stdin) return
+        if (typeof (stdin as { unpipe?: unknown }).unpipe === 'function' && activeStream) {
+          ;(stdin as { unpipe: (dest: unknown) => void }).unpipe(activeStream)
+        }
+        stdin.on('error', () => undefined)
+        maybeDestroy(stdin)
+      }
+
+      const cleanup = (): void => {
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        opts.signal?.removeEventListener('abort', onAbort)
+        if (opts.stdinStream) {
+          opts.stdinStream.removeListener('error', onStdinError)
+        }
+        if (opts.stdoutStream) {
+          opts.stdoutStream.removeListener('error', onStdoutError)
+          opts.stdoutStream.removeListener('finish', onStdoutFinish)
+          opts.stdoutStream.removeListener('close', onStdoutClose)
+        }
+      }
+
+      const tryResolve = (): void => {
+        if (settled || !streamClosed || !stdoutFinished) return
+        settled = true
+        destroyStdinStream()
+        cleanup()
+        resolve({ code: exitCode, stderr: Buffer.concat(stderrChunks).toString('utf8') })
+      }
+
+      const fail = (e: SshError): void => {
+        if (settled) return
+        settled = true
+        destroyStdinStream()
+        cleanup()
+        activeStream?.destroy()
+        maybeDestroy(opts.stdoutStream)
+        reject(e)
+      }
+
+      const onAbort = (): void => fail(new SshError('CANCELLED', 'Command cancelled'))
+      const onStdinError = (e: Error): void => fail(new SshError('UNKNOWN', e.message))
+      const onStdoutError = (e: Error): void => fail(new SshError('UNKNOWN', e.message))
+      const onStdoutFinish = (): void => {
+        stdoutFinished = true
+        tryResolve()
+      }
+      const onStdoutClose = (): void => {
+        if (!stdoutFinished) {
+          fail(new SshError('UNKNOWN', 'Output stream closed before finishing'))
+        }
+      }
+
+      opts.signal?.addEventListener('abort', onAbort, { once: true })
+      if (opts.stdinStream) {
+        opts.stdinStream.on('error', onStdinError)
+      }
+      if (opts.stdoutStream) {
+        opts.stdoutStream.on('error', onStdoutError)
+        opts.stdoutStream.on('finish', onStdoutFinish)
+        opts.stdoutStream.on('close', onStdoutClose)
+      }
+
+      timer = setTimeout(() => {
+        fail(new SshError('SSH_TIMEOUT', `Command timed out after ${timeoutMs}ms`, true))
+      }, timeoutMs)
+
+      this.client.exec(command, (execErr, stream) => {
+        if (execErr) {
+          fail(new SshError('SSH_EXEC', execErr.message))
+          return
+        }
+        if (settled) {
+          stream.destroy()
+          return
+        }
+        activeStream = stream
+        stream.stderr.on('data', (chunk: Buffer) => {
+          if (stderrBytes < MAX_STDERR_BYTES) {
+            const slice = chunk.subarray(0, MAX_STDERR_BYTES - stderrBytes)
+            stderrChunks.push(slice)
+            stderrBytes += slice.length
+          }
+        })
+        if (opts.stdoutStream) {
+          stream.pipe(opts.stdoutStream)
+        } else {
+          stream.resume()
+        }
+        if (opts.stdinStream) {
+          opts.stdinStream.pipe(stream)
+        } else {
+          stream.end()
+        }
+        stream.on('close', (code: number | null) => {
+          streamClosed = true
+          exitCode = code
+          if (opts.stdoutStream && !stdoutFinished) {
+            opts.stdoutStream.end()
+          }
+          tryResolve()
+        })
+        stream.on('error', (e: Error) => fail(new SshError('SSH_EXEC', e.message)))
+      })
+    })
+  }
+
   private execOnce(command: string, opts: RemoteOptions): Promise<ExecResult> {
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
 

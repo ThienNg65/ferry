@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto'
-import { readFile as readLocalFile, writeFile as writeLocalFile } from 'fs/promises'
+import { unlink as unlinkLocal } from 'fs/promises'
 import * as path from 'path'
 import { shellEscape } from '../ssh/shellEscape'
 import { createReadStream, createWriteStream } from 'fs'
@@ -287,16 +287,25 @@ export async function downloadForEdit(
   })
 }
 
-export async function statRemoteForEdit(sessionId: string, remotePath: string): Promise<{ mtime: number; size: number; mode: number | null } | null> {
+export type RemoteEditStatResult =
+  | { kind: 'ok'; mtimeMs: number; size: number; mode?: number | null }
+  | { kind: 'not-found' }
+  | { kind: 'error'; message: string }
+
+export async function statRemoteForEdit(sessionId: string, remotePath: string): Promise<RemoteEditStatResult> {
   try {
     const stats = await SessionManager.getInstance().shell(sessionId).stat(remotePath)
     return {
-      mtime: stats.mtime ?? 0,
+      kind: 'ok',
+      mtimeMs: (stats.mtime ?? 0) * 1000,
       size: stats.size ?? 0,
       mode: typeof stats.mode === 'number' ? stats.mode & 0o7777 : null
     }
-  } catch {
-    return null
+  } catch (e) {
+    if (e instanceof SshError && e.code === 'NOT_FOUND') {
+      return { kind: 'not-found' }
+    }
+    return { kind: 'error', message: e instanceof Error ? e.message : String(e) }
   }
 }
 
@@ -387,6 +396,14 @@ export async function commitRemoteFile(shell: RemoteShell, tempPath: string, tar
   }
 }
 
+function throwSudoError(code: number | null, stderr: string): never {
+  const message = stderr.trim()
+  if (/password is required|a terminal is required|no tty present/i.test(message)) {
+    throw new SshError('SSH_EXEC', 'Passwordless sudo is required to edit as root')
+  }
+  throw new SshError('SSH_EXEC', message || `sudo exited with code ${code}`)
+}
+
 async function sudoExec(
   shell: RemoteShell,
   command: string,
@@ -396,23 +413,26 @@ async function sudoExec(
 ): Promise<Buffer> {
   const result = await shell.execWithStdin(`${prefix}sudo -n ${command}`, input, opts)
   if (result.code !== 0) {
-    const message = result.stderr.trim()
-    if (/password is required|a terminal is required|no tty present/i.test(message)) {
-      throw new SshError('SSH_EXEC', 'Passwordless sudo is required to edit as root')
-    }
-    throw new SshError('SSH_EXEC', message || `sudo exited with code ${result.code}`)
+    throwSudoError(result.code, result.stderr)
   }
   return result.stdout
 }
 
-export async function statRemoteSudo(sessionId: string, remotePath: string): Promise<{ mtime: number; size: number } | null> {
+export async function statRemoteSudo(sessionId: string, remotePath: string): Promise<RemoteEditStatResult> {
   try {
     const shell = SessionManager.getInstance().shell(sessionId)
-    const out = (await sudoExec(shell, `stat -c '%Y %s' -- ${shellEscape(remotePath)}`)).toString().trim()
+    const out = (await sudoExec(shell, `stat -L -c '%Y %s' -- ${shellEscape(remotePath)}`)).toString().trim()
     const [mtime, size] = out.split(' ').map(Number)
-    return Number.isFinite(mtime) && Number.isFinite(size) ? { mtime, size } : null
-  } catch {
-    return null
+    if (!Number.isFinite(mtime) || !Number.isFinite(size)) {
+      return { kind: 'error', message: `Invalid stat output for "${remotePath}"` }
+    }
+    return { kind: 'ok', mtimeMs: mtime * 1000, size }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    if (/no such file|cannot stat|does not exist/i.test(message)) {
+      return { kind: 'not-found' }
+    }
+    return { kind: 'error', message }
   }
 }
 
@@ -423,8 +443,19 @@ export async function downloadForEditSudo(
   signal?: AbortSignal
 ): Promise<void> {
   const shell = SessionManager.getInstance().shell(sessionId)
-  const content = await sudoExec(shell, `cat -- ${shellEscape(remotePath)}`, undefined, '', { signal })
-  await writeLocalFile(localPath, content, { mode: 0o600 })
+  const stdoutStream = createWriteStream(localPath, { mode: 0o600 })
+  try {
+    const res = await shell.execStream(`sudo -n cat -- ${shellEscape(remotePath)}`, {
+      stdoutStream,
+      signal
+    })
+    if (res.code !== 0) {
+      throwSudoError(res.code, res.stderr)
+    }
+  } catch (e) {
+    await unlinkLocal(localPath).catch(() => undefined)
+    throw e
+  }
 }
 
 /**
@@ -465,19 +496,40 @@ export async function readRemoteBufferForDiffSudo(
   return { size, isDir: false, buffer }
 }
 
+const SUDO_UPLOAD_SCRIPT = [
+  'umask 077',
+  'target=$1',
+  'if [ -L "$target" ]; then',
+  '  if command -v readlink >/dev/null 2>&1; then',
+  '    resolved=$(readlink -f -- "$target" 2>/dev/null || readlink -- "$target" 2>/dev/null || printf "%s" "$target")',
+  '  else',
+  '    resolved=$target',
+  '  fi',
+  '  case "$resolved" in',
+  '    /*) target=$resolved ;;',
+  '    *) target="$(dirname -- "$target")/$resolved" ;;',
+  '  esac',
+  'fi',
+  'dir=$(dirname -- "$target")',
+  'base=$(basename -- "$target")',
+  'tmp=$(mktemp "$dir/.${base}.ferry-tmp-XXXXXX") || exit 1',
+  'trap \'rm -f -- "$tmp"\' EXIT INT TERM',
+  'cat > "$tmp" || exit 1',
+  'if [ -e "$target" ]; then',
+  '  chmod --reference="$target" -- "$tmp" || exit 1',
+  '  chown --reference="$target" -- "$tmp" || exit 1',
+  'fi',
+  'mv -f -- "$tmp" "$target" || exit 1',
+  'trap - EXIT INT TERM'
+].join('\n')
+
 export async function uploadForEditSudo(sessionId: string, localPath: string, remotePath: string): Promise<void> {
   const shell = SessionManager.getInstance().shell(sessionId)
-  const data = await readLocalFile(localPath)
-  const target = shellEscape(remotePath)
-  const temp = shellEscape(`${remotePath}.ferry-tmp-${randomBytes(4).toString('hex')}`)
-  try {
-    await sudoExec(shell, `tee -- ${temp} > /dev/null`, data, 'umask 077; ')
-    await sudoExec(shell, `chmod --reference=${target} -- ${temp}`)
-    await sudoExec(shell, `chown --reference=${target} -- ${temp}`)
-    await sudoExec(shell, `mv -f -- ${temp} ${target}`)
-  } catch (e) {
-    await sudoExec(shell, `rm -f -- ${temp}`).catch(() => undefined)
-    throw e
+  const stdinStream = createReadStream(localPath)
+  const cmd = `sudo -n sh -c ${shellEscape(SUDO_UPLOAD_SCRIPT)} sh ${shellEscape(remotePath)}`
+  const res = await shell.execStream(cmd, { stdinStream })
+  if (res.code !== 0) {
+    throwSudoError(res.code, res.stderr)
   }
 }
 
@@ -489,11 +541,11 @@ export async function uploadForEdit(sessionId: string, localPath: string, remote
   const tempPath = `${target}.ferry-tmp-${randomBytes(4).toString('hex')}`
   try {
     await writeRemoteFile(sftp, localPath, tempPath)
-    if (existing && existing.mode !== null) {
+    if (existing.kind === 'ok' && existing.mode !== null && existing.mode !== undefined) {
       await shell.chmod(tempPath, existing.mode.toString(8).padStart(4, '0')).catch(() => undefined)
     }
     if (!(await posixRename(sftp, tempPath, target))) {
-      await replaceRemoteFile(shell, tempPath, target, existing !== null)
+      await replaceRemoteFile(shell, tempPath, target, existing.kind === 'ok')
     }
   } catch (e) {
     await shell.unlink(tempPath).catch(() => undefined)

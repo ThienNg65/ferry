@@ -767,6 +767,8 @@ export interface OpenEditSnapshot {
   dirty: boolean
   /** True if the underlying SSH session has closed — further changes won't be uploaded. */
   sessionClosed: boolean
+  /** True if this edit session has an unresolved remote conflict. */
+  conflict?: boolean
   /** True if this edit session reads/writes the remote file via sudo. */
   viaSudo?: boolean
 }
@@ -786,6 +788,7 @@ export interface EditEvent {
   localTempPath: string
   state: 'opened' | 'reuploading' | 'reuploaded' | 'upload-error' | 'remote-changed' | 'session-closed' | 'closed'
   error?: string
+  conflictRevision?: number
   viaSudo?: boolean
 }
 

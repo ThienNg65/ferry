@@ -23,7 +23,9 @@ export interface TransferJob {
   kind: TransferKind
   localPath: string
   remotePath: string
-  /** Canonical root for a tree download; retained to guard resume and cleanup paths. */
+  /** Explicit download containment root selected by the caller (e.g. SyncService pull). */
+  selectedLocalDownloadRoot?: string
+  /** Canonical root for a download; retained to guard resume and cleanup paths. */
   localDownloadRoot?: string
   controller: AbortController
   /** True when this job moves a whole directory tree rather than a single file. */
@@ -232,8 +234,15 @@ export class TransferQueue {
   }
 
   /** Queues a single-file transfer and returns its id immediately; work happens in the background. */
-  enqueue(sessionId: string, kind: TransferKind, localPath: string, remotePath: string, createParents?: boolean): string {
-    return this.push(sessionId, kind, localPath, remotePath, false, createParents)
+  enqueue(
+    sessionId: string,
+    kind: TransferKind,
+    localPath: string,
+    remotePath: string,
+    createParents?: boolean,
+    localDownloadRoot?: string
+  ): string {
+    return this.push(sessionId, kind, localPath, remotePath, false, createParents, localDownloadRoot)
   }
 
   /**
@@ -245,7 +254,15 @@ export class TransferQueue {
     return this.push(sessionId, kind, localPath, remotePath, true)
   }
 
-  private push(sessionId: string, kind: TransferKind, localPath: string, remotePath: string, isTree: boolean, createParents?: boolean): string {
+  private push(
+    sessionId: string,
+    kind: TransferKind,
+    localPath: string,
+    remotePath: string,
+    isTree: boolean,
+    createParents?: boolean,
+    localDownloadRoot?: string
+  ): string {
     const transferId = randomUUID()
     const job: TransferJob = {
       transferId,
@@ -254,6 +271,7 @@ export class TransferQueue {
       kind,
       localPath,
       remotePath,
+      selectedLocalDownloadRoot: kind === 'download' ? localDownloadRoot : undefined,
       controller: new AbortController(),
       isTree,
       createParents,
@@ -458,10 +476,22 @@ export class TransferQueue {
         this.broadcast({ transferId, kind, state: 'progress', bytesTransferred, totalBytes, bytesPerSec, etaMs, filesDone: 0, filesTotal: 1 })
       }
 
+      const localDownloadRoot = kind === 'download'
+        ? (job.localDownloadRoot ?? (job.selectedLocalDownloadRoot ? await prepareSafeLocalDownloadRoot(job.selectedLocalDownloadRoot) : undefined))
+        : undefined
+      if (localDownloadRoot) {
+        job.localDownloadRoot = localDownloadRoot
+      }
+
       if (job.createParents) {
         if (job.controller.signal.aborted) throw new SshError('CANCELLED', 'Transfer cancelled')
-        if (kind === 'upload') await shell.mkdirRecursive(path.posix.dirname(job.remotePath))
-        else await mkdirLocalRecursive(path.dirname(job.localPath))
+        if (kind === 'upload') {
+          await shell.mkdirRecursive(path.posix.dirname(job.remotePath))
+        } else if (localDownloadRoot) {
+          await ensureSafeLocalDownloadDirectory(localDownloadRoot, path.dirname(job.localPath))
+        } else {
+          await mkdirLocalRecursive(path.dirname(job.localPath))
+        }
       }
       job.staging ??= new Map()
       const remoteMtime =
@@ -477,6 +507,7 @@ export class TransferQueue {
         size: totalBytes,
         resume: job.resume === true,
         remoteMtime,
+        localDownloadRoot,
         staging: job.staging,
         onProgress: emitProgress
       })

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { commitRemoteFile, copyRemote, downloadForEdit, listRemote, readRemoteBufferForDiffSudo, renameRemote, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
+import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiffSudo, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
 import { SessionManager } from '../ssh/SessionManager'
 
@@ -112,30 +112,84 @@ describe('RemoteFsService permission & sudo safety', () => {
     expect(shell.chmod).toHaveBeenCalledWith('/srv/secret.txt.part', '0000')
   })
 
-  it('uploadForEditSudo aborts and removes temp file if chown --reference fails', async () => {
+  it('uploadForEditSudo streams via execStream inside sudo -n sh -c with umask 077, symlink resolution, and mktemp', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-test-'))
     const localFile = join(dir, 'edit.txt')
     await writeFile(localFile, 'updated')
 
     const commands: string[] = []
+    let streamedPayload = ''
     const shell = {
-      execWithStdin: vi.fn(async (cmd: string) => {
+      execStream: vi.fn(async (cmd: string, opts: { stdinStream?: NodeJS.ReadableStream }) => {
         commands.push(cmd)
-        if (cmd.includes('chown --reference')) {
-          return { code: 1, stdout: Buffer.alloc(0), stderr: 'Operation not permitted' }
+        if (opts.stdinStream) {
+          const chunks: Buffer[] = []
+          for await (const chunk of opts.stdinStream) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          }
+          streamedPayload = Buffer.concat(chunks).toString('utf8')
         }
-        return { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+        return { code: 1, stderr: 'Operation not permitted' }
       })
     }
     vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
 
     try {
       await expect(uploadForEditSudo('sess-1', localFile, '/etc/service.conf')).rejects.toThrow('Operation not permitted')
-      expect(commands.some((c) => c.includes('mv -f'))).toBe(false)
-      expect(commands.some((c) => c.includes('rm -f'))).toBe(true)
+      expect(streamedPayload).toBe('updated')
+      expect(commands[0]).toContain('sudo -n sh -c')
+      expect(commands[0]).toContain('umask 077')
+      expect(commands[0]).toContain('readlink')
+      expect(commands[0]).toContain('mktemp')
+      expect(commands[0]).toContain('chmod --reference')
+      expect(commands[0]).toContain('chown --reference')
+      expect(commands[0]).toContain('mv -f')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('downloadForEditSudo streams to 0600 local file and removes partial file on non-zero exit', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-dl-'))
+    const localFile = join(dir, 'secret.conf')
+    const shell = {
+      execStream: vi.fn(async (_cmd: string, opts: { stdoutStream?: Writable }) => {
+        opts.stdoutStream?.write('partial')
+        opts.stdoutStream?.end()
+        await new Promise((r) => opts.stdoutStream?.on('finish', r))
+        return { code: 1, stderr: 'sudo: a password is required' }
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    try {
+      await expect(downloadForEditSudo('sess-1', '/etc/shadow', localFile)).rejects.toThrow('Passwordless sudo is required')
+      await expect(readFile(localFile, 'utf8')).rejects.toThrow()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('statRemoteForEdit and statRemoteSudo return discriminated ok, not-found, and error results', async () => {
+    const shell = {
+      stat: vi.fn()
+        .mockResolvedValueOnce({ mtime: 42, size: 12, mode: 0o100644 })
+        .mockRejectedValueOnce(new SshError('NOT_FOUND', 'No such file'))
+        .mockRejectedValueOnce(new SshError('SFTP', 'Channel closed')),
+      execWithStdin: vi.fn()
+        .mockResolvedValueOnce({ code: 0, stdout: Buffer.from('42 12\n'), stderr: '' })
+        .mockResolvedValueOnce({ code: 1, stdout: Buffer.alloc(0), stderr: 'stat: cannot statx \'/missing\': No such file or directory' })
+        .mockResolvedValueOnce({ code: 1, stdout: Buffer.alloc(0), stderr: 'sudo: a password is required' })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    expect(await statRemoteForEdit('sess-1', '/a')).toEqual({ kind: 'ok', mtimeMs: 42_000, size: 12, mode: 0o644 })
+    expect(await statRemoteForEdit('sess-1', '/b')).toEqual({ kind: 'not-found' })
+    expect(await statRemoteForEdit('sess-1', '/c')).toEqual({ kind: 'error', message: 'Channel closed' })
+
+    expect(await statRemoteSudo('sess-1', '/a')).toEqual({ kind: 'ok', mtimeMs: 42_000, size: 12 })
+    expect(await statRemoteSudo('sess-1', '/missing')).toEqual({ kind: 'not-found' })
+    expect(await statRemoteSudo('sess-1', '/c')).toEqual({ kind: 'error', message: 'Passwordless sudo is required to edit as root' })
   })
 })
 

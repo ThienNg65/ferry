@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { PassThrough, Writable } from 'node:stream'
 import type { Client, ClientChannel } from 'ssh2'
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_BUFFERED_LINE_BYTES, TRUNCATED_LINE_SUFFIX } from './BoundedLineBuffer'
@@ -209,5 +210,62 @@ describe('RemoteShell recursive delete', () => {
 
     await expect(shell.deleteRecursive('/tmp/target')).resolves.toBeUndefined()
     expect(fallback).toHaveBeenCalledWith('/tmp/target')
+  })
+})
+
+describe('RemoteShell.execStream', () => {
+  it('destroys stdinStream when remote command exits early', async () => {
+    const channel = new PassThrough() as PassThrough & { stderr: EventEmitter }
+    channel.stderr = new EventEmitter()
+    const client = {
+      exec: (_command: string, callback: (error: Error | undefined, stream: ClientChannel) => void): void => {
+        callback(undefined, channel as unknown as ClientChannel)
+      }
+    } as unknown as Client
+    const shell = new RemoteShell(client)
+
+    const stdinStream = new PassThrough()
+    const destroySpy = vi.spyOn(stdinStream, 'destroy')
+    const execution = shell.execStream('sudo -n sh -c ...', { stdinStream })
+
+    channel.stderr.emit('data', Buffer.from('Operation not permitted'))
+    channel.emit('close', 1)
+
+    await expect(execution).resolves.toEqual({ code: 1, stderr: 'Operation not permitted' })
+    expect(destroySpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends stdoutStream and resolves cleanly on abrupt channel close without end', async () => {
+    let pipedTarget: NodeJS.WritableStream | null = null
+    const channel = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      pipe: (dest: NodeJS.WritableStream): NodeJS.WritableStream => {
+        pipedTarget = dest
+        return dest
+      },
+      resume: (): void => undefined,
+      end: (): void => undefined
+    })
+
+    const client = {
+      exec: (_command: string, callback: (error: Error | undefined, stream: ClientChannel) => void): void => {
+        callback(undefined, channel as unknown as ClientChannel)
+      }
+    } as unknown as Client
+    const shell = new RemoteShell(client)
+
+    const chunks: Buffer[] = []
+    const stdoutStream = new Writable({
+      write(chunk, _enc, cb) {
+        chunks.push(Buffer.from(chunk))
+        cb()
+      }
+    })
+    const execution = shell.execStream('sudo -n cat -- /etc/secret', { stdoutStream, timeoutMs: 5_000 })
+    ;(pipedTarget as NodeJS.WritableStream | null)?.write(Buffer.from('secret-bytes'))
+    channel.emit('close', 0)
+
+    await expect(execution).resolves.toEqual({ code: 0, stderr: '' })
+    expect(Buffer.concat(chunks).toString('utf8')).toBe('secret-bytes')
   })
 })

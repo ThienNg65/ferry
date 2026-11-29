@@ -1,5 +1,5 @@
 import { writeFileSync } from 'fs'
-import { lstat, mkdtemp, mkdir, rm, symlink, writeFile, readFile } from 'fs/promises'
+import { lstat, mkdtemp, mkdir, realpath, rm, symlink, writeFile, readFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { Client } from 'ssh2'
@@ -178,9 +178,38 @@ describe('runSync approval and recovery', () => {
       signal: new AbortController().signal,
       reportProgress: vi.fn()
     })).resolves.toEqual({ deletedCount: 3, queuedTransferIds: ['download-job'] })
-    expect(enqueue).toHaveBeenCalledWith(options.sessionId, 'download', join(destination, 'download.txt'), '/remote/download.txt')
+    const safeDestination = await realpath(destination)
+    expect(enqueue).toHaveBeenCalledWith(
+      options.sessionId,
+      'download',
+      join(safeDestination, 'download.txt'),
+      '/remote/download.txt',
+      undefined,
+      safeDestination
+    )
     await expect(lstat(extra)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(targetFile, 'utf8')).toBe('keep')
+  })
+
+  it('rejects a symlinked local subdirectory on pull without creating descendants or queuing transfers', async () => {
+    const outside = join(localPath, 'outside')
+    const destination = join(localPath, 'destination')
+    await mkdir(outside)
+    await mkdir(destination)
+    const linkKind = process.platform === 'win32' ? 'junction' : 'dir'
+    await symlink(outside, join(destination, 'sub'), linkKind)
+    options.localPath = destination
+    options.deleteExtras = false
+    remoteTree.mockResolvedValue([dir('sub'), dir('sub/nested'), file('sub/nested/a.txt', 3)])
+    const enqueue = vi.spyOn(TransferQueue.getInstance(), 'enqueue').mockReturnValue('download-job')
+
+    const approved = await previewSync(options)
+    await expect(runSync(options, approved, {
+      signal: new AbortController().signal,
+      reportProgress: vi.fn()
+    })).rejects.toThrow(/symbolic links and reparse points/)
+    expect(enqueue).not.toHaveBeenCalled()
+    await expect(lstat(join(outside, 'nested'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('previews remote links as leaves and unlinks them before removing the extra directory', async () => {

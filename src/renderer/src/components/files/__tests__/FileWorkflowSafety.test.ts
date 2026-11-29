@@ -475,6 +475,43 @@ describe('local OS drops into folders', () => {
     )
     expect(notifyError).not.toHaveBeenCalledWith('Move failed', expect.anything())
   })
+
+  it('cleans up staged upload paths when dropping onto a remote folder whose listing fails', async () => {
+    const staged: FileEntry = { name: 'upload.txt', path: '/tmp/ferry-drop-session/upload.txt', isDir: false, isSymlink: false, size: 7, modifiedAt: null }
+    setDropBridge(() => '')
+    const sessions = useSessionsStore()
+    sessions.tabs = [{
+      tabId: 'tab-1',
+      sessionId: 'sess-1',
+      siteId: null,
+      label: 'host',
+      hostLabel: 'user@host',
+      status: 'connected',
+      statusMessage: '',
+      connecting: false,
+      progressMessages: [],
+      connectPromise: null,
+      hadConnected: true,
+      pendingHostKeyMismatch: null
+    }]
+    sessions.activeTabId = 'tab-1'
+    const remoteFolder: FileEntry = { name: 'locked', path: '/remote/locked', isDir: true, isSymlink: false, size: 0, modifiedAt: null }
+
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.fsLocalStageDrop) return [staged] as never
+      if (channel === INVOKE_CHANNELS.fsRemoteList) throw new IpcError('SSH_EXEC', 'Permission denied')
+      return undefined as never
+    })
+
+    wrapper = shallowMount(FilePane, { props: { side: 'remote' }, global: { stubs } })
+    await vi.dynamicImportSettled()
+    wrapper.getComponent(FileList).vm.$emit('drop-on', remoteFolder, osDropEvent(new File(['payload'], 'upload.txt')))
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: [staged.path] })
+    expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.transferEnqueue, expect.anything())
+    expect(notifyError).toHaveBeenCalledWith('Move failed', 'Permission denied')
+  })
 })
 
 describe('local file editing', () => {

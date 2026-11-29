@@ -1,25 +1,40 @@
 import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
-import * as os from 'os'
 import * as path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { EVENT_CHANNELS, type EditEvent } from '../../shared/contract'
 import { testHost } from '../host/testHost.setup'
 import { setHost } from '../host/host'
 
-setHost({ ...testHost, openPath: vi.fn(async () => '') })
+const broadcastEvents: EditEvent[] = []
+setHost({
+  ...testHost,
+  broadcast: (channel, event) => {
+    if (channel === EVENT_CHANNELS.editEvent) {
+      broadcastEvents.push(event as EditEvent)
+    }
+  },
+  openPath: vi.fn(async () => '')
+})
 
 vi.mock('../fs/RemoteFsService', () => ({
   downloadForEdit: vi.fn(async (_sessionId: string, _remotePath: string, localPath: string) => {
     await fs.writeFile(localPath, 'original content')
   }),
+  downloadForEditSudo: vi.fn(async (_sessionId: string, _remotePath: string, localPath: string) => {
+    await fs.writeFile(localPath, 'sudo content')
+  }),
   uploadForEdit: vi.fn(async () => {}),
-  statRemoteForEdit: vi.fn(async () => null)
+  uploadForEditSudo: vi.fn(async () => {}),
+  statRemoteForEdit: vi.fn(async () => ({ kind: 'ok', mtimeMs: 1000, size: 16 })),
+  statRemoteSudo: vi.fn(async () => ({ kind: 'ok', mtimeMs: 1000, size: 16 }))
 }))
 
 async function tempSubdirsFor(sessionId: string): Promise<string[]> {
   try {
-    return await fs.readdir(path.join(os.tmpdir(), 'ferry-edit', sessionId))
+    const entries = await fs.readdir(path.join(testHost.dataDir, 'edit-sessions', sessionId))
+    return entries.filter((name) => !name.endsWith('.meta.json'))
   } catch {
     return []
   }
@@ -29,6 +44,8 @@ describe('EditSessionManager', () => {
   let EditSessionManager: typeof import('./EditSessionManager').EditSessionManager
 
   beforeEach(async () => {
+    broadcastEvents.length = 0
+    vi.clearAllMocks()
     vi.resetModules()
     ;({ EditSessionManager } = await import('./EditSessionManager'))
   })
@@ -47,6 +64,7 @@ describe('EditSessionManager', () => {
 
     expect(second.editId).toBe(first.editId)
     expect(downloadForEdit).toHaveBeenCalledOnce()
+    expect(first.localTempPath.startsWith(path.join(testHost.dataDir, 'edit-sessions'))).toBe(true)
   })
 
   it('disposeAll deletes a fully-synced temp file but preserves one with local changes never re-uploaded', async () => {
@@ -58,13 +76,13 @@ describe('EditSessionManager', () => {
     const after1 = await tempSubdirsFor(sessionId)
     const syncedSubdir = after1.find((d) => !before1.includes(d))
     expect(syncedSubdir).toBeDefined()
-    const syncedPath = path.join(os.tmpdir(), 'ferry-edit', sessionId, syncedSubdir as string, 'synced.txt')
+    const syncedPath = path.join(testHost.dataDir, 'edit-sessions', sessionId, syncedSubdir as string, 'synced.txt')
 
     await manager.openRemote(sessionId, '/remote/unsynced.txt')
     const after2 = await tempSubdirsFor(sessionId)
     const unsyncedSubdir = after2.find((d) => !after1.includes(d))
     expect(unsyncedSubdir).toBeDefined()
-    const unsyncedPath = path.join(os.tmpdir(), 'ferry-edit', sessionId, unsyncedSubdir as string, 'unsynced.txt')
+    const unsyncedPath = path.join(testHost.dataDir, 'edit-sessions', sessionId, unsyncedSubdir as string, 'unsynced.txt')
 
     // Some editors preserve the original modification time on save.
     await fs.writeFile(unsyncedPath, 'edited but not yet synced')
@@ -75,5 +93,73 @@ describe('EditSessionManager', () => {
 
     await expect(fs.access(syncedPath)).rejects.toThrow()
     await expect(fs.access(unsyncedPath)).resolves.toBeUndefined()
+  })
+
+  it('fails closed on stat error, detects deletion as conflict, and increments conflictRevision on repeat saves', async () => {
+    const manager = EditSessionManager.getInstance()
+    const { statRemoteForEdit, uploadForEdit } = await import('../fs/RemoteFsService')
+    const statMock = vi.mocked(statRemoteForEdit)
+    statMock.mockResolvedValue({ kind: 'ok', mtimeMs: 1000, size: 16 })
+
+    const sessionId = `session-${randomUUID()}`
+    const { editId, localTempPath } = await manager.openRemote(sessionId, '/remote/conflict.txt', true)
+
+    await fs.writeFile(localTempPath, 'local edit 1')
+    statMock.mockResolvedValueOnce({ kind: 'error', message: 'SFTP channel lost' })
+    await (manager as unknown as { reupload: (entry: unknown) => Promise<void> }).reupload(
+      (manager as unknown as { edits: Map<string, unknown> }).edits.get(editId)
+    )
+    expect(uploadForEdit).not.toHaveBeenCalled()
+    expect(broadcastEvents.at(-1)).toMatchObject({ editId, state: 'upload-error' })
+
+    statMock.mockResolvedValueOnce({ kind: 'not-found' })
+    await (manager as unknown as { reupload: (entry: unknown) => Promise<void> }).reupload(
+      (manager as unknown as { edits: Map<string, unknown> }).edits.get(editId)
+    )
+    expect(broadcastEvents.at(-1)).toMatchObject({ editId, state: 'remote-changed', conflictRevision: 1 })
+    expect(await manager.listEdits()).toContainEqual(expect.objectContaining({ editId, conflict: true }))
+
+    await fs.writeFile(localTempPath, 'local edit 2')
+    statMock.mockResolvedValueOnce({ kind: 'ok', mtimeMs: 2000, size: 32 })
+    await (manager as unknown as { reupload: (entry: unknown) => Promise<void> }).reupload(
+      (manager as unknown as { edits: Map<string, unknown> }).edits.get(editId)
+    )
+    expect(broadcastEvents.at(-1)).toMatchObject({ editId, state: 'remote-changed', conflictRevision: 2 })
+    expect(uploadForEdit).not.toHaveBeenCalled()
+  })
+
+  it('reapOrphanTempDirs cleans empty and dead synced dirs while preserving fresh unsynced crash-recovery dirs', async () => {
+    const manager = EditSessionManager.getInstance()
+    const editRoot = path.join(testHost.dataDir, 'edit-sessions', `reap-${randomUUID()}`)
+    const emptyDir = path.join(editRoot, 'empty-dir')
+    const syncedDir = path.join(editRoot, 'synced-dir')
+    const unsyncedFreshDir = path.join(editRoot, 'unsynced-fresh')
+    const unsyncedExpiredDir = path.join(editRoot, 'unsynced-expired')
+
+    await fs.mkdir(emptyDir, { recursive: true })
+    await fs.mkdir(syncedDir, { recursive: true })
+    await fs.mkdir(unsyncedFreshDir, { recursive: true })
+    await fs.mkdir(unsyncedExpiredDir, { recursive: true })
+
+    await fs.writeFile(path.join(syncedDir, 'a.txt'), 'clean')
+    await fs.writeFile(`${syncedDir}.meta.json`, JSON.stringify({ pid: 999_999_999, synced: true, updatedAt: Date.now() }))
+
+    await fs.writeFile(path.join(unsyncedFreshDir, 'b.txt'), 'unsaved')
+    await fs.writeFile(`${unsyncedFreshDir}.meta.json`, JSON.stringify({ pid: 999_999_999, synced: false, updatedAt: Date.now() }))
+
+    await fs.writeFile(path.join(unsyncedExpiredDir, 'c.txt'), 'very old')
+    const oldDate = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
+    await fs.utimes(path.join(unsyncedExpiredDir, 'c.txt'), oldDate, oldDate)
+    await fs.utimes(unsyncedExpiredDir, oldDate, oldDate)
+    await fs.writeFile(`${unsyncedExpiredDir}.meta.json`, JSON.stringify({ pid: 999_999_999, synced: false, updatedAt: oldDate.getTime() }))
+
+    await manager.reapOrphanTempDirs({ maxAgeMs: 7 * 24 * 60 * 60 * 1000 })
+
+    await expect(fs.access(emptyDir)).rejects.toThrow()
+    await expect(fs.access(syncedDir)).rejects.toThrow()
+    await expect(fs.access(unsyncedExpiredDir)).rejects.toThrow()
+    await expect(fs.access(path.join(unsyncedFreshDir, 'b.txt'))).resolves.toBeUndefined()
+
+    await fs.rm(editRoot, { recursive: true, force: true })
   })
 })

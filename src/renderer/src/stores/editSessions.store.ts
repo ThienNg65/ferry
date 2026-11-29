@@ -12,6 +12,7 @@ export interface OpenEdit {
   dirty: boolean
   sessionClosed: boolean
   conflict: boolean
+  conflictRevision?: number
   viaSudo?: boolean
 }
 
@@ -95,7 +96,12 @@ export const useEditSessionsStore = defineStore('editSessions', {
 
     async hydrate(): Promise<void> {
       const snapshot = await invoke<OpenEditSnapshot[]>(INVOKE_CHANNELS.editList)
-      this.edits = snapshot.map((s) => ({ ...s, conflict: false, viaSudo: Boolean(s.viaSudo) }))
+      this.edits = snapshot.map((s) => ({
+        ...s,
+        conflict: Boolean(s.conflict),
+        conflictRevision: s.conflict ? 1 : 0,
+        viaSudo: Boolean(s.viaSudo)
+      }))
     },
 
     applyEvent(evt: EditEvent): void {
@@ -125,11 +131,15 @@ export const useEditSessionsStore = defineStore('editSessions', {
       if (evt.state === 'remote-changed') {
         existing.dirty = true
         existing.conflict = true
+        if (evt.conflictRevision !== undefined) {
+          existing.conflictRevision = evt.conflictRevision
+        }
       } else if (evt.state === 'reuploading' || evt.state === 'upload-error') {
         existing.dirty = true
       } else if (evt.state === 'reuploaded') {
         existing.dirty = false
         existing.conflict = false
+        existing.conflictRevision = 0
       } else if (evt.state === 'session-closed') {
         existing.sessionClosed = true
       }
