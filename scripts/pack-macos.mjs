@@ -139,7 +139,7 @@ try {
     const decoded = join(work, 'profile.plist')
     writeFileSync(decoded, out('security', ['cms', '-D', '-i', profilePath]))
     // plutil key paths use '.' as a separator, so dots inside entitlement names must be escaped.
-    const escapeKey = (key) => key.replace(/\./g, '\\.')
+    const escapeKey = (key) => key.replace(/\\/g, '\\\\').replace(/\./g, '\\.')
     const profileValue = (key) => out('plutil', ['-extract', `Entitlements.${escapeKey(key)}`, 'raw', '-o', '-', decoded])
     signingEntitlements = join(work, 'parent.entitlements')
     copyFileSync(parentEntitlements, signingEntitlements)
