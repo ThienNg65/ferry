@@ -5,14 +5,14 @@ On macOS Ferry runs as a native Swift app (`macos/`) that hosts the Vue UI in a 
 ## Build and check
 
 ```bash
-npm run pack:macos      # universal (arm64 + x86_64) Ferry.app in dist/macos, ad-hoc signed
+npm run pack:macos      # universal (arm64 + x86_64) Ferry.app and Ferry-unsigned.pkg in dist/macos, ad-hoc signed
 npm run smoke:macos     # structure, signature, entitlements, real launch
 node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 ```
 
 ## Store packaging (Phase 3)
 
-`npm run package:mas` wraps `pack-macos.mjs`, then embeds the provisioning profile, signs inside-out (nested code with the child entitlements, then the app, never `--deep`) and runs `productbuild` to make the `.pkg`. Every input is optional:
+`npm run pack:macos` also does the store signing and packaging: it embeds the provisioning profile, signs inside-out (nested code with the child entitlements, then the app, never `--deep`) and runs `productbuild` to make the `.pkg`. Every input is optional (`--sign <identity>` overrides the app identity):
 
 | Variable | Purpose |
 | --- | --- |

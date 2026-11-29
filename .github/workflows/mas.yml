@@ -17,7 +17,6 @@ on:
       - '.github/workflows/mas.yml'
       - 'build/mas/**'
       - 'macos/**'
-      - 'scripts/pack-mas.mjs'
       - 'scripts/pack-macos.mjs'
       - 'scripts/smoke-macos-package.mjs'
 
@@ -78,7 +77,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build, sign and package
-        run: npm run package:mas
+        run: npm run pack:macos
 
       - name: Verify signature, entitlements and launch
         run: npm run smoke:macos
