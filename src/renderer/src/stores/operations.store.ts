@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { OperationEvent, OperationKind, OperationState } from '@shared/contract'
 import { invoke, onEvent } from '../api'
+import { useNotify } from '../composables/useNotify'
 import { useCompanionStore } from './companion.store'
 
 /** How long a successfully-finished row lingers in the Activity list before auto-dropping. */
@@ -124,7 +125,11 @@ export const useOperationsStore = defineStore('operations', {
     },
 
     async cancel(operationId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.operationCancel, operationId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.operationCancel, operationId)
+      } catch (err) {
+        useNotify().error('Cancel operation failed', err instanceof Error ? err.message : String(err))
+      }
     },
 
     clearFinished(): void {

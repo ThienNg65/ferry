@@ -221,4 +221,78 @@ describe('createStageDropHttpHandler', () => {
       }
     }
   })
+
+  it('scrubs unexpected 500 error messages on /stage-drop while preserving 404 SshError messages', async () => {
+    const notFound = await fetch(`${baseUrl}/stage-drop?stageId=missing-stage&relativePath=a.txt`, {
+      method: 'POST',
+      headers: { Origin: `http://localhost:${nlPort}`, 'X-Ferry-Token': token },
+      body: 'hello'
+    })
+    expect(notFound.status).toBe(404)
+    const notFoundBody = (await notFound.json()) as { error: string }
+    expect(notFoundBody.error).toBeTruthy()
+
+    const { vi } = await import('vitest')
+    const LocalFs = await import('../main/fs/LocalFsService')
+    const spy = vi.spyOn(LocalFs, 'openStageDropWriteStream').mockRejectedValueOnce(
+      new Error('EACCES: /secret/internal/path/denied')
+    )
+    try {
+      const errRes = await fetch(`${baseUrl}/stage-drop?stageId=any&relativePath=a.txt`, {
+        method: 'POST',
+        headers: { Origin: `http://localhost:${nlPort}`, 'X-Ferry-Token': token },
+        body: 'hello'
+      })
+      expect(errRes.status).toBe(500)
+      const body = (await errRes.json()) as { error: string }
+      expect(body.error).toBe('Failed to stage dropped file')
+      expect(body.error).not.toContain('/secret/internal/path')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('aborts /stage-drop uploads with 408 when chunks stall past idleTimeoutMs', async () => {
+    const { request: httpRequest } = await import('http')
+    const idleHandler = createStageDropHttpHandler(Buffer.from(token, 'utf8'), nlPort, 50)
+    const idleServer = createServer((req, res) => {
+      void idleHandler(req, res)
+    })
+    await new Promise<void>((resolve) => idleServer.listen(0, '127.0.0.1', resolve))
+    const addr = idleServer.address() as { port: number }
+
+    let stageId: string | undefined
+    try {
+      const stage = await beginStageDrop()
+      stageId = stage.stageId
+      const status = await new Promise<number>((resolve, reject) => {
+        const req = httpRequest(
+          {
+            hostname: '127.0.0.1',
+            port: addr.port,
+            path: `/stage-drop?stageId=${encodeURIComponent(stageId!)}&relativePath=stalled.bin`,
+            method: 'POST',
+            headers: {
+              Origin: `http://localhost:${nlPort}`,
+              'X-Ferry-Token': token
+            }
+          },
+          (res) => {
+            res.resume()
+            req.destroy()
+            resolve(res.statusCode ?? 0)
+          }
+        )
+        req.on('error', reject)
+        req.write('partial-chunk')
+        // Intentionally do NOT call req.end() to simulate a stalled upload stream.
+      })
+      expect(status).toBe(408)
+    } finally {
+      if (stageId) {
+        await abortStageDrop(stageId).catch(() => undefined)
+      }
+      await new Promise<void>((resolve) => idleServer.close(() => resolve()))
+    }
+  })
 })

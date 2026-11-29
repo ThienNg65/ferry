@@ -15,6 +15,7 @@ interface SettingsState {
   historyRetentionDays: number | null
   termsAcceptance: TermsAcceptance | null
   loaded: boolean
+  loadError: string | null
   inFlightFetch: Promise<void> | null
 }
 
@@ -27,6 +28,7 @@ export const useSettingsStore = defineStore('settings', {
     historyRetentionDays: 90,
     termsAcceptance: null,
     loaded: false,
+    loadError: null,
     inFlightFetch: null
   }),
 
@@ -38,6 +40,7 @@ export const useSettingsStore = defineStore('settings', {
         }
         await this.inFlightFetch.catch(() => {})
       }
+      this.loadError = null
       this.inFlightFetch = (async () => {
         try {
           const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
@@ -56,6 +59,10 @@ export const useSettingsStore = defineStore('settings', {
             useSessionsStore().reloadRecentQuickConnects()
           }
           this.loaded = true
+          this.loadError = null
+        } catch (err) {
+          this.loadError = err instanceof Error ? err.message : String(err)
+          throw err
         } finally {
           this.inFlightFetch = null
         }

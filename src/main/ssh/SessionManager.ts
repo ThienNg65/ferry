@@ -150,6 +150,7 @@ export class SessionManager {
   private readonly connectTimers = new Map<string, { pause: () => void; resume: () => void }>()
   private readonly pendingHostKeys = new Map<string, { sessionId: string; resolve: (accept: boolean) => void }>()
   private readonly pendingKeyboardInteractive = new Map<string, { sessionId: string; resolve: (responses: string[]) => void }>()
+  private readonly tofuLocks = new Map<string, Promise<void>>()
 
   static getInstance(): SessionManager {
     if (SessionManager.instance === null) {
@@ -435,36 +436,54 @@ export class SessionManager {
     const forceTrustThisHop =
       trustedHostKey?.host.trim().toLowerCase() === host.trim().toLowerCase() && trustedHostKey?.port === port
     const hostVerifier: HostVerifier = (key, verify) => {
-      const presented = fingerprintHostKey(key)
-      const algorithm = extractHostKeyAlgorithm(key)
-      const known = KnownHostsStore.getInstance().get(host, port)
-      const decision = evaluateHostKey(known, presented, forceTrustThisHop)
-      if (decision === 'trust-new') {
-        if (known && forceTrustThisHop) {
-          logSecurityEvent('ssh.host_key_force_trusted', { host, port, expected: known, presented })
-        }
-        void this.promptHostKey(sessionId, host, port, presented, {
-          algorithm,
-          role: hostMeta?.role,
-          hopIndex: hostMeta?.hopIndex
-        }).then((accept) => {
-          if (accept && isActive()) {
-            KnownHostsStore.getInstance().trust(host, port, presented)
-            onVerified(presented)
-          } else if (!accept) {
-            hostKeyMismatch.rejected = true
+      const lockKey = `${host.trim().toLowerCase()}:${port}`
+      const prevLock = this.tofuLocks.get(lockKey) ?? Promise.resolve()
+      let releaseLock!: () => void
+      const nextLock = new Promise<void>((resolve) => {
+        releaseLock = resolve
+      })
+      this.tofuLocks.set(lockKey, nextLock)
+      void prevLock
+        .then(async () => {
+          const presented = fingerprintHostKey(key)
+          const algorithm = extractHostKeyAlgorithm(key)
+          const known = KnownHostsStore.getInstance().get(host, port)
+          const decision = evaluateHostKey(known, presented, forceTrustThisHop)
+          if (decision === 'trust-new') {
+            if (known && forceTrustThisHop) {
+              logSecurityEvent('ssh.host_key_force_trusted', { host, port, expected: known, presented })
+            }
+            const accept = await this.promptHostKey(sessionId, host, port, presented, {
+              algorithm,
+              role: hostMeta?.role,
+              hopIndex: hostMeta?.hopIndex
+            })
+            if (accept && isActive()) {
+              KnownHostsStore.getInstance().trust(host, port, presented)
+              onVerified(presented)
+            } else if (!accept) {
+              hostKeyMismatch.rejected = true
+            }
+            verify(accept && isActive())
+            return
           }
-          verify(accept && isActive())
+          if (decision === 'match') {
+            onVerified(presented)
+            verify(true)
+            return
+          }
+          hostKeyMismatch.value = { expected: known as string, presented, host, port }
+          verify(false)
         })
-        return
-      }
-      if (decision === 'match') {
-        onVerified(presented)
-        verify(true)
-        return
-      }
-      hostKeyMismatch.value = { expected: known as string, presented, host, port }
-      verify(false)
+        .catch(() => {
+          verify(false)
+        })
+        .finally(() => {
+          if (this.tofuLocks.get(lockKey) === nextLock) {
+            this.tofuLocks.delete(lockKey)
+          }
+          releaseLock()
+        })
     }
     const config: ConnectConfig = {
       host,

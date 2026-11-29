@@ -595,4 +595,80 @@ describe('AiCompanionService', () => {
       summary: 'Embedded JSON'
     })
   })
+
+  it('redacts CLI credential flags, sshpass, curl -u, auth headers, and non-diagnostic paths while preserving /var/log', async () => {
+    const { redactSidecarText } = await import('./AiCompanionService')
+    const out = redactSidecarText(
+      [
+        'cmd --api-key secret123 --token "tok456"',
+        'sshpass -p mypass ssh root@10.0.0.1',
+        'curl -u alice:s3cr3t https://example.com',
+        'Cookie: session=abc123',
+        'Set-Cookie: sid=xyz789',
+        'X-API-Key: key999',
+        'read /var/log/nginx/error.log and /opt/app/secrets.txt'
+      ].join('\n')
+    )
+    expect(out).not.toContain('secret123')
+    expect(out).not.toContain('tok456')
+    expect(out).not.toContain('mypass')
+    expect(out).not.toContain('s3cr3t')
+    expect(out).not.toContain('abc123')
+    expect(out).not.toContain('xyz789')
+    expect(out).not.toContain('key999')
+    expect(out).toContain('/var/log/nginx/error.log')
+    expect(out).not.toContain('/opt/app/secrets.txt')
+    expect(out).toContain('[REDACTED_PATH]')
+  })
+
+  it('cancels and releases SSE reader on early stream error exit', async () => {
+    const cancelMock = vi.fn().mockResolvedValue(undefined)
+    const releaseLockMock = vi.fn()
+    const encoder = new TextEncoder()
+    let readCount = 0
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'Content-Type': 'text/event-stream' }),
+      body: {
+        getReader: () => ({
+          read: async () => {
+            readCount += 1
+            if (readCount === 1) {
+              return {
+                done: false,
+                value: encoder.encode('data: {"event_type":"error","error":{"message":"stream aborted"}}\n\n')
+              }
+            }
+            return { done: true, value: undefined }
+          },
+          cancel: cancelMock,
+          releaseLock: releaseLockMock
+        })
+      }
+    })
+    const svc = new AiCompanionService({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      getConfig: () => ({
+        provider: 'gemini',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: 'AIza-test-key'
+      })
+    })
+    const res = await svc.chat(
+      {
+        requestId: 'req-sse-err',
+        prompt: 'Hi',
+        context: { appVersion: '1.6.0', isConnected: false, theme: 'dark' }
+      },
+      undefined,
+      { stream: true }
+    )
+    expect(res.ok).toBe(false)
+    expect(cancelMock).toHaveBeenCalledTimes(1)
+    expect(releaseLockMock).toHaveBeenCalledTimes(1)
+  })
 })

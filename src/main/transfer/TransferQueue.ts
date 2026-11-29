@@ -107,12 +107,12 @@ export class RateLimiter {
 
   setLimitKBps(limitKBps: number | null): void {
     this.limitBytesPerSec = limitKBps && limitKBps > 0 ? limitKBps * 1024 : null
-    this.nextAvailableAt = Date.now()
+    this.nextAvailableAt = performance.now()
     this.schedule()
   }
 
   reset(): void {
-    this.nextAvailableAt = Date.now()
+    this.nextAvailableAt = performance.now()
   }
 
   /** Only granted requests reserve time; cancellation removes queued work immediately. */
@@ -123,9 +123,10 @@ export class RateLimiter {
     if (!this.limitBytesPerSec) {
       return Promise.resolve()
     }
-    // Start a new burst at wall time after an actual idle period; do not bank unlimited bandwidth.
-    if (this.pending.length === 0 && this.nextAvailableAt < Date.now()) {
-      this.nextAvailableAt = Date.now()
+    // Start a new burst at monotonic time after an actual idle period; do not bank unlimited bandwidth.
+    const now = performance.now()
+    if (this.pending.length === 0 && this.nextAvailableAt < now) {
+      this.nextAvailableAt = now
     }
     return new Promise<void>((resolve, reject) => {
       const entry = {
@@ -155,10 +156,10 @@ export class RateLimiter {
     }
     // Clamp once per scheduling pass, not once per grant. Preserving fractional
     // deadlines within the loop avoids losing sub-ms credit after late timers.
-    this.nextAvailableAt = Math.max(this.nextAvailableAt, Date.now() - MAX_BANDWIDTH_CATCH_UP_MS)
+    this.nextAvailableAt = Math.max(this.nextAvailableAt, performance.now() - MAX_BANDWIDTH_CATCH_UP_MS)
     while (this.pending.length > 0) {
       const limit = this.limitBytesPerSec
-      const now = Date.now()
+      const now = performance.now()
       const waitMs = limit ? Math.max(0, this.nextAvailableAt - now) : 0
       if (waitMs > 0) {
         this.timer = setTimeout(() => {

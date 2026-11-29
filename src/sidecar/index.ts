@@ -1,4 +1,4 @@
-import './stdoutGuard'
+import { installStdioStdoutGuard, rawStdoutWrite } from './stdoutGuard'
 import { existsSync, readFileSync } from 'fs'
 import * as path from 'path'
 import { createInterface } from 'readline'
@@ -149,9 +149,10 @@ if (!process.env.VITEST) {
       }
     })
   } else {
+    installStdioStdoutGuard()
     startSidecar(
       process.stdin,
-      (line) => process.stdout.write(`${line}\n`),
+      (line) => rawStdoutWrite(`${line}\n`),
       (code) => process.exit(code)
     )
   }

@@ -17,6 +17,16 @@ describe('streamJsonSummary', () => {
     expect(flushSseCarry(state)).toEqual(['{"event_type":"interaction.completed"}'])
   })
 
+  it('preserves SSE frames when CRLF delimiter (\\r\\n\\r\\n) is split across chunks', () => {
+    const state = { carry: '' }
+    expect(consumeSseChunk(state, 'data: {"a":1}\r')).toEqual([])
+    expect(consumeSseChunk(state, '\n\r')).toEqual([])
+    expect(consumeSseChunk(state, '\ndata: {"b":2}\r\n\r\n')).toEqual([
+      '{"a":1}',
+      '{"b":2}'
+    ])
+  })
+
   it('extracts Gemini step.delta, content.delta, error, and completion events', () => {
     expect(
       parseGeminiSseEvent({ event_type: 'step.delta', delta: { type: 'text', text: 'abc' } })

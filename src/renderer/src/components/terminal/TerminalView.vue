@@ -86,7 +86,11 @@ watch(
 const attachedSessions = new Set<string>()
 
 function attachContainer(sessionId: string, el: Element | null): void {
-  if (!el || attachedSessions.has(sessionId)) {
+  if (!el) {
+    attachedSessions.delete(sessionId)
+    return
+  }
+  if (attachedSessions.has(sessionId)) {
     return
   }
   const inst = terminalStreams.getInstance(sessionId)
@@ -366,6 +370,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unmounted = true
+  attachedSessions.clear()
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener(TERMINAL_SEARCH_EVENT, onTerminalSearchEvent)
   window.removeEventListener(TERMINAL_QUICK_BAR_EVENT, onTerminalQuickBarEvent)

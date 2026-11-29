@@ -53,7 +53,11 @@ function isAllowedLocalOrigin(origin: string | undefined, nlPort: string): boole
  * Builds the authenticated localhost HTTP handler for streaming external dropped
  * files directly to `%TEMP%/ferry-drop-*` without buffering in JS memory or Base64.
  */
-export function createStageDropHttpHandler(expectedTokenBuf: Buffer, nlPort: string) {
+export function createStageDropHttpHandler(
+  expectedTokenBuf: Buffer,
+  nlPort: string,
+  idleTimeoutMs = 30_000
+) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const remoteAddr = req.socket.remoteAddress ?? ''
     if (remoteAddr && !LOOPBACK_ADDRS.has(remoteAddr)) {
@@ -110,28 +114,72 @@ export function createStageDropHttpHandler(expectedTokenBuf: Buffer, nlPort: str
     }
 
     let targetPath: string | null = null
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+    let activityStream: Transform | null = null
+    const clearIdleTimer = (): void => {
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer)
+        idleTimer = null
+      }
+    }
+    const resetIdleTimer = (): void => {
+      clearIdleTimer()
+      if (idleTimeoutMs <= 0) {
+        return
+      }
+      idleTimer = setTimeout(() => {
+        idleTimer = null
+        const timeoutErr = new SshError('SSH_TIMEOUT', 'Stage drop upload timed out due to inactivity')
+        if (activityStream && !activityStream.destroyed) {
+          activityStream.destroy(timeoutErr)
+        } else {
+          req.destroy(timeoutErr)
+        }
+      }, idleTimeoutMs)
+      idleTimer.unref?.()
+    }
+
+    req.once('end', clearIdleTimer)
+    req.once('close', clearIdleTimer)
+    req.once('error', clearIdleTimer)
+
     try {
       const opened = await openStageDropWriteStream(stageId, relativePath, modifiedAt)
       targetPath = opened.targetPath
-      const activityStream = new Transform({
+      activityStream = new Transform({
         transform(chunk, _encoding, callback) {
+          resetIdleTimer()
           touchStageDropSession(stageId)
           callback(null, chunk)
         }
       })
+      resetIdleTimer()
       await pipeline(req, activityStream, opened.stream)
       sendJson(res, 200, { ok: true })
     } catch (err) {
       if (targetPath) {
         await unlink(targetPath).catch(() => undefined)
       }
-      const status =
-        err instanceof SshError && err.code === 'NOT_FOUND'
-          ? 404
-          : err instanceof SshError && err.code === 'VALIDATION'
-            ? 400
-            : 500
-      sendJson(res, status, { error: err instanceof Error ? err.message : String(err) })
+      if (err instanceof SshError && err.code === 'NOT_FOUND') {
+        sendJson(res, 404, { error: err.message })
+        return
+      }
+      if (err instanceof SshError && err.code === 'VALIDATION') {
+        sendJson(res, 400, { error: err.message })
+        return
+      }
+      if (err instanceof SshError && err.code === 'SSH_TIMEOUT') {
+        sendJson(res, 408, { error: err.message })
+        return
+      }
+      logAppEvent('error', 'sidecar.stage_drop_failed', {
+        stageId,
+        relativePath,
+        message: err instanceof Error ? err.message : String(err)
+      })
+      sendJson(res, 500, { error: 'Failed to stage dropped file' })
+    } finally {
+      clearIdleTimer()
     }
   }
 }
@@ -182,15 +230,32 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
     return encodeLine({ event: 'rpc_event', data: { channel, payload } })
   }
 
+  const WS_HIGH_WATERMARK_BYTES = 4 * 1024 * 1024
+  const WS_STALLED_CLOSE_BYTES = 16 * 1024 * 1024
+
   const broadcast = (channel: string, payload: unknown): void => {
     let sentDirect = false
     if (directClients.size > 0) {
       const frame = serializeRpcEvent(channel, payload)
       for (const client of directClients) {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(frame)
-          sentDirect = true
+        if (client.readyState !== WebSocket.OPEN) {
+          continue
         }
+        if (client.bufferedAmount >= WS_STALLED_CLOSE_BYTES) {
+          logAppEvent('warn', 'sidecar.direct_ws_stalled_closed', { bufferedAmount: client.bufferedAmount, channel })
+          directClients.delete(client)
+          try {
+            client.close(1008, 'Slow consumer')
+          } catch {
+            // Ignore close errors.
+          }
+          continue
+        }
+        if (client.bufferedAmount > WS_HIGH_WATERMARK_BYTES && channel === EVENT_CHANNELS.monitorSample) {
+          continue
+        }
+        client.send(frame)
+        sentDirect = true
       }
     }
     if (sentDirect || ws.readyState !== WebSocket.OPEN) {
@@ -265,7 +330,7 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
   const httpServer = createHttpServer((req, res) => {
     void stageDropHandler(req, res)
   })
-  httpServer.requestTimeout = 120_000
+  httpServer.requestTimeout = 0
   httpServer.headersTimeout = 15_000
   const directWss = new WebSocketServer({ server: httpServer, maxPayload: 64 * 1024 * 1024 })
   httpServer.on('listening', () => {

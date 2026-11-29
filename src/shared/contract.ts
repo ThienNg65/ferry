@@ -29,6 +29,7 @@ export type IpcErrorCode =
   | 'SSH_TIMEOUT'
   | 'SSH_EXEC'
   | 'SFTP'
+  | 'LOCAL_FS'
   | 'CANCELLED'
   | 'ARCHIVE_TOOL_NOT_FOUND'
   | 'AUTH'

@@ -67,6 +67,22 @@ const SIDECAR_REDACTION_RULES: Array<{
     replacement: '$1[REDACTED]'
   },
   {
+    pattern: /(?<![A-Za-z0-9_-])(--?(?:[A-Za-z0-9_-]*(?:password|passwd|passphrase|secret|token|api[-_]?key|auth[-_]?key|credential)|pass(?:[-_][A-Za-z0-9_-]*)?)\s+)(?!--)(?:"[^"]*"|'[^']*'|[^\s,;"']+)/gi,
+    replacement: '$1[REDACTED]'
+  },
+  {
+    pattern: /(\bsshpass\s+-p\s+)(?:"[^"]*"|'[^']*'|[^\s,;"']+)/gi,
+    replacement: '$1[REDACTED]'
+  },
+  {
+    pattern: /(?<![A-Za-z0-9_-])(-u\s+[^\s:'"\\]+:)(?:"[^"]*"|'[^']*'|[^\s,;"']+)/g,
+    replacement: '$1[REDACTED]'
+  },
+  {
+    pattern: /\b(Cookie|Set-Cookie|X-API-Key)\s*:\s*[^\r\n]+/gi,
+    replacement: '$1: [REDACTED]'
+  },
+  {
     pattern: /\b((?:(?:my|our|the|this|that)\s+)?(?:password|passwd|passphrase|secret|token|api[\s_-]?key|access[\s_-]?token|refresh[\s_-]?token|client[\s_-]?secret|private[\s_-]?key)\s+(?:is|was|equals?))\s+(?:"[^"]+"|'[^']+'|[^\s,;]+)/gi,
     replacement: '$1 [REDACTED]'
   },
@@ -75,7 +91,7 @@ const SIDECAR_REDACTION_RULES: Array<{
     replacement: '[REDACTED_CONNECTION_URL]'
   },
   {
-    pattern: /(?:"[A-Za-z]:[\\/][^"\r\n]+"|'[A-Za-z]:[\\/][^'\r\n]+'|[A-Za-z]:\\(?:[^\\/\r\n"'<>|:*?,;]+\\)+[^\\/\s"'<>|:*?,;]+|[A-Za-z]:\/(?:[^\\/\r\n"'<>|:*?,;]+\/)+[^\\/\s"'<>|:*?,;]+|[A-Za-z]:[\\/][^\\/\s"'<>|:*?,;]+|\\\\[A-Za-z0-9._$-]+\\[^\s"'<>]+|"(?:\/(?:home|Users|root)\/[^"\r\n]+)"|'(?:\/(?:home|Users|root)\/[^'\r\n]+)'|(?<![A-Za-z0-9.:/])\/(?:home|Users|root)\/(?:[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+){0,2}\/)*[A-Za-z0-9._-]+)/g,
+    pattern: /(?:"[A-Za-z]:[\\/][^"\r\n]+"|'[A-Za-z]:[\\/][^'\r\n]+'|[A-Za-z]:\\(?:[^\\/\r\n"'<>|:*?,;]+\\)+[^\\/\s"'<>|:*?,;]+|[A-Za-z]:\/(?:[^\\/\r\n"'<>|:*?,;]+\/)+[^\\/\s"'<>|:*?,;]+|[A-Za-z]:[\\/][^\\/\s"'<>|:*?,;]+|\\\\[A-Za-z0-9._$-]+\\[^\s"'<>]+|"(?:\/[^"\r\n]+)"|'(?:\/[^'\r\n]+)'|(?<![A-Za-z0-9.:/])\/(?:[A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+){0,2}\/)+[A-Za-z0-9._-]+)/g,
     replacement: '[REDACTED_PATH]',
     skip: (match) => SAFE_DIAGNOSTIC_PATH_RE.test(match)
   },
@@ -861,13 +877,17 @@ export class AiCompanionService {
       return undefined
     }
 
+    let completed = false
     try {
       while (true) {
         if (signal.aborted) {
           throw signal.reason ?? new Error('Aborted')
         }
         const { done, value } = await reader.read()
-        if (done) break
+        if (done) {
+          completed = true
+          break
+        }
         if (value) {
           onChunkActivity?.()
           totalBytes += value.byteLength
@@ -891,6 +911,9 @@ export class AiCompanionService {
       emitIfGrown(true)
       return { rawText: rawText.trim() ? rawText : completedFallback }
     } finally {
+      if (!completed) {
+        await reader.cancel().catch(() => undefined)
+      }
       reader.releaseLock()
     }
   }

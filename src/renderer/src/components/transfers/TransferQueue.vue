@@ -16,7 +16,9 @@ const notify = useNotify()
 onMounted(() => {
   store.ensureSubscription()
   if (!settings.loaded) {
-    void settings.fetch()
+    void settings.fetch().catch((err) => {
+      notify.error('Failed to load settings', err instanceof Error ? err.message : String(err))
+    })
   }
 })
 

@@ -143,9 +143,13 @@ export class OperationRegistry {
     }
   }
 
-  /** Aborts a running operation; unknown ids are a no-op. */
+  /** Aborts a running cancellable operation; unknown or non-cancellable ids are a no-op. */
   cancel(operationId: string): void {
-    this.operations.get(operationId)?.controller.abort()
+    const entry = this.operations.get(operationId)
+    if (!entry || !entry.meta.cancellable) {
+      return
+    }
+    entry.controller.abort()
   }
 
   /** Aborts every running operation tied to a session — hooked into SessionManager.close(). */

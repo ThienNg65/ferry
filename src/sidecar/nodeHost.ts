@@ -40,13 +40,31 @@ export function createNodeHost(
     isPackaged: process.argv.includes('--nl-mode') || process.env['FERRY_PACKAGED'] === '1',
     appVersion: process.env['FERRY_APP_VERSION'] || BUNDLED_APP_VERSION,
     openPath: async (p) => {
-      if (!existsSync(p)) {
+      const resolved = path.resolve(p)
+      if (!existsSync(resolved)) {
         return `Could not open ${p}: not found`
       }
-      const child = spawn('explorer.exe', [p], { detached: true, stdio: 'ignore' })
-      child.on('error', () => {})
-      child.unref()
-      return ''
+      const [cmd, args] =
+        process.platform === 'win32'
+          ? ['explorer.exe', [resolved]]
+          : process.platform === 'darwin'
+            ? ['open', ['--', resolved]]
+            : ['xdg-open', [resolved]]
+      return new Promise<string>((resolve) => {
+        const child = spawn(cmd, args, { detached: true, stdio: 'ignore' })
+        let settled = false
+        child.once('error', (err) => {
+          if (settled) return
+          settled = true
+          resolve(`Could not open ${p}: ${err.message}`)
+        })
+        child.once('spawn', () => {
+          if (settled) return
+          settled = true
+          child.unref()
+          resolve('')
+        })
+      })
     },
     pickOpenFile
   }

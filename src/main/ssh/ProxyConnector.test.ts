@@ -293,4 +293,23 @@ describe('connectViaProxy (SOCKS5)', () => {
       code: 'PROXY_CONNECT'
     })
   })
+
+  it('cleans up HTTP CONNECT listeners on success and aborts cleanly via AbortSignal', async () => {
+    const started = await fakeHttpProxy(() => ({ status: 'HTTP/1.1 200 Connection Established' }))
+    server = started.server
+
+    const proxy: ProxyConfig = { type: 'http', host: '127.0.0.1', port: started.port }
+    const socket = await connectViaProxy(proxy, 'target.example.com', 443, 2000)
+    expect(socket.listenerCount('error')).toBe(0)
+    expect(socket.listenerCount('close')).toBe(0)
+    expect(socket.listenerCount('connect')).toBe(0)
+    expect(socket.listenerCount('data')).toBe(0)
+    socket.destroy()
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(connectViaProxy(proxy, 'target.example.com', 443, 2000, controller.signal)).rejects.toMatchObject({
+      code: 'CANCELLED'
+    })
+  })
 })

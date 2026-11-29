@@ -264,7 +264,25 @@ function onTabShortcut(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
-  const settingsReady = settingsStore.fetch().catch(() => {})
+  const settingsReady = settingsStore.fetch().catch((err) => {
+    notify.prompt(
+      'Failed to load settings',
+      err instanceof Error ? err.message : String(err),
+      [
+        {
+          label: 'Retry',
+          onClick: () => {
+            void settingsStore.fetch(true).catch((retryErr) => {
+              notify.error(
+                'Failed to load settings',
+                retryErr instanceof Error ? retryErr.message : String(retryErr)
+              )
+            })
+          }
+        }
+      ]
+    )
+  })
   disposeWindowBounds = initWindowBoundsPersistence({
     beforeShow: Promise.all([initialThemeSync, settingsReady])
       .then(() => ui.initTheme())

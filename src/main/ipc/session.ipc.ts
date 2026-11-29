@@ -3,10 +3,12 @@ import {
   failValidation,
   optionalSecretString,
   optionalString,
+  requireBoolean,
   requireEnum,
   requireNonEmptyString,
   requireObject,
   requirePort,
+  requireStringArray,
   validateJumpHosts,
   validateProxyConfig
 } from './validation'
@@ -85,15 +87,14 @@ export function registerSessionHandlers(): void {
   handle<void>(INVOKE_CHANNELS.sessionKeyboardInteractiveRespond, (req) => {
     const obj = requireObject(req, INVOKE_CHANNELS.sessionKeyboardInteractiveRespond) as unknown as KeyboardInteractiveRespondRequest
     const requestId = requireNonEmptyString(obj.requestId, 'requestId', INVOKE_CHANNELS.sessionKeyboardInteractiveRespond)
-    if (!Array.isArray(obj.responses) || obj.responses.some((r) => typeof r !== 'string')) {
-      failValidation(INVOKE_CHANNELS.sessionKeyboardInteractiveRespond, 'session:keyboardInteractiveRespond requires responses to be a string array')
-    }
-    SessionManager.getInstance().respondKeyboardInteractive(requestId, obj.responses)
+    const responses = requireStringArray(obj.responses, 'responses', INVOKE_CHANNELS.sessionKeyboardInteractiveRespond)
+    SessionManager.getInstance().respondKeyboardInteractive(requestId, responses)
   })
 
   handle<void>(INVOKE_CHANNELS.sessionHostKeyRespond, (req) => {
     const obj = requireObject(req, INVOKE_CHANNELS.sessionHostKeyRespond) as unknown as HostKeyRespondRequest
     const requestId = requireNonEmptyString(obj.requestId, 'requestId', INVOKE_CHANNELS.sessionHostKeyRespond)
-    SessionManager.getInstance().respondHostKey(requestId, obj.accept === true)
+    const accept = requireBoolean(obj.accept, 'accept', INVOKE_CHANNELS.sessionHostKeyRespond)
+    SessionManager.getInstance().respondHostKey(requestId, accept)
   })
 }

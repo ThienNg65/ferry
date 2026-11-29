@@ -220,19 +220,29 @@ export const useTransferQueueStore = defineStore('transferQueue', {
     },
 
     async cancel(transferId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.transferCancel, transferId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.transferCancel, transferId)
+      } catch (error) {
+        useNotify().error('Cancel transfer failed', error instanceof Error ? error.message : String(error))
+      }
     },
 
     async pause(transferId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.transferPause, transferId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.transferPause, transferId)
+      } catch (error) {
+        useNotify().error('Pause transfer failed', error instanceof Error ? error.message : String(error))
+      }
     },
 
     async retry(transferId: string, restart = false): Promise<void> {
       try {
         await invoke<void>(INVOKE_CHANNELS.transferRetry, transferId, restart)
       } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
         const item = this.items.get(transferId)
-        if (item) item.error = error instanceof Error ? error.message : String(error)
+        if (item) item.error = msg
+        useNotify().error('Retry transfer failed', msg)
       }
     },
 

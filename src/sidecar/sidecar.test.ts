@@ -131,4 +131,19 @@ describe('startSidecar', () => {
       vi.useRealTimers()
     }
   })
+
+  it('installStdioStdoutGuard redirects process.stdout.write to stderr without altering rawStdoutWrite', async () => {
+    const { installStdioStdoutGuard, rawStdoutWrite } = await import('./stdoutGuard')
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const prevStdoutWrite = process.stdout.write
+    try {
+      installStdioStdoutGuard()
+      expect(typeof rawStdoutWrite).toBe('function')
+      process.stdout.write('stray log line\n')
+      expect(stderrSpy).toHaveBeenCalledWith('stray log line\n')
+    } finally {
+      stderrSpy.mockRestore()
+      process.stdout.write = prevStdoutWrite
+    }
+  })
 })
