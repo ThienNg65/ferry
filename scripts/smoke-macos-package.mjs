@@ -8,6 +8,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { shouldSkipLaunch } from './lib/macos-smoke-options.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -16,7 +17,7 @@ const app = resolve(root, argValue('--app', 'dist/macos/Ferry.app'))
 const arch = argValue('--arch', '')
 const exe = join(app, 'Contents', 'MacOS', 'Ferry')
 const nodeBin = join(app, 'Contents', 'Resources', 'node')
-const skipLaunch = args.includes('--skip-launch') || existsSync(join(app, 'Contents', 'embedded.provisionprofile'))
+const skipLaunch = shouldSkipLaunch(args, app)
 const keychainService = `js.ferry.app.smoke.${process.pid}`
 
 const failures = []

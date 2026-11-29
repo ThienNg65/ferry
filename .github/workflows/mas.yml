@@ -85,6 +85,8 @@ jobs:
             npm run smoke:macos -- --skip-launch
           else
             npm run smoke:macos
+            # Exercise the static-only path used by signed Mac App Store builds as well.
+            npm run smoke:macos -- --skip-launch
           fi
 
       - name: Verify installer package
