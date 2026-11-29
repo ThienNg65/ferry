@@ -1,6 +1,7 @@
 import { SshError } from '../ssh/errors'
 import { logSecurityEvent } from '../host/securityLog'
-import type { AuthMethod, JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput } from '../../shared/contract'
+import type { AuthMethod, JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
+import { validateTunnelRules } from '../ssh/PortForwardingManager'
 
 const AUTH_METHODS: readonly AuthMethod[] = ['password', 'privateKey', 'agent']
 const HOP_AUTH_METHODS = ['password', 'privateKey'] as const
@@ -130,6 +131,33 @@ export function validateJumpHosts(value: unknown, channel: string): JumpHostConf
   })
 }
 
+export function validateTunnels(value: unknown, channel: string): TunnelRule[] | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (!Array.isArray(value)) {
+    failValidation(channel, `${channel} requires "tunnels" to be an array`)
+  }
+  const rawRules: TunnelRule[] = value.map((item) => {
+    const r = requireObject(item, channel)
+    return {
+      id: requireNonEmptyString(r.id, 'tunnels.id', channel),
+      name: optionalString(r.name, 'tunnels.name', channel),
+      type: requireEnum(r.type, ['local', 'remote'] as const, 'tunnels.type', channel),
+      bindHost: optionalString(r.bindHost, 'tunnels.bindHost', channel),
+      bindPort: requirePort(r.bindPort, 'tunnels.bindPort', channel),
+      targetHost: requireNonEmptyString(r.targetHost, 'tunnels.targetHost', channel),
+      targetPort: requirePort(r.targetPort, 'tunnels.targetPort', channel),
+      autoStart: optionalBoolean(r.autoStart, 'tunnels.autoStart', channel)
+    }
+  })
+  const validated = validateTunnelRules(rawRules)
+  if (!validated.ok) {
+    failValidation(channel, `${channel}: ${validated.error.message}`)
+  }
+  return validated.data
+}
+
 export function validateSiteInput(value: unknown, channel: string): SiteInput {
   const obj = requireObject(value, channel)
   const host = requireNonEmptyString(obj.host, 'host', channel)
@@ -140,6 +168,7 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
   const proxyMode =
     obj.proxyMode === undefined ? undefined : requireEnum(obj.proxyMode, PROXY_MODES, 'proxyMode', channel)
   const jumpHosts = validateJumpHosts(obj.jumpHosts, channel)
+  const tunnels = validateTunnels(obj.tunnels, channel)
   const environment =
     obj.environment === undefined || obj.environment === null || obj.environment === ''
       ? undefined
@@ -160,7 +189,8 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     group: optionalString(obj.group, 'group', channel),
     ...(environment !== undefined ? { environment } : {}),
     ...(proxyMode !== undefined ? { proxyMode } : {}),
-    ...(jumpHosts !== undefined ? { jumpHosts } : {})
+    ...(jumpHosts !== undefined ? { jumpHosts } : {}),
+    ...(tunnels !== undefined ? { tunnels } : {})
   }
   if (proxyMode === 'custom' && obj.proxy !== undefined) {
     out.proxy = validateProxyConfig(obj.proxy, channel)

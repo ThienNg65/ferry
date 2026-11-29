@@ -6,6 +6,7 @@ import { initHistoryRecorder } from '../main/history/HistoryRecorder'
 import { HistoryStore } from '../main/history/HistoryStore'
 import { EditSessionManager } from '../main/edit/EditSessionManager'
 import { TailManager } from '../main/tail/TailManager'
+import { PortForwardingManager } from '../main/ssh/PortForwardingManager'
 import { AppSettingsStore } from '../main/app/AppSettingsStore'
 import { BookmarkStore } from '../main/bookmarks/BookmarkStore'
 import { TransferQueue } from '../main/transfer/TransferQueue'
@@ -73,6 +74,7 @@ async function runTeardownStep(step: string, fn: () => Promise<void> | void): Pr
 export async function shutdownSidecarServices(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<void> {
   const work = (async () => {
     await runTeardownStep('tail.stopAll', () => TailManager.getInstance().stopAll())
+    await runTeardownStep('portForwarding.stopAll', () => PortForwardingManager.getInstance().stopAll())
     await runTeardownStep('session.closeAll', () => SessionManager.getInstance().closeAll())
     await runTeardownStep('history.flush', () => HistoryStore.getInstance().flush())
     await runTeardownStep('edit.disposeAll', () => EditSessionManager.getInstance().disposeAll())

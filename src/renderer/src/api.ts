@@ -1,8 +1,13 @@
 import {
+  EVENT_CHANNELS,
   INVOKE_CHANNELS,
+  type ActiveTunnelInfo,
   type CompanionAiCancelResult,
   type IpcErrorCode,
-  type IpcResult
+  type IpcResult,
+  type TunnelStartRequest,
+  type TunnelStatusEvent,
+  type TunnelStopRequest
 } from '@shared/contract'
 import { useIpcActivityStore } from './stores/ipcActivity.store'
 
@@ -40,7 +45,8 @@ const QUIET_CHANNELS = new Set<string>([
   INVOKE_CHANNELS.companionAiChat,
   INVOKE_CHANNELS.companionAiCancel,
   INVOKE_CHANNELS.fsLocalScanUploadPaths,
-  INVOKE_CHANNELS.fsRemoteDiskUsage
+  INVOKE_CHANNELS.fsRemoteDiskUsage,
+  INVOKE_CHANNELS.tunnelsList
 ])
 
 /**
@@ -149,4 +155,20 @@ export function companionAiCancel(requestId?: string): Promise<CompanionAiCancel
     INVOKE_CHANNELS.companionAiCancel,
     requestId ? { requestId } : {}
   )
+}
+
+export function listTunnels(sessionId?: string): Promise<ActiveTunnelInfo[]> {
+  return invoke<ActiveTunnelInfo[]>(INVOKE_CHANNELS.tunnelsList, sessionId)
+}
+
+export function startTunnel(request: TunnelStartRequest): Promise<ActiveTunnelInfo> {
+  return invoke<ActiveTunnelInfo>(INVOKE_CHANNELS.tunnelsStart, request)
+}
+
+export function stopTunnel(request: TunnelStopRequest): Promise<void> {
+  return invoke<void>(INVOKE_CHANNELS.tunnelsStop, request)
+}
+
+export function onTunnelStatus(cb: (payload: TunnelStatusEvent) => void): () => void {
+  return onEvent<TunnelStatusEvent>(EVENT_CHANNELS.tunnelsStatus, cb)
 }

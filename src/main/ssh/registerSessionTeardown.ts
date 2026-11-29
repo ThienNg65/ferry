@@ -4,6 +4,7 @@ import { MonitorManager } from '../monitor/MonitorManager'
 import { OperationRegistry } from '../operations/OperationRegistry'
 import { TailManager } from '../tail/TailManager'
 import { TerminalManager } from '../terminal/TerminalManager'
+import { PortForwardingManager } from './PortForwardingManager'
 import { SessionManager } from './SessionManager'
 
 let registered = false
@@ -18,4 +19,7 @@ export function registerSessionTeardown(): void {
   sessions.onSessionClosed('post', (id) => MonitorManager.getInstance().stopAllForSession(id))
   sessions.onSessionClosed('post', (id) => EditSessionManager.getInstance().closeAllForSession(id))
   sessions.onSessionClosed('post', (id) => clearDiskUsageCache(id))
+  sessions.onSessionClosed('post', (id) => {
+    void PortForwardingManager.getInstance().stopAllForSession(id, { requestUnforwardIn: false })
+  })
 }

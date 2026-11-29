@@ -37,6 +37,9 @@ export type IpcErrorCode =
   | 'PROXY_CONNECT'
   | 'INVALID_TARGET'
   | 'INVALID_PORT'
+  | 'PORT_IN_USE'
+  | 'PERMISSION_DENIED'
+  | 'SSH_FORWARD_FAILED'
 
 /** Successful response wrapper. */
 export interface IpcOk<T> {
@@ -158,6 +161,7 @@ export interface Site {
   /** Free-text group/folder name for organizing the site list — undefined means ungrouped. */
   group?: string
   environment?: SiteEnvironment
+  tunnels?: TunnelRule[]
   createdAt: string
   updatedAt: string
 }
@@ -181,6 +185,76 @@ export interface SiteInput {
   proxy?: ProxyConfig
   group?: string
   environment?: SiteEnvironment
+  tunnels?: TunnelRule[]
+}
+
+export type TunnelType = 'local' | 'remote'
+
+export interface TunnelRule {
+  id: string
+  name?: string
+  type: TunnelType
+  bindHost?: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+  autoStart?: boolean
+}
+
+export type TunnelStatus = 'starting' | 'active' | 'error' | 'stopped'
+
+export type TunnelErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'PORT_IN_USE'
+  | 'PERMISSION_DENIED'
+  | 'SESSION_NOT_CONNECTED'
+  | 'TUNNEL_ALREADY_ACTIVE'
+  | 'TUNNEL_NOT_FOUND'
+  | 'SSH_FORWARD_FAILED'
+  | 'TARGET_UNREACHABLE'
+  | 'UNKNOWN'
+
+export interface TunnelError {
+  code: TunnelErrorCode
+  message: string
+  details?: string
+}
+
+export interface ActiveTunnelInfo {
+  sessionId: string
+  ruleId: string
+  name: string
+  type: TunnelType
+  bindHost: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+  status: TunnelStatus
+  activeConnections: number
+  bytesIn: number
+  bytesOut: number
+  startedAt: number
+  localAddress?: string
+  exposedExternally: boolean
+  lastError?: string
+}
+
+export interface TunnelStatusEvent {
+  sessionId: string
+  ruleId: string
+  status: TunnelStatus
+  tunnel?: ActiveTunnelInfo
+  error?: TunnelError
+}
+
+export interface TunnelStartRequest {
+  sessionId: string
+  rule: TunnelRule
+}
+
+export interface TunnelStopRequest {
+  sessionId: string
+  ruleId: string
 }
 
 /** An ad-hoc (not saved) connection profile used for quick-connect. */
@@ -1046,7 +1120,7 @@ export interface UpdateDownloadedEvent {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Current version of Ferry's Privacy Policy and Terms of Service. */
-export const LEGAL_POLICY_VERSION = '1.1'
+export const LEGAL_POLICY_VERSION = '1.2'
 
 /** Recorded local acceptance of Ferry's Privacy Policy and Terms of Service. */
 export interface TermsAcceptance {
@@ -1226,6 +1300,10 @@ export const INVOKE_CHANNELS = {
   // remote resource monitor
   monitorStart: 'monitor:start',
   monitorStop: 'monitor:stop',
+  // SSH port forwarding tunnels
+  tunnelsList: 'tunnels:list',
+  tunnelsStart: 'tunnels:start',
+  tunnelsStop: 'tunnels:stop',
   // archive creation ("compress to zip")
   archiveCompressLocal: 'archive:compressLocal',
   archiveCompressRemote: 'archive:compressRemote',
@@ -1560,6 +1638,7 @@ export const EVENT_CHANNELS = {
   operationEvent: 'operation:event',
   monitorSample: 'monitor:sample',
   monitorStatus: 'monitor:status',
+  tunnelsStatus: 'tunnels:status',
   tailReady: 'tail:ready',
   tailLine: 'tail:line',
   tailNotice: 'tail:notice',
@@ -1626,4 +1705,3 @@ export interface ProfileReportPayload {
   firstPaint: number
   rendererMountTimeOrigin: number
 }
-
