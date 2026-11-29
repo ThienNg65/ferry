@@ -12,7 +12,7 @@ export function registerSessionTeardown(): void {
   if (registered) return
   registered = true
   const sessions = SessionManager.getInstance()
-  sessions.onSessionClosed('pre', (id) => TailManager.getInstance().stopAllForSession(id))
+  sessions.onSessionClosed('pre', (id, opts) => TailManager.getInstance().stopAllForSession(id, opts))
   sessions.onSessionClosed('post', (id) => TerminalManager.getInstance().closeAllForSession(id))
   sessions.onSessionClosed('post', (id) => OperationRegistry.getInstance().cancelAllForSession(id))
   sessions.onSessionClosed('post', (id) => MonitorManager.getInstance().stopAllForSession(id))

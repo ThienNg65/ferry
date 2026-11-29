@@ -262,9 +262,7 @@ describe('TerminalManager', () => {
   // (normally unreachable, since every real open() call is given a
   // freshly-minted UUID by the caller) same-terminalId collision silently
   // supersedes the map entry without ending the superseded stream. This test
-  // documents that actual current behavior rather than a defensive cleanup
-  // that doesn't exist in the source yet.
-  it('open() called twice with the same terminalId overwrites the entry without ending the superseded stream', async () => {
+  it('open() called twice with the same terminalId closes the superseded stream and overwrites the entry', async () => {
     const created: FakeStream[] = []
     openShellImpl = async () => {
       const s = new FakeStream()
@@ -277,7 +275,7 @@ describe('TerminalManager', () => {
     await manager.open('dup', 'session-1', 80, 24)
 
     expect(created).toHaveLength(2)
-    expect(created[0].end).not.toHaveBeenCalled()
+    expect(created[0].end).toHaveBeenCalledOnce()
 
     manager.write('dup', 'x')
     expect(created[1].write).toHaveBeenCalledWith('x')
@@ -363,5 +361,35 @@ describe('TerminalManager', () => {
     expect(() => manager.write('term-throw', 'abc')).not.toThrow()
     expect(() => manager.resize('term-throw', 80, 24)).not.toThrow()
     expect(() => manager.close('term-throw')).not.toThrow()
+  })
+
+  it('closeAllForSession cancels in-flight opens and open() closes prior stream on terminalId reuse (P3-5)', async () => {
+    let resolveOpen!: (s: FakeStream) => void
+    const stream1 = new FakeStream()
+    const stream2 = new FakeStream()
+    let call = 0
+    openShellImpl = () => {
+      call += 1
+      if (call === 1) {
+        return new Promise<FakeStream>((r) => { resolveOpen = r })
+      }
+      return Promise.resolve(stream2)
+    }
+
+    const manager = TerminalManager.getInstance()
+    const pending = manager.open('term-inflight', 'session-cancel', 80, 24)
+    manager.closeAllForSession('session-cancel')
+    resolveOpen(stream1)
+    await pending
+
+    expect(stream1.end).toHaveBeenCalledOnce()
+
+    // Reusing an active terminalId closes the prior stream
+    openShellImpl = async () => stream2
+    await manager.open('term-reuse', 'session-1', 80, 24)
+    const stream3 = new FakeStream()
+    openShellImpl = async () => stream3
+    await manager.open('term-reuse', 'session-1', 80, 24)
+    expect(stream2.end).toHaveBeenCalledOnce()
   })
 })

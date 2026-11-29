@@ -97,9 +97,10 @@ export const useLocalFsStore = defineStore('localFs', {
         return
       }
       const pathAtStart = this.currentPath
+      const seq = ++this.requestSeq
       try {
         const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsLocalList, pathAtStart)
-        if (normalizeLocalDir(this.currentPath) !== normalizedTarget) {
+        if (seq !== this.requestSeq || normalizeLocalDir(this.currentPath) !== normalizedTarget) {
           return
         }
         this.entries = result.entries.sort(compareEntries(this.sortColumn, this.sortDirection))
@@ -174,6 +175,7 @@ export const useLocalFsStore = defineStore('localFs', {
     /** Deletes `entry` and drops it from the in-memory listing directly — no full directory reload. */
     async remove(entry: FileEntry): Promise<void> {
       await invoke<void>(INVOKE_CHANNELS.fsLocalDelete, entry.path, entry.isDir)
+      this.requestSeq += 1
       this.entries = this.entries.filter((e) => e.path !== entry.path)
       this.selected.delete(entry.path)
     },
@@ -192,6 +194,7 @@ export const useLocalFsStore = defineStore('localFs', {
           failures.push(entries[i].name)
         }
       })
+      this.requestSeq += 1
       this.entries = this.entries.filter((e) => !removedPaths.has(e.path))
       for (const path of removedPaths) {
         this.selected.delete(path)
@@ -206,6 +209,7 @@ export const useLocalFsStore = defineStore('localFs', {
       const parent = entry.path.slice(0, entry.path.length - entry.name.length)
       const newPath = `${parent}${newName}`
       await invoke<void>(INVOKE_CHANNELS.fsLocalRename, entry.path, newPath, replace)
+      this.requestSeq += 1
       const target = this.entries.find((e) => e.path === entry.path)
       if (target) {
         this.entries = this.entries.filter((e) => e.path !== newPath && e.path !== entry.path)

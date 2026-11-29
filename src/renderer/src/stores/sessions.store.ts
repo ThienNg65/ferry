@@ -198,6 +198,8 @@ interface SessionsState {
   sidecarDisconnectedReason: string | null
   /** Generation counter bumped on cancelConnect so an in-flight reconnectAll() stops queuing remaining tabs. */
   reconnectAllGen: number
+  restoringOpenTabs: boolean
+  hasRestoredOpenTabs: boolean
 }
 
 function freshTab(): SessionTab {
@@ -235,7 +237,9 @@ export const useSessionsStore = defineStore('sessions', {
       unsubscribeSidecarDisconnected: null,
       unsubscribeSidecarReady: null,
       sidecarDisconnectedReason: null,
-      reconnectAllGen: 0
+      reconnectAllGen: 0,
+      restoringOpenTabs: false,
+      hasRestoredOpenTabs: false
     }
   },
 
@@ -303,26 +307,54 @@ export const useSessionsStore = defineStore('sessions', {
      * so the user still clicks to connect just like any other picker tab.
      */
     async restoreOpenTabs(): Promise<void> {
-      const sitesStore = useSitesStore()
-      await sitesStore.fetchSites()
-      const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
-      const restored: SessionTab[] = []
-      for (const siteId of settings.openTabSiteIds) {
-        const site = sitesStore.sites.find((s) => s.id === siteId)
-        if (!site) {
-          continue
-        }
-        const tab = freshTab()
-        tab.siteId = site.id
-        tab.label = site.name
-        tab.hostLabel = `${site.username}@${site.host}`
-        restored.push(tab)
-      }
-      if (restored.length === 0) {
+      if (this.restoringOpenTabs || this.hasRestoredOpenTabs) {
         return
       }
-      this.tabs = [...restored, ...this.tabs]
-      this.activeTabId = restored[0].tabId
+      this.restoringOpenTabs = true
+      const initialActiveTabId = this.activeTabId
+      const initialTabCount = this.tabs.length
+      try {
+        const sitesStore = useSitesStore()
+        await sitesStore.fetchSites()
+        const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
+        const existingSiteIds = new Set(
+          this.tabs.map((t) => t.siteId).filter((id): id is string => id !== null)
+        )
+        const restored: SessionTab[] = []
+        for (const siteId of settings.openTabSiteIds) {
+          if (existingSiteIds.has(siteId)) {
+            continue
+          }
+          const site = sitesStore.sites.find((s) => s.id === siteId)
+          if (!site) {
+            continue
+          }
+          existingSiteIds.add(siteId)
+          const tab = freshTab()
+          tab.siteId = site.id
+          tab.label = site.name
+          tab.hostLabel = `${site.username}@${site.host}`
+          restored.push(tab)
+        }
+        this.hasRestoredOpenTabs = true
+        if (restored.length === 0) {
+          return
+        }
+        const userMovedAway =
+          this.activeTabId !== initialActiveTabId ||
+          this.tabs.length !== initialTabCount ||
+          this.activeTab.connecting ||
+          this.activeTab.sessionId !== null ||
+          this.activeTab.siteId !== null
+        this.tabs = [...restored, ...this.tabs]
+        if (!userMovedAway) {
+          this.activeTabId = restored[0].tabId
+        }
+      } catch {
+        // Non-fatal: failing to restore previous tabs must not block app startup.
+      } finally {
+        this.restoringOpenTabs = false
+      }
     },
 
     ensureSidecarLifecycleSubscription(): void {
@@ -436,6 +468,9 @@ export const useSessionsStore = defineStore('sessions', {
       this.unsubscribeKeyboardInteractive = onEvent<KeyboardInteractiveRequestEvent>(
         EVENT_CHANNELS.keyboardInteractivePrompt,
         (evt) => {
+          if (!this.tabs.some((t) => t.sessionId === evt.sessionId)) {
+            return
+          }
           this.pendingKeyboardPrompts.push(evt)
         }
       )
@@ -446,6 +481,9 @@ export const useSessionsStore = defineStore('sessions', {
         return
       }
       this.unsubscribeHostKey = onEvent<HostKeyPromptEvent>(EVENT_CHANNELS.hostKeyPrompt, (evt) => {
+        if (!this.tabs.some((t) => t.sessionId === evt.sessionId)) {
+          return
+        }
         this.pendingHostKeyPrompts.push(evt)
       })
     },
@@ -456,35 +494,35 @@ export const useSessionsStore = defineStore('sessions', {
       this.pendingHostKeyPrompts = this.pendingHostKeyPrompts.filter((p) => p.sessionId !== sessionId)
     },
 
-    async respondHostKey(accept: boolean): Promise<void> {
-      const pending = this.pendingHostKeyPrompt
+    async respondHostKey(requestId: string, accept: boolean): Promise<void> {
+      const pending = this.pendingHostKeyPrompts.find((p) => p.requestId === requestId)
       if (!pending) {
         return
       }
-      this.pendingHostKeyPrompts = this.pendingHostKeyPrompts.filter((p) => p.requestId !== pending.requestId)
       await invoke<void>(INVOKE_CHANNELS.sessionHostKeyRespond, { requestId: pending.requestId, accept })
+      this.pendingHostKeyPrompts = this.pendingHostKeyPrompts.filter((p) => p.requestId !== requestId)
     },
 
-    /** Submits the user's answers to the current keyboard-interactive challenge (e.g. a typed OTP code). */
-    async respondKeyboardInteractive(responses: string[]): Promise<void> {
-      const pending = this.pendingKeyboardPrompt
+    /** Submits the user's answers to the specified keyboard-interactive challenge (e.g. a typed OTP code). */
+    async respondKeyboardInteractive(requestId: string, responses: string[]): Promise<void> {
+      const pending = this.pendingKeyboardPrompts.find((p) => p.requestId === requestId)
       if (!pending) {
         return
       }
-      this.pendingKeyboardPrompts = this.pendingKeyboardPrompts.filter((p) => p.requestId !== pending.requestId)
       await invoke<void>(INVOKE_CHANNELS.sessionKeyboardInteractiveRespond, {
         requestId: pending.requestId,
         responses
       })
+      this.pendingKeyboardPrompts = this.pendingKeyboardPrompts.filter((p) => p.requestId !== requestId)
     },
 
     /** User dismissed the challenge without answering — sends empty answers, which the server will simply reject as failed auth. */
-    async cancelKeyboardInteractive(): Promise<void> {
-      const pending = this.pendingKeyboardPrompt
+    async cancelKeyboardInteractive(requestId: string): Promise<void> {
+      const pending = this.pendingKeyboardPrompts.find((p) => p.requestId === requestId)
       if (!pending) {
         return
       }
-      await this.respondKeyboardInteractive(pending.prompts.map(() => ''))
+      await this.respondKeyboardInteractive(requestId, pending.prompts.map(() => ''))
     },
 
     /** Shared connect path for both quick-connect and saved-site connect — defaults to the active tab unless `targetTabId` is given. */

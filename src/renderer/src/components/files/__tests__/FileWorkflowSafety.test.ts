@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke, IpcError, onEvent } from '../../../api'
 import type { ConfirmOptions } from '../../../composables/useConfirm'
 import { useBookmarksStore } from '../../../stores/bookmarks.store'
+import { useEditSessionsStore } from '../../../stores/editSessions.store'
 import { useFileClipboardStore } from '../../../stores/fileClipboard.store'
 import { useLocalFsStore } from '../../../stores/localFs.store'
 import { useRemoteFsStore } from '../../../stores/remoteFs.store'
@@ -256,6 +257,46 @@ it('keeps the built-in editor open when text changes during external handoff', a
   await flushPromises()
   expect(wrapper.emitted('update:open')).toBeUndefined()
   expect(wrapper.text()).toContain('Unsaved')
+})
+
+it('ignores stale loadToken in EditorDialog.onOverwriteServer when a new file loads mid-conflict (P3-4)', async () => {
+  const writeReq = deferred<void>()
+  const editSessions = useEditSessionsStore()
+  editSessions.edits = [
+    {
+      editId: 'edit-1',
+      sessionId: 's1',
+      remotePath: '/srv/a.txt',
+      localTempPath: '/tmp/a.txt',
+      dirty: true,
+      sessionClosed: false,
+      conflict: true
+    }
+  ]
+  vi.mocked(invoke).mockImplementation(async (channel) => {
+    if (channel === INVOKE_CHANNELS.fsLocalReadFile) {
+      return { content: 'file-a', truncated: false }
+    }
+    if (channel === INVOKE_CHANNELS.fsLocalWriteFile) {
+      return writeReq.promise
+    }
+    return undefined
+  })
+
+  wrapper = mount(EditorDialog, {
+    props: { open: true, editId: 'edit-1', localTempPath: '/tmp/a.txt', remotePath: '/srv/a.txt' },
+    global: { stubs }
+  })
+  await flushPromises()
+  await wrapper.get('textarea').setValue('modified-a')
+  await button('Overwrite server').trigger('click')
+
+  // Switch to another edit while fsLocalWriteFile is in flight -> increments loadToken
+  await wrapper.setProps({ editId: 'edit-2', localTempPath: '/tmp/b.txt', remotePath: '/srv/b.txt' })
+  writeReq.resolve(undefined)
+  await flushPromises()
+
+  expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.editForceReupload, expect.anything())
 })
 
 describe('remote deletion', () => {

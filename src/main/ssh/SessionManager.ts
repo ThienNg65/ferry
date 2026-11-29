@@ -2,7 +2,7 @@ import { TransferQueue } from '../transfer/TransferQueue'
 import type { Client, ClientChannel, ConnectConfig, HostVerifier } from 'ssh2'
 import type { Duplex } from 'stream'
 import { randomUUID } from 'crypto'
-import { readFile } from 'fs/promises'
+import { readFile, stat } from 'fs/promises'
 import * as net from 'net'
 import { host as getHost } from '../host/host'
 import { logSecurityEvent } from '../host/securityLog'
@@ -31,6 +31,11 @@ import {
 } from '../../shared/contract'
 
 export type SessionClosePhase = 'pre' | 'post'
+export interface SessionCloseOptions {
+  skipRemoteKill?: boolean
+}
+const MAX_PRIVATE_KEY_BYTES = 1024 * 1024
+const MAX_SITE_ID_HISTORY = 500
 
 interface SessionEntry {
   sessionId: string
@@ -134,9 +139,14 @@ function defaultAgentPath(): string {
 export class SessionManager {
   private static instance: SessionManager | null = null
   private readonly sessions = new Map<string, SessionEntry>()
+  private readonly lastSiteIdBySession = new Map<string, string | null>()
   /** Resolvers for keyboard-interactive prompts currently awaiting a renderer response, keyed by requestId. */
   private readonly pendingConnects = new Map<string, () => void>()
-  private readonly closeHooks: Record<SessionClosePhase, Array<(sessionId: string) => void>> = { pre: [], post: [] }
+  private readonly pendingClosePromises = new Set<Promise<void>>()
+  private readonly closeHooks: Record<SessionClosePhase, Array<(sessionId: string, opts?: SessionCloseOptions) => unknown>> = {
+    pre: [],
+    post: []
+  }
   private readonly connectTimers = new Map<string, { pause: () => void; resume: () => void }>()
   private readonly pendingHostKeys = new Map<string, { sessionId: string; resolve: (accept: boolean) => void }>()
   private readonly pendingKeyboardInteractive = new Map<string, { sessionId: string; resolve: (responses: string[]) => void }>()
@@ -167,7 +177,17 @@ export class SessionManager {
 
   /** Best-effort saved-site id for a session (null for quick-connect, or an already-closed/unknown session) — for denormalizing history entries, not a connect-time API, so it never throws. */
   siteIdForSession(sessionId: string): string | null {
-    return this.sessions.get(sessionId)?.siteId ?? null
+    return this.sessions.get(sessionId)?.siteId ?? this.lastSiteIdBySession.get(sessionId) ?? null
+  }
+
+  private rememberSiteId(sessionId: string, siteId: string | null): void {
+    this.lastSiteIdBySession.set(sessionId, siteId)
+    if (this.lastSiteIdBySession.size > MAX_SITE_ID_HISTORY) {
+      const oldest = this.lastSiteIdBySession.keys().next().value
+      if (oldest !== undefined) {
+        this.lastSiteIdBySession.delete(oldest)
+      }
+    }
   }
 
   /** The connection identity includes the verified target and each bastion. */
@@ -402,7 +422,8 @@ export class SessionManager {
     trustedHostKey: TrustedHostKey | undefined,
     isActive: () => boolean,
     onVerified: (fingerprint: string) => void,
-    hostMeta?: { role: 'jump' | 'target'; hopIndex?: number }
+    hostMeta?: { role: 'jump' | 'target'; hopIndex?: number },
+    signal?: AbortSignal
   ): Promise<{ config: ConnectConfig; hostKeyMismatch: HostKeyMismatchHolder; agentIdentityCount?: number }> {
     // A plain `let` reassigned only inside the hostVerifier closure below would
     // get incorrectly narrowed to `null` at the read site in the catch block
@@ -467,8 +488,11 @@ export class SessionManager {
       // internal agent classes, so without this check "agent not running" and
       // "wrong key" both surface as the same generic handshake failure below.
       try {
-        agentIdentityCount = (await probeAgent(agentPath)).identityCount
+        agentIdentityCount = (await probeAgent(agentPath, { timeoutMs: 5_000, signal })).identityCount
       } catch (e) {
+        if (signal?.aborted) {
+          throw new SshError('CANCELLED', 'Connection cancelled')
+        }
         throw new SshError(
           'VALIDATION',
           `SSH agent not reachable at "${agentPath}" — is it running? (${e instanceof Error ? e.message : String(e)})`
@@ -485,7 +509,14 @@ export class SessionManager {
       if (!auth.privateKeyPath) {
         throw new SshError('VALIDATION', 'Private key path is required for private-key auth')
       }
-      config.privateKey = await readFile(auth.privateKeyPath)
+      const keyStats = await stat(auth.privateKeyPath)
+      if (!keyStats.isFile()) {
+        throw new SshError('VALIDATION', `Private key path "${auth.privateKeyPath}" is not a regular file`)
+      }
+      if (keyStats.size > MAX_PRIVATE_KEY_BYTES) {
+        throw new SshError('VALIDATION', `Private key "${auth.privateKeyPath}" exceeds maximum size (${MAX_PRIVATE_KEY_BYTES} bytes)`)
+      }
+      config.privateKey = await readFile(auth.privateKeyPath, { signal })
       if (auth.passphrase) {
         config.passphrase = auth.passphrase
       }
@@ -517,6 +548,7 @@ export class SessionManager {
         client.removeListener('error', onError)
         client.removeListener('timeout', onTimeout)
         client.removeListener('close', onClose)
+        ;(client as unknown as NodeJS.EventEmitter).removeListener('keyboard-interactive', onKeyboardInteractive)
       }
       const onReady = (): void => {
         cleanup()
@@ -538,13 +570,13 @@ export class SessionManager {
         client.destroy()
         reject(new SshError('SSH_TIMEOUT', `Connection to ${config.host} timed out`))
       }
-      this.connectTimers.set(sessionId, { pause: disarm, resume: arm })
-      arm()
-      client.on('ready', onReady)
-      client.on('error', onError)
-      client.on('timeout', onTimeout)
-      client.on('close', onClose)
-      client.on('keyboard-interactive', (name, instructions, _lang, prompts, finish) => {
+      const onKeyboardInteractive = (
+        name: string,
+        instructions: string,
+        _lang: string,
+        prompts: { prompt: string; echo: boolean }[],
+        finish: (responses: string[]) => void
+      ): void => {
         const { autoAnswered, needsUser } = partitionPrompts(prompts, password)
         if (needsUser.length === 0) {
           finish(mergeAnswers(prompts.length, autoAnswered, needsUser, []))
@@ -561,7 +593,14 @@ export class SessionManager {
         ).then((answers) => {
           finish(mergeAnswers(prompts.length, autoAnswered, needsUser, answers))
         })
-      })
+      }
+      this.connectTimers.set(sessionId, { pause: disarm, resume: arm })
+      arm()
+      client.on('ready', onReady)
+      client.on('error', onError)
+      client.on('timeout', onTimeout)
+      client.on('close', onClose)
+      ;(client as unknown as NodeJS.EventEmitter).on('keyboard-interactive', onKeyboardInteractive)
       
       let authMsg = 'Authenticating...'
       if (authMethod === 'password') authMsg = 'Authenticating with pre-entered password.'
@@ -574,16 +613,37 @@ export class SessionManager {
   }
 
   /** Opens a tunnel through an already-connected jump client to the next hop's (or the final target's) host:port, for use as that connection's `sock`. */
-  private forwardThroughJump(jumpClient: Client, targetHost: string, targetPort: number): Promise<ClientChannel> {
+  private forwardThroughJump(
+    jumpClient: Client,
+    targetHost: string,
+    targetPort: number,
+    signal?: AbortSignal
+  ): Promise<ClientChannel> {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new SshError('CANCELLED', 'Connection cancelled'))
+        return
+      }
       let settled = false
+      const cleanup = (): void => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+      }
+      const onAbort = (): void => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(new SshError('CANCELLED', 'Connection cancelled'))
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
       const timer = setTimeout(() => {
         if (settled) return
         settled = true
+        cleanup()
         reject(new SshError('SSH_TIMEOUT', `Jump host tunnel to ${targetHost}:${targetPort} timed out`))
       }, DEFAULT_CONNECT_TIMEOUT_MS)
       jumpClient.forwardOut('127.0.0.1', 0, targetHost, targetPort, (err, stream) => {
-        clearTimeout(timer)
+        cleanup()
         if (settled) {
           stream?.destroy()
           return
@@ -619,11 +679,14 @@ export class SessionManager {
     // Aliased so the runtime binding doesn't collide with the file-wide `Client`
     // type-only import.
     let cancelledEarly = false
-    this.pendingConnects.set(sessionId, () => {
+    const cancelPending = (): void => {
       cancelledEarly = true
-    })
+    }
+    this.pendingConnects.set(sessionId, cancelPending)
     const { Client: SshClient } = await import('ssh2')
-    this.pendingConnects.delete(sessionId)
+    if (this.pendingConnects.get(sessionId) === cancelPending) {
+      this.pendingConnects.delete(sessionId)
+    }
     if (cancelledEarly) {
       throw new SshError('CANCELLED', 'Connection cancelled')
     }
@@ -641,13 +704,13 @@ export class SessionManager {
 
     let sock: ClientChannel | Duplex | undefined
     let aborted = false
+    const connectAbortController = new AbortController()
     let rejectCancelled: (e: Error) => void = () => {}
     const cancelled = new Promise<never>((_, reject) => {
       rejectCancelled = reject
     })
     cancelled.catch(() => {})
     const guard = <T>(p: Promise<T>): Promise<T> => Promise.race([p, cancelled])
-
     const verifiedFingerprints = new Map<number, string>()
     const entry: SessionEntry = {
       sessionId,
@@ -659,6 +722,7 @@ export class SessionManager {
       cwdRemote: initialCwd,
       abort: () => {
         aborted = true
+        connectAbortController.abort()
         client.destroy()
         for (const jc of jumpClients) {
           jc.destroy()
@@ -668,6 +732,7 @@ export class SessionManager {
       }
     }
     this.sessions.set(sessionId, entry)
+    this.rememberSiteId(sessionId, siteId)
 
     // `sock` carries the transport for the NEXT connection attempt — undefined for hop 0 (a
     // plain direct TCP connect), then re-set after each hop to a fresh tunnel opened through
@@ -734,16 +799,19 @@ export class SessionManager {
       for (let i = 0; i < hops.length; i++) {
         const hop = hops[i]
         const hopClient = jumpClients[i]
-        const { config: hopConfig, hostKeyMismatch: hopMismatch } = await this.buildConnectConfig(
-          sessionId,
-          hop.host,
-          hop.port,
-          hop.username,
-          { authMethod: hop.authMethod, privateKeyPath: hop.privateKeyPath, password: hop.password, passphrase: hop.passphrase },
-          trustedHostKey,
-          () => !aborted && this.sessions.get(sessionId) === entry,
-          (fingerprint) => verifiedFingerprints.set(i, fingerprint),
-          { role: 'jump', hopIndex: i }
+        const { config: hopConfig, hostKeyMismatch: hopMismatch } = await guard(
+          this.buildConnectConfig(
+            sessionId,
+            hop.host,
+            hop.port,
+            hop.username,
+            { authMethod: hop.authMethod, privateKeyPath: hop.privateKeyPath, password: hop.password, passphrase: hop.passphrase },
+            trustedHostKey,
+            () => !aborted && this.sessions.get(sessionId) === entry,
+            (fingerprint) => verifiedFingerprints.set(i, fingerprint),
+            { role: 'jump', hopIndex: i },
+            connectAbortController.signal
+          )
         )
         if (sock) {
           hopConfig.sock = sock
@@ -773,19 +841,22 @@ export class SessionManager {
             : e
         }
         const next = i + 1 < hops.length ? hops[i + 1] : input
-        sock = await guard(this.forwardThroughJump(hopClient, next.host, next.port))
+        sock = await guard(this.forwardThroughJump(hopClient, next.host, next.port, connectAbortController.signal))
       }
 
-      const { config: targetConfig, hostKeyMismatch, agentIdentityCount } = await this.buildConnectConfig(
-        sessionId,
-        input.host,
-        input.port,
-        input.username,
-        { authMethod: input.authMethod, privateKeyPath: input.privateKeyPath, agentPath: input.agentPath, password: input.password, passphrase: input.passphrase },
-        trustedHostKey,
-        () => !aborted && this.sessions.get(sessionId) === entry,
-        (fingerprint) => verifiedFingerprints.set(hops.length, fingerprint),
-        { role: 'target' }
+      const { config: targetConfig, hostKeyMismatch, agentIdentityCount } = await guard(
+        this.buildConnectConfig(
+          sessionId,
+          input.host,
+          input.port,
+          input.username,
+          { authMethod: input.authMethod, privateKeyPath: input.privateKeyPath, agentPath: input.agentPath, password: input.password, passphrase: input.passphrase },
+          trustedHostKey,
+          () => !aborted && this.sessions.get(sessionId) === entry,
+          (fingerprint) => verifiedFingerprints.set(hops.length, fingerprint),
+          { role: 'target' },
+          connectAbortController.signal
+        )
       )
       if (sock) {
         targetConfig.sock = sock
@@ -894,6 +965,7 @@ export class SessionManager {
 
   private handleUnexpectedClose(sessionId: string, entry: SessionEntry): void {
     if (this.sessions.get(sessionId) !== entry || entry.status !== 'connected') return
+    this.rememberSiteId(sessionId, entry.siteId)
     const attempt = (step: () => void): void => {
       try {
         step()
@@ -902,22 +974,39 @@ export class SessionManager {
       }
     }
     attempt(() => this.clearPendingPrompts(sessionId))
-    this.runCloseHooks('pre', sessionId, attempt)
+    this.runCloseHooks('pre', sessionId, attempt, { skipRemoteKill: true })
     entry.status = 'error'
     this.runCloseHooks('post', sessionId, attempt)
     for (let i = entry.jumpClients.length - 1; i >= 0; i--) {
       attempt(() => entry.jumpClients[i].end())
       attempt(() => entry.jumpClients[i].destroy())
     }
+    if (this.sessions.get(sessionId) === entry) {
+      this.sessions.delete(sessionId)
+    }
     attempt(() => this.broadcastStatus(sessionId, 'error', 'Connection closed unexpectedly'))
   }
 
-  onSessionClosed(phase: SessionClosePhase, hook: (sessionId: string) => void): void {
+  onSessionClosed(phase: SessionClosePhase, hook: (sessionId: string, opts?: SessionCloseOptions) => unknown): void {
     this.closeHooks[phase].push(hook)
   }
 
-  private runCloseHooks(phase: SessionClosePhase, sessionId: string, attempt: (step: () => void) => void): void {
-    for (const hook of this.closeHooks[phase]) attempt(() => hook(sessionId))
+  private runCloseHooks(
+    phase: SessionClosePhase,
+    sessionId: string,
+    attempt: (step: () => void) => void,
+    opts?: SessionCloseOptions
+  ): Promise<unknown>[] {
+    const pending: Promise<unknown>[] = []
+    for (const hook of this.closeHooks[phase]) {
+      attempt(() => {
+        const res = hook(sessionId, opts)
+        if (res && typeof (res as Promise<unknown>).then === 'function') {
+          pending.push((res as Promise<unknown>).catch(() => undefined))
+        }
+      })
+    }
+    return pending
   }
 
   /** Releases all resources even if one shutdown step fails; safe on repeated close. */
@@ -928,6 +1017,7 @@ export class SessionManager {
       this.clearPendingPrompts(sessionId)
       return
     }
+    this.rememberSiteId(sessionId, entry.siteId)
 
     const errors: unknown[] = []
     const attempt = (step: () => void): void => {
@@ -941,20 +1031,51 @@ export class SessionManager {
     // Stop tails before flipping status so remote kill commands can still run.
     if (entry.status === 'connecting') attempt(() => entry.abort())
     attempt(() => this.clearPendingPrompts(sessionId))
-    this.runCloseHooks('pre', sessionId, attempt)
+    const preHookPromises = this.runCloseHooks('pre', sessionId, attempt)
     entry.status = 'disconnected'
     this.runCloseHooks('post', sessionId, attempt)
 
-    // Close every socket, including bastions, even when an earlier step threw.
-    // Prefer the SSH graceful disconnect; force-destroy only when end() fails.
-    for (const client of [entry.client, ...entry.jumpClients.slice().reverse()]) {
-      try {
-        client.end()
-      } catch (error) {
-        errors.push(error)
-        attempt(() => client.destroy())
+    const closeClients = (): void => {
+      for (const client of [entry.client, ...entry.jumpClients.slice().reverse()]) {
+        try {
+          client.end()
+          if (typeof client.once === 'function' && typeof client.destroy === 'function') {
+            const destroyTimer = setTimeout(() => {
+              try {
+                client.destroy()
+              } catch {
+                // Ignore destroy errors on already-closed sockets.
+              }
+            }, 2_000)
+            destroyTimer.unref?.()
+            client.once('close', () => clearTimeout(destroyTimer))
+          }
+        } catch (error) {
+          errors.push(error)
+          attempt(() => client.destroy())
+        }
       }
     }
+
+    if (preHookPromises.length === 0) {
+      closeClients()
+    } else {
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const deadline = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 750)
+        timer.unref?.()
+      })
+      const pending = Promise.race([Promise.allSettled(preHookPromises).then(() => undefined), deadline])
+        .finally(() => {
+          if (timer) clearTimeout(timer)
+          closeClients()
+        })
+        .finally(() => {
+          this.pendingClosePromises.delete(pending)
+        })
+      this.pendingClosePromises.add(pending)
+    }
+
     // Never retain a session whose tab was closed, even if a listener throws.
     this.sessions.delete(sessionId)
     attempt(() => this.broadcastStatus(sessionId, 'disconnected'))
@@ -964,7 +1085,7 @@ export class SessionManager {
   }
 
   /** Closes every open or connecting session and clears pending connects during shutdown. */
-  closeAll(): void {
+  async closeAll(): Promise<void> {
     const ids = new Set<string>([
       ...this.sessions.keys(),
       ...this.pendingConnects.keys(),
@@ -977,6 +1098,9 @@ export class SessionManager {
       } catch {
         // Best-effort per-session cleanup; never skip remaining sessions on error.
       }
+    }
+    if (this.pendingClosePromises.size > 0) {
+      await Promise.allSettled([...this.pendingClosePromises])
     }
   }
 

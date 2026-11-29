@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events'
-import { createHash } from 'crypto'
-import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, type WriteStream } from 'fs'
+import { createHash, randomBytes } from 'crypto'
+import { copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, type WriteStream } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { spawn, type ChildProcess } from 'child_process'
@@ -18,6 +18,7 @@ const TRUSTED_GITHUB_HOSTS = new Set([
   'objects.githubusercontent.com',
   'release-assets.githubusercontent.com'
 ])
+const TRUSTED_GITHUB_REPO_PREFIX = '/ThienNg65/ferry-release/'
 
 export function isFerryInstallerName(fileName: string): boolean {
   return /^Ferry-Setup-[A-Za-z0-9._-]+\.exe$/i.test(fileName)
@@ -89,13 +90,42 @@ interface ParsedManifestEntry {
 
 function unquoteYamlScalar(raw: string): string {
   const trimmed = raw.trim()
-  if (
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2)
-  ) {
-    return trimmed.slice(1, -1)
+  if (trimmed.startsWith("'") || trimmed.startsWith('"')) {
+    const quote = trimmed[0]
+    let out = ''
+    let i = 1
+    while (i < trimmed.length) {
+      const ch = trimmed[i]
+      if (quote === "'" && ch === "'" && trimmed[i + 1] === "'") {
+        out += "'"
+        i += 2
+        continue
+      }
+      if (quote === '"' && ch === '\\' && i + 1 < trimmed.length) {
+        out += trimmed[i + 1]
+        i += 2
+        continue
+      }
+      if (ch === quote) {
+        const rest = trimmed.slice(i + 1).trim()
+        if (rest === '' || rest.startsWith('#')) {
+          return out
+        }
+        break
+      }
+      out += ch
+      i++
+    }
+  }
+  if (trimmed.startsWith('#')) {
+    return ''
   }
   return trimmed.replace(/\s+#.*$/, '').trim()
+}
+
+function isBlockScalarIndicator(raw: string): boolean {
+  const cleaned = raw.replace(/\s+#.*$/, '').trim()
+  return /^[|>][+-]?\d*$/.test(cleaned)
 }
 
 function assignManifestField(target: ParsedManifestEntry, key: string, value: string): void {
@@ -107,7 +137,7 @@ function assignManifestField(target: ParsedManifestEntry, key: string, value: st
     target.sha512 = value
   } else if (key === 'size' && target.size === undefined) {
     const num = Number(value)
-    if (Number.isFinite(num)) {
+    if (Number.isSafeInteger(num) && num > 0) {
       target.size = num
     }
   }
@@ -115,10 +145,11 @@ function assignManifestField(target: ParsedManifestEntry, key: string, value: st
 
 /** Parses standard Neutralino `latest*.yml` fields without pulling in a YAML dependency. */
 export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
-  const top: Record<string, string> = {}
+  const top: Record<string, string> = Object.create(null)
   const files: ParsedManifestEntry[] = []
   let inFiles = false
   let currentFile: ParsedManifestEntry | null = null
+  let blockScalarIndent: number | null = null
 
   for (const rawLine of yamlText.split(/\r?\n/)) {
     if (!rawLine.trim() || /^\s*#/.test(rawLine)) continue
@@ -126,17 +157,29 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
     const indent = indentMatch ? indentMatch[1].length : 0
     const content = indentMatch ? indentMatch[2] : rawLine
 
+    if (blockScalarIndent !== null) {
+      if (indent > blockScalarIndent) {
+        continue
+      }
+      blockScalarIndent = null
+    }
+
     if (indent === 0 && !content.startsWith('-')) {
       inFiles = false
       currentFile = null
       const kv = content.match(/^([a-zA-Z0-9_]+)\s*:\s*(.*)$/)
       if (!kv) continue
       const [, key, rawVal] = kv
-      if (key === 'files' && !rawVal.trim()) {
+      const strippedVal = rawVal.replace(/\s+#.*$/, '').trim()
+      if (key === 'files' && (!strippedVal || strippedVal.startsWith('#'))) {
         inFiles = true
         continue
       }
-      if (!(key in top) && rawVal.trim()) {
+      if (isBlockScalarIndicator(rawVal)) {
+        blockScalarIndent = indent
+        continue
+      }
+      if (!(key in top) && strippedVal && !strippedVal.startsWith('#')) {
         top[key] = unquoteYamlScalar(rawVal)
       }
       continue
@@ -145,20 +188,28 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
     if (inFiles) {
       const listMatch = content.match(/^-\s*(.*)$/)
       if (listMatch) {
-        currentFile = {}
+        currentFile = Object.create(null) as ParsedManifestEntry
         files.push(currentFile)
         const rest = listMatch[1].trim()
-        if (!rest) continue
+        if (!rest || rest.startsWith('#')) continue
         const kv = rest.match(/^([a-zA-Z0-9_]+)\s*:\s*(.+)$/)
         if (kv) {
-          assignManifestField(currentFile, kv[1], unquoteYamlScalar(kv[2]))
+          if (isBlockScalarIndicator(kv[2])) {
+            blockScalarIndent = indent
+          } else {
+            assignManifestField(currentFile, kv[1], unquoteYamlScalar(kv[2]))
+          }
         }
         continue
       }
       if (currentFile) {
         const kv = content.match(/^([a-zA-Z0-9_]+)\s*:\s*(.+)$/)
         if (kv) {
-          assignManifestField(currentFile, kv[1], unquoteYamlScalar(kv[2]))
+          if (isBlockScalarIndicator(kv[2])) {
+            blockScalarIndent = indent
+          } else {
+            assignManifestField(currentFile, kv[1], unquoteYamlScalar(kv[2]))
+          }
         }
       }
     }
@@ -171,7 +222,8 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
 
   let installerPath: string | undefined = (top['path'] || top['url'])?.trim()
   let sha512: string | undefined = top['sha512']?.trim()
-  let size = top['size'] ? Number(top['size']) : undefined
+  const rawTopSize = top['size'] ? Number(top['size']) : NaN
+  let size = Number.isSafeInteger(rawTopSize) && rawTopSize > 0 ? rawTopSize : undefined
 
   const matchingFile =
     files.find((f) => {
@@ -180,9 +232,9 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
     }) ?? files[0]
 
   if (installerPath && sha512) {
-    if (!Number.isFinite(size) && matchingFile) {
+    if (size === undefined && matchingFile) {
       const candidate = (matchingFile.path || matchingFile.url)?.trim()
-      if (candidate === installerPath && Number.isFinite(matchingFile.size)) {
+      if (candidate === installerPath && matchingFile.size !== undefined) {
         size = matchingFile.size
       }
     }
@@ -191,10 +243,10 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
     if (!installerPath) {
       installerPath = entryPath
       sha512 = matchingFile.sha512?.trim()
-      if (!Number.isFinite(size)) size = matchingFile.size
+      if (size === undefined) size = matchingFile.size
     } else if (entryPath === installerPath) {
       sha512 = sha512 || matchingFile.sha512?.trim()
-      if (!Number.isFinite(size)) size = matchingFile.size
+      if (size === undefined) size = matchingFile.size
     }
   }
 
@@ -206,7 +258,7 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
     version,
     path: installerPath,
     sha512,
-    size: Number.isFinite(size) ? size : undefined
+    size
   }
 }
 
@@ -282,6 +334,7 @@ const DEFAULT_MANIFEST_TIMEOUT_MS = 15_000
 const DEFAULT_DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
 const DEFAULT_EXIT_DELAY_MS = 1_500
 const MAX_REDIRECTS = 5
+const MAX_MANIFEST_BYTES = 64 * 1024
 const MAX_INSTALLER_BYTES = 512 * 1024 * 1024
 
 type ExitShutdownHandler = (code: number) => Promise<void> | void
@@ -302,14 +355,25 @@ async function computeFileSha512Base64(filePath: string): Promise<string> {
   })
 }
 
-async function waitForStreamDrain(stream: WriteStream, getError: () => Error | null): Promise<void> {
+function abortReasonError(signal: AbortSignal): Error {
+  const reason = signal.reason
+  return reason instanceof Error ? reason : new Error(String(reason ?? 'Download aborted'))
+}
+
+async function waitForStreamDrain(
+  stream: WriteStream,
+  getError: () => Error | null,
+  signal: AbortSignal
+): Promise<void> {
   const existing = getError()
   if (existing) throw existing
+  if (signal.aborted) throw abortReasonError(signal)
   await new Promise<void>((resolve, reject) => {
     const cleanup = (): void => {
       stream.removeListener('drain', onDrain)
       stream.removeListener('error', onErr)
       stream.removeListener('close', onClose)
+      signal.removeEventListener('abort', onAbort)
     }
     const onDrain = (): void => {
       cleanup()
@@ -323,20 +387,31 @@ async function waitForStreamDrain(stream: WriteStream, getError: () => Error | n
       cleanup()
       reject(getError() ?? new Error('Download file stream closed unexpectedly'))
     }
+    const onAbort = (): void => {
+      cleanup()
+      reject(abortReasonError(signal))
+    }
     stream.once('drain', onDrain)
     stream.once('error', onErr)
     stream.once('close', onClose)
+    signal.addEventListener('abort', onAbort, { once: true })
   })
 }
 
-async function finishWriteStream(stream: WriteStream, getError: () => Error | null): Promise<void> {
+async function finishWriteStream(
+  stream: WriteStream,
+  getError: () => Error | null,
+  signal: AbortSignal
+): Promise<void> {
   const existing = getError()
   if (existing) throw existing
+  if (signal.aborted) throw abortReasonError(signal)
   await new Promise<void>((resolve, reject) => {
     const cleanup = (): void => {
       stream.removeListener('finish', onFinish)
       stream.removeListener('error', onErr)
       stream.removeListener('close', onClose)
+      signal.removeEventListener('abort', onAbort)
     }
     const onFinish = (): void => {
       cleanup()
@@ -350,9 +425,14 @@ async function finishWriteStream(stream: WriteStream, getError: () => Error | nu
       cleanup()
       reject(getError() ?? new Error('Download file stream closed before finishing'))
     }
+    const onAbort = (): void => {
+      cleanup()
+      reject(abortReasonError(signal))
+    }
     stream.once('finish', onFinish)
     stream.once('error', onErr)
     stream.once('close', onClose)
+    signal.addEventListener('abort', onAbort, { once: true })
     stream.end()
   })
 }
@@ -405,16 +485,18 @@ export class SidecarUpdater extends EventEmitter {
   private downloadInFlight: Promise<string> | null = null
   private pendingDownloadVersion: string | null = null
   private exitTimer: ReturnType<typeof setTimeout> | null = null
+  private installPending = false
   private readonly hasExplicitFeedUrl: boolean
-  private readonly deps: Required<SidecarUpdaterDeps>
+  private readonly explicitDownloadDir?: string
+  private readonly deps: Omit<Required<SidecarUpdaterDeps>, 'downloadDir'>
 
   constructor(deps: SidecarUpdaterDeps = {}) {
     super()
     this.hasExplicitFeedUrl = typeof deps.feedUrl === 'string' && deps.feedUrl.length > 0
+    this.explicitDownloadDir = deps.downloadDir
     const envFeedUrl = !host().isPackaged ? process.env['FERRY_UPDATE_FEED_URL'] : undefined
     this.deps = {
       feedUrl: deps.feedUrl ?? (envFeedUrl || DEFAULT_UPDATE_FEED_URL),
-      downloadDir: deps.downloadDir ?? path.join(os.tmpdir(), 'ferry-updater'),
       fetchImpl: deps.fetchImpl ?? fetch,
       createWriteStreamImpl: deps.createWriteStreamImpl ?? createWriteStream,
       spawnImpl: deps.spawnImpl ?? spawn,
@@ -433,9 +515,39 @@ export class SidecarUpdater extends EventEmitter {
     }
   }
 
+  private getDownloadDir(): string {
+    if (this.explicitDownloadDir) {
+      return this.explicitDownloadDir
+    }
+    try {
+      return path.join(host().dataDir, 'updater')
+    } catch {
+      return path.join(os.tmpdir(), 'ferry-updater')
+    }
+  }
+
+  private ensurePrivateDownloadDir(): string {
+    const dir = this.getDownloadDir()
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const stat = lstatSync(dir)
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      logSecurityEvent('updater.unsafe_staging_dir', { dir })
+      throw new Error(`Refusing unsafe updater staging directory: ${dir}`)
+    }
+    return dir
+  }
+
   private assertAllowedUrl(parsed: URL, feedOrigin: string, kind: 'feed' | 'installer' | 'redirect'): void {
     const isLoopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'
     const allowInsecureLocal = !host().isPackaged && isLoopback
+    if (parsed.username || parsed.password) {
+      logSecurityEvent('updater.userinfo_in_url', { origin: parsed.origin, kind })
+      throw new Error(`Refusing update URL containing credentials: ${parsed.origin}`)
+    }
+    if (parsed.port !== '' && !allowInsecureLocal) {
+      logSecurityEvent('updater.non_default_port_url', { url: parsed.toString(), kind })
+      throw new Error(`Refusing update URL with non-default port: ${parsed.toString()}`)
+    }
     if (parsed.protocol !== 'https:' && !allowInsecureLocal) {
       const eventName =
         kind === 'feed'
@@ -445,6 +557,10 @@ export class SidecarUpdater extends EventEmitter {
             : 'updater.insecure_installer_url'
       logSecurityEvent(eventName, { url: parsed.toString() })
       throw new Error(`Refusing insecure non-HTTPS update URL: ${parsed.toString()}`)
+    }
+    if (parsed.hostname === 'github.com' && !parsed.pathname.startsWith(TRUSTED_GITHUB_REPO_PREFIX)) {
+      logSecurityEvent('updater.untrusted_github_repo', { url: parsed.toString(), kind })
+      throw new Error(`Refusing untrusted GitHub repository path in update URL: ${parsed.toString()}`)
     }
     if (kind === 'feed') {
       if (!this.hasExplicitFeedUrl && host().isPackaged && !TRUSTED_GITHUB_HOSTS.has(parsed.hostname)) {
@@ -544,12 +660,39 @@ export class SidecarUpdater extends EventEmitter {
         feedOrigin
       )
       if (res.status === 404) {
+        await res.body?.cancel().catch(() => undefined)
         throw new Error(`No update manifest (${UPDATE_MANIFEST_FILE}) found on release feed`)
       }
       if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined)
         throw new Error(`Update manifest fetch failed (${res.status} ${res.statusText})`)
       }
-      manifestText = await res.text()
+      if (res.body) {
+        const reader = res.body.getReader()
+        const chunks: Buffer[] = []
+        let totalBytes = 0
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            const chunk = Buffer.from(value)
+            totalBytes += chunk.length
+            if (totalBytes > MAX_MANIFEST_BYTES) {
+              await reader.cancel().catch(() => undefined)
+              throw new Error(`Update manifest (${UPDATE_MANIFEST_FILE}) exceeded ${MAX_MANIFEST_BYTES} bytes`)
+            }
+            chunks.push(chunk)
+          }
+        } finally {
+          reader.releaseLock()
+        }
+        manifestText = Buffer.concat(chunks, totalBytes).toString('utf8')
+      } else {
+        manifestText = await res.text()
+        if (Buffer.byteLength(manifestText, 'utf8') > MAX_MANIFEST_BYTES) {
+          throw new Error(`Update manifest (${UPDATE_MANIFEST_FILE}) exceeded ${MAX_MANIFEST_BYTES} bytes`)
+        }
+      }
     } finally {
       clearTimeout(timer)
     }
@@ -573,9 +716,9 @@ export class SidecarUpdater extends EventEmitter {
     if (!isValidSha512Base64(manifest.sha512)) {
       throw new Error(`Invalid SHA-512 digest in update manifest for ${safeName}`)
     }
-    mkdirSync(this.deps.downloadDir, { recursive: true })
-    const finalPath = path.join(this.deps.downloadDir, safeName)
-    const tmpPath = `${finalPath}.tmp`
+    const downloadDir = this.ensurePrivateDownloadDir()
+    const finalPath = path.join(downloadDir, safeName)
+    const tmpPath = `${finalPath}.${randomBytes(8).toString('hex')}.tmp`
 
     const feedOrigin = new URL(this.getFeedBase()).origin
     const url = this.resolveInstallerUrl(manifest.path, safeName)
@@ -605,6 +748,7 @@ export class SidecarUpdater extends EventEmitter {
     }
     if (!res.ok || !res.body) {
       clearIdleTimer()
+      await res.body?.cancel().catch(() => undefined)
       throw new Error(`Installer download failed (${res.status} ${res.statusText})`)
     }
 
@@ -612,7 +756,7 @@ export class SidecarUpdater extends EventEmitter {
     const maxBytes =
       manifest.size && manifest.size > 0 ? Math.min(manifest.size, MAX_INSTALLER_BYTES) : MAX_INSTALLER_BYTES
     const hash = createHash('sha512')
-    const fileStream = this.deps.createWriteStreamImpl(tmpPath)
+    const fileStream = this.deps.createWriteStreamImpl(tmpPath, { flags: 'wx', mode: 0o600 })
     let streamError: Error | null = null
     fileStream.on('error', (err) => {
       if (!streamError) {
@@ -638,7 +782,7 @@ export class SidecarUpdater extends EventEmitter {
         }
         hash.update(buf)
         if (!fileStream.write(buf)) {
-          await waitForStreamDrain(fileStream, () => streamError)
+          await waitForStreamDrain(fileStream, () => streamError, controller.signal)
         }
         if (streamError) throw streamError
         const elapsedSec = Math.max(0.001, (Date.now() - startedAt) / 1000)
@@ -649,8 +793,9 @@ export class SidecarUpdater extends EventEmitter {
           total
         })
       }
+      armIdleTimer()
+      await finishWriteStream(fileStream, () => streamError, controller.signal)
       clearIdleTimer()
-      await finishWriteStream(fileStream, () => streamError)
     } catch (err) {
       clearIdleTimer()
       if (!controller.signal.aborted) {
@@ -716,10 +861,19 @@ export class SidecarUpdater extends EventEmitter {
       clearTimeout(this.exitTimer)
       this.exitTimer = null
     }
+    this.installPending = false
     this.clearDownloaded()
   }
 
+  isInstallPendingOrScheduled(): boolean {
+    return this.installPending || this.exitTimer !== null
+  }
+
   async checkForUpdates(): Promise<CheckForUpdatesResult> {
+    if (this.installPending || this.exitTimer !== null) {
+      const currentVersion = host().appVersion ?? FALLBACK_APP_VERSION
+      return { updateInfo: { version: this.downloadedVersion ?? currentVersion } }
+    }
     if (this.checkInFlight) {
       return this.checkInFlight
     }
@@ -785,63 +939,69 @@ export class SidecarUpdater extends EventEmitter {
   }
 
   async quitAndInstall(isSilent = true, isForceRunAfter = true): Promise<void> {
-    if (this.exitTimer !== null) {
+    if (this.installPending || this.exitTimer !== null) {
       return
     }
-    const installerPath = this.downloadedInstallerPath
-    const expectedSha512 = this.downloadedSha512
-    if (!installerPath || !expectedSha512 || !existsSync(installerPath)) {
-      this.clearDownloaded()
-      throw new Error('No verified update installer is ready to launch')
-    }
-
-    let actualSha512: string
+    this.installPending = true
     try {
-      actualSha512 = await computeFileSha512Base64(installerPath)
-    } catch (err) {
-      this.clearDownloaded()
-      throw new Error(
-        `Unable to verify update installer before launch: ${err instanceof Error ? err.message : String(err)}`
-      )
-    }
-    if (actualSha512 !== expectedSha512) {
-      this.clearDownloaded()
-      logSecurityEvent('updater.pre_exec_sha512_mismatch', {
+      const installerPath = this.downloadedInstallerPath
+      const expectedSha512 = this.downloadedSha512
+      if (!installerPath || !expectedSha512 || !existsSync(installerPath)) {
+        this.clearDownloaded()
+        throw new Error('No verified update installer is ready to launch')
+      }
+
+      try {
+        backupUserDataBeforeUpgrade(host().dataDir, host().appVersion ?? FALLBACK_APP_VERSION)
+      } catch {
+        // Host may not be initialized in isolated unit tests.
+      }
+
+      let actualSha512: string
+      try {
+        actualSha512 = await computeFileSha512Base64(installerPath)
+      } catch (err) {
+        this.clearDownloaded()
+        throw new Error(
+          `Unable to verify update installer before launch: ${err instanceof Error ? err.message : String(err)}`
+        )
+      }
+      if (actualSha512 !== expectedSha512) {
+        this.clearDownloaded()
+        logSecurityEvent('updater.pre_exec_sha512_mismatch', {
+          file: path.basename(installerPath),
+          expected: expectedSha512,
+          actual: actualSha512
+        })
+        throw new Error(`SHA-512 verification failed before launching ${path.basename(installerPath)}`)
+      }
+
+      logAppEvent('info', 'updater.launch_installer', {
         file: path.basename(installerPath),
-        expected: expectedSha512,
-        actual: actualSha512
+        version: this.downloadedVersion
       })
-      throw new Error(`SHA-512 verification failed before launching ${path.basename(installerPath)}`)
-    }
 
-    try {
-      backupUserDataBeforeUpgrade(host().dataDir, host().appVersion ?? FALLBACK_APP_VERSION)
-    } catch {
-      // Host may not be initialized in isolated unit tests.
-    }
-    logAppEvent('info', 'updater.launch_installer', {
-      file: path.basename(installerPath),
-      version: this.downloadedVersion
-    })
+      const args = ['--updated']
+      if (isSilent) {
+        args.push('/S')
+      }
+      if (isForceRunAfter) {
+        args.push('--force-run')
+      }
+      const child = this.deps.spawnImpl(installerPath, args, {
+        detached: true,
+        stdio: 'ignore'
+      })
+      await waitForChildSpawn(child)
+      child.unref()
 
-    const args = ['--updated']
-    if (isSilent) {
-      args.push('/S')
+      this.exitTimer = setTimeout(() => {
+        this.exitTimer = null
+        this.deps.exitImpl(0)
+      }, this.deps.exitDelayMs)
+    } finally {
+      this.installPending = false
     }
-    if (isForceRunAfter) {
-      args.push('--force-run')
-    }
-    const child = this.deps.spawnImpl(installerPath, args, {
-      detached: true,
-      stdio: 'ignore'
-    })
-    await waitForChildSpawn(child)
-    child.unref()
-
-    this.exitTimer = setTimeout(() => {
-      this.exitTimer = null
-      this.deps.exitImpl(0)
-    }, this.deps.exitDelayMs)
   }
 
   getDownloadedInfo(): { version: string | null; installerPath: string | null } {

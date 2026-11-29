@@ -91,3 +91,62 @@ it('marks open edits sessionClosed and resets hydrated on sidecar:disconnected (
   expect(store.edits[0].sessionClosed).toBe(true)
   expect(store.hydrated).toBe(false)
 })
+
+it('merges live edit:event state during hydrate() instead of clobbering it (P3-4)', async () => {
+  const { invoke, onEvent: onEventMock } = await import('../api')
+  const { INVOKE_CHANNELS } = await import('@shared/contract')
+  setActivePinia(createPinia())
+  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn() }
+  vi.mocked(useNotify).mockReturnValue(notify)
+  vi.mocked(onEventMock).mockClear()
+
+  let resolveList!: (val: unknown) => void
+  vi.mocked(invoke).mockImplementation((ch) => {
+    if (ch === INVOKE_CHANNELS.editList) {
+      return new Promise((r) => { resolveList = r })
+    }
+    return Promise.resolve(undefined)
+  })
+
+  const store = useEditSessionsStore()
+  store.hydrated = true
+  store.ensureSubscription()
+  const onEditEvent = vi.mocked(onEventMock).mock.calls.find(([ch]) => ch === EVENT_CHANNELS.editEvent)![1]
+
+  const hydratePromise = store.hydrate()
+
+  // Live events arrive while edit:list IPC is in flight
+  onEditEvent({
+    editId: 'edit-live',
+    sessionId: 's1',
+    remotePath: '/srv/live.txt',
+    localTempPath: '/tmp/live.txt',
+    state: 'opened'
+  } satisfies EditEvent)
+  onEditEvent({
+    editId: 'edit-snap',
+    sessionId: 's1',
+    remotePath: '/srv/snap.txt',
+    localTempPath: '/tmp/snap.txt',
+    state: 'remote-changed',
+    conflictRevision: 2
+  } satisfies EditEvent)
+
+  resolveList([
+    {
+      editId: 'edit-snap',
+      sessionId: 's1',
+      remotePath: '/srv/snap.txt',
+      localTempPath: '/tmp/snap.txt',
+      dirty: false,
+      sessionClosed: false,
+      conflict: false
+    }
+  ])
+  await hydratePromise
+
+  expect(store.edits.map((e) => e.editId).sort()).toEqual(['edit-live', 'edit-snap'])
+  const snap = store.edits.find((e) => e.editId === 'edit-snap')!
+  expect(snap.conflict).toBe(true)
+  expect(snap.conflictRevision).toBe(2)
+})

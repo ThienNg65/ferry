@@ -21,6 +21,8 @@ interface EditSessionsState {
   unsubscribeSidecarDisconnected: (() => void) | null
   edits: OpenEdit[]
   hydrated: boolean
+  hydrateSeq: number
+  activeHydrateEvents: EditEvent[] | null
 }
 
 /**
@@ -35,7 +37,9 @@ export const useEditSessionsStore = defineStore('editSessions', {
     unsubscribe: null,
     unsubscribeSidecarDisconnected: null,
     edits: [],
-    hydrated: false
+    hydrated: false,
+    hydrateSeq: 0,
+    activeHydrateEvents: null
   }),
 
   getters: {
@@ -46,6 +50,8 @@ export const useEditSessionsStore = defineStore('editSessions', {
     ensureSubscription(): void {
       if (!this.unsubscribeSidecarDisconnected) {
         this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          this.hydrateSeq += 1
+          this.activeHydrateEvents = null
           for (const edit of this.edits) {
             edit.sessionClosed = true
           }
@@ -95,16 +101,39 @@ export const useEditSessionsStore = defineStore('editSessions', {
     },
 
     async hydrate(): Promise<void> {
-      const snapshot = await invoke<OpenEditSnapshot[]>(INVOKE_CHANNELS.editList)
-      this.edits = snapshot.map((s) => ({
-        ...s,
-        conflict: Boolean(s.conflict),
-        conflictRevision: s.conflict ? 1 : 0,
-        viaSudo: Boolean(s.viaSudo)
-      }))
+      const seq = ++this.hydrateSeq
+      const liveEvents: EditEvent[] = []
+      this.activeHydrateEvents = liveEvents
+      try {
+        const snapshot = await invoke<OpenEditSnapshot[]>(INVOKE_CHANNELS.editList)
+        if (seq !== this.hydrateSeq) {
+          return
+        }
+        const existingById = new Map(this.edits.map((e) => [e.editId, e]))
+        this.activeHydrateEvents = null
+        this.edits = snapshot.map((s) => {
+          const prev = existingById.get(s.editId)
+          return {
+            ...s,
+            conflict: Boolean(s.conflict) || Boolean(prev?.conflict),
+            conflictRevision: prev?.conflictRevision ?? (s.conflict ? 1 : 0),
+            viaSudo: Boolean(s.viaSudo)
+          }
+        })
+        for (const evt of liveEvents) {
+          this.applyEvent(evt)
+        }
+      } finally {
+        if (seq === this.hydrateSeq) {
+          this.activeHydrateEvents = null
+        }
+      }
     },
 
     applyEvent(evt: EditEvent): void {
+      if (this.activeHydrateEvents) {
+        this.activeHydrateEvents.push(evt)
+      }
       if (evt.state === 'closed') {
         this.edits = this.edits.filter((e) => e.editId !== evt.editId)
         return

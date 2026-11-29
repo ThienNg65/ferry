@@ -4,6 +4,7 @@ import * as path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { EVENT_CHANNELS, type EditEvent } from '../../shared/contract'
+import { statRemoteForEdit } from '../fs/RemoteFsService'
 import { testHost } from '../host/testHost.setup'
 import { setHost } from '../host/host'
 
@@ -161,5 +162,21 @@ describe('EditSessionManager', () => {
     await expect(fs.access(path.join(unsyncedFreshDir, 'b.txt'))).resolves.toBeUndefined()
 
     await fs.rm(editRoot, { recursive: true, force: true })
+  })
+
+  it('aborts in-flight openRemote when closeAllForSession is called (P3-5)', async () => {
+    let resolveStat!: (res: { kind: 'ok'; mtimeMs: number; size: number }) => void
+    vi.mocked(statRemoteForEdit).mockImplementationOnce(
+      () => new Promise((r) => { resolveStat = r })
+    )
+    const manager = EditSessionManager.getInstance()
+    const openPromise = manager.openRemote('sess-abort-edit', '/srv/slow.txt', true)
+    await Promise.resolve()
+
+    manager.closeAllForSession('sess-abort-edit')
+    resolveStat({ kind: 'ok', mtimeMs: 1000, size: 10 })
+
+    await expect(openPromise).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(await manager.listEdits()).toEqual([])
   })
 })

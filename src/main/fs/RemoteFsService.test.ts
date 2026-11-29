@@ -438,7 +438,7 @@ describe('RemoteFsService POSIX rename fallback', () => {
     const okRes = await readRemoteBufferForDiffSudo('sess-1', '/etc/shadow', 1024)
     expect(okRes).toEqual({ size: 11, isDir: false, buffer: Buffer.from('root-secret') })
     expect(execWithStdin).toHaveBeenNthCalledWith(1, "sudo -n stat -L -c '%F|%s' -- '/etc/shadow'", undefined, undefined)
-    expect(execWithStdin).toHaveBeenNthCalledWith(2, "sudo -n cat -- '/etc/shadow'", undefined, undefined)
+    expect(execWithStdin).toHaveBeenNthCalledWith(2, "sudo -n cat -- '/etc/shadow'", undefined, { maxOutputBytes: 1025 })
 
     const bigRes = await readRemoteBufferForDiffSudo('sess-1', '/var/log/huge.log', 1024)
     expect(bigRes).toEqual({ size: 2_000_000, isDir: false })
@@ -686,5 +686,65 @@ describe('RemoteFsService.downloadForEdit cancellation', () => {
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     await rm(dir, { recursive: true, force: true })
+  })
+
+  it('falls back to SFTP copy when exec channel fails to open (SFTP-only server) and preserves EEXIST from ext_copy_data', async () => {
+    const chunks: Buffer[] = []
+    const sftp = {
+      ext_copy_data: undefined as unknown,
+      open: vi.fn((_p: string, flags: string, cb: (err: Error | null, h?: Buffer) => void) => {
+        if (flags === 'wx') {
+          cb(Object.assign(new Error('File already exists'), { code: 11 }))
+          return
+        }
+        cb(null, Buffer.from(flags))
+      }),
+      close: vi.fn((_h: Buffer, cb: () => void) => cb()),
+      createReadStream: vi.fn(() => {
+        const pt = new PassThrough()
+        pt.end('sftp-only-body')
+        return pt
+      }),
+      createWriteStream: vi.fn(() => {
+        const ws = new Writable({
+          write(chunk, _enc, cb) {
+            chunks.push(Buffer.from(chunk))
+            cb()
+          }
+        })
+        ws.destroy = function (this: Writable) {
+          queueMicrotask(() => this.emit('close'))
+          return this
+        }
+        return ws
+      })
+    }
+    const dirStat = { isDirectory: () => true, isSymbolicLink: () => false }
+    const fileStat = { isDirectory: () => false, isSymbolicLink: () => false }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    // 1. SFTP-only server falls back to streamRemoteFileCopy when exec throws SSH_EXEC
+    const okRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(okRes.failures).toEqual([])
+    expect(okRes.copied).toEqual([{ sourcePath: '/srv/src/file.txt', targetPath: '/srv/dest/file.txt' }])
+    expect(Buffer.concat(chunks).toString('utf8')).toBe('sftp-only-body')
+
+    // 2. EEXIST from trySftpCopyData is preserved rather than overwriting via cp/stream
+    sftp.ext_copy_data = vi.fn()
+    const existRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(existRes.copied).toEqual([])
+    expect(existRes.failures[0].error).toMatch(/already exists/i)
   })
 })

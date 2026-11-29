@@ -18,17 +18,21 @@ async function copyFingerprint(): Promise<void> {
   }
 }
 
+const hostKeySubmitting = ref(false)
+const keyboardSubmitting = ref(false)
 const keyboardAnswers = ref<string[]>([])
-watch(
-  () => sessions.pendingKeyboardPrompt,
-  (prompt) => {
-    keyboardAnswers.value = prompt ? prompt.prompts.map(() => '') : []
-  }
-)
-
 /** Template refs for each prompt's input, keyed by prompt index — lets Enter on a non-last
  * prompt (e.g. password before an OTP prompt) move focus forward instead of submitting early. */
 const keyboardPromptInputs = ref<({ inputRef?: HTMLInputElement } | null)[]>([])
+
+watch(
+  () => sessions.pendingKeyboardPrompt,
+  (prompt) => {
+    keyboardPromptInputs.value = []
+    keyboardAnswers.value = prompt ? prompt.prompts.map(() => '') : []
+  },
+  { immediate: true }
+)
 
 function onKeyboardPromptEnter(index: number): void {
   const promptCount = sessions.pendingKeyboardPrompt?.prompts.length ?? 0
@@ -39,8 +43,37 @@ function onKeyboardPromptEnter(index: number): void {
   keyboardPromptInputs.value[index + 1]?.inputRef?.focus()
 }
 
+async function onHostKeyRespond(accept: boolean): Promise<void> {
+  const requestId = sessions.pendingHostKeyPrompt?.requestId
+  if (!requestId || hostKeySubmitting.value) return
+  hostKeySubmitting.value = true
+  try {
+    await sessions.respondHostKey(requestId, accept)
+  } finally {
+    hostKeySubmitting.value = false
+  }
+}
+
 async function submitKeyboardAnswers(): Promise<void> {
-  await sessions.respondKeyboardInteractive([...keyboardAnswers.value])
+  const requestId = sessions.pendingKeyboardPrompt?.requestId
+  if (!requestId || keyboardSubmitting.value) return
+  keyboardSubmitting.value = true
+  try {
+    await sessions.respondKeyboardInteractive(requestId, [...keyboardAnswers.value])
+  } finally {
+    keyboardSubmitting.value = false
+  }
+}
+
+async function onKeyboardCancel(): Promise<void> {
+  const requestId = sessions.pendingKeyboardPrompt?.requestId
+  if (!requestId || keyboardSubmitting.value) return
+  keyboardSubmitting.value = true
+  try {
+    await sessions.cancelKeyboardInteractive(requestId)
+  } finally {
+    keyboardSubmitting.value = false
+  }
 }
 </script>
 
@@ -89,7 +122,7 @@ async function submitKeyboardAnswers(): Promise<void> {
     :open="Boolean(sessions.pendingHostKeyPrompt)"
     title="Trust this server?"
     :ui="{ footer: 'flex-wrap justify-end' }"
-    @update:open="(v: boolean) => { if (!v) sessions.respondHostKey(false) }"
+    @update:open="(v: boolean) => { if (!v) void onHostKeyRespond(false) }"
   >
     <template #body>
       <div class="flex flex-col gap-3">
@@ -142,8 +175,8 @@ async function submitKeyboardAnswers(): Promise<void> {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" autofocus @click="sessions.respondHostKey(false)">Cancel</UButton>
-      <UButton color="primary" @click="sessions.respondHostKey(true)">Trust &amp; connect</UButton>
+      <UButton color="neutral" variant="outline" autofocus :disabled="hostKeySubmitting" @click="onHostKeyRespond(false)">Cancel</UButton>
+      <UButton color="primary" :loading="hostKeySubmitting" :disabled="hostKeySubmitting" @click="onHostKeyRespond(true)">Trust &amp; connect</UButton>
     </template>
   </UModal>
 
@@ -151,7 +184,7 @@ async function submitKeyboardAnswers(): Promise<void> {
     :open="Boolean(sessions.pendingKeyboardPrompt)"
     title="Authentication required"
     :ui="{ footer: 'flex-wrap justify-end' }"
-    @update:open="(v: boolean) => { if (!v) sessions.cancelKeyboardInteractive() }"
+    @update:open="(v: boolean) => { if (!v) void onKeyboardCancel() }"
   >
     <template #body>
       <div class="flex flex-col gap-3">
@@ -194,8 +227,8 @@ async function submitKeyboardAnswers(): Promise<void> {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" @click="sessions.cancelKeyboardInteractive">Cancel</UButton>
-      <UButton @click="submitKeyboardAnswers">Submit</UButton>
+      <UButton color="neutral" variant="outline" :disabled="keyboardSubmitting" @click="onKeyboardCancel">Cancel</UButton>
+      <UButton :loading="keyboardSubmitting" :disabled="keyboardSubmitting" @click="submitKeyboardAnswers">Submit</UButton>
     </template>
   </UModal>
 </template>

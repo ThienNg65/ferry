@@ -107,7 +107,7 @@ watch(
 )
 
 async function onSave(): Promise<void> {
-  if (!props.localTempPath || loading.value || saving.value || !isDirty.value) return
+  if (!props.localTempPath || loading.value || saving.value || resolvingConflict.value || !isDirty.value) return
   const token = loadToken
   const path = props.localTempPath
   const submittedContent = content.value
@@ -171,7 +171,7 @@ async function confirmDiscard(external: boolean): Promise<boolean> {
 }
 
 async function onOpenExternal(): Promise<void> {
-  if ((!props.editId && !props.localTempPath) || loading.value || saving.value) return
+  if ((!props.editId && !props.localTempPath) || loading.value || saving.value || resolvingConflict.value) return
   if (isDirty.value && !(await confirmDiscard(true))) return
   await openExternalNow()
 }
@@ -187,16 +187,21 @@ async function onUpdateOpen(nextOpen: boolean): Promise<void> {
 
 async function onOverwriteServer(): Promise<void> {
   const editId = props.editId
+  const tempPath = props.localTempPath
   if (!editId || loading.value || saving.value || resolvingConflict.value) return
+  const token = loadToken
   resolvingConflict.value = true
   try {
-    if (isDirty.value && props.localTempPath) {
+    if (isDirty.value && tempPath) {
       const submittedContent = content.value
-      await invoke<void>(INVOKE_CHANNELS.fsLocalWriteFile, { path: props.localTempPath, content: submittedContent })
+      await invoke<void>(INVOKE_CHANNELS.fsLocalWriteFile, { path: tempPath, content: submittedContent })
+      if (token !== loadToken) return
       savedContent.value = submittedContent
     }
     await invoke<void>(INVOKE_CHANNELS.editForceReupload, editId)
-    diffOpen.value = false
+    if (token === loadToken) {
+      diffOpen.value = false
+    }
   } catch (e) {
     notify.error('Overwrite failed', e instanceof Error ? e.message : String(e))
   } finally {
@@ -206,12 +211,15 @@ async function onOverwriteServer(): Promise<void> {
 
 async function onDiscardConflict(): Promise<void> {
   const editId = props.editId
-  if (!editId || resolvingConflict.value) return
+  if (!editId || loading.value || saving.value || resolvingConflict.value) return
+  const token = loadToken
   resolvingConflict.value = true
   try {
     await editSessions.close(editId)
-    diffOpen.value = false
-    emit('update:open', false)
+    if (token === loadToken) {
+      diffOpen.value = false
+      emit('update:open', false)
+    }
   } catch (e) {
     notify.error('Could not discard edit', e instanceof Error ? e.message : String(e))
   } finally {

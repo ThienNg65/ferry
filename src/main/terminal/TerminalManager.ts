@@ -105,7 +105,7 @@ function attachCancelledStreamErrorHandler(stream: ClientChannel, terminalId: st
 export class TerminalManager {
   private static instance: TerminalManager | null = null
   private readonly terminals = new Map<string, TerminalEntry>()
-  private readonly openingTerminals = new Set<string>()
+  private readonly openingTerminals = new Map<string, string>()
   private readonly cancelledOpens = new Set<string>()
 
   static getInstance(): TerminalManager {
@@ -127,14 +127,17 @@ export class TerminalManager {
 
   /** Opens a PTY shell on `sessionId`'s connection. `terminalId` is caller-chosen. */
   async open(terminalId: string, sessionId: string, cols: number, rows: number): Promise<void> {
+    if (this.terminals.has(terminalId)) {
+      this.close(terminalId)
+    }
     this.cancelledOpens.delete(terminalId)
-    this.openingTerminals.add(terminalId)
+    this.openingTerminals.set(terminalId, sessionId)
     try {
       const shell = SessionManager.getInstance().shell(sessionId)
       const cwd = SessionManager.getInstance().cwd(sessionId)
       const hasCwd = Boolean(cwd) && cwd !== '.'
       const openPlain = async (): Promise<void> => {
-        this.openingTerminals.add(terminalId)
+        this.openingTerminals.set(terminalId, sessionId)
         try {
           const plain = await shell.openShell({ cols, rows })
           if (this.cancelledOpens.has(terminalId)) {
@@ -173,6 +176,7 @@ export class TerminalManager {
       }
       this.attach(terminalId, sessionId, stream, openPlain)
     } finally {
+      this.cancelledOpens.delete(terminalId)
       this.openingTerminals.delete(terminalId)
     }
   }
@@ -279,6 +283,11 @@ export class TerminalManager {
 
   /** Closes every terminal bound to a session — called when that session closes. */
   closeAllForSession(sessionId: string): void {
+    for (const [terminalId, openingSessionId] of this.openingTerminals) {
+      if (openingSessionId === sessionId) {
+        this.cancelledOpens.add(terminalId)
+      }
+    }
     for (const [terminalId, entry] of this.terminals) {
       if (entry.sessionId === sessionId) {
         this.close(terminalId)

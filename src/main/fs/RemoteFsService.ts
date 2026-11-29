@@ -197,7 +197,13 @@ export async function readRemoteBufferForDiff(
   if (size > maxBytes) {
     return { size, isDir: false }
   }
-  const { buffer } = await shell.readFileBuffer(remotePath, maxBytes, stats)
+  const { buffer } = await shell.readFileBuffer(remotePath, maxBytes + 1, {
+    ...stats,
+    size: maxBytes + 1
+  } as Stats)
+  if (buffer.length > maxBytes) {
+    return { size: buffer.length, isDir: false }
+  }
   return { size, isDir: false, buffer }
 }
 
@@ -409,7 +415,7 @@ async function sudoExec(
   command: string,
   input?: Buffer,
   prefix = '',
-  opts?: { timeoutMs?: number; signal?: AbortSignal }
+  opts?: { timeoutMs?: number; signal?: AbortSignal; maxOutputBytes?: number }
 ): Promise<Buffer> {
   const result = await shell.execWithStdin(`${prefix}sudo -n ${command}`, input, opts)
   if (result.code !== 0) {
@@ -492,8 +498,20 @@ export async function readRemoteBufferForDiffSudo(
   if (size === 0) {
     return { size: 0, isDir: false, buffer: Buffer.alloc(0) }
   }
-  const buffer = await sudoExec(shell, `cat -- ${shellEscape(remotePath)}`)
-  return { size, isDir: false, buffer }
+  try {
+    const buffer = await sudoExec(shell, `cat -- ${shellEscape(remotePath)}`, undefined, '', {
+      maxOutputBytes: maxBytes + 1
+    })
+    if (buffer.length > maxBytes) {
+      return { size: buffer.length, isDir: false }
+    }
+    return { size, isDir: false, buffer }
+  } catch (e) {
+    if (e instanceof SshError && e.code === 'SSH_EXEC' && /exceeded \d+ bytes/.test(e.message)) {
+      return { size: maxBytes + 1, isDir: false }
+    }
+    throw e
+  }
 }
 
 const SUDO_UPLOAD_SCRIPT = [
@@ -619,6 +637,13 @@ function sftpClose(sftp: SFTPWrapper, handle: Buffer): Promise<void> {
   })
 }
 
+function isSftpAlreadyExistsError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const rec = err as { code?: unknown; message?: unknown }
+  if (rec.code === 11 || rec.code === 'EEXIST') return true
+  return typeof rec.message === 'string' && /already exists|\bEEXIST\b/i.test(rec.message)
+}
+
 async function trySftpCopyData(
   shell: RemoteShell,
   sftp: SFTPWrapper,
@@ -635,7 +660,14 @@ async function trySftpCopyData(
   let destCreated = false
   try {
     srcHandle = await sftpOpen(sftp, srcPath, 'r')
-    destHandle = await sftpOpen(sftp, destPath, 'wx')
+    try {
+      destHandle = await sftpOpen(sftp, destPath, 'wx')
+    } catch (openErr) {
+      if (isSftpAlreadyExistsError(openErr)) {
+        throw new SshError('ALREADY_EXISTS', `"${destPath}" already exists.`)
+      }
+      throw openErr
+    }
     destCreated = true
     await withSftpOpTimeout<void>(`SFTP copy "${srcPath}"`, SFTP_COPY_DATA_TIMEOUT_MS, (resolve, reject) => {
       sftp.ext_copy_data(srcHandle!, 0, 0, destHandle!, 0, (err) => {
@@ -648,7 +680,7 @@ async function trySftpCopyData(
       })
     })
     return true
-  } catch {
+  } catch (err) {
     // Close open handles before unlinking so Windows SFTP servers can delete destPath.
     if (destHandle) {
       const h = destHandle
@@ -662,6 +694,9 @@ async function trySftpCopyData(
     }
     if (destCreated) {
       await shell.unlink(destPath).catch(() => undefined)
+    }
+    if (err instanceof SshError && err.code === 'ALREADY_EXISTS') {
+      throw err
     }
     return false
   } finally {
@@ -680,9 +715,11 @@ async function streamRemoteFileCopy(
   await new Promise<void>((resolve, reject) => {
     const readStream = sftp.createReadStream(srcPath)
     // Match writeRemoteFile: autoClose: false preserves Node's 'finish' event on ssh2 write streams.
-    const writeStream = sftp.createWriteStream(destPath, { autoClose: false })
+    // Use 'wx' so streaming fallback never silently overwrites an existing destination.
+    const writeStream = sftp.createWriteStream(destPath, { autoClose: false, flags: 'wx' })
     let settled = false
     let finished = false
+    let pendingFailure: SshError | null = null
 
     const cleanup = (): void => {
       signal?.removeEventListener('abort', onAbort)
@@ -693,9 +730,12 @@ async function streamRemoteFileCopy(
     const fail = (err: SshError): void => {
       if (settled) return
       settled = true
+      pendingFailure = err
+      const closed = (writeStream as unknown as { closed?: boolean; destroyed?: boolean }).closed === true
       cleanup()
-      void shell.unlink(destPath).catch(() => undefined)
-      reject(err)
+      if (closed) {
+        void shell.unlink(destPath).catch(() => undefined).finally(() => reject(err))
+      }
     }
     const onAbort = (): void => fail(new SshError('CANCELLED', 'Copy cancelled'))
 
@@ -710,13 +750,24 @@ async function streamRemoteFileCopy(
       fail(new SshError('SFTP', `Failed to read "${srcPath}": ${e.message}`))
     })
     writeStream.on('error', (e: Error) => {
-      fail(new SshError('SFTP', `Failed to write "${destPath}": ${e.message}`))
+      const code = isSftpAlreadyExistsError(e) ? 'ALREADY_EXISTS' : 'SFTP'
+      fail(new SshError(code, `Failed to write "${destPath}": ${e.message}`))
     })
     writeStream.on('finish', () => {
       finished = true
       writeStream.destroy()
     })
     writeStream.on('close', () => {
+      if (pendingFailure) {
+        const err = pendingFailure
+        pendingFailure = null
+        if (err.code === 'ALREADY_EXISTS') {
+          reject(err)
+          return
+        }
+        void shell.unlink(destPath).catch(() => undefined).finally(() => reject(err))
+        return
+      }
       if (settled) return
       if (!finished) {
         fail(new SshError('SFTP', `Copy stream for "${destPath}" closed before finishing`))
@@ -792,6 +843,10 @@ export async function copyRemote(
   if (!targetStat.isDirectory()) {
     throw new SshError('VALIDATION', `Target "${resolvedTargetDir}" is not a directory`)
   }
+  const canonicalTargetDir =
+    typeof shell.realpath === 'function'
+      ? await shell.realpath(resolvedTargetDir).catch(() => resolvedTargetDir)
+      : resolvedTargetDir
   const existing = await shell.readdir(resolvedTargetDir)
   const taken = new Set(existing.filter((e) => e.filename !== '.' && e.filename !== '..').map((e) => e.filename))
   const copyState = { copyDataSupported: true }
@@ -813,12 +868,23 @@ export async function copyRemote(
       }
       const srcStat = await shell.lstat(src)
       const isDir = srcStat.isDirectory()
-      if (isDir && (resolvedTargetDir === src || resolvedTargetDir.startsWith(`${src}/`))) {
+      const canonicalSrc =
+        isDir && typeof shell.realpath === 'function'
+          ? await shell.realpath(src).catch(() => src)
+          : src
+      if (
+        isDir &&
+        (resolvedTargetDir === src ||
+          resolvedTargetDir.startsWith(`${src}/`) ||
+          canonicalTargetDir === canonicalSrc ||
+          canonicalTargetDir.startsWith(`${canonicalSrc}/`))
+      ) {
         throw new SshError('VALIDATION', 'Cannot copy a folder into itself or one of its subdirectories.')
       }
       const prefix = resolvedTargetDir === '/' ? '' : resolvedTargetDir
       let destName = pickUniqueName(baseName, isDir, taken, false)
       let destPath = `${prefix}/${destName}`
+      let uniqueAttempts = 0
       while (
         await shell.lstat(destPath).then(
           () => true,
@@ -828,6 +894,12 @@ export async function copyRemote(
           }
         )
       ) {
+        if (options?.signal?.aborted) {
+          throw new SshError('CANCELLED', 'Copy cancelled')
+        }
+        if (++uniqueAttempts >= 1000) {
+          throw new SshError('SFTP', `Could not allocate a unique destination name for "${baseName}"`)
+        }
         destName = pickUniqueName(baseName, isDir, taken, false)
         destPath = `${prefix}/${destName}`
       }
@@ -837,19 +909,23 @@ export async function copyRemote(
         copied = await trySftpCopyData(shell, await shell.sftp(), src, destPath, copyState)
       }
       if (!copied) {
+        let execRes: { code: number | null; stderr: string } | null = null
         try {
-          const execRes = await shell.exec(`cp -Rp -- ${shellEscape(src)} ${shellEscape(destPath)}`, {
+          execRes = await shell.exec(`cp -Rp -- ${shellEscape(src)} ${shellEscape(destPath)}`, {
             timeoutMs: 120_000,
             signal: options?.signal
           })
+        } catch (e) {
+          if (e instanceof SshError && (e.code === 'CANCELLED' || e.code === 'SSH_TIMEOUT')) {
+            throw e
+          }
+          // Exec channel unavailable (e.g. SFTP-only server) -> fall through to SFTP copy.
+        }
+        if (execRes) {
           if (execRes.code === 0) {
             copied = true
           } else if (execRes.code !== 126 && execRes.code !== 127) {
             throw new SshError('SSH_EXEC', execRes.stderr.trim() || `Remote copy exited with code ${execRes.code}`)
-          }
-        } catch (e) {
-          if (e instanceof SshError && (e.code === 'CANCELLED' || e.code === 'SSH_TIMEOUT' || e.code === 'SSH_EXEC')) {
-            throw e
           }
         }
       }

@@ -95,7 +95,14 @@ interface EditEntry {
 export class EditSessionManager {
   private static instance: EditSessionManager | null = null
   private readonly edits = new Map<string, EditEntry>()
-  private readonly pendingOpens = new Map<string, Promise<{ editId: string; localTempPath: string }>>()
+  private readonly pendingOpens = new Map<
+    string,
+    {
+      sessionId: string
+      controller: AbortController
+      promise: Promise<{ editId: string; localTempPath: string }>
+    }
+  >()
 
   static getInstance(): EditSessionManager {
     if (EditSessionManager.instance === null) {
@@ -158,7 +165,7 @@ export class EditSessionManager {
     const dedupKey = `${sessionId}:${viaSudo ? '1' : '0'}:${remotePath}`
     const inflight = this.pendingOpens.get(dedupKey)
     if (inflight) {
-      const opened = await inflight
+      const opened = await inflight.promise
       if (!builtin) {
         const result = await host().openPath(opened.localTempPath)
         if (result) {
@@ -168,9 +175,16 @@ export class EditSessionManager {
       return opened
     }
 
+    const controller = new AbortController()
     const openPromise = (async (): Promise<{ editId: string; localTempPath: string }> => {
+      if (controller.signal.aborted) {
+        throw new SshError('CANCELLED', 'Edit cancelled')
+      }
       const editId = randomUUID()
       const initialStat = await this.statRemote(sessionId, remotePath, viaSudo)
+      if (controller.signal.aborted) {
+        throw new SshError('CANCELLED', 'Edit cancelled')
+      }
       if (initialStat.kind === 'error') {
         throw new SshError('SFTP', initialStat.message)
       }
@@ -196,8 +210,9 @@ export class EditSessionManager {
         await OperationRegistry.getInstance().run(
           { kind: 'edit-download', sessionId, label: `Opening ${basename} for editing`, cancellable: true },
           async (ctx) => {
+            const combined = AbortSignal.any([ctx.signal, controller.signal])
             if (viaSudo) {
-              await downloadForEditSudo(sessionId, remotePath, localTempPath, ctx.signal)
+              await downloadForEditSudo(sessionId, remotePath, localTempPath, combined)
               return
             }
             await downloadForEdit(
@@ -207,19 +222,28 @@ export class EditSessionManager {
               (bytesTransferred) => {
                 ctx.reportProgress(bytesTransferred, undefined, 'bytes')
               },
-              ctx.signal
+              combined
             )
           }
         )
 
+        if (controller.signal.aborted) {
+          throw new SshError('CANCELLED', 'Edit cancelled')
+        }
         if (!builtin) {
           const result = await host().openPath(localTempPath)
           if (result) {
             throw new SshError('UNKNOWN', `Could not open "${localTempPath}": ${result}`)
           }
         }
+        if (controller.signal.aborted) {
+          throw new SshError('CANCELLED', 'Edit cancelled')
+        }
 
         const stats = await fs.stat(localTempPath)
+        if (controller.signal.aborted) {
+          throw new SshError('CANCELLED', 'Edit cancelled')
+        }
         const entry: EditEntry = {
           editId,
           sessionId,
@@ -249,11 +273,12 @@ export class EditSessionManager {
       }
     })()
 
-    this.pendingOpens.set(dedupKey, openPromise)
+    const pendingRecord = { sessionId, controller, promise: openPromise }
+    this.pendingOpens.set(dedupKey, pendingRecord)
     try {
       return await openPromise
     } finally {
-      if (this.pendingOpens.get(dedupKey) === openPromise) {
+      if (this.pendingOpens.get(dedupKey) === pendingRecord) {
         this.pendingOpens.delete(dedupKey)
       }
     }
@@ -449,6 +474,11 @@ export class EditSessionManager {
 
   /** Stops watching every edit tied to a session — called from SessionManager.close(). Never deletes the temp file: the connection being gone doesn't mean the user is done editing. */
   closeAllForSession(sessionId: string): void {
+    for (const pending of this.pendingOpens.values()) {
+      if (pending.sessionId === sessionId) {
+        pending.controller.abort()
+      }
+    }
     for (const entry of this.edits.values()) {
       if (entry.sessionId !== sessionId || entry.sessionClosed) {
         continue
@@ -515,6 +545,9 @@ export class EditSessionManager {
    * temp files under the dataDir is not.
    */
   async disposeAll(): Promise<void> {
+    for (const pending of this.pendingOpens.values()) {
+      pending.controller.abort()
+    }
     for (const entry of this.edits.values()) {
       entry.watcher?.close()
       if (entry.debounceTimer) {

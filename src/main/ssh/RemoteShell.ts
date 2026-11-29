@@ -1,3 +1,4 @@
+import * as path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { Client, ClientChannel, SFTPWrapper, Stats } from 'ssh2'
 import { BoundedLineBuffer } from './BoundedLineBuffer'
@@ -23,16 +24,20 @@ export interface RemoteOptions {
   signal?: AbortSignal
   /** Retry attempts for transient failures (1 = no retry). Default 1. */
   attempts?: number
+  /** Optional cap on combined stdout + stderr bytes before aborting with SSH_EXEC. */
+  maxOutputBytes?: number
 }
 
 /** Options for {@link RemoteShell.execLines}. */
-export interface ExecLinesOptions extends Omit<RemoteOptions, 'timeoutMs'> {
+export interface ExecLinesOptions extends Omit<RemoteOptions, 'timeoutMs' | 'maxOutputBytes'> {
   /** Idle timeout after channel open. Null keeps a quiet stream connected. */
   timeoutMs?: number | null
   /** Called for each stdout line; oversized lines are capped and marked as truncated. */
   onLine: (line: string) => void
   /** Called for each chunk of stderr. */
   onStderr?: (chunk: string) => void
+  /** Exposes stream pause/resume controls for downstream backpressure. */
+  onStream?: (controls: { pause: () => void; resume: () => void }) => void
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -101,7 +106,7 @@ export class RemoteShell {
   execWithStdin(
     command: string,
     input?: Buffer,
-    opts: { timeoutMs?: number; signal?: AbortSignal } = {}
+    opts: { timeoutMs?: number; signal?: AbortSignal; maxOutputBytes?: number } = {}
   ): Promise<{ stdout: Buffer; stderr: string; code: number | null }> {
     const timeoutMs = opts.timeoutMs ?? 120_000
     return new Promise((resolve, reject) => {
@@ -146,9 +151,20 @@ export class RemoteShell {
         activeStream = stream
         const out: Buffer[] = []
         const stderr: Buffer[] = []
-        stream.on('data', (chunk: Buffer) => out.push(chunk))
+        let totalBytes = 0
+        const checkOutputLimit = (chunk: Buffer): boolean => {
+          totalBytes += chunk.length
+          if (opts.maxOutputBytes !== undefined && totalBytes > opts.maxOutputBytes) {
+            fail(new SshError('SSH_EXEC', `Command output exceeded ${opts.maxOutputBytes} bytes`))
+            return false
+          }
+          return true
+        }
+        stream.on('data', (chunk: Buffer) => {
+          if (checkOutputLimit(chunk)) out.push(chunk)
+        })
         stream.stderr.on('data', (chunk: Buffer) => {
-          stderr.push(chunk)
+          if (checkOutputLimit(chunk)) stderr.push(chunk)
         })
         stream.on('close', (code: number | null) => {
           if (settled) return
@@ -356,11 +372,20 @@ export class RemoteShell {
 
         const stdout: Buffer[] = []
         const stderr: Buffer[] = []
+        let totalBytes = 0
+        const checkOutputLimit = (chunk: Buffer): boolean => {
+          totalBytes += chunk.length
+          if (opts.maxOutputBytes !== undefined && totalBytes > opts.maxOutputBytes) {
+            fail(new SshError('SSH_EXEC', `Command output exceeded ${opts.maxOutputBytes} bytes`))
+            return false
+          }
+          return true
+        }
         stream.on('data', (chunk: Buffer) => {
-          stdout.push(chunk)
+          if (checkOutputLimit(chunk)) stdout.push(chunk)
         })
         stream.stderr.on('data', (chunk: Buffer) => {
-          stderr.push(chunk)
+          if (checkOutputLimit(chunk)) stderr.push(chunk)
         })
         stream.on('error', (e: Error) => fail(new SshError('SSH_EXEC', e.message, true)))
         stream.on('close', (code: number | null) => {
@@ -404,6 +429,7 @@ export class RemoteShell {
       const cleanup = (): void => {
         if (timer) {
           clearTimeout(timer)
+          timer = null
         }
         opts.signal?.removeEventListener('abort', onAbort)
       }
@@ -413,6 +439,14 @@ export class RemoteShell {
         }
         settled = true
         cleanup()
+        if (e.code === 'CANCELLED' && activeStream) {
+          try {
+            activeStream.signal?.('TERM')
+            activeStream.close?.()
+          } catch {
+            // Ignore stream signal/close errors during abort
+          }
+        }
         activeStream?.destroy()
         reject(e)
       }
@@ -449,6 +483,10 @@ export class RemoteShell {
           return
         }
         activeStream = stream
+        opts.onStream?.({
+          pause: () => stream.pause?.(),
+          resume: () => stream.resume?.()
+        })
         arm(timeoutMs)
 
         const stdoutDecoder = new StringDecoder('utf8')
@@ -682,8 +720,15 @@ export class RemoteShell {
   async readFileBuffer(
     remotePath: string,
     maxBytes: number,
-    existingStats?: Stats
+    existingStats?: Stats,
+    opts?: { timeoutMs?: number; signal?: AbortSignal }
   ): Promise<{ buffer: Buffer; truncated: boolean; size: number }> {
+    if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+      throw new SshError('VALIDATION', `Invalid maxBytes (${maxBytes}) for "${remotePath}"`)
+    }
+    if (opts?.signal?.aborted) {
+      throw new SshError('CANCELLED', 'Read cancelled')
+    }
     const sftp = await this.sftp()
     const stats = existingStats ?? (await this.stat(remotePath))
     const size = stats.size ?? 0
@@ -691,14 +736,59 @@ export class RemoteShell {
     if (length === 0) {
       return { buffer: Buffer.alloc(0), truncated: size > length, size }
     }
+    const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS
     return new Promise((resolve, reject) => {
+      let settled = false
+      let ended = false
+      let receivedBytes = 0
       const stream = sftp.createReadStream(remotePath, { start: 0, end: length - 1 })
       const chunks: Buffer[] = []
-      stream.on('data', (chunk: Buffer) => chunks.push(chunk))
+      let timer: ReturnType<typeof setTimeout> | null = null
+
+      const cleanup = (): void => {
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        opts?.signal?.removeEventListener('abort', onAbort)
+      }
+      const fail = (err: SshError): void => {
+        if (settled) return
+        settled = true
+        cleanup()
+        stream.destroy()
+        reject(err)
+      }
+      const onAbort = (): void => fail(new SshError('CANCELLED', 'Read cancelled'))
+      opts?.signal?.addEventListener('abort', onAbort, { once: true })
+
+      timer = setTimeout(() => {
+        fail(new SshError('SSH_TIMEOUT', `SFTP read "${remotePath}" timed out after ${timeoutMs}ms`, true))
+      }, timeoutMs)
+
+      stream.on('data', (chunk: Buffer) => {
+        if (settled) return
+        receivedBytes += chunk.length
+        if (receivedBytes > maxBytes) {
+          fail(new SshError('SFTP', `SFTP read "${remotePath}" exceeded ${maxBytes} bytes`))
+          return
+        }
+        chunks.push(chunk)
+      })
+      stream.on('end', () => {
+        ended = true
+      })
       stream.on('error', (readErr: Error) => {
-        reject(new SshError('SFTP', `Failed to read "${remotePath}": ${readErr.message}`))
+        fail(new SshError('SFTP', `Failed to read "${remotePath}": ${readErr.message}`))
       })
       stream.on('close', () => {
+        if (settled) return
+        if (!ended) {
+          fail(new SshError('SFTP', `Failed to read "${remotePath}": stream closed prematurely`))
+          return
+        }
+        settled = true
+        cleanup()
         resolve({
           buffer: Buffer.concat(chunks),
           truncated: size > maxBytes,
@@ -897,14 +987,27 @@ export class RemoteShell {
    */
   async deleteRecursive(remotePath: string): Promise<void> {
     const trimmed = (remotePath ?? '').trim()
-    if (!trimmed || trimmed === '/' || trimmed === '/*') {
+    if (!trimmed || trimmed === '/*') {
+      throw new SshError(
+        'INVALID_TARGET',
+        `Refusing to delete remote root or empty path "${remotePath}"`
+      )
+    }
+    const normalized = path.posix.normalize(trimmed)
+    if (
+      !normalized ||
+      normalized === '/' ||
+      normalized === '.' ||
+      normalized === '..' ||
+      normalized === '/*'
+    ) {
       throw new SshError(
         'INVALID_TARGET',
         `Refusing to delete remote root or empty path "${remotePath}"`
       )
     }
     try {
-      const result = await this.exec(`rm -rf -- ${shellEscape(remotePath)}`, { timeoutMs: 5 * 60 * 1000 })
+      const result = await this.exec(`rm -rf -- ${shellEscape(normalized)}`, { timeoutMs: 5 * 60 * 1000 })
       if (result.code === 0) {
         return
       }
@@ -914,7 +1017,7 @@ export class RemoteShell {
       }
       // Exec is unavailable or the shell command failed — use the SFTP-only fallback.
     }
-    await this.deleteRecursiveSftp(remotePath)
+    await this.deleteRecursiveSftp(normalized)
   }
 
   /**
@@ -924,7 +1027,10 @@ export class RemoteShell {
    * servers with no shell/exec access — {@link deleteRecursive} is the one
    * normal callers should use.
    */
-  private async deleteRecursiveSftp(remotePath: string): Promise<void> {
+  private async deleteRecursiveSftp(remotePath: string, depth = 0): Promise<void> {
+    if (depth > 100) {
+      throw new SshError('SFTP', `Maximum directory depth exceeded while deleting "${remotePath}"`)
+    }
     const stats = await this.lstat(remotePath)
     // Never follow symlinks during recursive delete — unlink the link itself.
     if (stats.isSymbolicLink() || !stats.isDirectory()) {
@@ -943,7 +1049,7 @@ export class RemoteShell {
         )
       }
       const childPath = `${remotePath.replace(/\/$/, '')}/${entry.filename}`
-      await this.deleteRecursiveSftp(childPath)
+      await this.deleteRecursiveSftp(childPath, depth + 1)
     }
     await this.rmdir(remotePath)
   }

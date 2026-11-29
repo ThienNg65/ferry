@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { watch } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
-import { INVOKE_CHANNELS, type Site } from '@shared/contract'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, type Site } from '@shared/contract'
 import * as api from '../../api'
 
 vi.mock('../../api', () => ({
@@ -953,5 +953,118 @@ describe('sessions.store quick connect and promotion', () => {
 
     handlers.get('sidecar:ready')?.({})
     expect(store.sidecarDisconnectedReason).toBeNull()
+  })
+
+  it('pins host-key and 2FA prompts by requestId, awaits IPC before removing, and ignores closed sessions (P3-4)', async () => {
+    const handlers = new Map<string, (evt: unknown) => void>()
+    vi.mocked(api.onEvent).mockImplementation((channel, cb) => {
+      handlers.set(channel, cb as (evt: unknown) => void)
+      return () => {}
+    })
+
+    const { useSessionsStore } = await import('../sessions.store')
+    const store = useSessionsStore()
+    store.ensureHostKeySubscription()
+    store.ensureKeyboardInteractiveSubscription()
+
+    store.activeTab.sessionId = 'sess-live'
+
+    // Closed/unknown session prompts are ignored
+    handlers.get(EVENT_CHANNELS.hostKeyPrompt)?.({
+      requestId: 'hk-dead',
+      sessionId: 'sess-closed',
+      host: 'dead.example',
+      port: 22,
+      fingerprint: 'SHA256:dead'
+    })
+    handlers.get(EVENT_CHANNELS.keyboardInteractivePrompt)?.({
+      requestId: 'kbi-dead',
+      sessionId: 'sess-closed',
+      name: '2FA',
+      instructions: '',
+      prompts: [{ prompt: 'Code:', echo: true }]
+    })
+    expect(store.pendingHostKeyPrompts).toHaveLength(0)
+    expect(store.pendingKeyboardPrompts).toHaveLength(0)
+
+    handlers.get(EVENT_CHANNELS.hostKeyPrompt)?.({
+      requestId: 'hk-1',
+      sessionId: 'sess-live',
+      host: 'live.example',
+      port: 22,
+      fingerprint: 'SHA256:1'
+    })
+    handlers.get(EVENT_CHANNELS.keyboardInteractivePrompt)?.({
+      requestId: 'kbi-1',
+      sessionId: 'sess-live',
+      name: '2FA',
+      instructions: '',
+      prompts: [{ prompt: 'Code:', echo: true }]
+    })
+
+    let resolveHk!: () => void
+    let resolveKbi!: () => void
+    vi.mocked(api.invoke).mockImplementation((channel) => {
+      if (channel === INVOKE_CHANNELS.sessionHostKeyRespond) {
+        return new Promise<void>((r) => { resolveHk = r })
+      }
+      if (channel === INVOKE_CHANNELS.sessionKeyboardInteractiveRespond) {
+        return new Promise<void>((r) => { resolveKbi = r })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const hkPromise = store.respondHostKey('hk-1', true)
+    const kbiPromise = store.respondKeyboardInteractive('kbi-1', ['123456'])
+    // Prompts stay queued until IPC resolves
+    expect(store.pendingHostKeyPrompts.map((p) => p.requestId)).toEqual(['hk-1'])
+    expect(store.pendingKeyboardPrompts.map((p) => p.requestId)).toEqual(['kbi-1'])
+
+    resolveHk()
+    resolveKbi()
+    await Promise.all([hkPromise, kbiPromise])
+    expect(store.pendingHostKeyPrompts).toEqual([])
+    expect(store.pendingKeyboardPrompts).toEqual([])
+  })
+
+  it('guards restoreOpenTabs against startup user navigation and sitesList errors (P3-4)', async () => {
+    let resolveSites!: () => void
+    mockSites.fetchSites.mockImplementationOnce(
+      () => new Promise<void>((r) => { resolveSites = r })
+    )
+    mockSites.sites = [
+      {
+        id: 'site-restored',
+        name: 'Restored',
+        host: 'r.example',
+        port: 22,
+        username: 'u',
+        authMethod: 'agent',
+        hasPassword: false,
+        hasPassphrase: false,
+        createdAt: '2026-11-18T00:00:00.000Z',
+        updatedAt: '2026-11-18T00:00:00.000Z'
+      }
+    ]
+    vi.mocked(api.invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.settingsGet) {
+        return { openTabSiteIds: ['site-restored'] }
+      }
+      return undefined
+    })
+
+    const { useSessionsStore } = await import('../sessions.store')
+    const store = useSessionsStore()
+    const restorePromise = store.restoreOpenTabs()
+
+    // User opens a new tab before restoreOpenTabs resolves
+    store.openNewTab()
+    const userActiveTabId = store.activeTabId
+
+    resolveSites()
+    await restorePromise
+
+    expect(store.activeTabId).toBe(userActiveTabId)
+    expect(store.tabs.some((t) => t.siteId === 'site-restored')).toBe(true)
   })
 })

@@ -282,4 +282,42 @@ describe('tailStreams.store', () => {
     resolveOpen({ tailId: 't-pending' })
     await inflightOpen
   })
+
+  it('handles batched evt.lines and deduplicates restart() while reading live rebound sessionId (P3-2, P3-4)', async () => {
+    let resolveStop!: () => void
+    let startCount = 0
+    vi.mocked(api.invoke).mockImplementation((channel, payload) => {
+      if (channel === INVOKE_CHANNELS.tailStart) {
+        startCount += 1
+        return Promise.resolve({ tailId: `t-${startCount}` })
+      }
+      if (channel === INVOKE_CHANNELS.tailStop) {
+        if (payload === 't-1') {
+          return new Promise<void>((r) => { resolveStop = r })
+        }
+        return Promise.resolve(undefined)
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const { useTailStreamsStore } = await import('./tailStreams.store')
+    const store = useTailStreamsStore()
+    await store.open('s-old', '/var/log/app.log')
+
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'l1', lines: ['l1', 'l2'] })
+    vi.advanceTimersByTime(50)
+    expect(store.linesMap['t-1']).toEqual(['l1', 'l2'])
+
+    const r1 = store.restart('t-1')
+    const r2 = store.restart('t-1')
+    store.rebindSession('s-old', 's-new')
+    resolveStop()
+    await Promise.all([r1, r2])
+
+    expect(startCount).toBe(2)
+    expect(api.invoke).toHaveBeenLastCalledWith(INVOKE_CHANNELS.tailStart, {
+      sessionId: 's-new',
+      remotePath: '/var/log/app.log'
+    })
+  })
 })

@@ -288,9 +288,9 @@ describe('AutoUpdater', () => {
     expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
   })
 
-  it('guards installUpdateNow re-entrancy and distinguishes recoverable vs invalidated failures', async () => {
+  it('guards installUpdateNow re-entrancy and keeps installInFlight=true on success until exit', async () => {
     hostState.isPackaged = true
-    const { initAutoUpdater, installUpdateNow, getUpdateState } = await import('./AutoUpdater')
+    const { initAutoUpdater, installUpdateNow, checkForUpdates } = await import('./AutoUpdater')
     await initAutoUpdater(false)
     autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
 
@@ -304,6 +304,20 @@ describe('AutoUpdater', () => {
     resolveInstall()
     await Promise.all([p1, p2])
 
+    // Subsequent installUpdateNow and checkForUpdates are blocked while installInFlight remains true.
+    await installUpdateNow()
+    expect(autoUpdaterMock.quitAndInstall).toHaveBeenCalledOnce()
+    const checkRes = await checkForUpdates(true)
+    expect(checkRes.status).toBe('downloaded')
+    expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes recoverable vs invalidated installUpdateNow failures', async () => {
+    hostState.isPackaged = true
+    const { initAutoUpdater, installUpdateNow, getUpdateState } = await import('./AutoUpdater')
+    await initAutoUpdater(false)
+    autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
+
     // Recoverable spawn failure (e.g. EACCES): installerPath still intact -> keeps downloaded status
     autoUpdaterMock.quitAndInstall.mockRejectedValueOnce(new Error('spawn EACCES'))
     await expect(installUpdateNow()).rejects.toThrow('spawn EACCES')
@@ -314,6 +328,17 @@ describe('AutoUpdater', () => {
     autoUpdaterMock.quitAndInstall.mockRejectedValueOnce(new Error('SHA-512 verification failed'))
     await expect(installUpdateNow()).rejects.toThrow('SHA-512 verification failed')
     expect(getUpdateState()).toMatchObject({ status: 'error', error: 'SHA-512 verification failed' })
+  })
+
+  it('guards checkForUpdates when status is downloaded', async () => {
+    hostState.isPackaged = true
+    const { initAutoUpdater, checkForUpdates } = await import('./AutoUpdater')
+    await initAutoUpdater(false)
+    autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
+
+    const res = await checkForUpdates(true)
+    expect(res).toEqual({ status: 'downloaded', version: '0.25.0' })
+    expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
   })
 
   describe('AutoUpdater + SidecarUpdater integration', () => {
@@ -627,7 +652,7 @@ describe('SidecarUpdater', () => {
 
     // 4. Too many redirects blocked
     const loopFetch = vi.fn(async () =>
-      new Response(null, { status: 302, headers: { location: 'https://github.com/loop' } })
+      new Response(null, { status: 302, headers: { location: 'https://github.com/ThienNg65/ferry-release/releases/download/loop' } })
     ) as unknown as typeof fetch
     const loopUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
@@ -635,6 +660,32 @@ describe('SidecarUpdater', () => {
       fetchImpl: loopFetch
     })
     await expect(loopUpdater.checkForUpdates()).rejects.toThrow(/Too many redirects/)
+
+    // 5. Off-repo github.com path blocked
+    const otherRepoFetch = vi.fn(async () =>
+      new Response(null, { status: 302, headers: { location: 'https://github.com/evil/repo/releases/latest/download/latest.yml' } })
+    ) as unknown as typeof fetch
+    const otherRepoUpdater = new SidecarUpdater({
+      feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      downloadDir: tmpDir,
+      fetchImpl: otherRepoFetch
+    })
+    await expect(otherRepoUpdater.checkForUpdates()).rejects.toThrow(/Refusing untrusted GitHub repository/)
+
+    // 6. Userinfo or non-default port blocked
+    const userinfoUpdater = new SidecarUpdater({
+      feedUrl: 'https://user:pass@github.com/ThienNg65/ferry-release/releases/latest/download',
+      downloadDir: tmpDir,
+      fetchImpl: trustedFetch
+    })
+    await expect(userinfoUpdater.checkForUpdates()).rejects.toThrow(/credentials/)
+
+    const portUpdater = new SidecarUpdater({
+      feedUrl: 'https://github.com:8443/ThienNg65/ferry-release/releases/latest/download',
+      downloadDir: tmpDir,
+      fetchImpl: trustedFetch
+    })
+    await expect(portUpdater.checkForUpdates()).rejects.toThrow(/non-default port/)
   })
 
   it('handles download file stream error without crashing or hanging', async () => {
@@ -642,12 +693,13 @@ describe('SidecarUpdater', () => {
     const sha512 = createHash('sha512').update(payload).digest('base64')
     const yaml = `version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`
 
-    // Pre-create a directory at tmpPath so createWriteStream fails with EISDIR.
-    mkdirSync(path.join(tmpDir, 'Ferry-Setup-0.24.0.exe.tmp'))
+    // Force downloadDir itself to be a file so ensurePrivateDownloadDir fails cleanly.
+    const fileAsDir = path.join(tmpDir, 'not-a-dir')
+    writeFileSync(fileAsDir, 'occupied')
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
-      downloadDir: tmpDir,
+      downloadDir: fileAsDir,
       fetchImpl: fakeFetchFor(yaml, payload)
     })
     const errors: Error[] = []
@@ -943,5 +995,131 @@ describe('SidecarUpdater', () => {
       }
       resetAutoUpdaterForTests()
     }
+  })
+
+  it('stages downloads under dataDir/updater when no downloadDir is provided', async () => {
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-updater-datadir-'))
+    try {
+      setHost({ ...testHost, isPackaged: true, appVersion: '0.22.0', dataDir })
+      const payload = Buffer.from('MZ-private-staging-installer')
+      const sha512 = createHash('sha512').update(payload).digest('base64')
+      const yaml = `version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`
+      const updater = new SidecarUpdater({
+        feedUrl: 'https://example.invalid/releases',
+        fetchImpl: fakeFetchFor(yaml, payload)
+      })
+      const res = await updater.checkForUpdates()
+      const downloaded = await res.downloadPromise
+      expect(downloaded).toBe(path.join(dataDir, 'updater', 'Ferry-Setup-0.24.0.exe'))
+      expect(existsSync(downloaded!)).toBe(true)
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects latest.yml larger than 64 KiB and cancels non-OK response bodies', async () => {
+    const cancelSpy = vi.fn(async () => undefined)
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(65 * 1024).fill(65))
+        controller.close()
+      }
+    })
+    const oversizedUpdater = new SidecarUpdater({
+      feedUrl: 'https://example.invalid/releases',
+      downloadDir: tmpDir,
+      fetchImpl: vi.fn(async () => new Response(oversizedStream, { status: 200 })) as unknown as typeof fetch
+    })
+    await expect(oversizedUpdater.checkForUpdates()).rejects.toThrow(/exceeded 65536 bytes/)
+
+    const nonOkStream = new ReadableStream<Uint8Array>({
+      cancel: cancelSpy
+    })
+    const nonOkUpdater = new SidecarUpdater({
+      feedUrl: 'https://example.invalid/releases',
+      downloadDir: tmpDir,
+      fetchImpl: vi.fn(async () => new Response(nonOkStream, { status: 500, statusText: 'Err' })) as unknown as typeof fetch
+    })
+    await expect(nonOkUpdater.checkForUpdates()).rejects.toThrow(/500/)
+    expect(cancelSpy).toHaveBeenCalledOnce()
+  })
+
+  it('parses multi-line YAML scalars, trailing comments on quoted values, and rejects non-positive size', () => {
+    const validSha = createHash('sha512').update('setup').digest('base64')
+    const yaml = [
+      'version: "0.25.0" # release version',
+      'releaseNotes: |',
+      '  path: evil.exe',
+      '  sha512: fake',
+      'files: # file list',
+      '  - url: "Ferry-Setup-0.25.0.exe" # installer',
+      `    sha512: '${validSha}' # digest`,
+      '    size: -10',
+      '  - url: Ferry-Portable-0.25.0-win-x64.zip',
+      '    size: 1234'
+    ].join('\n')
+
+    expect(parseUpdateManifest(yaml)).toEqual({
+      version: '0.25.0',
+      path: 'Ferry-Setup-0.25.0.exe',
+      sha512: validSha,
+      size: undefined
+    })
+  })
+
+  it('runs backupUserDataBeforeUpgrade before final SHA-512 check in quitAndInstall', async () => {
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-updater-backup-order-'))
+    try {
+      setHost({ ...testHost, isPackaged: true, appVersion: '0.22.0', dataDir })
+      writeFileSync(path.join(dataDir, 'sites.json'), '{"sites":[]}')
+      const payload = Buffer.from('MZ-backup-order-installer')
+      const sha512 = createHash('sha512').update(payload).digest('base64')
+      const yaml = `version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`
+
+      const { spawnMock } = makeSpawnMock('spawn')
+      const updater = new SidecarUpdater({
+        feedUrl: 'https://example.invalid/releases',
+        downloadDir: tmpDir,
+        fetchImpl: fakeFetchFor(yaml, payload),
+        spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
+        exitImpl: vi.fn(),
+        exitDelayMs: 0
+      })
+
+      const res = await updater.checkForUpdates()
+      const installerPath = await res.downloadPromise
+      // Tamper after download; backupUserDataBeforeUpgrade should still run before SHA-512 check rejects.
+      writeFileSync(installerPath!, 'tampered')
+      await expect(updater.quitAndInstall()).rejects.toThrow(/SHA-512 verification failed/)
+      expect(existsSync(path.join(dataDir, 'upgrade-backups'))).toBe(true)
+      expect(spawnMock).not.toHaveBeenCalled()
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true })
+    }
+  })
+
+  it('aborts stalled write stream drain when downloadIdleTimeoutMs fires', async () => {
+    const payload = Buffer.from('MZ-stalled-drain-payload')
+    const sha512 = createHash('sha512').update(payload).digest('base64')
+    const yaml = `version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`
+
+    const { Writable } = await import('stream')
+    const updater = new SidecarUpdater({
+      feedUrl: 'https://example.invalid/releases',
+      downloadDir: tmpDir,
+      fetchImpl: fakeFetchFor(yaml, payload),
+      downloadIdleTimeoutMs: 25,
+      createWriteStreamImpl: (() =>
+        new Writable({
+          highWaterMark: 1,
+          write(_chunk, _enc, _cb) {
+            // Never call callback -> write() returns false and drain never fires.
+          }
+        }) as unknown as import('fs').WriteStream) as unknown as typeof import('fs').createWriteStream
+    })
+    updater.on('error', () => undefined)
+
+    const res = await updater.checkForUpdates()
+    await expect(res.downloadPromise).rejects.toThrow(/stalled/i)
   })
 })

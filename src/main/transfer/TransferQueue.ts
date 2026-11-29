@@ -41,6 +41,8 @@ export interface TransferJob {
   completedFiles?: Set<string>
   /** Per-file source stamps (`size:mtime`) for validating `.part` resume in tree transfers. */
   sourceStamps?: Map<string, string>
+  /** Set when cancel() is called on an active job so pause() unwind still ends in 'cancelled'. */
+  cancelRequested?: boolean
 }
 
 /**
@@ -309,7 +311,8 @@ export class TransferQueue {
       resume: !restart,
       retryError: undefined,
       restartRequired: undefined,
-      reconnectRequired: undefined
+      reconnectRequired: undefined,
+      cancelRequested: undefined
     }
     if (restart) {
       this.cleanupStaging(job)
@@ -413,6 +416,7 @@ export class TransferQueue {
     }
     const activeJob = this.active.get(transferId)
     if (activeJob) {
+      activeJob.cancelRequested = true
       activeJob.controller.abort()
       return
     }
@@ -773,7 +777,7 @@ export class TransferQueue {
 
   private handleRunFailure(job: TransferJob, error: unknown): void {
     const cancelled = (error instanceof SshError && error.code === 'CANCELLED') || job.controller.signal.aborted
-    const paused = cancelled && job.controller.signal.reason === PAUSE_REASON
+    const paused = cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON
     if (paused) this.paused.add(job.transferId)
     job.retryError = cancelled ? undefined : error instanceof Error ? error.message : String(error)
     job.restartRequired = (cancelled && !paused) || error instanceof TransferRestartRequired

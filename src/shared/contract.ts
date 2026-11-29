@@ -722,6 +722,8 @@ export interface TailReadyEvent {
 export interface TailLineEvent {
   tailId: string
   line: string
+  /** Optional batched lines when multiple lines arrive within a flush window. */
+  lines?: string[]
 }
 
 /** Payload for the `tail:notice` channel (e.g. remote file truncated/rotated). */
