@@ -27,6 +27,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "pack:macos": "node scripts/pack-macos.mjs",
+    "package:mas": "node scripts/pack-mas.mjs",
     "smoke:macos": "node scripts/smoke-macos-package.mjs"
   },
   "dependencies": {
