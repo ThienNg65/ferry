@@ -6,7 +6,7 @@
  *   docker run -d --name ferry-test-sftp -p 2299:2222 \
  *     -e PUID=1000 -e PGID=1000 -e TZ=Etc/UTC \
  *     -e PASSWORD_ACCESS=true -e USER_NAME=ferrytest -e USER_PASSWORD=ferrytest123 \
- *     -e SUDO_ACCESS=false lscr.io/linuxserver/openssh-server:latest
+ *     -e SUDO_ACCESS=false lscr.io/linuxserver/openssh-server@sha256:c8431b8982e7eb3935ebf9c46607d19c6417e39c12ce884cc66945df2e9334e8
  *   docker exec ferry-test-sftp mkdir -p /config/ferry-test
  *   docker exec ferry-test-sftp chown ferrytest:users /config/ferry-test
  *
