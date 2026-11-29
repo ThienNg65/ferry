@@ -1,16 +1,23 @@
 import { randomBytes } from 'crypto'
+import * as os from 'os'
+import * as path from 'path'
 import { PassThrough } from 'stream'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls: string[] = []
 
+const historyStoreMock = { flush: () => calls.push('history-flush'), pruneExpired: () => 0 }
+const editSessionManagerMock = { disposeAll: async () => calls.push('edit-dispose') }
+const tailManagerMock = { stopAll: () => calls.push('tail-stop-all') }
+const sessionManagerMock = { closeAll: () => calls.push('session-close-all') }
+
 vi.mock('../main/ipc/registerSidecar', () => ({ registerSidecarHandlers: () => calls.push('register') }))
 vi.mock('../main/history/HistoryRecorder', () => ({ initHistoryRecorder: () => calls.push('history-recorder') }))
 vi.mock('../main/history/HistoryStore', () => ({
-  HistoryStore: { getInstance: () => ({ flush: () => calls.push('history-flush'), pruneExpired: () => 0 }) }
+  HistoryStore: { getInstance: () => historyStoreMock }
 }))
 vi.mock('../main/edit/EditSessionManager', () => ({
-  EditSessionManager: { getInstance: () => ({ disposeAll: async () => calls.push('edit-dispose') }) }
+  EditSessionManager: { getInstance: () => editSessionManagerMock }
 }))
 vi.mock('../main/app/AppSettingsStore', () => ({
   AppSettingsStore: { getInstance: () => ({ get: () => ({ bandwidthLimitKBps: 512 }) }) }
@@ -19,10 +26,33 @@ vi.mock('../main/transfer/TransferQueue', () => ({
   TransferQueue: { getInstance: () => ({ setBandwidthLimitKBps: (limit: number) => calls.push(`bandwidth:${limit}`) }) }
 }))
 vi.mock('../main/ssh/KnownHostsStore', () => ({
-  KnownHostsStore: { getInstance: () => calls.push('known-hosts') }
+  KnownHostsStore: {
+    getInstance: () => ({
+      list: () => {
+        calls.push('known-hosts')
+        return []
+      }
+    })
+  }
+}))
+vi.mock('../main/sites/SiteStore', () => ({
+  SiteStore: { getInstance: () => ({ list: () => [] }) }
+}))
+vi.mock('../main/bookmarks/BookmarkStore', () => ({
+  BookmarkStore: { getInstance: () => ({ list: () => [] }) }
 }))
 
-const { startSidecar } = await import('./sidecar')
+vi.mock('../main/ssh/SessionManager', () => ({
+  SessionManager: { getInstance: () => sessionManagerMock }
+}))
+vi.mock('../main/tail/TailManager', () => ({
+  TailManager: { getInstance: () => tailManagerMock }
+}))
+
+const { shutdownSidecarServices, startSidecar } = await import('./sidecar')
+const { TailManager } = await import('../main/tail/TailManager')
+const { HistoryStore } = await import('../main/history/HistoryStore')
+const { EditSessionManager } = await import('../main/edit/EditSessionManager')
 const { host } = await import('../main/host/host')
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20))
@@ -38,12 +68,13 @@ describe('startSidecar', () => {
     startSidecar(input, (line) => out.push(line), () => {})
     expect(calls).toEqual(['register'])
 
+    const dataDir = path.join(os.tmpdir(), 'ferry-sidecar-test-1')
     const key = randomBytes(32)
-    input.write(`${JSON.stringify({ type: 'init', key: key.toString('base64'), dataDir: 'D:\\ferry-data' })}\n`)
+    input.write(`${JSON.stringify({ type: 'init', key: key.toString('base64'), dataDir })}\n`)
     await settle()
 
     expect(calls).toEqual(['register', 'history-recorder', 'bandwidth:512', 'known-hosts'])
-    expect(host().dataDir).toBe('D:\\ferry-data')
+    expect(host().dataDir).toBe(dataDir)
     expect(host().decrypt(host().encrypt('pw'))).toBe('pw')
     host().broadcast('tail:line', { tailId: 't', line: 'x' })
     expect(JSON.parse(out[0])).toEqual({ event: 'tail:line', payload: { tailId: 't', line: 'x' } })
@@ -53,10 +84,11 @@ describe('startSidecar', () => {
     const input = new PassThrough()
     const exit = vi.fn((code: number) => calls.push(`exit:${code}`))
     startSidecar(input, () => {}, exit)
-    input.write(`${JSON.stringify({ type: 'init', key: randomBytes(32).toString('base64'), dataDir: 'D:\\d' })}\n`)
+    const dataDir = path.join(os.tmpdir(), 'ferry-sidecar-test-2')
+    input.write(`${JSON.stringify({ type: 'init', key: randomBytes(32).toString('base64'), dataDir })}\n`)
     input.write(`${JSON.stringify({ type: 'shutdown' })}\n`)
     await settle()
-    expect(calls.slice(-3)).toEqual(['history-flush', 'edit-dispose', 'exit:0'])
+    expect(calls.slice(-5)).toEqual(['tail-stop-all', 'session-close-all', 'history-flush', 'edit-dispose', 'exit:0'])
   })
 
   it('exits without touching stores when stdin closes before init', async () => {
@@ -65,5 +97,35 @@ describe('startSidecar', () => {
     input.end()
     await settle()
     expect(calls).toEqual(['register', 'exit:0'])
+  })
+
+  it('runs remaining cleanup when an earlier shutdown step throws and resolves within deadline when a step hangs', async () => {
+    const stopSpy = vi.spyOn(TailManager.getInstance(), 'stopAll').mockImplementationOnce(() => {
+      throw new Error('tail boom')
+    })
+    const flushSpy = vi.spyOn(HistoryStore.getInstance(), 'flush')
+    await expect(shutdownSidecarServices()).resolves.toBeUndefined()
+    expect(flushSpy).toHaveBeenCalledTimes(1)
+    stopSpy.mockRestore()
+    flushSpy.mockRestore()
+
+    vi.useFakeTimers()
+    try {
+      const disposeSpy = vi
+        .spyOn(EditSessionManager.getInstance(), 'disposeAll')
+        .mockImplementationOnce(() => new Promise<void>(() => {}))
+      let settled = false
+      const p = shutdownSidecarServices(5_000).then(() => {
+        settled = true
+      })
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await p
+      expect(settled).toBe(true)
+      disposeSpy.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

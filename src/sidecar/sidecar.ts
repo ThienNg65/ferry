@@ -1,4 +1,5 @@
 import type { Readable } from 'stream'
+import { logAppEvent } from '../main/host/appLog'
 import { setHost } from '../main/host/host'
 import { registerSidecarHandlers } from '../main/ipc/registerSidecar'
 import { initHistoryRecorder } from '../main/history/HistoryRecorder'
@@ -9,6 +10,7 @@ import { AppSettingsStore } from '../main/app/AppSettingsStore'
 import { BookmarkStore } from '../main/bookmarks/BookmarkStore'
 import { TransferQueue } from '../main/transfer/TransferQueue'
 import { KnownHostsStore } from '../main/ssh/KnownHostsStore'
+import { SessionManager } from '../main/ssh/SessionManager'
 import { SiteStore } from '../main/sites/SiteStore'
 import { initAutoUpdater } from '../main/update/AutoUpdater'
 import { registerUpdaterExitHandler } from '../main/update/SidecarUpdater'
@@ -16,6 +18,8 @@ import { cleanupAllStagedDrops } from '../main/fs/LocalFsService'
 import { host } from '../main/host/host'
 import { createNodeHost } from './nodeHost'
 import { serve, type WriteLine } from './protocol'
+
+export const SHUTDOWN_DEADLINE_MS = 5_000
 
 export function initSidecarServices(): void {
   registerUpdaterExitHandler(requestSidecarShutdown)
@@ -54,11 +58,42 @@ export function initSidecarServices(): void {
   }
 }
 
-export async function shutdownSidecarServices(): Promise<void> {
-  TailManager.getInstance().stopAll()
-  HistoryStore.getInstance().flush()
-  await EditSessionManager.getInstance().disposeAll()
-  await cleanupAllStagedDrops().catch(() => undefined)
+async function runTeardownStep(step: string, fn: () => Promise<void> | void): Promise<void> {
+  try {
+    await fn()
+  } catch (err) {
+    logAppEvent('warn', 'sidecar.shutdown_step_failed', {
+      step,
+      message: err instanceof Error ? err.message : String(err)
+    })
+  }
+}
+
+export async function shutdownSidecarServices(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<void> {
+  const work = (async () => {
+    await runTeardownStep('tail.stopAll', () => TailManager.getInstance().stopAll())
+    await runTeardownStep('session.closeAll', () => SessionManager.getInstance().closeAll())
+    await runTeardownStep('history.flush', () => HistoryStore.getInstance().flush())
+    await runTeardownStep('edit.disposeAll', () => EditSessionManager.getInstance().disposeAll())
+    await runTeardownStep('stagedDrops.cleanup', () => cleanupAllStagedDrops())
+  })()
+
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      logAppEvent('warn', 'sidecar.shutdown_deadline_exceeded', { deadlineMs })
+      resolve()
+    }, deadlineMs)
+    timer.unref?.()
+  })
+
+  try {
+    await Promise.race([work, deadline])
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer)
+    }
+  }
 }
 
 type ShutdownHandler = (code?: number) => Promise<void> | void

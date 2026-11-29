@@ -172,6 +172,19 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   })
 
+  onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+    openingCount.value = 0
+    for (const tab of tabs.value) {
+      const status = statusMap.value[tab.tailId]
+      if (status === 'connecting' || status === 'streaming') {
+        flushNow(tab.tailId)
+        endedMap.value[tab.tailId] = true
+        errorMap.value[tab.tailId] = 'Background service disconnected'
+        statusMap.value[tab.tailId] = 'error'
+      }
+    }
+  })
+
   function initTailState(tailId: string): void {
     closedIds.delete(tailId)
     const preEnded = endedMap.value[tailId] === true

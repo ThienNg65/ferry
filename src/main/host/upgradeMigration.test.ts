@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -221,23 +221,37 @@ describe.runIf(isWindows)('Sidecar user data persistence & v10 DPAPI compatibili
     expect(defaulted.historyRetentionDays).toBe(90)
   })
 
-  it('isolates corrupted JSON without erasing files or breaking unaffected stores', async () => {
+  it('quarantines corrupted JSON files and re-initializes defaults without breaking unaffected stores', async () => {
     const masterKey = unwrapOrCreateMasterKey(userDataDir)
     setHost(createNodeHost(masterKey, userDataDir, () => {}))
 
     const corruptedSettings = '{"openTabSiteIds": ["site-1"'
+    const corruptedKnownHosts = '{not-valid-json'
     writeFileSync(path.join(userDataDir, 'app-settings.json'), corruptedSettings, 'utf8')
-    writeFileSync(path.join(userDataDir, 'known_hosts.json'), '{not-valid-json', 'utf8')
+    writeFileSync(path.join(userDataDir, 'known_hosts.json'), corruptedKnownHosts, 'utf8')
     writeFileSync(path.join(userDataDir, 'bookmarks.json'), JSON.stringify({ bookmarks: [] }), 'utf8')
 
     const { AppSettingsStore } = await import('../app/AppSettingsStore')
     const { KnownHostsStore } = await import('../ssh/KnownHostsStore')
     const { BookmarkStore } = await import('../bookmarks/BookmarkStore')
 
-    expect(() => AppSettingsStore.getInstance().get()).toThrow(SyntaxError)
-    // Corrupted file on disk is left intact rather than silently wiped.
-    expect(readFileSync(path.join(userDataDir, 'app-settings.json'), 'utf8')).toBe(corruptedSettings)
-    expect(() => KnownHostsStore.getInstance().list()).toThrow(SyntaxError)
+    expect(AppSettingsStore.getInstance().get()).toMatchObject({
+      openTabSiteIds: [],
+      bandwidthLimitKBps: null,
+      autoCheckUpdates: true,
+      historyRetentionDays: 90,
+      termsAcceptance: null,
+      uiPrefs: {}
+    })
+    expect(KnownHostsStore.getInstance().list()).toEqual([])
     expect(BookmarkStore.getInstance().list()).toEqual([])
+
+    const files = readdirSync(userDataDir)
+    const settingsQuarantine = files.find((f) => /^app-settings\.corrupt\.\d+(?:-\d+)?\.json$/.test(f))
+    const hostsQuarantine = files.find((f) => /^known_hosts\.corrupt\.\d+(?:-\d+)?\.json$/.test(f))
+    expect(settingsQuarantine).toBeTruthy()
+    expect(hostsQuarantine).toBeTruthy()
+    expect(readFileSync(path.join(userDataDir, settingsQuarantine!), 'utf8')).toBe(corruptedSettings)
+    expect(readFileSync(path.join(userDataDir, hostsQuarantine!), 'utf8')).toBe(corruptedKnownHosts)
   })
 })

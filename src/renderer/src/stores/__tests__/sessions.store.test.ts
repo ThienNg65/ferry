@@ -884,4 +884,74 @@ describe('sessions.store quick connect and promotion', () => {
     expect(store.activeTab.connecting).toBe(false)
     expect(store.activeTab.status).toBe('connected')
   })
+
+  it('transitions active tabs, clears prompts and ipcActivity, and sets sidecarDisconnectedReason on sidecar:disconnected (P1-1)', async () => {
+    const handlers = new Map<string, (evt: unknown) => void>()
+    vi.mocked(api.onEvent).mockImplementation((channel, cb) => {
+      handlers.set(channel, cb as (evt: unknown) => void)
+      return () => {}
+    })
+
+    const { useSessionsStore } = await import('../sessions.store')
+    const { useIpcActivityStore } = await import('../ipcActivity.store')
+    const store = useSessionsStore()
+    const ipcActivity = useIpcActivityStore()
+
+    await store.connect({
+      name: 'Live Box',
+      host: 'live.example.com',
+      port: 22,
+      username: 'alice',
+      authMethod: 'agent'
+    })
+    const liveSid = store.activeTab.sessionId!
+
+    store.openNewTab()
+    vi.mocked(api.invoke).mockImplementation((channel) =>
+      channel === INVOKE_CHANNELS.sessionOpen ? new Promise(() => {}) : Promise.resolve(undefined)
+    )
+    void store.connect({
+      name: 'Connecting Box',
+      host: 'slow.example.com',
+      port: 22,
+      username: 'bob',
+      authMethod: 'agent'
+    })
+    const connectingSid = store.activeTab.sessionId!
+
+    store.pendingHostKeyPrompts.push({
+      requestId: 'hk-1',
+      sessionId: connectingSid,
+      host: 'slow.example.com',
+      port: 22,
+      fingerprint: 'SHA256:abc'
+    })
+    store.pendingKeyboardPrompts.push({
+      requestId: 'kbi-1',
+      sessionId: connectingSid,
+      name: '2FA',
+      instructions: '',
+      prompts: [{ prompt: 'Code:', echo: true }]
+    })
+    ipcActivity.increment()
+    ipcActivity.increment()
+
+    handlers.get('sidecar:disconnected')?.({ reason: 'Sidecar exited unexpectedly' })
+
+    expect(store.sidecarDisconnectedReason).toBe('Sidecar exited unexpectedly')
+    expect(ipcActivity.isBusy).toBe(false)
+    expect(store.pendingHostKeyPrompts).toEqual([])
+    expect(store.pendingKeyboardPrompts).toEqual([])
+    for (const tab of store.tabs) {
+      expect(tab.status).toBe('error')
+      expect(tab.statusMessage).toBe('Background service disconnected')
+      expect(tab.sessionId).toBeNull()
+      expect(tab.connecting).toBe(false)
+    }
+    expect(mockRemoteFs.clearSession).toHaveBeenCalledWith(liveSid)
+    expect(mockRemoteFs.clearSession).toHaveBeenCalledWith(connectingSid)
+
+    handlers.get('sidecar:ready')?.({})
+    expect(store.sidecarDisconnectedReason).toBeNull()
+  })
 })

@@ -166,6 +166,64 @@ function toPublicSite(s: StoredSite): Site {
   }
 }
 
+function normalizeStoredAuthMethod(raw: unknown): AuthMethod {
+  return raw === 'privateKey' || raw === 'agent' ? raw : 'password'
+}
+
+function normalizeStoredSite(raw: unknown): StoredSite | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const s = raw as Record<string, unknown>
+  if (typeof s.id !== 'string' || !s.id || typeof s.host !== 'string' || typeof s.username !== 'string') {
+    return null
+  }
+  const port = typeof s.port === 'number' && Number.isInteger(s.port) && s.port >= 1 && s.port <= 65535 ? s.port : 22
+  const rawJumps = Array.isArray(s.jumpHosts)
+    ? s.jumpHosts
+    : s.jumpHost && typeof s.jumpHost === 'object' && !Array.isArray(s.jumpHost)
+      ? [s.jumpHost]
+      : undefined
+  const jumpHosts = rawJumps
+    ?.filter((h): h is StoredJumpHost =>
+      Boolean(
+        h &&
+          typeof h === 'object' &&
+          !Array.isArray(h) &&
+          typeof (h as StoredJumpHost).host === 'string' &&
+          typeof (h as StoredJumpHost).username === 'string'
+      )
+    )
+    .map((h) => ({
+      ...h,
+      port: typeof h.port === 'number' && Number.isInteger(h.port) && h.port >= 1 && h.port <= 65535 ? h.port : 22,
+      authMethod: h.authMethod === 'privateKey' ? ('privateKey' as const) : ('password' as const)
+    }))
+
+  const rawProxy = s.proxy as Record<string, unknown> | undefined
+  const proxy =
+    rawProxy &&
+    typeof rawProxy === 'object' &&
+    !Array.isArray(rawProxy) &&
+    (rawProxy.type === 'socks5' || rawProxy.type === 'http') &&
+    typeof rawProxy.host === 'string' &&
+    typeof rawProxy.port === 'number' &&
+    Number.isInteger(rawProxy.port) &&
+    rawProxy.port >= 1 &&
+    rawProxy.port <= 65535
+      ? (rawProxy as unknown as StoredProxy)
+      : undefined
+
+  return {
+    ...(s as unknown as StoredSite),
+    name: typeof s.name === 'string' && s.name ? s.name : s.host,
+    port,
+    authMethod: normalizeStoredAuthMethod(s.authMethod),
+    ...(Array.isArray(s.jumpHosts) ? { jumpHosts } : {}),
+    ...(proxy ? { proxy } : { proxy: undefined })
+  }
+}
+
 /**
  * Persists saved connection profiles to `sites.json` under the OS userData
  * directory. Secrets are encrypted with `host().encrypt` (DPAPI-backed AES-GCM
@@ -211,8 +269,23 @@ export class SiteStore {
     return SiteStore.instance
   }
 
+  private readSites(): StoredSite[] {
+    const raw = this.store.get('sites')
+    if (!Array.isArray(raw)) {
+      return []
+    }
+    const out: StoredSite[] = []
+    for (const item of raw) {
+      const normalized = normalizeStoredSite(item)
+      if (normalized) {
+        out.push(normalized)
+      }
+    }
+    return out
+  }
+
   list(): Site[] {
-    return this.store.get('sites').map(toPublicSite)
+    return this.readSites().map(toPublicSite)
   }
 
   exportSites(): string {
@@ -250,7 +323,7 @@ export class SiteStore {
 
   create(input: SiteInput): Site {
     const stored = this.toStoredNew(input, new Date().toISOString())
-    const sites = this.store.get('sites')
+    const sites = this.readSites()
     sites.push(stored)
     this.store.set('sites', sites)
     return toPublicSite(stored)
@@ -261,13 +334,13 @@ export class SiteStore {
     if (inputs.length === 0) return []
     const now = new Date().toISOString()
     const created = inputs.map((input) => this.toStoredNew(input, now))
-    const sites = this.store.get('sites')
+    const sites = this.readSites()
     this.store.set('sites', [...sites, ...created])
     return created.map(toPublicSite)
   }
 
   update(id: string, input: SiteInput): Site {
-    const sites = this.store.get('sites')
+    const sites = this.readSites()
     const idx = sites.findIndex((s) => s.id === id)
     if (idx === -1) {
       throw new SshError('NOT_FOUND', `Site ${id} not found`)
@@ -303,13 +376,13 @@ export class SiteStore {
   }
 
   delete(id: string): void {
-    const sites = this.store.get('sites').filter((s) => s.id !== id)
+    const sites = this.readSites().filter((s) => s.id !== id)
     this.store.set('sites', sites)
   }
 
   /** Clones a saved site (new id/name/timestamps) — encrypted secrets are copied as-is, no re-encryption needed. */
   duplicate(id: string): Site {
-    const sites = this.store.get('sites')
+    const sites = this.readSites()
     const existing = sites.find((s) => s.id === id)
     if (!existing) {
       throw new SshError('NOT_FOUND', `Site ${id} not found`)
@@ -334,7 +407,7 @@ export class SiteStore {
 
   /** Raw stored record (still has ciphertext, not decrypted) — main-process only. */
   getRaw(id: string): StoredSite | undefined {
-    return this.store.get('sites').find((s) => s.id === id)
+    return this.readSites().find((s) => s.id === id)
   }
 
   /** Decrypts a site's secrets for connecting. Never returned to the renderer. */

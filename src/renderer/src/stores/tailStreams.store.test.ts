@@ -248,4 +248,38 @@ describe('tailStreams.store', () => {
     store.rebindSession('s-old', 's-new')
     expect(store.tabs.every((t) => t.sessionId === 's-new')).toBe(true)
   })
+
+  it('flushes buffered lines, marks active tails error+ended, and resets openingCount on sidecar:disconnected (P1-1)', async () => {
+    let resolveOpen!: (val: { tailId: string }) => void
+    let n = 0
+    vi.mocked(api.invoke).mockImplementation((channel) => {
+      if (channel === INVOKE_CHANNELS.tailStart) {
+        n += 1
+        if (n === 1) return Promise.resolve({ tailId: 't-live' })
+        return new Promise((resolve) => {
+          resolveOpen = resolve as typeof resolveOpen
+        })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const { useTailStreamsStore } = await import('./tailStreams.store')
+    const store = useTailStreamsStore()
+
+    await store.open('s1', '/var/log/live.log')
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-live', line: 'buffered before crash' })
+    const inflightOpen = store.open('s1', '/var/log/pending.log')
+    expect(store.openingCount).toBe(1)
+
+    emitEvent(EVENT_CHANNELS.sidecarDisconnected, { reason: 'Sidecar died' })
+
+    expect(store.openingCount).toBe(0)
+    expect(store.linesMap['t-live']).toEqual(['buffered before crash'])
+    expect(store.statusMap['t-live']).toBe('error')
+    expect(store.endedMap['t-live']).toBe(true)
+    expect(store.errorMap['t-live']).toBe('Background service disconnected')
+
+    resolveOpen({ tailId: 't-pending' })
+    await inflightOpen
+  })
 })

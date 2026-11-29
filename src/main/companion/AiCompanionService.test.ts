@@ -11,18 +11,86 @@ import {
 } from './AiCompanionService'
 
 describe('AiCompanionService', () => {
-  it('enforces https for remote endpoints, defaults Gemini endpoint, and allows localhost proxy', () => {
+  it('enforces https for remote endpoints, defaults Gemini endpoint, and rejects private/metadata IPs, query/hash, and DNS rebinds or failures', async () => {
     expect(validateAiEndpoint('gemini', '').toString()).toBe(`${DEFAULT_GEMINI_ENDPOINT}/`)
     expect(() => validateAiEndpoint('ferry-pro', 'http://localhost:8787')).not.toThrow()
     expect(() => validateAiEndpoint('ferry-pro', 'https://proxy.ferry.example')).not.toThrow()
     expect(() => validateAiEndpoint('ferry-pro', 'http://proxy.ferry.example')).toThrow(/https:\/\//)
     expect(() => validateAiEndpoint('gemini', 'https://user:secret@generativelanguage.googleapis.com')).toThrow()
+    expect(() => validateAiEndpoint('ferry-pro', 'https://proxy.ferry.example?token=1')).toThrow(/query/)
+    expect(() => validateAiEndpoint('ferry-pro', 'https://proxy.ferry.example#frag')).toThrow(/query|fragment/)
+    expect(() => validateAiEndpoint('ferry-pro', 'https://10.0.0.1/chat')).toThrow(/private/i)
+    expect(() => validateAiEndpoint('ferry-pro', 'https://169.254.169.254/latest/meta-data')).toThrow(/private/i)
+    expect(() => validateAiEndpoint('ferry-pro', 'https://[::ffff:127.0.0.1]/chat')).toThrow(/private/i)
+
+    const rebindFetch = vi.fn()
+    const rebindSvc = new AiCompanionService({
+      fetchImpl: rebindFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '169.254.169.254', family: 4 }],
+      getConfig: () => ({
+        provider: 'ferry-pro',
+        endpoint: 'https://rebind.ferry.example',
+        model: DEFAULT_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: 'ferry-pro-secret'
+      })
+    })
+    const rebindRes = await rebindSvc.chat({
+      prompt: 'Test DNS rebind',
+      context: { appVersion: '1.6.0', isConnected: false, theme: 'dark' }
+    })
+    expect(rebindRes.ok).toBe(false)
+    expect(rebindRes.error).toMatch(/private, loopback, or link-local/i)
+    expect(rebindFetch).not.toHaveBeenCalled()
+
+    // Failing or empty DNS resolution must fail closed without ever calling fetchImpl
+    const dnsFailFetch = vi.fn()
+    const dnsFailSvc = new AiCompanionService({
+      fetchImpl: dnsFailFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => {
+        throw new Error('getaddrinfo ENOTFOUND ai.invalid')
+      },
+      getConfig: () => ({
+        provider: 'ferry-pro',
+        endpoint: 'https://ai.invalid',
+        model: DEFAULT_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: 'ferry-pro-secret'
+      })
+    })
+    const dnsFailRes = await dnsFailSvc.chat({
+      prompt: 'Test DNS error',
+      context: { appVersion: '1.6.0', isConnected: false, theme: 'dark' }
+    })
+    expect(dnsFailRes.ok).toBe(false)
+    expect(dnsFailRes.error).toMatch(/Could not resolve AI endpoint hostname/i)
+    expect(dnsFailFetch).not.toHaveBeenCalled()
+
+    const dnsEmptySvc = new AiCompanionService({
+      fetchImpl: dnsFailFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [],
+      getConfig: () => ({
+        provider: 'ferry-pro',
+        endpoint: 'https://empty-dns.invalid',
+        model: DEFAULT_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: 'ferry-pro-secret'
+      })
+    })
+    const dnsEmptyRes = await dnsEmptySvc.chat({
+      prompt: 'Test empty DNS',
+      context: { appVersion: '1.6.0', isConnected: false, theme: 'dark' }
+    })
+    expect(dnsEmptyRes.ok).toBe(false)
+    expect(dnsEmptyRes.error).toMatch(/Could not resolve AI endpoint hostname/i)
+    expect(dnsFailFetch).not.toHaveBeenCalled()
   })
 
   it('refuses to call fetch when provider is disabled', async () => {
     const fetchImpl = vi.fn()
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => null
     })
     const res = await svc.chat({
@@ -37,6 +105,7 @@ describe('AiCompanionService', () => {
     const fetchImpl = vi.fn()
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -74,6 +143,7 @@ describe('AiCompanionService', () => {
 
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '142.250.1.1', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -117,10 +187,11 @@ describe('AiCompanionService', () => {
     expect(ping.ok).toBe(true)
   })
 
-  it('reuses the saved key when testing an unsaved config only for the same provider', async () => {
+  it('reuses the saved key when testing an unsaved config only for the same provider and origin', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 401 })
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '142.250.1.1', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -133,6 +204,10 @@ describe('AiCompanionService', () => {
     await svc.testConnection({ provider: 'ferry-pro', endpoint: 'https://proxy.ferry.example', model: DEFAULT_GEMINI_MODEL })
     expect(JSON.stringify(fetchImpl.mock.calls)).not.toContain('AIza-saved-key')
 
+    // Different origin with same provider must NOT send the saved key
+    await svc.testConnection({ provider: 'gemini', endpoint: 'https://attacker.example', model: DEFAULT_GEMINI_MODEL })
+    expect(JSON.stringify(fetchImpl.mock.calls)).not.toContain('AIza-saved-key')
+
     await svc.testConnection({ provider: 'gemini', endpoint: DEFAULT_GEMINI_ENDPOINT, model: DEFAULT_GEMINI_MODEL })
     expect(fetchImpl.mock.calls.at(-1)?.[1].headers['x-goog-api-key']).toBe('AIza-saved-key')
   })
@@ -141,6 +216,7 @@ describe('AiCompanionService', () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 429 })
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'ferry-pro',
         endpoint: 'https://proxy.ferry.example',
@@ -167,6 +243,7 @@ describe('AiCompanionService', () => {
 
     const svcLeak = new AiCompanionService({
       fetchImpl: vi.fn().mockRejectedValue(new Error('Failed with AIza-secret-token')) as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -204,6 +281,7 @@ describe('AiCompanionService', () => {
     })
     const geminiSvc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: 'https://generativelanguage.googleapis.com/v1beta',
@@ -225,6 +303,7 @@ describe('AiCompanionService', () => {
     })
     const proSvc = new AiCompanionService({
       fetchImpl: proFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'ferry-pro',
         endpoint: 'https://proxy.ferry.example',
@@ -305,6 +384,7 @@ describe('AiCompanionService', () => {
 
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -375,6 +455,7 @@ describe('AiCompanionService', () => {
 
     const svc = new AiCompanionService({
       fetchImpl: retryFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       retryDelayMs: 1,
       getConfig: () => ({
         provider: 'gemini',
@@ -399,6 +480,7 @@ describe('AiCompanionService', () => {
     })
     const errSvc = new AiCompanionService({
       fetchImpl: errFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -422,6 +504,7 @@ describe('AiCompanionService', () => {
     })
     const cancelSvc = new AiCompanionService({
       fetchImpl: hangFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -444,6 +527,7 @@ describe('AiCompanionService', () => {
     // Friendly timeout message
     const timeoutSvc = new AiCompanionService({
       fetchImpl: hangFetch as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       timeoutMs: 15,
       getConfig: () => ({
         provider: 'gemini',
@@ -469,6 +553,7 @@ describe('AiCompanionService', () => {
     })
     const noTokenSvc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'ferry-pro',
         endpoint: 'https://proxy.ferry.example',
@@ -486,6 +571,7 @@ describe('AiCompanionService', () => {
 
     const customChatSvc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'ferry-pro',
         endpoint: 'https://proxy.ferry.example/custom/chat/',

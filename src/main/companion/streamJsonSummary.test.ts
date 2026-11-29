@@ -64,6 +64,7 @@ describe('streamJsonSummary', () => {
           headers: { 'Content-Type': 'text/event-stream' }
         })
       }) as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: 'https://generativelanguage.googleapis.com',

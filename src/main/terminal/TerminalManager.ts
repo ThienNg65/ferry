@@ -1,5 +1,6 @@
 import { StringDecoder } from 'string_decoder'
 import type { ClientChannel } from 'ssh2'
+import { logAppEvent } from '../host/appLog'
 import { host } from '../host/host'
 import { SessionManager } from '../ssh/SessionManager'
 import { shellEscape } from '../ssh/shellEscape'
@@ -14,6 +15,85 @@ interface TerminalEntry {
   stream: ClientChannel
   exitCode: number | null
   flow: FlowControl
+  exited: boolean
+}
+
+type StreamLifecycleLike = ClientChannel & {
+  destroyed?: boolean
+  writableEnded?: boolean
+  writable?: boolean
+  close?: () => void
+  destroy?: () => void
+}
+
+function isStreamWritable(stream: ClientChannel): boolean {
+  const s = stream as StreamLifecycleLike
+  if (s.destroyed || s.writableEnded) {
+    return false
+  }
+  return s.writable !== false
+}
+
+function safeWrite(stream: ClientChannel, data: string, terminalId: string): void {
+  if (!isStreamWritable(stream)) {
+    return
+  }
+  try {
+    stream.write(data)
+  } catch (err) {
+    logAppEvent('warn', 'terminal.write_failed', {
+      terminalId,
+      message: err instanceof Error ? err.message : String(err)
+    })
+  }
+}
+
+function safeResize(stream: ClientChannel, cols: number, rows: number, terminalId: string): void {
+  const s = stream as StreamLifecycleLike
+  if (s.destroyed || s.writableEnded) {
+    return
+  }
+  try {
+    stream.setWindow(rows, cols, 0, 0)
+  } catch (err) {
+    logAppEvent('warn', 'terminal.resize_failed', {
+      terminalId,
+      message: err instanceof Error ? err.message : String(err)
+    })
+  }
+}
+
+function safeCloseStream(stream: ClientChannel): void {
+  const s = stream as StreamLifecycleLike
+  try {
+    if (!s.destroyed && !s.writableEnded) {
+      stream.end()
+    }
+  } catch {
+    // Ignore errors when closing an already-ended or broken SSH channel.
+  }
+  try {
+    s.close?.()
+  } catch {
+    // Ignore close errors.
+  }
+  try {
+    if (!s.destroyed) {
+      s.destroy?.()
+    }
+  } catch {
+    // Ignore destroy errors.
+  }
+}
+
+function attachCancelledStreamErrorHandler(stream: ClientChannel, terminalId: string): void {
+  stream.on('error', (err: Error) => {
+    logAppEvent('warn', 'terminal.cancelled_stream_error', {
+      terminalId,
+      message: err?.message ?? String(err)
+    })
+  })
+  safeCloseStream(stream)
 }
 
 /**
@@ -59,15 +139,15 @@ export class TerminalManager {
           const plain = await shell.openShell({ cols, rows })
           if (this.cancelledOpens.has(terminalId)) {
             this.cancelledOpens.delete(terminalId)
-            plain.end()
-            ;(plain as unknown as { destroy?: () => void }).destroy?.()
+            attachCancelledStreamErrorHandler(plain, terminalId)
             return
           }
           this.attach(terminalId, sessionId, plain)
           if (hasCwd) {
-            plain.write(` cd ${shellEscape(cwd)}\n`)
+            safeWrite(plain, ` cd ${shellEscape(cwd)}\n`, terminalId)
           }
         } finally {
+          this.cancelledOpens.delete(terminalId)
           this.openingTerminals.delete(terminalId)
         }
       }
@@ -88,8 +168,7 @@ export class TerminalManager {
       }
       if (this.cancelledOpens.has(terminalId)) {
         this.cancelledOpens.delete(terminalId)
-        stream.end()
-        ;(stream as unknown as { destroy?: () => void }).destroy?.()
+        attachCancelledStreamErrorHandler(stream, terminalId)
         return
       }
       this.attach(terminalId, sessionId, stream, openPlain)
@@ -105,7 +184,7 @@ export class TerminalManager {
       () => stream.pause(),
       () => stream.resume()
     )
-    const entry: TerminalEntry = { sessionId, stream, exitCode: null, flow }
+    const entry: TerminalEntry = { sessionId, stream, exitCode: null, flow, exited: false }
     this.terminals.set(terminalId, entry)
 
     const decoder = new StringDecoder('utf8')
@@ -122,6 +201,36 @@ export class TerminalManager {
       }
       emitText(decoder.write(buf))
     })
+
+    const finalizeClose = (allowFallback: boolean): void => {
+      if (entry.exited) {
+        return
+      }
+      entry.exited = true
+      const closedByUser = this.terminals.get(terminalId) !== entry
+      batcher.flush()
+      if (!closedByUser) {
+        emitText(decoder.end())
+        this.terminals.delete(terminalId)
+      }
+      if (allowFallback && fallback && !closedByUser && !sawData && Date.now() - startedAt < EARLY_EXIT_MS) {
+        void fallback().catch(() => this.broadcastExit(terminalId, entry.exitCode))
+        return
+      }
+      if (!closedByUser) {
+        this.broadcastExit(terminalId, entry.exitCode)
+      }
+    }
+
+    stream.on('error', (err: Error) => {
+      logAppEvent('warn', 'terminal.stream_error', {
+        terminalId,
+        sessionId,
+        message: err?.message ?? String(err)
+      })
+      finalizeClose(false)
+      safeCloseStream(stream)
+    })
     stream.on('data', (chunk: Buffer) => {
       if (this.terminals.get(terminalId) !== entry) {
         return
@@ -133,25 +242,15 @@ export class TerminalManager {
       entry.exitCode = code
     })
     stream.on('close', () => {
-      const closedByUser = this.terminals.get(terminalId) !== entry
-      batcher.flush()
-      if (!closedByUser) {
-        emitText(decoder.end())
-        this.terminals.delete(terminalId)
-      }
-      if (fallback && !closedByUser && !sawData && Date.now() - startedAt < EARLY_EXIT_MS) {
-        void fallback().catch(() => this.broadcastExit(terminalId, entry.exitCode))
-        return
-      }
-      if (!closedByUser) {
-        this.broadcastExit(terminalId, entry.exitCode)
-      }
+      finalizeClose(true)
     })
   }
 
   /** Sends keystrokes/input to a shell. */
   write(terminalId: string, data: string): void {
-    this.terminals.get(terminalId)?.stream.write(data)
+    const entry = this.terminals.get(terminalId)
+    if (!entry) return
+    safeWrite(entry.stream, data, terminalId)
   }
 
   ack(terminalId: string, bytes: number): void {
@@ -160,7 +259,9 @@ export class TerminalManager {
 
   /** Resizes a shell's pseudo-terminal. */
   resize(terminalId: string, cols: number, rows: number): void {
-    this.terminals.get(terminalId)?.stream.setWindow(rows, cols, 0, 0)
+    const entry = this.terminals.get(terminalId)
+    if (!entry) return
+    safeResize(entry.stream, cols, rows, terminalId)
   }
 
   /** Ends a shell. Safe to call on an already-closed terminal. */
@@ -173,9 +274,7 @@ export class TerminalManager {
       return
     }
     this.terminals.delete(terminalId)
-    entry.stream.end()
-    ;(entry.stream as unknown as { close?: () => void; destroy?: () => void }).close?.()
-    ;(entry.stream as unknown as { destroy?: () => void }).destroy?.()
+    safeCloseStream(entry.stream)
   }
 
   /** Closes every terminal bound to a session — called when that session closes. */

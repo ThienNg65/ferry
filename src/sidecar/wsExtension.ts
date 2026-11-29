@@ -10,12 +10,13 @@ import { EVENT_CHANNELS } from '../shared/contract'
 import { openStageDropWriteStream, touchStageDropSession } from '../main/fs/LocalFsService'
 import { setHost } from '../main/host/host'
 import { unwrapOrCreateMasterKey } from '../main/host/masterKey'
-import { logSecurityEvent } from '../main/host/securityLog'
+import { logSecurityEvent, setFallbackLogDataDir } from '../main/host/securityLog'
+import { logAppEvent } from '../main/host/appLog'
 import { registerSidecarHandlers } from '../main/ipc/registerSidecar'
 import { SshError } from '../main/ssh/errors'
 import { createNodeHost } from './nodeHost'
 import { dispatchWebSocketMessage, encodeLine } from './protocol'
-import { initSidecarServices, registerShutdownHandler, shutdownSidecarServices } from './sidecar'
+import { initSidecarServices, registerShutdownHandler, SHUTDOWN_DEADLINE_MS, shutdownSidecarServices } from './sidecar'
 
 export interface NeutralinoExtensionOptions {
   nlPort: string
@@ -23,6 +24,12 @@ export interface NeutralinoExtensionOptions {
   nlConnectToken?: string
   extensionId?: string
   dataDir?: string
+  /** Optional hook for unit testing without spawning a real process exit. */
+  onExit?: (code: number) => void
+  /** Optional override for the windowClose hung-renderer fallback timeout. */
+  windowCloseFallbackMs?: number
+  /** Optional override for the hard shutdown deadline. */
+  shutdownDeadlineMs?: number
 }
 
 const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
@@ -145,9 +152,22 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
   const extensionId = options.extensionId || 'js.ferry.sidecar'
   const connectToken = options.nlConnectToken || options.nlToken
   const dataDir = options.dataDir || defaultFerryDataDir()
-  const key = unwrapOrCreateMasterKey(dataDir)
+  setFallbackLogDataDir(dataDir)
+  let key: Buffer
+  try {
+    key = unwrapOrCreateMasterKey(dataDir)
+  } catch (err) {
+    logAppEvent('error', 'sidecar.master_key_init_failed', {
+      dataDir,
+      message: err instanceof Error ? err.message : String(err)
+    })
+    throw err
+  }
   const directToken = randomBytes(32).toString('hex')
   const expectedTokenBuf = Buffer.from(directToken, 'utf8')
+  const exitProcess = options.onExit ?? ((code: number) => process.exit(code))
+  const windowCloseFallbackMs = options.windowCloseFallbackMs ?? SHUTDOWN_DEADLINE_MS
+  const shutdownDeadlineMs = options.shutdownDeadlineMs ?? SHUTDOWN_DEADLINE_MS
 
   const wsUrl = `ws://127.0.0.1:${options.nlPort}?extensionId=${encodeURIComponent(extensionId)}&connectToken=${encodeURIComponent(connectToken)}`
   const ws = new WebSocket(wsUrl)
@@ -198,6 +218,19 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
   let initialized = false
   let nlOpen = false
   let closing = false
+  let windowCloseFallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+  const scheduleWindowCloseFallback = (): void => {
+    if (closing || windowCloseFallbackTimer !== null) {
+      return
+    }
+    windowCloseFallbackTimer = setTimeout(() => {
+      windowCloseFallbackTimer = null
+      logAppEvent('warn', 'sidecar.window_close_fallback_triggered', { timeoutMs: windowCloseFallbackMs })
+      void shutdown(0)
+    }, windowCloseFallbackMs)
+    windowCloseFallbackTimer.unref?.()
+  }
 
   const sendReadyBroadcast = (): void => {
     if (ws.readyState !== WebSocket.OPEN) {
@@ -261,9 +294,7 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
     }
 
     try {
-      await dispatchWebSocketMessage(parsed, sendReply, sendReadyBroadcast, () => {
-        void shutdown()
-      })
+      await dispatchWebSocketMessage(parsed, sendReply, sendReadyBroadcast, scheduleWindowCloseFallback)
     } catch {
       console.error('sidecar: WebSocket message handling failed')
     }
@@ -314,36 +345,49 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
       return
     }
     closing = true
-    if (initialized) {
-      try {
-        await shutdownSidecarServices()
-      } catch (e) {
-        console.error('sidecar: error during shutdown:', e)
-      }
+    if (windowCloseFallbackTimer !== null) {
+      clearTimeout(windowCloseFallbackTimer)
+      windowCloseFallbackTimer = null
     }
-    for (const client of directClients) {
+    const hardExitTimer = setTimeout(() => {
+      logAppEvent('warn', 'sidecar.shutdown_hard_exit', { deadlineMs: shutdownDeadlineMs })
+      exitProcess(code)
+    }, shutdownDeadlineMs)
+    hardExitTimer.unref?.()
+    try {
+      if (initialized) {
+        try {
+          await shutdownSidecarServices(shutdownDeadlineMs)
+        } catch (e) {
+          console.error('sidecar: error during shutdown:', e)
+        }
+      }
+      for (const client of directClients) {
+        try {
+          client.close()
+        } catch {
+          // Ignore close errors during shutdown.
+        }
+      }
       try {
-        client.close()
+        directWss.close()
       } catch {
         // Ignore close errors during shutdown.
       }
+      try {
+        httpServer.close()
+      } catch {
+        // Ignore close errors during shutdown.
+      }
+      try {
+        ws.close()
+      } catch {
+        // Ignore close errors during shutdown.
+      }
+    } finally {
+      clearTimeout(hardExitTimer)
     }
-    try {
-      directWss.close()
-    } catch {
-      // Ignore close errors during shutdown.
-    }
-    try {
-      httpServer.close()
-    } catch {
-      // Ignore close errors during shutdown.
-    }
-    try {
-      ws.close()
-    } catch {
-      // Ignore close errors during shutdown.
-    }
-    process.exit(code)
+    exitProcess(code)
   }
 
   registerShutdownHandler(shutdown)

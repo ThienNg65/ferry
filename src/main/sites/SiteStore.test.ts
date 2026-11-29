@@ -132,4 +132,27 @@ describe('exportSites', () => {
       ['brand-new.example.com', undefined]
     ])
   })
+
+  it('recovers cleanly from non-array or malformed site records on disk (P1-4)', () => {
+    const store = new SiteStore()
+    disks.get('sites')!.sites = 'corrupted-scalar'
+    expect(store.list()).toEqual([])
+
+    disks.get('sites')!.sites = [
+      null,
+      'bad-string',
+      { id: '', host: 'no-id', username: 'u' },
+      { id: 's-valid', host: 'ok.example.com', port: 'bad-port', username: 'alice', authMethod: 'bogus', createdAt: '2026-01-01', updatedAt: '2026-01-01' }
+    ]
+    const sites = store.list()
+    expect(sites).toHaveLength(1)
+    expect(sites[0]).toMatchObject({
+      id: 's-valid',
+      name: 'ok.example.com',
+      host: 'ok.example.com',
+      port: 22,
+      username: 'alice',
+      authMethod: 'password'
+    })
+  })
 })

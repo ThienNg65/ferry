@@ -19,7 +19,7 @@ import { TransferQueue } from '../transfer/TransferQueue'
 import { host } from '../host/host'
 import { initAutoUpdater } from '../update/AutoUpdater'
 
-const MIGRATION_BACKUP_RE = /^(?:sites|bookmarks|history|known_hosts|app-settings)\.v\d+\.bak\.json$/
+const MIGRATION_BACKUP_RE = /^(?:sites|bookmarks|history|known_hosts|app-settings)\.(?:v\d+\.bak|corrupt\.[^.]+)\.json$/
 
 /** Best-effort removal of pre-upgrade snapshots and pre-migration `.bak.json` files from `dataDir`. */
 function removeLocalBackupFiles(): void {

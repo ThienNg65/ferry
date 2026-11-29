@@ -8,6 +8,7 @@ import type {
   KeyboardInteractiveRequestEvent,
   QuickConnectInput,
   RemoteHostInfo,
+  SidecarDisconnectedEvent,
   Site,
   SessionHostInfoEvent,
   SessionOpenResult,
@@ -19,6 +20,7 @@ import { invoke, IpcError, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
 import { MAX_UI_PREF_LENGTH, migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 import { useCompanionStore } from './companion.store'
+import { useIpcActivityStore } from './ipcActivity.store'
 import { useLocalFsStore } from './localFs.store'
 import { useRemoteFsStore } from './remoteFs.store'
 import { useTerminalStreamsStore } from './terminalStreams.store'
@@ -190,6 +192,10 @@ interface SessionsState {
   unsubscribeHostKey: (() => void) | null
   /** Per-session queue of first-use host-key confirmation prompts. */
   pendingHostKeyPrompts: HostKeyPromptEvent[]
+  unsubscribeSidecarDisconnected: (() => void) | null
+  unsubscribeSidecarReady: (() => void) | null
+  /** Non-null while the background Node sidecar connection is down. */
+  sidecarDisconnectedReason: string | null
   /** Generation counter bumped on cancelConnect so an in-flight reconnectAll() stops queuing remaining tabs. */
   reconnectAllGen: number
 }
@@ -226,6 +232,9 @@ export const useSessionsStore = defineStore('sessions', {
       pendingKeyboardPrompts: [],
       unsubscribeHostKey: null,
       pendingHostKeyPrompts: [],
+      unsubscribeSidecarDisconnected: null,
+      unsubscribeSidecarReady: null,
+      sidecarDisconnectedReason: null,
       reconnectAllGen: 0
     }
   },
@@ -316,7 +325,54 @@ export const useSessionsStore = defineStore('sessions', {
       this.activeTabId = restored[0].tabId
     },
 
+    ensureSidecarLifecycleSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent<SidecarDisconnectedEvent>(
+          EVENT_CHANNELS.sidecarDisconnected,
+          (evt) => {
+            this.handleSidecarDisconnected(evt?.reason || 'Background service disconnected')
+          }
+        )
+      }
+      if (!this.unsubscribeSidecarReady) {
+        this.unsubscribeSidecarReady = onEvent(EVENT_CHANNELS.sidecarReady, () => {
+          this.sidecarDisconnectedReason = null
+        })
+      }
+    },
+
+    handleSidecarDisconnected(reason: string): void {
+      this.reconnectAllGen += 1
+      this.sidecarDisconnectedReason = reason || 'Background service disconnected'
+      this.pendingKeyboardPrompts = []
+      this.pendingHostKeyPrompts = []
+      try {
+        useIpcActivityStore().reset()
+      } catch {
+        // Non-fatal in isolated store tests that mock pinia partially.
+      }
+      const sessionIdsToTeardown: string[] = []
+      for (const tab of this.tabs) {
+        if (tab.sessionId) {
+          sessionIdsToTeardown.push(tab.sessionId)
+        }
+        if (tab.status === 'connected' || tab.status === 'connecting' || tab.connecting) {
+          tab.status = 'error'
+          tab.statusMessage = 'Background service disconnected'
+        }
+        tab.sessionId = null
+        tab.connecting = false
+        tab.connectPromise = null
+        tab.preConnectSnapshot = null
+        tab.pendingHostKeyMismatch = null
+      }
+      for (const sessionId of sessionIdsToTeardown) {
+        void teardownSession(sessionId).catch(() => {})
+      }
+    },
+
     ensureStatusSubscription(): void {
+      this.ensureSidecarLifecycleSubscription()
       if (this.unsubscribeStatus) {
         return
       }

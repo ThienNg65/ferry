@@ -27,6 +27,7 @@ export interface OperationItemState {
 interface OperationsState {
   items: Map<string, OperationItemState>
   unsubscribe: (() => void) | null
+  unsubscribeSidecarDisconnected: (() => void) | null
 }
 
 /**
@@ -42,7 +43,8 @@ interface OperationsState {
 export const useOperationsStore = defineStore('operations', {
   state: (): OperationsState => ({
     items: new Map(),
-    unsubscribe: null
+    unsubscribe: null,
+    unsubscribeSidecarDisconnected: null
   }),
 
   getters: {
@@ -67,6 +69,16 @@ export const useOperationsStore = defineStore('operations', {
 
   actions: {
     ensureSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          for (const item of this.items.values()) {
+            if (RUNNING_STATES.has(item.state)) {
+              item.state = 'error'
+              item.error = 'Background service disconnected'
+            }
+          }
+        })
+      }
       if (this.unsubscribe) {
         return
       }

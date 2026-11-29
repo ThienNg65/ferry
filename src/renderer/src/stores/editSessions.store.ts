@@ -17,6 +17,7 @@ export interface OpenEdit {
 
 interface EditSessionsState {
   unsubscribe: (() => void) | null
+  unsubscribeSidecarDisconnected: (() => void) | null
   edits: OpenEdit[]
   hydrated: boolean
 }
@@ -31,6 +32,7 @@ interface EditSessionsState {
 export const useEditSessionsStore = defineStore('editSessions', {
   state: (): EditSessionsState => ({
     unsubscribe: null,
+    unsubscribeSidecarDisconnected: null,
     edits: [],
     hydrated: false
   }),
@@ -41,6 +43,14 @@ export const useEditSessionsStore = defineStore('editSessions', {
 
   actions: {
     ensureSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          for (const edit of this.edits) {
+            edit.sessionClosed = true
+          }
+          this.hydrated = false
+        })
+      }
       if (this.unsubscribe) {
         return
       }

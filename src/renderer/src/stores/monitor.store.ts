@@ -109,9 +109,18 @@ export const useMonitorStore = defineStore('monitor', {
         bucket.status = evt.state
         bucket.statusMessage = evt.message ?? null
       })
+      const disconnectUnsub = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+        for (const bucket of Object.values(this.bySession)) {
+          if (bucket.status === 'started') {
+            bucket.status = 'error'
+            bucket.statusMessage = 'Background service disconnected'
+          }
+        }
+      })
       this.unsubscribe = (): void => {
         sampleUnsub()
         statusUnsub()
+        disconnectUnsub()
       }
     },
 

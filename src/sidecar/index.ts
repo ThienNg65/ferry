@@ -3,8 +3,13 @@ import { existsSync, readFileSync } from 'fs'
 import * as path from 'path'
 import { createInterface } from 'readline'
 import { logAppEvent } from '../main/host/appLog'
+import { setFallbackLogDataDir } from '../main/host/securityLog'
 import { startSidecar } from './sidecar'
-import { startNeutralinoExtension } from './wsExtension'
+import { defaultFerryDataDir, startNeutralinoExtension } from './wsExtension'
+
+const STDIN_HANDSHAKE_TIMEOUT_MS = 10_000
+
+setFallbackLogDataDir(defaultFerryDataDir())
 
 process.on('unhandledRejection', (reason) => {
   const message = reason instanceof Error ? reason.message : String(reason)
@@ -56,29 +61,98 @@ if ((!nlPort || !nlToken) && nlMode) {
   }
 }
 
-if (nlPort && nlToken) {
-  startNeutralinoExtension({ nlPort, nlToken, nlConnectToken, extensionId })
-} else if (nlMode) {
-  // Neutralino can also hand extension auth parameters on stdin's first JSON line.
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
-  rl.once('line', (line) => {
+export interface StdinHandshakeOptions {
+  input: NodeJS.ReadableStream
+  timeoutMs?: number
+  onHandshake: (info: { nlPort: string; nlToken: string; nlConnectToken?: string }) => void
+  onAbort: (reason: 'close' | 'timeout' | 'invalid') => void
+}
+
+export function awaitNeutralinoStdinHandshake(options: StdinHandshakeOptions): void {
+  const timeoutMs = options.timeoutMs ?? STDIN_HANDSHAKE_TIMEOUT_MS
+  const rl = createInterface({ input: options.input, crlfDelay: Infinity })
+  let settled = false
+
+  const cleanup = (): void => {
+    clearTimeout(timer)
+    rl.removeListener('line', onLine)
+    rl.removeListener('close', onClose)
     rl.close()
-    const info = parseHandshake<{ nlPort?: number | string; nlToken?: string; nlConnectToken?: string }>(line)
-    if (!info.nlPort || !info.nlToken) {
-      console.error('sidecar: missing nlPort/nlToken in Neutralino stdin handshake')
-      process.exit(1)
+  }
+
+  const timer = setTimeout(() => {
+    if (settled) return
+    settled = true
+    cleanup()
+    options.onAbort('timeout')
+  }, timeoutMs)
+  timer.unref?.()
+
+  const onClose = (): void => {
+    if (settled) return
+    settled = true
+    cleanup()
+    options.onAbort('close')
+  }
+
+  const onLine = (line: string): void => {
+    if (settled) return
+    settled = true
+    cleanup()
+    let info: { nlPort?: number | string; nlToken?: string; nlConnectToken?: string }
+    try {
+      info = JSON.parse(line) as { nlPort?: number | string; nlToken?: string; nlConnectToken?: string }
+    } catch {
+      options.onAbort('invalid')
+      return
     }
-    startNeutralinoExtension({
+    if (!info || typeof info !== 'object' || !info.nlPort || !info.nlToken) {
+      options.onAbort('invalid')
+      return
+    }
+    options.onHandshake({
       nlPort: String(info.nlPort),
       nlToken: info.nlToken,
-      nlConnectToken: info.nlConnectToken,
-      extensionId
+      nlConnectToken: info.nlConnectToken
     })
-  })
-} else {
-  startSidecar(
-    process.stdin,
-    (line) => process.stdout.write(`${line}\n`),
-    (code) => process.exit(code)
-  )
+  }
+
+  rl.once('line', onLine)
+  rl.once('close', onClose)
+}
+
+if (!process.env.VITEST) {
+  if (nlPort && nlToken) {
+    startNeutralinoExtension({ nlPort, nlToken, nlConnectToken, extensionId })
+  } else if (nlMode) {
+    // Neutralino can also hand extension auth parameters on stdin's first JSON line.
+    awaitNeutralinoStdinHandshake({
+      input: process.stdin,
+      onHandshake: (info) => {
+        startNeutralinoExtension({
+          nlPort: info.nlPort,
+          nlToken: info.nlToken,
+          nlConnectToken: info.nlConnectToken,
+          extensionId
+        })
+      },
+      onAbort: (reason) => {
+        const message =
+          reason === 'timeout'
+            ? 'sidecar: timed out waiting for Neutralino stdin handshake'
+            : reason === 'close'
+              ? 'sidecar: stdin closed before Neutralino handshake'
+              : 'sidecar: invalid or missing Neutralino stdin handshake'
+        console.error(message)
+        logAppEvent('error', 'sidecar.stdin_handshake_aborted', { reason })
+        process.exit(1)
+      }
+    })
+  } else {
+    startSidecar(
+      process.stdin,
+      (line) => process.stdout.write(`${line}\n`),
+      (code) => process.exit(code)
+    )
+  }
 }

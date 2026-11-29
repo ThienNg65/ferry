@@ -63,12 +63,14 @@ export interface TransferItemState {
 interface TransferQueueState {
   items: Map<string, TransferItemState>
   unsubscribe: (() => void) | null
+  unsubscribeSidecarDisconnected: (() => void) | null
 }
 
 export const useTransferQueueStore = defineStore('transferQueue', {
   state: (): TransferQueueState => ({
     items: new Map(),
-    unsubscribe: null
+    unsubscribe: null,
+    unsubscribeSidecarDisconnected: null
   }),
 
   getters: {
@@ -101,6 +103,24 @@ export const useTransferQueueStore = defineStore('transferQueue', {
 
   actions: {
     ensureSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          for (const item of this.items.values()) {
+            if (
+              item.state === 'queued' ||
+              item.state === 'started' ||
+              item.state === 'progress' ||
+              item.state === 'paused'
+            ) {
+              item.state = 'error'
+              item.bytesPerSec = 0
+              item.etaMs = 0
+              item.error = 'Background service disconnected'
+              item.reconnectRequired = true
+            }
+          }
+        })
+      }
       if (this.unsubscribe) {
         return
       }

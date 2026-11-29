@@ -244,12 +244,18 @@ describe('neutralinoApi', () => {
     expect(dispatched).toHaveLength(1)
   })
 
-  it('rejects in-flight invoke calls on sidecar disconnect and waits for sidecar:ready again', async () => {
+  it('rejects in-flight invoke calls, emits sidecar:disconnected on disconnect, and emits sidecar:ready on reconnect', async () => {
     const { transport, emit, dispatched } = createFakeTransport()
     const api = createNeutralinoApi(transport)
+    const disconnectedEvents: unknown[] = []
+    const readyEvents: unknown[] = []
+    api.on(EVENT_CHANNELS.sidecarDisconnected, (p) => disconnectedEvents.push(p))
+    api.on(EVENT_CHANNELS.sidecarReady, (p) => readyEvents.push(p))
 
     const inFlight = api.invoke(INVOKE_CHANNELS.settingsGet)
     await vi.waitFor(() => expect(dispatched).toHaveLength(1))
+    expect(readyEvents).toEqual([{}])
+    readyEvents.length = 0
 
     ;(transport.getExtensionStats as ReturnType<typeof vi.fn>).mockResolvedValue({
       loaded: ['js.ferry.sidecar'],
@@ -257,16 +263,37 @@ describe('neutralinoApi', () => {
     })
     emit('extClientDisconnect', 'js.ferry.sidecar')
     await expect(inFlight).rejects.toThrow('Sidecar disconnected before replying')
+    expect(disconnectedEvents).toEqual([{ reason: 'Sidecar disconnected before replying' }])
 
     const nextCall = api.invoke(INVOKE_CHANNELS.settingsGet)
     await Promise.resolve()
     expect(dispatched).toHaveLength(1)
 
     emit('sidecar:ready', { extensionId: 'js.ferry.sidecar' })
+    expect(readyEvents).toEqual([{}])
     await vi.waitFor(() => expect(dispatched).toHaveLength(2))
     const call2 = dispatched[1].data as { id: string }
     emit('rpc_reply', { id: call2.id, result: ok({ theme: 'light' }) })
     expect(await nextCall).toEqual(ok({ theme: 'light' }))
+  })
+
+  it('emits sidecar:disconnected on serverOffline and unlocks closeWindowGracefully if exitApp rejects', async () => {
+    const { transport, emit } = createFakeTransport()
+    const api = createNeutralinoApi(transport)
+    const disconnectedEvents: unknown[] = []
+    api.on(EVENT_CHANNELS.sidecarDisconnected, (p) => disconnectedEvents.push(p))
+
+    emit('serverOffline', undefined)
+    expect(disconnectedEvents).toEqual([{ reason: 'Neutralino server went offline' }])
+
+    ;(transport.exitApp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('exit blocked'))
+    const firstClose = await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(firstClose).toMatchObject({ ok: false, message: 'exit blocked' })
+
+    // Second close attempt is not locked out and succeeds once exitApp resolves
+    const secondClose = await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(secondClose).toEqual(ok(undefined))
+    expect(transport.exitApp).toHaveBeenCalledTimes(2)
   })
 
   it('decodeB64Deep leaves normal objects untouched while decoding nested { __b64 }', () => {

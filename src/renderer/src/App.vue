@@ -11,6 +11,7 @@ import { useTransferQueueStore } from './stores/transferQueue.store'
 import { useEditSessionsStore } from './stores/editSessions.store'
 import { useSettingsStore } from './stores/settings.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
+import { useMonitorStore } from './stores/monitor.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
 import { clampLocalPaneWidth } from './utils/paneColumns'
 import { initWindowBoundsPersistence } from './utils/windowBounds'
@@ -107,6 +108,16 @@ ui.initGlassUi()
 ui.initAccentColor()
 const initialThemeSync = ui.initTheme()
 
+sessions.ensureSidecarLifecycleSubscription()
+
+function reloadWindow(): void {
+  window.location.reload()
+}
+
+function quitApp(): void {
+  void invoke<void>(INVOKE_CHANNELS.windowClose).catch(() => {})
+}
+
 // Defer non-essential tab restoration and IPC subscriptions until after initial paint frame
 if (typeof requestAnimationFrame === 'function') {
   requestAnimationFrame(() => {
@@ -115,6 +126,7 @@ if (typeof requestAnimationFrame === 'function') {
       useOperationsStore().ensureSubscription()
       useTransferQueueStore().ensureSubscription()
       useEditSessionsStore().ensureSubscription()
+      useMonitorStore().ensureSubscription()
     }, 0)
   })
 } else {
@@ -123,6 +135,7 @@ if (typeof requestAnimationFrame === 'function') {
     useOperationsStore().ensureSubscription()
     useTransferQueueStore().ensureSubscription()
     useEditSessionsStore().ensureSubscription()
+    useMonitorStore().ensureSubscription()
   }, 0)
 }
 
@@ -447,6 +460,19 @@ watch(
       :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
     >
       <SiteTabBar />
+      <UAlert
+        v-if="sessions.sidecarDisconnectedReason"
+        color="error"
+        variant="soft"
+        icon="i-lucide-triangle-alert"
+        title="Background service disconnected"
+        :description="sessions.sidecarDisconnectedReason"
+        class="mx-2 mt-2 shrink-0"
+        :actions="[
+          { label: 'Reload Window', color: 'error', variant: 'solid', onClick: reloadWindow },
+          { label: 'Quit Ferry', color: 'neutral', variant: 'outline', onClick: quitApp }
+        ]"
+      />
       <div class="flex min-h-0 flex-1 overflow-hidden">
       <main class="relative min-h-0 min-w-0 flex-1">
         <!--

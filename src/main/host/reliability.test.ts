@@ -36,19 +36,36 @@ describe('reliability hardening', () => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('openSafeConf logs corrupt JSON without erasing the file and runs versioned migrations with backup', () => {
+  it('openSafeConf quarantines corrupt JSON, caps quarantine backups at 5, re-initializes defaults, and runs versioned migrations with backup', () => {
     const corruptRaw = '{not valid json'
-    writeFileSync(path.join(tmpDir, 'sites.json'), corruptRaw, 'utf8')
-    expect(() =>
+    const sitesPath = path.join(tmpDir, 'sites.json')
+    writeFileSync(sitesPath, corruptRaw, 'utf8')
+
+    const recovered = openSafeConf<{ schemaVersion?: number; items: string[] }>({
+      cwd: tmpDir,
+      configName: 'sites',
+      defaults: { schemaVersion: 1, items: [] },
+      schemaVersion: 1
+    })
+    expect(recovered.get('schemaVersion')).toBe(1)
+    expect(recovered.get('items')).toEqual([])
+
+    const quarantined = readdirSync(tmpDir).filter((f) => /^sites\.corrupt\.\d+(?:-\d+)?\.json$/.test(f))
+    expect(quarantined).toHaveLength(1)
+    expect(readFileSync(path.join(tmpDir, quarantined[0]), 'utf8')).toBe(corruptRaw)
+    expect(readFileSync(path.join(tmpDir, 'app.log'), 'utf8')).toContain('store.corrupt_quarantined')
+
+    for (let i = 0; i < 6; i++) {
+      writeFileSync(sitesPath, `{bad-${i}`, 'utf8')
       openSafeConf<{ schemaVersion?: number; items: string[] }>({
         cwd: tmpDir,
         configName: 'sites',
         defaults: { schemaVersion: 1, items: [] },
         schemaVersion: 1
       })
-    ).toThrow(SyntaxError)
-    expect(readFileSync(path.join(tmpDir, 'sites.json'), 'utf8')).toBe(corruptRaw)
-    expect(readFileSync(path.join(tmpDir, 'app.log'), 'utf8')).toContain('store.corrupt_json')
+    }
+    const bounded = readdirSync(tmpDir).filter((f) => /^sites\.corrupt\.\d+(?:-\d+)?\.json$/.test(f))
+    expect(bounded.length).toBeLessThanOrEqual(5)
 
     writeFileSync(path.join(tmpDir, 'legacy.json'), JSON.stringify({ items: ['a'] }), 'utf8')
     const migrated = openSafeConf<{ schemaVersion?: number; items: string[] }>({

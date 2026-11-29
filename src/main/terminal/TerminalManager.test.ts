@@ -283,4 +283,85 @@ describe('TerminalManager', () => {
     expect(created[1].write).toHaveBeenCalledWith('x')
     expect(created[0].write).not.toHaveBeenCalledWith('x')
   })
+
+  it('handles active and cancelled stream error events without throwing, closes errored stream, and broadcasts terminal:exit once (P1-5)', async () => {
+    const activeStream = new FakeStream() as FakeStream & { destroy?: ReturnType<typeof vi.fn> }
+    activeStream.destroy = vi.fn()
+    openShellImpl = async () => activeStream
+    const manager = TerminalManager.getInstance()
+    await manager.open('term-err', 'session-1', 80, 24)
+
+    expect(() => activeStream.emit('error', new Error('channel reset'))).not.toThrow()
+    expect(activeStream.end).toHaveBeenCalledOnce()
+    expect(activeStream.destroy).toHaveBeenCalledOnce()
+    activeStream.emit('close')
+    expect(exitEvents()).toEqual([{ terminalId: 'term-err', exitCode: null }])
+
+    // Cancelled open: stream emits error after close() cancelled it
+    let resolveSlow!: (s: FakeStream) => void
+    openShellImpl = () =>
+      new Promise<FakeStream>((resolve) => {
+        resolveSlow = resolve
+      })
+    const cancelledStream = new FakeStream()
+    const openPromise = manager.open('term-cancel-err', 'session-1', 80, 24)
+    manager.close('term-cancel-err')
+    resolveSlow(cancelledStream)
+    await openPromise
+
+    expect(cancelledStream.end).toHaveBeenCalledOnce()
+    expect(() => cancelledStream.emit('error', new Error('late channel error'))).not.toThrow()
+
+    // Rejected open after cancel cleans up cancelledOpens so reusing id later does not get aborted
+    let rejectSlow!: (err: Error) => void
+    openShellImpl = () =>
+      new Promise<FakeStream>((_resolve, reject) => {
+        rejectSlow = reject
+      })
+    const rejectedOpen = manager.open('term-cancel-reject', 'session-1', 80, 24)
+    manager.close('term-cancel-reject')
+    rejectSlow(new Error('connect failed'))
+    await expect(rejectedOpen).rejects.toThrow('connect failed')
+
+    const cleanStream = new FakeStream()
+    openShellImpl = async () => cleanStream
+    await manager.open('term-cancel-reject', 'session-1', 80, 24)
+    expect(cleanStream.end).not.toHaveBeenCalled()
+  })
+
+  it('guards write(), resize(), and close() against destroyed/ended/throwing streams (P1-5)', async () => {
+    const stream = new FakeStream() as FakeStream & {
+      destroyed?: boolean
+      writableEnded?: boolean
+      destroy?: ReturnType<typeof vi.fn>
+    }
+    stream.destroy = vi.fn()
+    openShellImpl = async () => stream
+    const manager = TerminalManager.getInstance()
+    await manager.open('term-guard', 'session-1', 80, 24)
+
+    stream.destroyed = true
+    manager.write('term-guard', 'ignored')
+    manager.resize('term-guard', 100, 40)
+    expect(stream.write).not.toHaveBeenCalled()
+    expect(stream.setWindow).not.toHaveBeenCalled()
+    expect(() => manager.close('term-guard')).not.toThrow()
+    expect(stream.end).not.toHaveBeenCalled()
+
+    const throwingStream = new FakeStream()
+    throwingStream.write.mockImplementation(() => {
+      throw new Error('stream destroyed')
+    })
+    throwingStream.setWindow.mockImplementation(() => {
+      throw new Error('stream destroyed')
+    })
+    throwingStream.end.mockImplementation(() => {
+      throw new Error('stream destroyed')
+    })
+    openShellImpl = async () => throwingStream
+    await manager.open('term-throw', 'session-1', 80, 24)
+    expect(() => manager.write('term-throw', 'abc')).not.toThrow()
+    expect(() => manager.resize('term-throw', 80, 24)).not.toThrow()
+    expect(() => manager.close('term-throw')).not.toThrow()
+  })
 })

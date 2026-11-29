@@ -132,4 +132,93 @@ describe('createStageDropHttpHandler', () => {
       }
     }
   })
+
+  it('writes startup errors to <dataDir>/app.log via setFallbackLogDataDir before setHost() is called', async () => {
+    const { mkdtempSync } = await import('fs')
+    const os = await import('os')
+    const { setHost } = await import('../main/host/host')
+    const { setFallbackLogDataDir } = await import('../main/host/securityLog')
+    const { logAppEvent } = await import('../main/host/appLog')
+
+    const logDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-prehost-log-'))
+    stagedRoots.push(logDir)
+    const g = globalThis as typeof globalThis & { __ferryHost?: unknown }
+    const prevHost = g.__ferryHost
+    delete g.__ferryHost
+    setFallbackLogDataDir(logDir)
+    try {
+      logAppEvent('error', 'sidecar.master_key_init_failed', { reason: 'keychain locked' })
+      const content = readFileSync(path.join(logDir, 'app.log'), 'utf8')
+      expect(content).toContain('sidecar.master_key_init_failed')
+      expect(content).toContain('keychain locked')
+    } finally {
+      setFallbackLogDataDir(null)
+      if (prevHost) {
+        setHost(prevHost as Parameters<typeof setHost>[0])
+      }
+    }
+  })
+
+  it('does not immediately exit on windowClose; only triggers fallback if renderer never exits', async () => {
+    const { vi } = await import('vitest')
+    const { WebSocketServer } = await import('ws')
+    const { mkdtempSync } = await import('fs')
+    const os = await import('os')
+    const { setHost } = await import('../main/host/host')
+    const { startNeutralinoExtension } = await import('./wsExtension')
+
+    const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-wsext-close-'))
+    stagedRoots.push(dataDir)
+    const g = globalThis as typeof globalThis & { __ferryHost?: unknown }
+    const prevHost = g.__ferryHost
+
+    const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await new Promise<void>((resolve) => wss.once('listening', resolve))
+    const addr = wss.address() as { port: number }
+    const exits: number[] = []
+    let clientWs: import('ws').WebSocket | null = null
+    const connected = new Promise<import('ws').WebSocket>((resolve) => {
+      wss.once('connection', (sock) => resolve(sock))
+    })
+
+    const prevKeyfileEnv = process.env.FERRY_ALLOW_INSECURE_KEYFILE
+    process.env.FERRY_ALLOW_INSECURE_KEYFILE = '1'
+    let extWs: import('ws').WebSocket | null = null
+    try {
+      extWs = startNeutralinoExtension({
+        nlPort: String(addr.port),
+        nlToken: 'test-token',
+        dataDir,
+        windowCloseFallbackMs: 80,
+        shutdownDeadlineMs: 200,
+        onExit: (code) => {
+          exits.push(code)
+        }
+      })
+      clientWs = await connected
+      await vi.waitFor(() => expect(extWs?.readyState).toBe(1))
+      clientWs.send(JSON.stringify({ event: 'windowClose', data: {} }))
+
+      // Must NOT immediately exit on windowClose (gives renderer beforeCloseHooks time to finish).
+      await new Promise((r) => setTimeout(r, 25))
+      expect(exits).toEqual([])
+
+      // Once fallback deadline elapses with no WS close, sidecar cleans up and exits.
+      await vi.waitFor(() => expect(exits).toEqual([0]), { timeout: 2000 })
+    } finally {
+      if (prevKeyfileEnv === undefined) {
+        delete process.env.FERRY_ALLOW_INSECURE_KEYFILE
+      } else {
+        process.env.FERRY_ALLOW_INSECURE_KEYFILE = prevKeyfileEnv
+      }
+      extWs?.close()
+      clientWs?.close()
+      await new Promise<void>((resolve) => wss.close(() => resolve()))
+      if (prevHost) {
+        setHost(prevHost as Parameters<typeof setHost>[0])
+      } else {
+        delete g.__ferryHost
+      }
+    }
+  })
 })

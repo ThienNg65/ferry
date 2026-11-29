@@ -1565,7 +1565,9 @@ export const EVENT_CHANNELS = {
   updateAvailable: 'update:available',
   updateDownloaded: 'update:downloaded',
   updateStatus: 'update:status',
-  companionAiStream: 'companion:ai:stream'
+  companionAiStream: 'companion:ai:stream',
+  sidecarDisconnected: 'sidecar:disconnected',
+  sidecarReady: 'sidecar:ready'
 } as const
 
 export const SEND_CHANNELS = {
@@ -1601,6 +1603,11 @@ export interface SessionStatusEvent {
   sessionId: string
   status: SessionStatus
   message?: string
+}
+
+/** Payload for the local `sidecar:disconnected` bridge lifecycle event. */
+export interface SidecarDisconnectedEvent {
+  reason: string
 }
 
 /** Payload for the `profile:report` channel. */

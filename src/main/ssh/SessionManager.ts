@@ -963,6 +963,23 @@ export class SessionManager {
     }
   }
 
+  /** Closes every open or connecting session and clears pending connects during shutdown. */
+  closeAll(): void {
+    const ids = new Set<string>([
+      ...this.sessions.keys(),
+      ...this.pendingConnects.keys(),
+      ...[...this.pendingHostKeys.values()].map((p) => p.sessionId),
+      ...[...this.pendingKeyboardInteractive.values()].map((p) => p.sessionId)
+    ])
+    for (const id of ids) {
+      try {
+        this.close(id)
+      } catch {
+        // Best-effort per-session cleanup; never skip remaining sessions on error.
+      }
+    }
+  }
+
   private broadcastStatus(sessionId: string, status: SessionStatus, message?: string): void {
     const payload: SessionStatusEvent = { sessionId, status, message }
     getHost().broadcast(EVENT_CHANNELS.sessionStatus, payload)

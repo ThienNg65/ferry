@@ -420,6 +420,7 @@ export function createNeutralinoApi(
         waiter.resolve()
       }
     }
+    emitLocal(EVENT_CHANNELS.sidecarReady, {})
   }
 
   const emitLocal = (channel: string, payload: unknown): void => {
@@ -447,6 +448,7 @@ export function createNeutralinoApi(
       clearTimeout(entry.timer)
       entry.reject(errObj)
     }
+    emitLocal(EVENT_CHANNELS.sidecarDisconnected, { reason })
   }
 
   const emitWindowState = (patch: Partial<typeof lastWindowState>): void => {
@@ -471,7 +473,13 @@ export function createNeutralinoApi(
           new Promise<void>((resolve) => setTimeout(resolve, 500))
         ])
       }
-      await transport.exitApp()
+      try {
+        await transport.exitApp()
+      } catch (err) {
+        closing = false
+        closePromise = null
+        throw err
+      }
     })()
     return closePromise
   }
