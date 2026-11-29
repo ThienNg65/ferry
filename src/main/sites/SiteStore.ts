@@ -4,7 +4,7 @@ import { host } from '../host/host'
 import { decrypt, encrypt } from '../host/secrets'
 import { openSafeConf } from '../host/storeHelpers'
 import { SshError } from '../ssh/errors'
-import type { AuthMethod, JumpHostConfig, JumpHostInfo, ProxyConfig, ProxyInfo, Site, SiteEnvironment, SiteInput } from '../../shared/contract'
+import type { AuthMethod, JumpHostConfig, JumpHostInfo, ProxyConfig, ProxyInfo, Site, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
 
 /** On-disk shape of a saved jump-host hop — secrets encrypted-at-rest like the top-level site. */
 interface StoredJumpHost {
@@ -49,6 +49,7 @@ interface StoredSite {
   proxy?: StoredProxy
   group?: string
   environment?: SiteEnvironment
+  tunnels?: TunnelRule[]
   createdAt: string
   updatedAt: string
 }
@@ -161,6 +162,7 @@ function toPublicSite(s: StoredSite): Site {
     proxy: s.proxy ? toPublicProxy(s.proxy) : undefined,
     group: s.group,
     environment: s.environment,
+    tunnels: s.tunnels && s.tunnels.length > 0 ? s.tunnels : undefined,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt
   }
@@ -243,6 +245,7 @@ export class SiteStore {
       proxy: input.proxyMode === 'custom' && input.proxy ? toStoredProxy(input.proxy) : undefined,
       group: input.group || undefined,
       environment: input.environment,
+      tunnels: input.tunnels && input.tunnels.length > 0 ? input.tunnels : undefined,
       createdAt: now,
       updatedAt: now
     }
@@ -295,6 +298,7 @@ export class SiteStore {
       proxy: input.proxyMode === 'custom' && input.proxy ? toStoredProxy(input.proxy, existing.proxy) : undefined,
       group: input.group || undefined,
       environment: input.environment,
+      tunnels: input.tunnels && input.tunnels.length > 0 ? input.tunnels : undefined,
       updatedAt: new Date().toISOString()
     }
     sites[idx] = updated
