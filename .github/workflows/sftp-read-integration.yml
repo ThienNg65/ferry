@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       sftp:
-        image: lscr.io/linuxserver/openssh-server:latest
+        image: lscr.io/linuxserver/openssh-server@sha256:c8431b8982e7eb3935ebf9c46607d19c6417e39c12ce884cc66945df2e9334e8
         ports:
           - 2299:2222
         env:
