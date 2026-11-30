@@ -1,4 +1,14 @@
-import { INVOKE_CHANNELS, type IpcErrorCode, type IpcResult } from '@shared/contract'
+import {
+  EVENT_CHANNELS,
+  INVOKE_CHANNELS,
+  type ActiveTunnelInfo,
+  type CompanionAiCancelResult,
+  type IpcErrorCode,
+  type IpcResult,
+  type TunnelStartRequest,
+  type TunnelStatusEvent,
+  type TunnelStopRequest
+} from '@shared/contract'
 import { useIpcActivityStore } from './stores/ipcActivity.store'
 
 /** Thrown by {@link invoke} on `{ ok: false }` — carries the stable {@link IpcErrorCode} alongside the message, so callers can branch on failure kind instead of parsing text. */
@@ -27,7 +37,16 @@ const QUIET_CHANNELS = new Set<string>([
   INVOKE_CHANNELS.windowSyncTheme,
   INVOKE_CHANNELS.windowGetDisplays,
   INVOKE_CHANNELS.updateGetStatus,
-  INVOKE_CHANNELS.settingsSetUiPref
+  INVOKE_CHANNELS.settingsSetUiPref,
+  INVOKE_CHANNELS.companionGetReleases,
+  INVOKE_CHANNELS.companionAiGetConfig,
+  INVOKE_CHANNELS.companionAiSetConfig,
+  INVOKE_CHANNELS.companionAiTest,
+  INVOKE_CHANNELS.companionAiChat,
+  INVOKE_CHANNELS.companionAiCancel,
+  INVOKE_CHANNELS.fsLocalScanUploadPaths,
+  INVOKE_CHANNELS.fsRemoteDiskUsage,
+  INVOKE_CHANNELS.tunnelsList
 ])
 
 /**
@@ -128,4 +147,28 @@ export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T>
  */
 export function onEvent<T>(channel: string, cb: (payload: T) => void): () => void {
   return window.api.on(channel, (payload: unknown) => cb(payload as T))
+}
+
+/** Cancels an in-flight Companion AI request by id, or all active requests when omitted. */
+export function companionAiCancel(requestId?: string): Promise<CompanionAiCancelResult> {
+  return invoke<CompanionAiCancelResult>(
+    INVOKE_CHANNELS.companionAiCancel,
+    requestId ? { requestId } : {}
+  )
+}
+
+export function listTunnels(sessionId?: string): Promise<ActiveTunnelInfo[]> {
+  return invoke<ActiveTunnelInfo[]>(INVOKE_CHANNELS.tunnelsList, sessionId)
+}
+
+export function startTunnel(request: TunnelStartRequest): Promise<ActiveTunnelInfo> {
+  return invoke<ActiveTunnelInfo>(INVOKE_CHANNELS.tunnelsStart, request)
+}
+
+export function stopTunnel(request: TunnelStopRequest): Promise<void> {
+  return invoke<void>(INVOKE_CHANNELS.tunnelsStop, request)
+}
+
+export function onTunnelStatus(cb: (payload: TunnelStatusEvent) => void): () => void {
+  return onEvent<TunnelStatusEvent>(EVENT_CHANNELS.tunnelsStatus, cb)
 }
