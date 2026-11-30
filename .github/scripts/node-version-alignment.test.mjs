@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
 function parseSemver(version) {
@@ -14,32 +14,37 @@ function isAtLeast([majA, minA, patA], [majB, minB, patB]) {
   return patA >= patB
 }
 
-test('CI and release workflows pin the same supported Node 22 release', async () => {
-  const actionYml = await readFile(new URL('../actions/setup-node-deps/action.yml', import.meta.url), 'utf8')
-  const releaseYml = await readFile(new URL('../workflows/release.yml', import.meta.url), 'utf8')
-  const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
-  const claudeMd = await readFile(new URL('../../CLAUDE.md', import.meta.url), 'utf8')
+const read = (rel) => readFile(new URL(rel, import.meta.url), 'utf8')
 
-  const actionMatch = actionYml.match(/^\s*node-version:\s*['"]?(\d+\.\d+\.\d+)['"]?\s*$/m)
-  assert.ok(actionMatch, 'Missing pinned node-version in .github/actions/setup-node-deps/action.yml')
-  const pinnedVersion = actionMatch[1]
+test('every Node pin is the same supported Node 24 LTS release', async () => {
+  const pinnedVersion = (await read('../actions/setup-node-deps/action.yml'))
+    .match(/^\s*node-version:\s*['"]?(\d+\.\d+\.\d+)['"]?\s*$/m)?.[1]
+  assert.ok(pinnedVersion, 'Missing pinned node-version in .github/actions/setup-node-deps/action.yml')
   const parsed = parseSemver(pinnedVersion)
-  assert.equal(parsed[0], 22, `Expected Node 22 LTS pin, got ${pinnedVersion}`)
-  assert.equal(
-    isAtLeast(parsed, [22, 22, 2]),
-    true,
-    `Pinned Node ${pinnedVersion} must be >= 22.22.2 to satisfy dependency engines`
-  )
+  assert.equal(parsed[0], 24, `Expected Node 24 LTS pin, got ${pinnedVersion}`)
+  // 24.22.3: avoids the 24.11.0 Buffer.allocUnsafe regression (#60423) and is a security release.
+  assert.ok(isAtLeast(parsed, [24, 22, 3]), `Pinned Node ${pinnedVersion} must be >= 24.22.3`)
 
-  const releaseMatches = [...releaseYml.matchAll(/^\s*node-version:\s*['"]?(\d+\.\d+\.\d+)['"]?\s*$/gm)]
-  assert.ok(releaseMatches.length > 0, 'Expected explicit node-version pin in release.yml')
-  for (const match of releaseMatches) {
-    assert.equal(match[1], pinnedVersion, 'release.yml node-version must stay aligned with setup-node-deps')
+  const workflowsDir = new URL('../workflows/', import.meta.url)
+  for (const name of await readdir(workflowsDir)) {
+    const yml = await readFile(new URL(name, workflowsDir), 'utf8')
+    for (const m of yml.matchAll(/^\s*node-version:\s*['"]?([^'"\s#]+)['"]?/gm)) {
+      assert.equal(m[1], pinnedVersion, `${name} node-version must match setup-node-deps`)
+    }
   }
 
-  assert.equal(pkg.engines?.node, '>=22.22.2')
-  assert.ok(
-    claudeMd.includes(`Node v${pinnedVersion}`),
-    `CLAUDE.md must document Node v${pinnedVersion}`
-  )
+  const pkg = JSON.parse(await read('../../package.json'))
+  assert.equal(pkg.engines?.node, '>=24.15.0') // abbrev/nopt engines: ^24.15.0
+  assert.match(pkg.devDependencies['@types/node'], /^\^24\./)
+  assert.match(await read('../../vite.sidecar.config.mts'), /target:\s*'node24'/)
+  assert.ok((await read('../../scripts/pack-macos.mjs')).includes(`const NODE_VERSION = '${pinnedVersion}'`), 'pack-macos.mjs NODE_VERSION must match')
+  assert.ok((await read('../../scripts/pack-neutralino.mjs')).includes(`const SIDECAR_NODE_MAJOR = ${parsed[0]}`), 'pack-neutralino.mjs guard must match')
+  assert.ok((await read('../../CLAUDE.md')).includes(`Node v${pinnedVersion}`), `CLAUDE.md must document Node v${pinnedVersion}`)
+})
+
+test('macOS deployment target meets the Node 24 binary floor (13.5)', async () => {
+  assert.match(await read('../../build/mas/Info.plist.template'), /<key>LSMinimumSystemVersion<\/key><string>13\.5<\/string>/)
+  assert.match(await read('../../macos/Package.swift'), /\.macOS\("13\.5"\)/)
+  const pack = await read('../../scripts/pack-macos.mjs')
+  for (const arch of ['arm64', 'x86_64']) assert.ok(pack.includes(`'${arch}-apple-macosx13.5'`), `${arch} triple must target macOS 13.5`)
 })

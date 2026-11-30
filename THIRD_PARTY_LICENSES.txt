@@ -1,7 +1,7 @@
 FERRY THIRD-PARTY LICENSES & ASSET NOTICES
 ==========================================
 
-Generated for Ferry v1.6.0 (MIT License).
+Generated for Ferry v1.7.0 (MIT License).
 
 1. ASSET & FONT LICENSES
 ------------------------
@@ -3514,7 +3514,7 @@ MIT License
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE
 
---- @types/node@22.20.1 (MIT) ---
+--- @types/node@24.19.4 (MIT) ---
 Repository: https://github.com/DefinitelyTyped/DefinitelyTyped.git
 
 MIT License
@@ -13364,7 +13364,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
---- undici-types@6.21.0 (MIT) ---
+--- undici-types@7.24.6 (MIT) ---
 Repository: git+https://github.com/nodejs/undici.git
 
 MIT License

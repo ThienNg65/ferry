@@ -30,7 +30,7 @@ function runMasterKeyWorker(dataDir: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ['--experimental-default-type=module', '--experimental-strip-types', '--input-type=module', '-e', script],
+      ['--input-type=module', '-e', script],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
     )
     if (!child.stdout || !child.stderr) {
