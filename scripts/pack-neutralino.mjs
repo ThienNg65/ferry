@@ -8,10 +8,17 @@ import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit'
 
 const MAX_COMPRESSED_BYTES = 45 * 1024 * 1024 // 45 MB installer size budget
 
-// The sidecar ships the Node running this script (process.execPath); never bundle another major.
+// The sidecar ships the Node running this script (process.execPath); never bundle another major or < 24.22.3.
 const SIDECAR_NODE_MAJOR = 24
-if (Number(process.versions.node.split('.')[0]) !== SIDECAR_NODE_MAJOR) {
-  throw new Error(`Packaging bundles the running Node as the sidecar runtime: run it on Node ${SIDECAR_NODE_MAJOR}.x (CI pins v24.22.3), not ${process.version}.`)
+const SIDECAR_NODE_MIN = '24.22.3'
+const [nodeMajor, nodeMinor, nodePatch] = process.versions.node.split('.').map(Number)
+const [, minMinor, minPatch] = SIDECAR_NODE_MIN.split('.').map(Number)
+if (
+  nodeMajor !== SIDECAR_NODE_MAJOR ||
+  nodeMinor < minMinor ||
+  (nodeMinor === minMinor && nodePatch < minPatch)
+) {
+  throw new Error(`Packaging bundles the running Node as the sidecar runtime: run it on Node ${SIDECAR_NODE_MAJOR}.x >= v${SIDECAR_NODE_MIN} (CI pins v${SIDECAR_NODE_MIN}), not ${process.version}.`)
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url))

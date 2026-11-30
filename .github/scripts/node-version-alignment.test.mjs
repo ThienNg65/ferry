@@ -38,7 +38,9 @@ test('every Node pin is the same supported Node 24 LTS release', async () => {
   assert.match(pkg.devDependencies['@types/node'], /^\^24\./)
   assert.match(await read('../../vite.sidecar.config.mts'), /target:\s*'node24'/)
   assert.ok((await read('../../scripts/pack-macos.mjs')).includes(`const NODE_VERSION = '${pinnedVersion}'`), 'pack-macos.mjs NODE_VERSION must match')
-  assert.ok((await read('../../scripts/pack-neutralino.mjs')).includes(`const SIDECAR_NODE_MAJOR = ${parsed[0]}`), 'pack-neutralino.mjs guard must match')
+  const packNeutralino = await read('../../scripts/pack-neutralino.mjs')
+  assert.ok(packNeutralino.includes(`const SIDECAR_NODE_MAJOR = ${parsed[0]}`), 'pack-neutralino.mjs guard must match')
+  assert.ok(packNeutralino.includes(`const SIDECAR_NODE_MIN = '${pinnedVersion}'`), 'pack-neutralino.mjs minimum must match')
   assert.ok((await read('../../CLAUDE.md')).includes(`Node v${pinnedVersion}`), `CLAUDE.md must document Node v${pinnedVersion}`)
 })
 
