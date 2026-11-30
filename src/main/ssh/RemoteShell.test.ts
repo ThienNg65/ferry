@@ -55,7 +55,7 @@ function createSftpHarness() {
 
 function encodeShellTarget(value: string): string {
   return Array.from(Buffer.from(value, 'utf8'), (byte) =>
-    `\\${byte.toString(8).padStart(3, '0')}`
+    `\\0${byte.toString(8).padStart(3, '0')}`
   ).join('')
 }
 
@@ -374,6 +374,17 @@ describe('RemoteShell recursive delete', () => {
     await expect(shell.deleteRecursive('   ', '/home/user')).rejects.toMatchObject({ code: 'INVALID_TARGET' })
 
     expect(exec).not.toHaveBeenCalled()
+  })
+
+  it('uses the ksh93-compatible octal escape form for printf %b', async () => {
+    const { shell } = createHarness()
+    const exec = vi.spyOn(shell, 'exec').mockResolvedValue({ stdout: '', stderr: '', code: 0 })
+
+    await expect(shell.deleteRecursive('/tmp/report')).resolves.toBeUndefined()
+
+    expect(exec.mock.calls[0][0]).toContain(
+      String.raw`target=$(printf %b "\0057\0164\0155\0160\0057\0162\0145\0160\0157\0162\0164"; printf .)`
+    )
   })
 
   it('preserves trailing whitespace in valid delete target names', async () => {
