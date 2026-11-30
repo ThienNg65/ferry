@@ -111,7 +111,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes ksh
-          ksh --version
+          version="$(ksh --version 2>&1 || true)"
+          printf '%s\\n' "$version"
+          printf '%s\\n' "$version" | grep -q '93u+m'
 
       - name: Verify ksh93 printf path decoding
         env:
