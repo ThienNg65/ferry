@@ -10,6 +10,7 @@ import { useFileClipboardStore } from '../../../stores/fileClipboard.store'
 import { useLocalFsStore } from '../../../stores/localFs.store'
 import { useRemoteFsStore } from '../../../stores/remoteFs.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
+import { useEditorDialog } from '../../../composables/useEditorDialog'
 import CompareDialog from '../CompareDialog.vue'
 import EditorDialog from '../EditorDialog.vue'
 import FileList from '../FileList.vue'
@@ -478,30 +479,28 @@ describe('local OS drops into folders', () => {
 })
 
 describe('local file editing', () => {
-  it('opens EditorDialog for local text files up to 5 MB and external editor for non-text files', async () => {
+  it('opens shared EditorDialog for local text files up to 5 MB and external editor for non-text files', async () => {
+    const editorDialog = useEditorDialog()
+    editorDialog.clearTabs()
+    editorDialog.isOpen.value = false
     const textFile: FileEntry = { name: 'notes.txt', path: '/local/notes.txt', isDir: false, isSymlink: false, size: 128, modifiedAt: null }
     const imageFile: FileEntry = { name: 'photo.png', path: '/local/photo.png', isDir: false, isSymlink: false, size: 128, modifiedAt: null }
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.fsLocalList) return { path: '/local', entries: [textFile, imageFile] } as never
-      if (channel === INVOKE_CHANNELS.fsLocalReadFile) {
-        return { path: textFile.path, content: 'notes', truncated: false } as never
-      }
       return undefined as never
     })
 
     wrapper = shallowMount(FilePane, {
       props: { side: 'local' },
-      global: { stubs: { ...stubs, EditorDialog: false } }
+      global: { stubs }
     })
     await vi.dynamicImportSettled()
 
     wrapper.getComponent(FileList).vm.$emit('edit', textFile)
     await flushPromises()
 
-    const editor = wrapper.findComponent(EditorDialog)
-    expect(editor.exists()).toBe(true)
-    expect(editor.props()).toMatchObject({
-      open: true,
+    expect(editorDialog.isOpen.value).toBe(true)
+    expect(editorDialog.tabs.value[0]).toMatchObject({
       editId: null,
       localTempPath: '/local/notes.txt',
       remotePath: null
@@ -510,6 +509,8 @@ describe('local file editing', () => {
     wrapper.getComponent(FileList).vm.$emit('edit', imageFile)
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.editOpenLocal, '/local/photo.png')
+    editorDialog.clearTabs()
+    editorDialog.isOpen.value = false
   })
 
   it('refreshes localFs when saving a local file in EditorDialog', async () => {

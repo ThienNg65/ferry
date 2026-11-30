@@ -19,6 +19,7 @@ import { useGlobalActivity } from './composables/useGlobalActivity'
 import { useSettingsDialog } from './composables/useSettingsDialog'
 import { useHistoryDialog } from './composables/useHistoryDialog'
 import { useShortcutsDialog } from './composables/useShortcutsDialog'
+import { useEditorDialog } from './composables/useEditorDialog'
 import { useDockState } from './composables/useDockState'
 import ShortcutsDialog from './components/shell/ShortcutsDialog.vue'
 import { useNotify } from './composables/useNotify'
@@ -33,6 +34,7 @@ const HistoryDialog = defineAsyncComponent(() => import('./components/history/Hi
 const CommandPalette = defineAsyncComponent(() => import('./components/shell/CommandPalette.vue'))
 const LegalConsentDialog = defineAsyncComponent(() => import('./components/shell/LegalConsentDialog.vue'))
 const CompanionPanel = defineAsyncComponent(() => import('./components/companion/CompanionPanel.vue'))
+const EditorDialog = defineAsyncComponent(() => import('./components/files/EditorDialog.vue'))
 
 // Only ever rendered once connected — deferring these keeps their whole
 // subtree (FileList/FileRow/FilePreviewDialog/TransferQueue/TerminalView/...)
@@ -102,6 +104,7 @@ const toasterViewportClass = computed(() => 'top-12')
 const settingsDialog = useSettingsDialog()
 const historyDialog = useHistoryDialog()
 const shortcutsDialog = useShortcutsDialog()
+const editorDialog = useEditorDialog()
 const notify = useNotify()
 
 ui.initGlassUi()
@@ -532,6 +535,12 @@ watch(
     <SettingsDialog v-model:open="settingsDialog.isOpen.value" />
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
+    <EditorDialog
+      v-model:open="editorDialog.isOpen.value"
+      :edit-id="null"
+      :local-temp-path="null"
+      :remote-path="null"
+    />
     <LegalConsentDialog :open="needsLegalConsent" />
     <CommandPalette />
     <ConnectionModals />
