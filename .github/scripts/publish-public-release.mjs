@@ -63,6 +63,27 @@ export function sanitizeReleaseNotes(body, version, sourceRepo) {
   return notes
 }
 
+export function extractChangelogSection(changelog, version) {
+  if (!changelog || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) return null
+  const lines = normalizeLf(changelog).split('\n')
+  const headingRe = new RegExp(`^##\\s+(?:\\[?v?${escapeRegExp(version)}\\]?)(?=\\s|\\(|$)`)
+  const start = lines.findIndex(line => headingRe.test(line))
+  if (start === -1) return null
+  const nextRel = lines.slice(start + 1).findIndex(line => /^##\s+/.test(line))
+  const end = nextRel === -1 ? lines.length : start + 1 + nextRel
+  return lines.slice(start, end).join('\n').trim()
+}
+
+export function resolveReleaseNotes(sourceBody, changelog, version, sourceRepo) {
+  try {
+    return sanitizeReleaseNotes(sourceBody, version, sourceRepo)
+  } catch (primaryError) {
+    const section = extractChangelogSection(changelog, version)
+    if (!section) throw primaryError
+    return sanitizeReleaseNotes(section, version, sourceRepo)
+  }
+}
+
 export function validatePublicReadme(readme, sourceRepo) {
   if (!readme || !readme.trim() || !sourceRepo) {
     throw new Error('Public README content and source repository are required')
@@ -267,7 +288,8 @@ async function main() {
   if (publicRepo === sourceRepo) throw new Error('Refusing to publish into the private source repo')
 
   const sourceRelease = await github(`/repos/${sourceRepo}/releases/tags/${encodeURIComponent(tag)}`, sourceToken)
-  const notes = sanitizeReleaseNotes(sourceRelease.body, version, sourceRepo)
+  const sourceChangelog = await readFile(resolve(REPO_ROOT, 'CHANGELOG.md'), 'utf8').catch(() => '')
+  const notes = resolveReleaseNotes(sourceRelease.body, sourceChangelog, version, sourceRepo)
   const body = formatPublicReleaseBody(notes, version)
   const nextReadme = validatePublicReadme(await readFile(PUBLIC_README_TEMPLATE, 'utf8'), sourceRepo)
   const current = await fetchRepoTextFile(publicRepo, 'CHANGELOG.md', publicToken)
