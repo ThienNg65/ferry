@@ -40,7 +40,6 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 * **mas:** hide update controls when an app store manages updates ([ecca594](https://github.com/ThienNg65/ferry/commit/ecca594c76f2d31d15dfd106b57d9f9f5085b21e))
 * **mas:** sign and package Ferry as a Mac App Store .pkg ([#293](https://github.com/ThienNg65/ferry/issues/293)) ([24c6b60](https://github.com/ThienNg65/ferry/commit/24c6b6004bf9e44a8a4d7fa38a436192b3942c39))
 * **mas:** sign and package Ferry.app as a Mac App Store .pkg ([bc72aea](https://github.com/ThienNg65/ferry/commit/bc72aea6faedbe97c5ccac1abff51326db5e15df))
-* **mas:** sign and package Ferry.app as a Mac App Store .pkg ([32efbc6](https://github.com/ThienNg65/ferry/commit/32efbc62df877561b0925da6e32c8d44498379dd))
 * **mas:** store-managed detection for Mac App Store and sandbox entitlements ([c909369](https://github.com/ThienNg65/ferry/commit/c909369c7b09eaaa58713e3e9de112364b5abbf5))
 * **sites:** export saved sites to standard OpenSSH config ([#257](https://github.com/ThienNg65/ferry/issues/257)) ([fc40f64](https://github.com/ThienNg65/ferry/commit/fc40f64168d16d9c78f2dfbfbbaf2a6684e3c4d3))
 * **ssh:** add per-host SSH port forwarding manager (-L/-R tunnels) ([#245](https://github.com/ThienNg65/ferry/issues/245)) ([#271](https://github.com/ThienNg65/ferry/issues/271)) ([83b300b](https://github.com/ThienNg65/ferry/commit/83b300b91beae7dfe72498e4a4f5e856b40e9bd7))
