@@ -45,7 +45,7 @@ const DEFAULT_TIMEOUT_MS = 30_000
  */
 function shellOctalEscape(value: string): string {
   return Array.from(Buffer.from(value, 'utf8'), (byte) =>
-    `\\${byte.toString(8).padStart(3, '0')}`
+    `\\0${byte.toString(8).padStart(3, '0')}`
   ).join('')
 }
 
