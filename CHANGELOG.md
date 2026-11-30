@@ -48,6 +48,7 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 
 ### Bug Fixes
 
+* **files:** ignore window keydown fallback when panes are hidden ([#223](https://github.com/ThienNg65/ferry/issues/223)) ([e32ccac](https://github.com/ThienNg65/ferry/commit/e32ccac9d02f739edcce3f6cd4f3264d26515b8f))
 * **files:** refresh archive operation target directories ([#228](https://github.com/ThienNg65/ferry/issues/228)) ([6c0fc5f](https://github.com/ThienNg65/ferry/commit/6c0fc5f87d92cbcfb62f0d3d7e8a8bcdc150d064))
 * **macos:** keep fs grants out of the sidecar's bookmarks.json; add scripted self-test hook (M3) ([7e41b6f](https://github.com/ThienNg65/ferry/commit/7e41b6f49c41e3ab79d831d9aa1d0a1cccffef77))
 * **macos:** open external HTTPS links from WKWebView ([#282](https://github.com/ThienNg65/ferry/issues/282)) ([#287](https://github.com/ThienNg65/ferry/issues/287)) ([bfbbca3](https://github.com/ThienNg65/ferry/commit/bfbbca35ff2046fb4721b34f8cbf0621aaeb921e))
