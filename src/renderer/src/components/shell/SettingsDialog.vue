@@ -28,6 +28,8 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { DEFAULT_ACCENT_COLOR, useUiStore, type Density } from '../../stores/ui.store'
+import { useEditorPrefsStore } from '../../stores/editorPrefs.store'
+import { useEditorDialog } from '../../composables/useEditorDialog'
 import { formatBytes, formatDateTime, formatSpeed } from '../../utils/format'
 import {
   BANDWIDTH_UNIT_OPTIONS,
@@ -53,6 +55,8 @@ const companion = useCompanionStore()
 const notify = useNotify()
 const confirm = useConfirm()
 const ui = useUiStore()
+const editorPrefs = useEditorPrefsStore()
+const editorDialog = useEditorDialog()
 
 const tabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
@@ -904,6 +908,31 @@ async function saveNetwork(): Promise<void> {
                   aria-label="Shorten location path"
                   @update:model-value="(v: boolean) => ui.setShortenPath(v)"
                 />
+              </SettingsRow>
+              <SettingsRow
+                label="Code editor"
+                description="Customize theme, layout, CSS, snippets, and macros directly in the built-in editor."
+              >
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-braces"
+                    @click="editorDialog.openVirtual('config'); close()"
+                  >
+                    Edit Config JSON
+                  </UButton>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-rotate-ccw"
+                    @click="editorPrefs.resetAll(); notify.success('Editor preferences reset')"
+                  >
+                    Reset
+                  </UButton>
+                </div>
               </SettingsRow>
               <div class="mt-6 border-t border-muted pt-4">
                 <h3 class="text-sm font-semibold text-highlighted">Ferry Companion</h3>

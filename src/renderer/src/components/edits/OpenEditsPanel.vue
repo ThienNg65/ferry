@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useEditSessionsStore } from '../../stores/editSessions.store'
+import { useEditorDialog } from '../../composables/useEditorDialog'
+import { useEditSessionsStore, type OpenEdit } from '../../stores/editSessions.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 
 const editSessions = useEditSessionsStore()
 const sessions = useSessionsStore()
+const editorDialog = useEditorDialog()
+
+function openInEditor(edit: OpenEdit): void {
+  editorDialog.openFile({
+    editId: edit.editId,
+    localTempPath: edit.localTempPath,
+    remotePath: edit.remotePath,
+    viaSudo: edit.viaSudo
+  })
+}
 
 function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path
@@ -32,8 +43,14 @@ const edits = computed(() => editSessions.edits)
             :class="edit.sessionClosed ? 'bg-error' : edit.dirty ? 'bg-warning' : 'bg-success'"
           />
         </UTooltip>
-        <span class="truncate font-medium">{{ basename(edit.remotePath) }}</span>
-        <span class="truncate text-muted">{{ sessionLabel(edit.sessionId) }}</span>
+        <button
+          type="button"
+          class="flex min-w-0 items-center gap-1.5 rounded-xs text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+          @click="openInEditor(edit)"
+        >
+          <span class="truncate font-medium">{{ basename(edit.remotePath) }}</span>
+          <span class="truncate text-muted">{{ sessionLabel(edit.sessionId) }}</span>
+        </button>
         <UTooltip text="Close edit">
           <UButton
             aria-label="Close edit"

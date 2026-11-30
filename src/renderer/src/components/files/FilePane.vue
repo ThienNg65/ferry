@@ -44,13 +44,13 @@ import type { TransferIntent } from '../../composables/useTransferIntents'
 import { useTransferIntents } from '../../composables/useTransferIntents'
 import { usePaneKeyboard } from '../../composables/usePaneKeyboard'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
+import { useEditorDialog } from '../../composables/useEditorDialog'
 import FileToolbar from './FileToolbar.vue'
 import PathBreadcrumb from './PathBreadcrumb.vue'
 import FileList from './FileList.vue'
 import TransferConflictDialog from './TransferConflictDialog.vue'
 
 const FilePreviewDialog = defineAsyncComponent(() => import('./FilePreviewDialog.vue'))
-const EditorDialog = defineAsyncComponent(() => import('./EditorDialog.vue'))
 const ChmodDialog = defineAsyncComponent(() => import('./ChmodDialog.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./SyncDialog.vue'))
 const CompareDialog = defineAsyncComponent(() => import('./CompareDialog.vue'))
@@ -165,8 +165,7 @@ const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
 const chmodTarget = ref<FileEntry | null>(null)
-const editorOpen = ref(false)
-const editorState = ref<{ editId: string | null; localTempPath: string; remotePath: string | null } | null>(null)
+const editorDialog = useEditorDialog()
 const diffOpen = ref(false)
 const diffState = ref<{ sessionId: string; localPath: string; remotePath: string } | null>(null)
 
@@ -347,8 +346,7 @@ async function onOpenRemoteEditorEvent(event: Event): Promise<void> {
       builtin: true,
       viaSudo: false
     })
-    editorState.value = { editId: res.editId, localTempPath: res.localTempPath, remotePath }
-    editorOpen.value = true
+    editorDialog.openFile({ editId: res.editId, localTempPath: res.localTempPath, remotePath, viaSudo: false })
   } catch (e) {
     notify.error('Could not open for editing', e instanceof Error ? e.message : String(e))
   }
@@ -617,8 +615,7 @@ async function performEdit(entry: FileEntry, viaSudo = false): Promise<void> {
   try {
     if (props.side === 'local') {
       if (isTextPreviewable(entry.name) && entry.size <= 5 * 1024 * 1024) {
-        editorState.value = { editId: null, localTempPath: entry.path, remotePath: null }
-        editorOpen.value = true
+        editorDialog.openFile({ editId: null, localTempPath: entry.path, remotePath: null })
         return
       }
       await invoke<void>(INVOKE_CHANNELS.editOpenLocal, entry.path)
@@ -630,8 +627,7 @@ async function performEdit(entry: FileEntry, viaSudo = false): Promise<void> {
       return
     }
     const res = await invoke<{ editId: string; localTempPath: string }>(INVOKE_CHANNELS.editOpenRemote, { sessionId, path: entry.path, builtin: true, viaSudo })
-    editorState.value = { editId: res.editId, localTempPath: res.localTempPath, remotePath: entry.path }
-    editorOpen.value = true
+    editorDialog.openFile({ editId: res.editId, localTempPath: res.localTempPath, remotePath: entry.path, viaSudo })
   } catch (e) {
     notify.error('Could not open for editing', e instanceof Error ? e.message : String(e))
   }
@@ -1403,12 +1399,6 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @tail="onTail"
         @download="onTransfer"
         @edit="onEdit"
-      />
-      <EditorDialog
-        v-model:open="editorOpen"
-        :edit-id="editorState?.editId ?? null"
-        :local-temp-path="editorState?.localTempPath ?? null"
-        :remote-path="editorState?.remotePath ?? null"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />
       <CompareDialog
