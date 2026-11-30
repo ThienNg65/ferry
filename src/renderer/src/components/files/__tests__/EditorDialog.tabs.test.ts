@@ -129,4 +129,37 @@ describe('EditorDialog multi-tab & virtual config', () => {
     expect(prefs.config.wordWrap).toBe(false)
     expect(notifySuccess).toHaveBeenCalled()
   })
+
+  it('triggers format on Shift+Alt+F and remounts Codemirror per tab key', async () => {
+    const dialog = useEditorDialog()
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ path: '/local/a.json', content: '{"a":1}', truncated: false, size: 7 } as never)
+      .mockResolvedValueOnce({ path: '/local/b.json', content: '{"b":2}', truncated: false, size: 7 } as never)
+
+    wrapper = mount(EditorDialog, {
+      props: { open: true, editId: null, localTempPath: null, remotePath: null },
+      global: { stubs }
+    })
+
+    dialog.openFile({ editId: null, localTempPath: '/local/a.json', remotePath: null })
+    await flushPromises()
+    const cmA = wrapper.findComponent({ name: 'Codemirror' }).vm
+    const dispatch = vi.fn()
+    cmA.$emit('ready', {
+      view: {
+        state: { doc: { toString: () => '{"a":1}' } },
+        dispatch
+      }
+    })
+
+    await wrapper.get('#ferry-editor-surface').trigger('keydown', { key: 'F', shiftKey: true, altKey: true })
+    expect(dispatch).toHaveBeenCalledWith({
+      changes: { from: 0, to: 7, insert: '{\n  "a": 1\n}\n' }
+    })
+
+    dialog.openFile({ editId: null, localTempPath: '/local/b.json', remotePath: null })
+    await flushPromises()
+    const cmB = wrapper.findComponent({ name: 'Codemirror' }).vm
+    expect(cmB).not.toBe(cmA)
+  })
 })

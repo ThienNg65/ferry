@@ -21,7 +21,7 @@ import {
   indentUnit
 } from '@codemirror/language'
 import { diagnosticCount as cmDiagnosticCount, lintGutter, lintKeymap, nextDiagnostic } from '@codemirror/lint'
-import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
+import { highlightSelectionMatches, openSearchPanel, closeSearchPanel, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import {
   crosshairCursor,
@@ -965,8 +965,8 @@ function onResizeKeydown(axis: 'x' | 'y', e: KeyboardEvent): void {
   }
 }
 
-const dialogContentProps = computed(() =>
-  isFullscreen.value
+const dialogContentProps = computed(() => ({
+  ...(isFullscreen.value
     ? {}
     : {
         'data-resizing': isResizing.value ? 'true' : undefined,
@@ -974,8 +974,14 @@ const dialogContentProps = computed(() =>
           width: `${liveWidth.value}px`,
           height: `${liveHeight.value}px`
         }
-      }
-)
+      }),
+  onEscapeKeyDown: (e: KeyboardEvent) => {
+    if (view.value && document.querySelector('#ferry-editor-surface .cm-search')) {
+      e.preventDefault()
+      closeSearchPanel(view.value)
+    }
+  }
+}))
 
 const modalUi = computed(() =>
   isFullscreen.value
@@ -1004,8 +1010,13 @@ function onEditorKeydown(e: KeyboardEvent): void {
     toggleFullscreen()
     return
   }
-  if (!mod || e.altKey) return
   const key = e.key.toLowerCase()
+  if (!mod && e.shiftKey && e.altKey && key === 'f') {
+    e.preventDefault()
+    onFormat()
+    return
+  }
+  if (!mod || e.altKey) return
   if (key === 's' && !e.shiftKey) {
     e.preventDefault()
     void onSave()
@@ -1021,9 +1032,6 @@ function onEditorKeydown(e: KeyboardEvent): void {
   } else if (key === 'w' && !e.shiftKey && activeKey.value) {
     e.preventDefault()
     void onCloseTab(activeKey.value)
-  } else if (e.shiftKey && e.altKey && key === 'f') {
-    e.preventDefault()
-    onFormat()
   }
 }
 
@@ -1154,6 +1162,7 @@ const modalTitle = computed(() => {
 
         <Codemirror
           v-else
+          :key="activeKey ?? 'empty'"
           v-model="contentModel"
           :extensions="extensions"
           :autofocus="true"

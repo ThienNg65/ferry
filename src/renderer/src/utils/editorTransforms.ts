@@ -174,16 +174,16 @@ export function runUserMacroInWorker(
     }
     const workerCode = `
       'use strict';
-      const fetch = undefined;
-      const XMLHttpRequest = undefined;
-      const WebSocket = undefined;
-      const importScripts = undefined;
+      globalThis.fetch = undefined;
+      globalThis.XMLHttpRequest = undefined;
+      globalThis.WebSocket = undefined;
+      globalThis.importScripts = undefined;
       self.onmessage = function(e) {
         try {
           const { script, name, ctx } = e.data;
           globalThis.macros = {};
-          const fn = new Function(script);
-          fn();
+          const fn = new Function('fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', script);
+          fn(undefined, undefined, undefined, undefined);
           const target = globalThis.macros && globalThis.macros[name];
           if (typeof target !== 'function') {
             self.postMessage({ ok: false, error: 'Macro "' + name + '" not found on globalThis.macros.' });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   extractMacroNames,
   getMediumModalSize,
@@ -16,6 +16,7 @@ import {
   encodeBase64Utf8,
   formatJsonText,
   minifyJsonText,
+  runUserMacroInWorker,
   sortLines,
   trimTrailingWhitespace
 } from '../editorTransforms'
@@ -113,5 +114,48 @@ describe('editorTransforms & customCss', () => {
     const safe = sanitizeEditorCustomCss('@import url("https://evil.test/x.css"); .cm-editor { background: url(https://evil.test/bg.png); color: red; }')
     expect(safe).not.toContain('https://')
     expect(safe).toContain('color: red;')
+  })
+
+  it('terminates runaway user macros on timeout and resolves valid worker responses', async () => {
+    const origWorker = globalThis.Worker
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    const terminate = vi.fn()
+    let replyMode: 'ok' | 'hang' = 'ok'
+
+    class MockWorker {
+      onmessage: ((e: { data: unknown }) => void) | null = null
+      onerror: ((e: { message: string }) => void) | null = null
+      terminate = terminate
+      postMessage() {
+        if (replyMode === 'ok') {
+          queueMicrotask(() => this.onmessage?.({ data: { ok: true, result: { replaceAll: 'done' } } }))
+        }
+      }
+    }
+
+    globalThis.Worker = MockWorker as unknown as typeof Worker
+    URL.createObjectURL = vi.fn(() => 'blob:mock')
+    URL.revokeObjectURL = vi.fn()
+
+    try {
+      const ok = await runUserMacroInWorker('globalThis.macros = { m: () => "done" }', 'm', {
+        text: 'a',
+        selection: '',
+        filePath: '/a.txt',
+        language: 'plaintext'
+      })
+      expect(ok).toEqual({ replaceAll: 'done' })
+
+      replyMode = 'hang'
+      await expect(
+        runUserMacroInWorker('while(true){}', 'm', { text: 'a', selection: '', filePath: '/a.txt', language: 'plaintext' }, 20)
+      ).rejects.toThrow(/timed out/)
+      expect(terminate).toHaveBeenCalled()
+    } finally {
+      globalThis.Worker = origWorker
+      URL.createObjectURL = origCreate
+      URL.revokeObjectURL = origRevoke
+    }
   })
 })
