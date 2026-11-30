@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Verifies the packaged macOS app: universal slices, signature, sandbox entitlements, and a real
 // launch that renders the UI and answers sidecar RPC. Run after `node scripts/pack-macos.mjs`.
-//   node scripts/smoke-macos-package.mjs [--app <path>] [--arch arm64|x86_64]
+//   node scripts/smoke-macos-package.mjs [--app <path>] [--arch arm64|x86_64] [--skip-launch]
+// --skip-launch (also implied when Contents/embedded.provisionprofile exists) runs only the static
+// checks: a Mac App Store-signed build cannot be launched directly outside the App Store/TestFlight.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { shouldSkipLaunch } from './lib/macos-smoke-options.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -14,6 +17,7 @@ const app = resolve(root, argValue('--app', 'dist/macos/Ferry.app'))
 const arch = argValue('--arch', '')
 const exe = join(app, 'Contents', 'MacOS', 'Ferry')
 const nodeBin = join(app, 'Contents', 'Resources', 'node')
+const skipLaunch = shouldSkipLaunch(args, app)
 const keychainService = `js.ferry.app.smoke.${process.pid}`
 
 const failures = []
@@ -52,40 +56,44 @@ const childEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', nodeBin])
 check('node inherits the sandbox', childEnt.includes('app-sandbox') && childEnt.includes('inherit'))
 check('node has no extra entitlements', !childEnt.includes('network.client') && !childEnt.includes('files.'))
 
-// Launch for real: the shell reports what the page rendered and whether sidecar RPC answers.
-const cmd = arch ? '/usr/bin/arch' : exe
-const cmdArgs = arch ? [`-${arch}`, exe] : []
-const result = await new Promise((resolveRun) => {
-  const child = spawn(cmd, cmdArgs, {
-    env: { ...process.env, FERRY_SELFTEST: '1', FERRY_KEYCHAIN_SERVICE: keychainService },
-    stdio: ['ignore', 'pipe', 'pipe']
+if (skipLaunch) {
+  console.log('SKIP  launch self-test (Mac App Store-signed build cannot be launched locally)')
+} else {
+  // Launch for real: the shell reports what the page rendered and whether sidecar RPC answers.
+  const cmd = arch ? '/usr/bin/arch' : exe
+  const cmdArgs = arch ? [`-${arch}`, exe] : []
+  const result = await new Promise((resolveRun) => {
+    const child = spawn(cmd, cmdArgs, {
+      env: { ...process.env, FERRY_SELFTEST: '1', FERRY_KEYCHAIN_SERVICE: keychainService },
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    let log = ''
+    const finish = (value) => {
+      clearTimeout(timer)
+      child.kill()
+      resolveRun(value)
+    }
+    const timer = setTimeout(() => finish({ ok: false, log }), 60_000)
+    const onData = (d) => {
+      log += d
+      const m = log.match(/SELFTEST success\((.*)\)\n/s)
+      if (m) finish({ ok: true, log, payload: m[1] })
+    }
+    child.stderr.on('data', onData)
+    child.stdout.on('data', onData)
+    child.on('exit', () => finish({ ok: false, log }))
   })
-  let log = ''
-  const finish = (value) => {
-    clearTimeout(timer)
-    child.kill()
-    resolveRun(value)
-  }
-  const timer = setTimeout(() => finish({ ok: false, log }), 60_000)
-  const onData = (d) => {
-    log += d
-    const m = log.match(/SELFTEST success\((.*)\)\n/s)
-    if (m) finish({ ok: true, log, payload: m[1] })
-  }
-  child.stderr.on('data', onData)
-  child.stdout.on('data', onData)
-  child.on('exit', () => finish({ ok: false, log }))
-})
-sh('security', ['delete-generic-password', '-s', keychainService])
-sh('pkill', ['-f', join(app, 'Contents/Resources/node')])
+  sh('security', ['delete-generic-password', '-s', keychainService])
+  sh('pkill', ['-f', join(app, 'Contents/Resources/node')])
 
-check(`launches${arch ? ` as ${arch}` : ''} and runs the self-test`, result.ok, result.ok ? '' : result.log.slice(-200))
-if (result.ok) {
-  const payload = result.payload
-  check('renderer exposes window.api', payload.includes('"api":"object"'))
-  check('UI rendered', /Sites|New Tab/.test(payload))
-  check('sidecar RPC answered (fs:local:list)', payload.includes('\\"ok\\":true'))
-  check('updates reported as store-managed', payload.includes('the Mac App Store'))
+  check(`launches${arch ? ` as ${arch}` : ''} and runs the self-test`, result.ok, result.ok ? '' : result.log.slice(-200))
+  if (result.ok) {
+    const payload = result.payload
+    check('renderer exposes window.api', payload.includes('"api":"object"'))
+    check('UI rendered', /Sites|New Tab/.test(payload))
+    check('sidecar RPC answered (fs:local:list)', payload.includes('\\"ok\\":true'))
+    check('updates reported as store-managed', payload.includes('the Mac App Store'))
+  }
 }
 
 if (failures.length) {

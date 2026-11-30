@@ -5,7 +5,12 @@ import * as os from 'os'
 import { SshError } from '../ssh/errors'
 import { logSecurityEvent } from '../host/securityLog'
 import { isStoreManaged } from '../host/distribution'
-import { MAX_STAGE_DROP_DEPTH, MAX_STAGE_DROP_ENTRIES, MAX_TEXT_EDITOR_BYTES, MAX_TEXT_PREVIEW_BYTES } from '../../shared/contract'
+import {
+  MAX_STAGE_DROP_DEPTH,
+  MAX_STAGE_DROP_ENTRIES,
+  MAX_TEXT_EDITOR_BYTES,
+  MAX_TEXT_PREVIEW_BYTES
+} from '../../shared/contract'
 import { pickUniqueName } from '../../shared/uniqueName'
 import type {
   CopyManyResult,

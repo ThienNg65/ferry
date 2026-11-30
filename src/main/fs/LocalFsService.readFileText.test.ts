@@ -50,6 +50,8 @@ describe('LocalFsService.readFileText', () => {
     expect(result.truncated).toBe(true)
     await expect(readFileText(filePath, MAX_TEXT_EDITOR_BYTES + 1)).rejects.toMatchObject({ code: 'VALIDATION' })
     await expect(readFileText(filePath, 0)).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(readFileText(filePath, 1.5)).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(readFileText(filePath, Number.NaN)).rejects.toMatchObject({ code: 'VALIDATION' })
   })
 })
 

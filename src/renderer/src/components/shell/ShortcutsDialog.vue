@@ -46,6 +46,20 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Up / Down', 'Step selected line in log inspector'],
       ['Esc', 'Close log inspector']
     ]
+  },
+  {
+    title: 'Code editor',
+    rows: [
+      ['Ctrl+S', 'Save file (and upload if remote)'],
+      ['Ctrl+F / Ctrl+H', 'Find / replace'],
+      ['Ctrl+G', 'Go to line'],
+      ['Ctrl+P / Ctrl+Shift+P', 'Quick open file / editor commands'],
+      ['Shift+Alt+F', 'Format document'],
+      ['Ctrl+/', 'Toggle line comment'],
+      ['Ctrl+W', 'Close active editor tab'],
+      ['F11', 'Toggle editor fullscreen'],
+      ['Ctrl+Wheel', 'Zoom font size']
+    ]
   }
 ]
 </script>

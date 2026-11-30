@@ -28,6 +28,53 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.7.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.6.0...ferry-v1.7.0) (2026-11-30)
+
+
+### Features
+
+* **editor:** upgrade built-in editor with multi-tab, resizable layout, DevOps linting, and code personalization ([#299](https://github.com/ThienNg65/ferry/issues/299)) ([98dc1fa](https://github.com/ThienNg65/ferry/commit/98dc1fa5c4c6455d99f0d7b2c8dd6e77433294a0))
+* **macos:** native sandboxed Mac App Store shell (Phase 2, [#213](https://github.com/ThienNg65/ferry/issues/213)) ([b621c28](https://github.com/ThienNg65/ferry/commit/b621c2893b68162272e2b069d8c8141532c9f04f))
+* **macos:** native WKWebView shell running the Vue UI and sidecar over stdio (M1) ([64e03e4](https://github.com/ThienNg65/ferry/commit/64e03e443d7302cb55c98846b69793c96541fdb0))
+* **macos:** persist picked files and folders with security-scoped bookmarks (M2) ([c5739ae](https://github.com/ThienNg65/ferry/commit/c5739aef59b7523d07ebdc44efcce8da003d7bfb))
+* **mas:** hide update controls when an app store manages updates ([ecca594](https://github.com/ThienNg65/ferry/commit/ecca594c76f2d31d15dfd106b57d9f9f5085b21e))
+* **mas:** sign and package Ferry as a Mac App Store .pkg ([#293](https://github.com/ThienNg65/ferry/issues/293)) ([24c6b60](https://github.com/ThienNg65/ferry/commit/24c6b6004bf9e44a8a4d7fa38a436192b3942c39))
+* **mas:** sign and package Ferry.app as a Mac App Store .pkg ([bc72aea](https://github.com/ThienNg65/ferry/commit/bc72aea6faedbe97c5ccac1abff51326db5e15df))
+* **mas:** store-managed detection for Mac App Store and sandbox entitlements ([c909369](https://github.com/ThienNg65/ferry/commit/c909369c7b09eaaa58713e3e9de112364b5abbf5))
+* **sites:** export saved sites to standard OpenSSH config ([#257](https://github.com/ThienNg65/ferry/issues/257)) ([fc40f64](https://github.com/ThienNg65/ferry/commit/fc40f64168d16d9c78f2dfbfbbaf2a6684e3c4d3))
+* **ssh:** add per-host SSH port forwarding manager (-L/-R tunnels) ([#245](https://github.com/ThienNg65/ferry/issues/245)) ([#271](https://github.com/ThienNg65/ferry/issues/271)) ([83b300b](https://github.com/ThienNg65/ferry/commit/83b300b91beae7dfe72498e4a4f5e856b40e9bd7))
+
+
+### Bug Fixes
+
+* **files:** refresh archive operation target directories ([#228](https://github.com/ThienNg65/ferry/issues/228)) ([6c0fc5f](https://github.com/ThienNg65/ferry/commit/6c0fc5f87d92cbcfb62f0d3d7e8a8bcdc150d064))
+* **macos:** keep fs grants out of the sidecar's bookmarks.json; add scripted self-test hook (M3) ([7e41b6f](https://github.com/ThienNg65/ferry/commit/7e41b6f49c41e3ab79d831d9aa1d0a1cccffef77))
+* **macos:** open external HTTPS links from WKWebView ([#282](https://github.com/ThienNg65/ferry/issues/282)) ([#287](https://github.com/ThienNg65/ferry/issues/287)) ([bfbbca3](https://github.com/ThienNg65/ferry/commit/bfbbca35ff2046fb4721b34f8cbf0621aaeb921e))
+* **mas:** add network.server entitlement so Neutralino's local server can start in the sandbox ([4cbe98f](https://github.com/ThienNg65/ferry/commit/4cbe98fff0cb6ea6233e4e540465a90b919a65f8))
+* **mas:** escape backslashes when building plutil key paths ([062b39e](https://github.com/ThienNg65/ferry/commit/062b39e50f693ae59027c7174583727748660d92))
+* **session:** unify session teardown, IPC error codes and synced UI prefs ([#272](https://github.com/ThienNg65/ferry/issues/272)) ([82c33eb](https://github.com/ThienNg65/ferry/commit/82c33eb74c0149bf7e9148b903ec0ce946dbda1d))
+* **ssh:** block remote-root aliases before recursive deletion ([#235](https://github.com/ThienNg65/ferry/issues/235)) ([#253](https://github.com/ThienNg65/ferry/issues/253)) ([6a64b34](https://github.com/ThienNg65/ferry/commit/6a64b34b3646151b9f575c5f77f670f45f096897))
+* **ssh:** bound remote SFTP read stream completion ([#244](https://github.com/ThienNg65/ferry/issues/244)) ([#256](https://github.com/ThienNg65/ferry/issues/256)) ([affd05e](https://github.com/ThienNg65/ferry/commit/affd05e36d9cb2ba674b8fd2e810eb5f03ef6386))
+
+
+### Documentation
+
+* **legal:** cover macOS in Terms and bump legal version to 1.2 ([d37d9c9](https://github.com/ThienNg65/ferry/commit/d37d9c9e791f4300d95e08fdd2ed36a5b60b4c79))
+* **legal:** cover macOS in Terms security notice and bump legal version to 1.2 ([ec6c498](https://github.com/ThienNg65/ferry/commit/ec6c498b9034f788787449665051bda04bd6e75f))
+* **legal:** macOS privacy policy and legal version 1.1 ([328f09b](https://github.com/ThienNg65/ferry/commit/328f09b395278fa68851d0794b96c9246ae2b484))
+* **macos:** local signing identity section ([5b8bedd](https://github.com/ThienNg65/ferry/commit/5b8beddc3946410f9e28d5f1e0db42aaaddbcdce))
+* replace local signing identity section with dev-build note ([d24a205](https://github.com/ThienNg65/ferry/commit/d24a205760f755346dcfdc636fc3f43879032181))
+
+
+### Code Refactoring
+
+* **mas:** fold signing and pkg packaging into pack-macos ([d21a183](https://github.com/ThienNg65/ferry/commit/d21a183533e986d60559ac243553ad9281118628))
+
+
+### Tests
+
+* restore localStorage in happy-dom tests on Node 25+ ([2fa1bcf](https://github.com/ThienNg65/ferry/commit/2fa1bcf3350a6a9b2f9b0dcd7363ec2e06abd9ff))
+
 ## [1.6.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.5.0...ferry-v1.6.0) (2026-11-27)
 
 
