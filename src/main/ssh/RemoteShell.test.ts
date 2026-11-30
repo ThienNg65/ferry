@@ -67,7 +67,6 @@ function encodedTargetAssignment(value: string): string {
 const ksh93Version = spawnSync('ksh', ['--version'], { encoding: 'utf8' })
 const hasKsh93 =
   !ksh93Version.error &&
-  ksh93Version.status === 0 &&
   /(?:^|\D)93(?:\D|$)/.test(`${ksh93Version.stdout ?? ''} ${ksh93Version.stderr ?? ''}`)
 
 if (process.env.FERRY_REQUIRE_KSH93 === '1' && !hasKsh93) {
