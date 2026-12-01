@@ -13,7 +13,7 @@ just this file) whenever you add a convention or hit a new gotcha worth remember
 
 ## Commands
 
-Requires Node.js >=22.22.2 (CI runs Node v22.23.5).
+Requires Node.js >=24.15.0 (CI runs Node v24.22.3).
 
 ```bash
 npm install --registry=https://registry.npmjs.org   # always pass --registry explicitly on this machine
@@ -39,7 +39,7 @@ container isn't running. `vitest.config.ts` sets `fileParallelism: false` — th
 
 ## Architecture
 
-- **Neutralinojs + Node.js sidecar host**: `src/main` logic runs in the bundled Node.js v22 sidecar (`src/sidecar/wsExtension.ts` + `createNodeHost` + DPAPI `src/main/host/dpapiKey.ts`), with `src/renderer` running inside Neutralino's WebView2 shell and communicating via `src/renderer/src/bridge/neutralinoApi.ts` (`window.api`). `system:startDrag` (native OS drag-out) is an accepted platform no-op, while external OS drag-in stages up to 16 MB via `fs:local:stage-drop` with automatic post-upload cleanup.
+- **Neutralinojs + Node.js sidecar host**: `src/main` logic runs in the bundled Node.js v24 sidecar (`src/sidecar/wsExtension.ts` + `createNodeHost` + DPAPI `src/main/host/dpapiKey.ts`), with `src/renderer` running inside Neutralino's WebView2 shell and communicating via `src/renderer/src/bridge/neutralinoApi.ts` (`window.api`). `system:startDrag` (native OS drag-out) is an accepted platform no-op, while external OS drag-in stages up to 16 MB via `fs:local:stage-drop` with automatic post-upload cleanup.
 - **Sidecar + Shell split**: `src/sidecar` + `src/main` (Node context — SSH/SFTP, filesystem, transfer queue, tail, terminal, archive, sites, auto-updater via `SidecarUpdater`, IPC handlers), `src/renderer` (Vue 3 + Pinia UI, using `neutralinoApi.ts` for Neutralino native dialogs/window controls and sidecar WebSocket RPC for backend channels).
 - **IPC contract.** Define channel names and payloads in `src/shared/contract.ts`. The renderer bridge forwards typed requests to the sidecar's authenticated loopback WebSocket.
 - **IPC handlers.** Register them through `src/main/ipc/registerSidecar.ts`. The `handle()` wrapper in `ipc/envelope.ts` returns `{ok:true,data}` or `{ok:false,code,message}`. The sidecar broadcasts events through the host adapter. The renderer subscribes with `window.api.on(channel, cb)`.

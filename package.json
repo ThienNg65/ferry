@@ -1,10 +1,10 @@
 {
   "name": "ferry",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Ferry — a lightweight SFTP client with live remote log tailing",
   "main": "out/sidecar/index.cjs",
   "engines": {
-    "node": ">=22.22.2"
+    "node": ">=24.15.0"
   },
   "license": "MIT",
   "author": "ThienNg65",
@@ -66,7 +66,7 @@
     "@tailwindcss/vite": "^4.0.0",
     "@tanstack/vue-virtual": "^3.10.0",
     "@types/archiver": "^8.0.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^24.0.0",
     "@types/ssh2": "^1.15.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-vue": "^5.0.0",

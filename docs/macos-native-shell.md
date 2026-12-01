@@ -2,6 +2,8 @@
 
 On macOS Ferry runs as a native Swift app (`macos/`) that hosts the Vue UI in a `WKWebView` and the Node sidecar over stdio. Windows and Linux still use Neutralino. The Mac App Store build is sandboxed, so a few behaviours differ.
 
+**Requirements:** macOS 13.5+ (Node 24's minimum). Mac App Store users on older macOS keep their last installed build.
+
 ## Build and check
 
 ```bash

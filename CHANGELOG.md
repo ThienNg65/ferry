@@ -28,6 +28,19 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.7.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.7.0...ferry-v1.7.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ssh:** use portable octal escapes for remote delete paths ([#303](https://github.com/ThienNg65/ferry/issues/303)) ([414d6b4](https://github.com/ThienNg65/ferry/commit/414d6b464b61e433ea731608ed7499ce5272518c))
+
+
+### Miscellaneous Chores
+
+* **main:** release ferry 1.7.0 ([#300](https://github.com/ThienNg65/ferry/issues/300)) ([f44a3c2](https://github.com/ThienNg65/ferry/commit/f44a3c28003ee47f38d99447b32babee069baff6))
+* migrate Node.js 22 to 24 LTS ([#279](https://github.com/ThienNg65/ferry/issues/279)) ([#304](https://github.com/ThienNg65/ferry/issues/304)) ([148e3b3](https://github.com/ThienNg65/ferry/commit/148e3b33b311e1e52839bacf0691012f426e0d75))
+
 ## [1.7.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.6.0...ferry-v1.7.0) (2026-11-30)
 
 
@@ -47,6 +60,7 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 
 ### Bug Fixes
 
+* **files:** ignore window keydown fallback when panes are hidden ([#223](https://github.com/ThienNg65/ferry/issues/223)) ([e32ccac](https://github.com/ThienNg65/ferry/commit/e32ccac9d02f739edcce3f6cd4f3264d26515b8f))
 * **files:** refresh archive operation target directories ([#228](https://github.com/ThienNg65/ferry/issues/228)) ([6c0fc5f](https://github.com/ThienNg65/ferry/commit/6c0fc5f87d92cbcfb62f0d3d7e8a8bcdc150d064))
 * **macos:** keep fs grants out of the sidecar's bookmarks.json; add scripted self-test hook (M3) ([7e41b6f](https://github.com/ThienNg65/ferry/commit/7e41b6f49c41e3ab79d831d9aa1d0a1cccffef77))
 * **macos:** open external HTTPS links from WKWebView ([#282](https://github.com/ThienNg65/ferry/issues/282)) ([#287](https://github.com/ThienNg65/ferry/issues/287)) ([bfbbca3](https://github.com/ThienNg65/ferry/commit/bfbbca35ff2046fb4721b34f8cbf0621aaeb921e))

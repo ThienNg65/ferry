@@ -71,7 +71,7 @@ Ferry puts all four into one tab over a single multiplexed SSH connection (`ssh2
 - 1-click session import from WinSCP, PuTTY, and `~/.ssh/config`
 
 Why the architecture looks unusual (~23 MB installer):
-Instead of Electron (~150–250 MB), Ferry runs Vue 3 inside Neutralinojs (using Windows' native WebView2 runtime) paired with a bundled Node.js v22 sidecar over an authenticated loopback WebSocket. All SSH/SFTP sessions, jump hosts, SOCKS/HTTP proxies, and Windows DPAPI (`CryptProtectData`) credential decryption stay inside the Node sidecar—decrypted passwords never cross IPC to the WebView.
+Instead of Electron (~150–250 MB), Ferry runs Vue 3 inside Neutralinojs (using Windows' native WebView2 runtime) paired with a bundled Node.js v24 sidecar over an authenticated loopback WebSocket. All SSH/SFTP sessions, jump hosts, SOCKS/HTTP proxies, and Windows DPAPI (`CryptProtectData`) credential decryption stay inside the Node sidecar—decrypted passwords never cross IPC to the WebView.
 
 Honest trade-offs:
 - Windows 10/11 x64 only for now.

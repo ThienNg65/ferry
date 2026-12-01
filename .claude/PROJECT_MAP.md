@@ -6,7 +6,7 @@ Ferry is a lightweight WinSCP alternative: a Neutralinojs/WebView2 and Vue 3 des
 
 ## Tech stack
 
-- Neutralinojs 6.10 for the Windows WebView2 shell, Node.js 22 for the sidecar, Vite for the renderer and sidecar builds, and NSIS/MSIX for distribution.
+- Neutralinojs 6.10 for the Windows WebView2 shell, Node.js 24 for the sidecar, Vite for the renderer and sidecar builds, and NSIS/MSIX for distribution.
 - Vue 3.5 (Composition API, `<script setup>`), Pinia 2.1, TypeScript 5.4 (strict)
 - `@nuxt/ui` 4.9.0 (installed from npm, NOT from the local source clone at `C:\toys\ui`) + Tailwind CSS v4 (`@tailwindcss/vite`)
 - `ssh2` 1.16 (direct — not `ssh2-sftp-client`, since raw exec channels are needed for tail/unzip alongside SFTP, and `client.shell()` for the interactive Terminal's PTY)
@@ -15,7 +15,7 @@ Ferry is a lightweight WinSCP alternative: a Neutralinojs/WebView2 and Vue 3 des
 - `archiver` 8.x (local "Compress to .zip" — note its v8 API is `new ZipArchive(opts)`, not the old `archiver('zip', opts)` factory, see Gotchas) for the sidecar's local ZIP work. `SidecarUpdater` handles standalone Windows updates.
 - `socks` (SOCKS5 proxy client — `SocksClient.createConnection` returns a connected socket, used as `ConnectConfig.sock` for hop 0 only; HTTP CONNECT is hand-rolled, no library needed for that one — see Conventions)
 - `@iconify/vue` + `@iconify-json/lucide` (full icon set pre-registered at startup — see Gotchas)
-- Node v22.14.0. npm installs on this machine need `--registry=https://registry.npmjs.org` explicitly.
+- Node v24.22.3. npm installs on this machine need `--registry=https://registry.npmjs.org` explicitly.
 
 ## Directory structure
 

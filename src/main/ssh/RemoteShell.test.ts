@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { spawnSync } from 'node:child_process'
 import type { Client, ClientChannel } from 'ssh2'
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_BUFFERED_LINE_BYTES, TRUNCATED_LINE_SUFFIX } from './BoundedLineBuffer'
@@ -55,12 +56,21 @@ function createSftpHarness() {
 
 function encodeShellTarget(value: string): string {
   return Array.from(Buffer.from(value, 'utf8'), (byte) =>
-    `\\${byte.toString(8).padStart(3, '0')}`
+    `\\0${byte.toString(8).padStart(3, '0')}`
   ).join('')
 }
 
 function encodedTargetAssignment(value: string): string {
   return `target=$(printf %b "${encodeShellTarget(value)}"; printf .)`
+}
+
+const ksh93Version = spawnSync('ksh', ['--version'], { encoding: 'utf8' })
+const hasKsh93 =
+  !ksh93Version.error &&
+  /(?:^|\D)93(?:\D|$)/.test(`${ksh93Version.stdout ?? ''} ${ksh93Version.stderr ?? ''}`)
+
+if (process.env.FERRY_REQUIRE_KSH93 === '1' && !hasKsh93) {
+  throw new Error('FERRY_REQUIRE_KSH93=1 requires an installed ksh93 executable')
 }
 
 function splitBuffer(value: string, split: number): [Buffer, Buffer] {
@@ -374,6 +384,36 @@ describe('RemoteShell recursive delete', () => {
     await expect(shell.deleteRecursive('   ', '/home/user')).rejects.toMatchObject({ code: 'INVALID_TARGET' })
 
     expect(exec).not.toHaveBeenCalled()
+  })
+
+  it.skipIf(!hasKsh93)('decodes encoded path bytes with ksh93 printf %b', () => {
+    const targets = [
+      '/tmp/report',
+      '/tmp/report ',
+      `/tmp/report '$(touch /tmp/unsafe)\n`,
+      '/tmp/報告'
+    ]
+
+    for (const target of targets) {
+      const decoded = spawnSync('ksh', ['-c', 'printf %b "$1"', 'ksh', encodeShellTarget(target)], {
+        encoding: 'utf8'
+      })
+
+      expect(decoded.error).toBeUndefined()
+      expect(decoded.status).toBe(0)
+      expect(decoded.stdout).toBe(target)
+    }
+  })
+
+  it('uses the ksh93-compatible octal escape form for printf %b', async () => {
+    const { shell } = createHarness()
+    const exec = vi.spyOn(shell, 'exec').mockResolvedValue({ stdout: '', stderr: '', code: 0 })
+
+    await expect(shell.deleteRecursive('/tmp/report')).resolves.toBeUndefined()
+
+    expect(exec.mock.calls[0][0]).toContain(
+      String.raw`target=$(printf %b "\0057\0164\0155\0160\0057\0162\0145\0160\0157\0162\0164"; printf .)`
+    )
   })
 
   it('preserves trailing whitespace in valid delete target names', async () => {
