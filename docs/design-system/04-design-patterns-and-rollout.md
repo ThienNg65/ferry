@@ -113,6 +113,8 @@ function applyGlassUiClass(enabled: boolean): void {
 
 ---
 
+> **Superseded (UI audit 2026-12-01):** Glass is now the default. The Settings switch is "Reduce transparency" (the inverse of `glassUiEnabled`), the "In Development" badge and the one-time "Try Glass UI" toast were removed, and Companion defaults to overlay below 1280px. The snippets below are historical.
+
 ### Settings UI (`src/renderer/src/components/shell/SettingsDialog.vue`)
 
 Place the feature switch at the top of the Appearance tab (`#settings-panel-appearance`) inside `SettingsDialog.vue` so users opening Settings see the preview toggle:

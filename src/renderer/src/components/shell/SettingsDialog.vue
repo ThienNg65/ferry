@@ -810,22 +810,13 @@ async function saveNetwork(): Promise<void> {
             >
               <h2 class="text-base font-semibold text-highlighted">Appearance</h2>
               <SettingsRow
-                label="Modern Glass UI"
-                description="Translucent frosted-glass surfaces, ambient mesh backdrop, and Plus Jakarta Sans typography."
+                label="Reduce transparency"
+                description="Opaque surfaces and the system font. Same colours and layout."
               >
-                <template #label>
-                  <div class="flex items-center gap-2">
-                    <span>Modern Glass UI</span>
-                    <UBadge color="primary" variant="subtle" size="xs">In Development</UBadge>
-                  </div>
-                </template>
                 <USwitch
-                  :model-value="ui.glassUiEnabled"
-                  aria-label="Modern Glass UI (In Development)"
-                  @update:model-value="(v: boolean) => {
-                    ui.setGlassUiEnabled(v)
-                    ui.dismissGlassUiPromo()
-                  }"
+                  :model-value="!ui.glassUiEnabled"
+                  aria-label="Reduce transparency"
+                  @update:model-value="(v: boolean) => ui.setGlassUiEnabled(!v)"
                 />
               </SettingsRow>
               <SettingsRow label="Theme" description="Light or dark appearance (also in the command palette).">

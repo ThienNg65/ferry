@@ -8,10 +8,10 @@
 
 Ferry is a lightweight, high-precision SFTP, SSH, and live remote log-tailing desktop client built on **Neutralinojs (`WebView2`)**, **Vue 3.5**, **Nuxt UI v4.9**, and **Tailwind CSS v4.0**.
 
-Ferry has one design system, **Modern Glass**, with a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)). **Decision (UI audit 2026-12-01, [docs/ui-ux-audit-2026-12-01.md](docs/ui-ux-audit-2026-12-01.md)): Glass is the target default.** Classic is the *same tokens made opaque* (the same state `prefers-reduced-transparency` produces): one neutral family (`slate`), one radius scale, one type scale, one button role map. The default flips in the last phase of the audit plan; until then the stored default is still Classic. Both modes:
-1. **Classic UI Mode (`glassUiEnabled: false`, current stored default, becomes "Reduce transparency"):**
+Ferry has one design system, **Modern Glass**, with a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)). **Decision (UI audit 2026-12-01, [docs/ui-ux-audit-2026-12-01.md](docs/ui-ux-audit-2026-12-01.md)): Glass is the default.** Classic is the *same tokens made opaque* (the same state `prefers-reduced-transparency` produces): one neutral family (`slate`), one radius scale, one type scale, one button role map. New installs start in Glass; a stored `ferry:ui:glassUi = 'false'` is respected. Both modes:
+1. **Classic UI Mode (`glassUiEnabled: false`, shown in Settings as "Reduce transparency"):**
    - Opaque surfaces, system UI font stack (`Segoe UI Variable`), 1px solid borders, the same tokens as Glass.
-2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *In Development Preview*):**
+2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *default*):**
    - **Visual Philosophy:** Minimalist Glassmorphism inspired by [Mikołaj Gałęziowski's Dribbble explorations](https://dribbble.com/galeziowski), combining multi-layered frosted glass (`backdrop-filter: blur() saturate()`), `1px` specular edge highlights, soft ambient shadows, and a static, accent-reactive **Ambient Mesh Canvas** (`.ferry-ambient-canvas`) with high-legibility **Content Wells** (`0.82–0.92` alpha) for dense data views.
    - **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** for Ferry's Vue 3.5, Nuxt UI v4.9, and Glassmorphism architecture without altering our frosted-glass visual identity. It sets cause-and-effect motion physics, critically damped spring transitions (`bounce: 0` on state), faster exits (`140ms`), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
    - **Typography:** **Plus Jakarta Sans Variable** (UI & Display) paired with **Cascadia Code / JetBrains Mono Variable** (Monospace), selected from [Figma's *33 Modern Fonts To Elevate Your Designs*](https://www.figma.com/resource-library/modern-fonts/) and bundled locally so they work offline.
@@ -54,8 +54,8 @@ Always load the specific sub-document that matches your task rather than guessin
    - Bundle `PlusJakartaSans-Variable.woff2` and `JetBrainsMono-Variable.woff2` locally under `src/renderer/src/assets/fonts/` and register their SIL OFL-1.1 licenses in `scripts/generate-third-party-licenses.mjs`. Never fetch fonts from external CDNs (`fonts.googleapis.com`).
 8. **Typographic Legibility on Glass (`font-weight >= 400` & `tabular-nums`):**
    - Never use font weights below `400` on translucent surfaces. Always apply `tabular-nums` (`font-variant-numeric: tabular-nums`) to file sizes, dates, transfer speeds, port numbers, and resource metrics.
-9. **Gate Discovery Toast Behind Legal Consent:**
-   - The one-time `"Try Glass UI"` toast in `App.vue` must wait until `settingsStore.loaded && !needsLegalConsent.value && !ui.glassUiEnabled && !ui.glassUiPromoDismissed`.
+9. **No Glass Promo Toast:**
+   - Glass is the default, so there is no discovery toast. The Companion first-run notice waits for the first successful connect plus a quiet moment (`App.vue`, `companion.noticeReady`) so it never stacks on legal consent or host-key prompts.
 10. **Honor OS Accessibility Preferences:**
     - Always maintain `@media (prefers-reduced-transparency: reduce)` (`>= 0.98` opaque fallback, `backdrop-filter: none`) and `@media (prefers-reduced-motion: reduce)` alongside WCAG 2.2 AA contrast ratios (>= 4.5:1 normal text, >= 7:1 in content wells).
 11. **Cause-and-Effect Motion & Zero Overshoot on State (`bounce: 0`):**
@@ -78,8 +78,8 @@ Always load the specific sub-document that matches your task rather than guessin
 | `.ferry-glass-well` | Tier 2B Content Well | Container tint only | `0.82` / `0.78` | `FileList.vue`, `LogTailViewer.vue`, `TransferQueue.vue`, `ActivityPanel.vue`, `MonitorPanel.vue`. |
 | `.ferry-glass-overlay` | Tier 3 Floating Overlay | `blur(24px) saturate(180%)` | `0.78` / `0.72` | `SettingsDialog.vue`, `CommandPalette.vue`, `HistoryDialog.vue`, popovers, context menus, toasts. |
 | `--ferry-skeleton-*` | Loading Skeleton Shimmer | None (Gradient Shimmer) | `0.11–0.22` / `0.18–0.34` | High-contrast `<USkeleton>` shimmer inside Tier 2A/2B/3 glass containers (`FilePreviewDialog`, `FileList`, `EditorDialog`). |
-| `ferry:ui:glassUi` | `localStorage` Key | — | Default `'false'` | Persists `ui.glassUiEnabled` toggle in `ui.store.ts`. |
-| `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Default `'false'` | Persists one-time discovery toast dismissal in `ui.store.ts`. |
+| `ferry:ui:glassUi` | `localStorage` Key | — | Default on (only a stored `'false'` turns Glass off) | Persists `ui.glassUiEnabled` in `ui.store.ts`; the Settings switch is "Reduce transparency". |
+| `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Legacy | No longer read by the UI (the promo toast was removed). |
 
 ### Motion & Interaction Tokens (`src/renderer/src/assets/main.css`)
 

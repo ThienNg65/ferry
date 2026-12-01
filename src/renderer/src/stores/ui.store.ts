@@ -275,7 +275,7 @@ function loadLocalPaneWidth(): number {
 }
 
 function loadGlassUiEnabled(): boolean {
-  return readStored(GLASS_UI_KEY) === 'true'
+  return readStored(GLASS_UI_KEY) !== 'false'
 }
 
 function loadGlassUiPromoDismissed(): boolean {

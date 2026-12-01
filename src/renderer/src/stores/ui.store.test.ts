@@ -240,10 +240,13 @@ describe('ui store layout state', () => {
     expect(ui.terminalPredictiveEcho).toBe(false)
   })
 
-  it('defaults glassUiEnabled and glassUiPromoDismissed to false and restores stored values', async () => {
+  it('defaults glassUiEnabled to true (new installs), respects a stored false, and keeps promoDismissed false by default', async () => {
     const { ui: defaults } = await freshStore()
-    expect(defaults.glassUiEnabled).toBe(false)
+    expect(defaults.glassUiEnabled).toBe(true)
     expect(defaults.glassUiPromoDismissed).toBe(false)
+
+    const { ui: optedOut } = await freshStore({ 'ferry:ui:glassUi': 'false' })
+    expect(optedOut.glassUiEnabled).toBe(false)
 
     const { ui: restored } = await freshStore({
       'ferry:ui:glassUi': 'true',
@@ -272,7 +275,7 @@ describe('ui store layout state', () => {
         style: { setProperty: vi.fn() }
       }
     })
-    const { ui, data } = await freshStore({ 'ferry:ui:theme': 'dark' })
+    const { ui, data } = await freshStore({ 'ferry:ui:theme': 'dark', 'ferry:ui:glassUi': 'false' })
     vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
 
     ui.initGlassUi()
@@ -418,7 +421,7 @@ describe('ui store layout state', () => {
       querySelector: (sel: string) => (sel === 'link[rel="icon"]' ? faviconLink : null)
     })
 
-    const { ui, data } = await freshStore()
+    const { ui, data } = await freshStore({ 'ferry:ui:glassUi': 'false' })
     vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
 
     ui.setGlassUiEnabled(true)
@@ -435,7 +438,7 @@ describe('ui store layout state', () => {
     // Simulate a fresh Neutralino launch on a new port where localStorage is empty
     data.clear()
     classes.clear()
-    const { ui: restarted } = await freshStore()
+    const { ui: restarted } = await freshStore({ 'ferry:ui:glassUi': 'false' })
     expect(restarted.glassUiEnabled).toBe(false)
     expect(restarted.glassUiPromoDismissed).toBe(false)
 
