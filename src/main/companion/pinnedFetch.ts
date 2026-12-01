@@ -62,7 +62,7 @@ function createPinnedLookup(addresses: readonly PinnedDnsAddress[]): NonNullable
  * HTTP Host routing, TLS SNI, and certificate hostname verification continue
  * to use the configured endpoint rather than the pinned IP address.
  */
-export function fetchWithPinnedDns(
+export async function fetchWithPinnedDns(
   input: string,
   init: RequestInit,
   addresses: readonly PinnedDnsAddress[]
