@@ -56,6 +56,16 @@ export function createPlatformOpenPath(
       try {
         const child = spawnProcess(command, [targetPath], { detached: true, stdio: 'ignore' })
         child.once('error', (error) => finish(`Could not open ${targetPath}: ${error.message}`))
+
+        if (platform === 'win32') {
+          // Explorer delegates to the existing shell, so its process lifetime is not a reliable launch result.
+          child.once('spawn', () => {
+            child.unref()
+            finish('')
+          })
+          return
+        }
+
         child.once('close', (code, signal) => {
           if (code === 0) {
             finish('')
