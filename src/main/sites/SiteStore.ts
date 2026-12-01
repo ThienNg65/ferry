@@ -221,7 +221,11 @@ function normalizeStoredSite(raw: unknown): StoredSite | null {
     name: typeof s.name === 'string' && s.name ? s.name : s.host,
     port,
     authMethod: normalizeStoredAuthMethod(s.authMethod),
-    ...(Array.isArray(s.jumpHosts) ? { jumpHosts } : {}),
+    // Persist only the validated array shape; malformed containers must not
+    // survive the spread above and later reach consumers that call `.map()`.
+    jumpHosts: jumpHosts ?? [],
+    // The legacy field has already been folded into `jumpHosts` when valid.
+    jumpHost: undefined,
     ...(proxy ? { proxy } : { proxy: undefined })
   }
 }
