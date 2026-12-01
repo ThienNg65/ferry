@@ -16,8 +16,7 @@ function createChild(): ChildProcess {
 describe('createPlatformOpenPath', () => {
   it.each([
     { platform: 'darwin' as NodeJS.Platform, command: 'open' },
-    { platform: 'linux' as NodeJS.Platform, command: 'xdg-open' },
-    { platform: 'win32' as NodeJS.Platform, command: 'explorer.exe' }
+    { platform: 'linux' as NodeJS.Platform, command: 'xdg-open' }
   ])('uses $command on $platform and waits for a successful exit', async ({ platform, command }) => {
     const child = createChild()
     const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
@@ -37,12 +36,28 @@ describe('createPlatformOpenPath', () => {
     })
   })
 
+  it('uses explorer.exe and resolves after the process is spawned', async () => {
+    const unref = vi.fn()
+    const child = Object.assign(new EventEmitter(), { unref }) as unknown as ChildProcess
+    const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
+    const result = createPlatformOpenPath('win32', spawnProcess)(existingPath)
+
+    child.emit('spawn')
+
+    await expect(result).resolves.toBe('')
+    expect(spawnProcess).toHaveBeenCalledWith('explorer.exe', [existingPath], {
+      detached: true,
+      stdio: 'ignore'
+    })
+    expect(unref).toHaveBeenCalledOnce()
+  })
+
   it('passes relative filenames as absolute operands to avoid option parsing', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'ferry-open-relative-'))
     const filename = '-ferry-open-path.txt'
     const targetPath = path.join(directory, filename)
     const previousDirectory = process.cwd()
-    writeFileSync(targetPath, 'Ferry relative path test\n')
+    writeFileSync(targetPath, 'Ferry relative path test\\n')
 
     try {
       process.chdir(directory)
@@ -118,7 +133,7 @@ describe('createPlatformOpenPath', () => {
   it.skipIf(process.platform !== 'darwin')('launches a real file through macOS Launch Services', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'ferry-open-path-'))
     const target = path.join(directory, 'ferry-open-path.txt')
-    writeFileSync(target, 'Ferry macOS open-path smoke test\n')
+    writeFileSync(target, 'Ferry macOS open-path smoke test\\n')
 
     let childExit: Promise<number | null> | null = null
     const spawnProcess = ((command: string, args: string[], options: SpawnOptions) => {
