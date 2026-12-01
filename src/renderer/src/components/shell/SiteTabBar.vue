@@ -355,6 +355,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <span class="hidden md:inline">{{ updateStore.installing ? 'Restarting…' : 'Update ready' }}</span>
         </button>
       </UTooltip>
+      <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
       <UTooltip text="Command palette (Ctrl+K)">
         <button
           type="button"
@@ -372,17 +373,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         placement="header"
         :show-notice="sessions.status !== 'connected' || !companion.showInDock"
       />
-      <UTooltip :text="ui.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
-        <UButton
-          class="ferry-pressable"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :icon="ui.theme === 'dark' ? 'i-lucide-sun' : 'i-lucide-moon'"
-          aria-label="Toggle theme"
-          @click="ui.toggleTheme()"
-        />
-      </UTooltip>
+      <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
       <UTooltip v-if="canSaveActiveQuickConnect" text="Save as site">
         <UButton
           class="ferry-pressable"
@@ -425,17 +416,6 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           icon="i-lucide-minimize-2"
           aria-label="Exit full screen"
           @click="exitFullScreen"
-        />
-      </UTooltip>
-      <UTooltip v-if="sessions.status === 'connected'" :text="ui.showLocalPane ? 'Hide Local pane' : 'Show Local pane'">
-        <UButton
-          class="ferry-pressable"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :icon="ui.showLocalPane ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
-          :aria-label="ui.showLocalPane ? 'Hide Local pane' : 'Show Local pane'"
-          @click="ui.toggleLocalPane()"
         />
       </UTooltip>
     </div>

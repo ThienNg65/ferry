@@ -69,35 +69,6 @@ const statusLabel = computed(() => {
       </button>
     </UTooltip>
 
-    <span
-      v-if="isStreaming"
-      class="hidden font-mono text-3xs tabular-nums text-muted sm:inline"
-      :class="{ 'opacity-50': tailControls.linesPerSec === 0 }"
-    >
-      {{ tailControls.linesPerSec.toLocaleString() }}/s
-    </span>
-
-    <UTooltip
-      :text="`Rolling buffer: ${tailControls.totalCount.toLocaleString()} / ${tailControls.maxLines.toLocaleString()} lines (${tailControls.bufferPct}%)`"
-    >
-      <div class="flex items-center gap-1.5 font-mono text-3xs tabular-nums text-muted">
-        <span>
-          <span class="font-semibold text-default">{{ tailControls.visibleCount.toLocaleString() }}</span>
-          <span v-if="tailControls.visibleCount !== tailControls.totalCount">
-            / {{ tailControls.totalCount.toLocaleString() }}
-          </span>
-          lines
-        </span>
-        <div class="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
-          <div
-            class="h-full rounded-full transition-all duration-300"
-            :class="tailControls.bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-            :style="{ width: `${tailControls.bufferPct}%` }"
-          />
-        </div>
-      </div>
-    </UTooltip>
-
     <UButton
       v-if="tailControls.ended || tailControls.error"
       label="Restart"

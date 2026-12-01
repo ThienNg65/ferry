@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
   --orb-b0: color-mix(in oklab, var(--orb-accent) 6%, white);
   --orb-b1: color-mix(in oklab, var(--orb-accent) 20%, white);
   --orb-l1: var(--orb-accent);
-  --orb-l2: oklch(0.68 0.16 295);
+  --orb-l2: color-mix(in oklab, var(--orb-accent) 55%, white);
   --orb-lights: 0.55;
   --orb-edge-top: 0.9;
   --orb-keyline: rgb(15 23 42 / 0.1);

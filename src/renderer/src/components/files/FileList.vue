@@ -279,7 +279,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         >
           <button
             type="button"
-            class="block w-full truncate text-left hover:text-highlighted"
+            class="-my-1 block w-full truncate py-1 text-left hover:text-highlighted"
             @click="emit('sort', 'name')"
           >
             Name
@@ -300,7 +300,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           <span class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('size', $event)" />
           <button
             type="button"
-            class="block w-full truncate text-right hover:text-highlighted"
+            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted"
             @click="emit('sort', 'size')"
           >
             Size
@@ -321,7 +321,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           <span class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('modified', $event)" />
           <button
             type="button"
-            class="block w-full truncate text-right hover:text-highlighted"
+            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted"
             @click="emit('sort', 'modified')"
           >
             Modified

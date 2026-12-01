@@ -259,7 +259,7 @@ function riskClass(risk: CompanionCommandRisk): string {
       </div>
       <pre class="mt-2 overflow-x-auto rounded bg-default px-2 py-1 font-mono text-2xs text-default">{{ resolvedTemplateCommand }}</pre>
       <div class="mt-2 flex items-center gap-1.5">
-        <span class="rounded-full px-1.5 py-0.5 font-mono text-3xs font-semibold" :class="riskClass(resolvedTemplateRisk)">
+        <span class="rounded-full px-1.5 py-0.5 font-mono text-2xs font-semibold" :class="riskClass(resolvedTemplateRisk)">
           {{ resolvedTemplateRisk === 'destructive' ? 'Destructive' : resolvedTemplateRisk === 'mutating' ? 'Mutating' : 'Read-only' }}
         </span>
         <UButton
@@ -289,7 +289,7 @@ function riskClass(risk: CompanionCommandRisk): string {
     <div v-else-if="generatedCard" class="mt-2 rounded border border-default bg-muted/30 p-2 text-xs">
       <div class="flex items-center justify-between gap-2">
         <span class="truncate text-2xs font-medium text-highlighted">{{ generatedCard.description }}</span>
-        <span class="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-3xs font-semibold" :class="riskClass(generatedCard.risk)">
+        <span class="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-2xs font-semibold" :class="riskClass(generatedCard.risk)">
           {{ generatedCard.risk === 'destructive' ? 'Destructive' : generatedCard.risk === 'mutating' ? 'Mutating' : 'Read-only' }}
         </span>
       </div>
@@ -334,10 +334,10 @@ function riskClass(risk: CompanionCommandRisk): string {
         @click="selectSnippet(snip)"
       >
         <span class="truncate font-medium">{{ snip.label }}</span>
-        <code class="max-w-[55%] truncate font-mono text-3xs text-muted">{{ snip.command }}</code>
+        <code class="max-w-[55%] truncate font-mono text-2xs text-muted">{{ snip.command }}</code>
       </button>
     </div>
 
-    <p v-if="statusText" role="status" class="mt-1.5 text-3xs text-muted">{{ statusText }}</p>
+    <p v-if="statusText" role="status" class="mt-1.5 text-2xs text-muted">{{ statusText }}</p>
   </div>
 </template>

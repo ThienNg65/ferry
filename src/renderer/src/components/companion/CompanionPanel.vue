@@ -565,8 +565,8 @@ function openFullNotes(url?: string): void {
             live
           />
           <div class="min-w-0">
-            <h2 class="truncate text-xs font-semibold text-highlighted">Ferry Companion</h2>
-            <p class="truncate text-3xs text-muted">
+            <h2 class="truncate text-base font-semibold text-highlighted">Ferry Companion</h2>
+            <p class="truncate text-2xs text-muted">
               {{ subtitle }}
             </p>
           </div>
@@ -599,7 +599,7 @@ function openFullNotes(url?: string): void {
                 <label class="flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <p class="font-medium text-default">Quiet Mode</p>
-                    <p class="text-3xs text-muted">Mute all proactive bubbles and tips</p>
+                    <p class="text-2xs text-muted">Mute all proactive bubbles and tips</p>
                   </div>
                   <USwitch
                     :model-value="companion.quietMode"
@@ -611,7 +611,7 @@ function openFullNotes(url?: string): void {
                 <label class="flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <p class="font-medium text-default">Show in dock</p>
-                    <p class="text-3xs text-muted">Keep a companion icon in the dock</p>
+                    <p class="text-2xs text-muted">Keep a companion icon in the dock</p>
                   </div>
                   <USwitch
                     :model-value="companion.showInDock"
@@ -623,7 +623,7 @@ function openFullNotes(url?: string): void {
                 <label class="flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <p class="font-medium text-default">Release announcements</p>
-                    <p class="text-3xs text-muted">Show What's New once per update</p>
+                    <p class="text-2xs text-muted">Show What's New once per update</p>
                   </div>
                   <USwitch
                     :model-value="companion.showReleaseAnnouncements"
@@ -635,7 +635,7 @@ function openFullNotes(url?: string): void {
                 <label class="flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <p class="font-medium text-default">Contextual tips</p>
-                    <p class="text-3xs text-muted">Daily greeting & transfer error help</p>
+                    <p class="text-2xs text-muted">Daily greeting & transfer error help</p>
                   </div>
                   <USwitch
                     :model-value="companion.contextualTips"
@@ -718,12 +718,12 @@ function openFullNotes(url?: string): void {
             data-companion-tour
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="font-mono text-3xs font-semibold uppercase tracking-wide text-primary">
+              <span class="font-mono text-2xs font-semibold uppercase tracking-wide text-primary">
                 Guided Tour · Step {{ companion.tourStep + 1 }} of {{ COMPANION_TOUR_STEPS.length }}
               </span>
               <button
                 type="button"
-                class="cursor-pointer rounded text-3xs text-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                class="cursor-pointer rounded text-2xs text-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
                 @click="companion.endTour()"
               >
                 Skip tour
@@ -846,7 +846,7 @@ function openFullNotes(url?: string): void {
                   <div class="flex items-center justify-between gap-2">
                     <span class="truncate text-2xs font-medium text-highlighted">{{ card.description }}</span>
                     <span
-                      class="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-3xs font-semibold"
+                      class="shrink-0 rounded-full px-1.5 py-0.5 font-mono text-2xs font-semibold"
                       :class="riskBadgeClass(card.risk)"
                     >
                       {{ riskBadgeLabel(card.risk) }}
@@ -915,7 +915,7 @@ function openFullNotes(url?: string): void {
                   <code
                     v-if="uiActionCardTarget(uiAct)"
                     data-ui-action-target
-                    class="truncate rounded bg-primary/10 px-1 font-mono text-3xs text-primary/90"
+                    class="truncate rounded bg-primary/10 px-1 font-mono text-2xs text-primary/90"
                   >{{ uiActionCardTarget(uiAct) }}</code>
                 </button>
               </div>
@@ -927,7 +927,7 @@ function openFullNotes(url?: string): void {
               >
                 <div class="flex items-center justify-between gap-2">
                   <p class="font-semibold text-highlighted">{{ msg.releaseCard.title }}</p>
-                  <span class="rounded-full bg-primary/12 px-1.5 py-0.5 font-mono text-3xs font-medium text-primary">
+                  <span class="rounded-full bg-primary/12 px-1.5 py-0.5 font-mono text-2xs font-medium text-primary">
                     v{{ msg.releaseCard.version }}
                   </span>
                 </div>
@@ -936,7 +936,7 @@ function openFullNotes(url?: string): void {
                     {{ item }}
                   </li>
                 </ul>
-                <p v-if="msg.releaseCard.source === 'bundled'" class="mt-2 text-3xs text-muted">
+                <p v-if="msg.releaseCard.source === 'bundled'" class="mt-2 text-2xs text-muted">
                   Showing bundled offline release notes.
                 </p>
               </div>
@@ -956,7 +956,7 @@ function openFullNotes(url?: string): void {
               </div>
 
               <!-- Local-only response feedback & source badge -->
-              <div v-if="msg.role === 'assistant'" class="flex items-center gap-1.5 px-0.5 text-3xs text-muted">
+              <div v-if="msg.role === 'assistant'" class="flex items-center gap-1.5 px-0.5 text-2xs text-muted">
                 <span v-if="msg.source === 'ai'" class="rounded bg-primary/12 px-1 py-0.2 font-mono text-primary">AI</span>
                 <button
                   type="button"
@@ -1032,7 +1032,7 @@ function openFullNotes(url?: string): void {
               </span>
               <span
                 v-if="newSnippetCommand.trim()"
-                class="rounded-full px-1.5 py-0.5 font-mono text-3xs font-semibold"
+                class="rounded-full px-1.5 py-0.5 font-mono text-2xs font-semibold"
                 :class="riskBadgeClass(draftSnippetRisk)"
               >
                 {{ riskBadgeLabel(draftSnippetRisk) }}
@@ -1134,7 +1134,7 @@ function openFullNotes(url?: string): void {
                 <span class="truncate font-semibold text-highlighted">{{ snip.label }}</span>
                 <div class="flex shrink-0 items-center gap-1">
                   <span
-                    class="rounded-full px-1.5 py-0.5 font-mono text-3xs font-semibold"
+                    class="rounded-full px-1.5 py-0.5 font-mono text-2xs font-semibold"
                     :class="riskBadgeClass(snip.risk)"
                   >
                     {{ riskBadgeLabel(snip.risk) }}
@@ -1202,7 +1202,7 @@ function openFullNotes(url?: string): void {
               <p class="text-2xs font-semibold text-muted">Recent Command History</p>
               <button
                 type="button"
-                class="cursor-pointer text-3xs text-muted hover:text-default"
+                class="cursor-pointer text-2xs text-muted hover:text-default"
                 @click="companion.clearCommandHistory()"
               >
                 Clear
@@ -1216,7 +1216,7 @@ function openFullNotes(url?: string): void {
               >
                 <div class="min-w-0 flex-1">
                   <code class="block truncate font-mono text-default">{{ item.command }}</code>
-                  <span v-if="item.hostLabel" class="text-3xs text-muted">{{ item.hostLabel }}</span>
+                  <span v-if="item.hostLabel" class="text-2xs text-muted">{{ item.hostLabel }}</span>
                 </div>
                 <UButton
                   size="xs"
@@ -1263,7 +1263,7 @@ function openFullNotes(url?: string): void {
           <div v-else-if="currentRelease" class="rounded-lg border border-default bg-muted/25 p-3 text-xs">
             <div class="flex items-center justify-between gap-2">
               <p class="font-semibold text-highlighted">{{ currentRelease.title }}</p>
-              <span class="rounded-full bg-primary/12 px-2 py-0.5 font-mono text-3xs text-primary">
+              <span class="rounded-full bg-primary/12 px-2 py-0.5 font-mono text-2xs text-primary">
                 {{ currentRelease.source === 'github' ? 'Official' : 'Offline' }}
               </span>
             </div>
@@ -1319,7 +1319,7 @@ function openFullNotes(url?: string): void {
                 <button
                   type="button"
                   :aria-label="`Open release notes for v${rel.version} in browser`"
-                  class="cursor-pointer rounded text-3xs text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                  class="cursor-pointer rounded text-2xs text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                   @click="openFullNotes(rel.url)"
                 >
                   Notes
@@ -1353,7 +1353,7 @@ function openFullNotes(url?: string): void {
           >
             <div class="flex items-center justify-between gap-2">
               <p class="font-medium text-highlighted">{{ ann.title }}</p>
-              <span v-if="ann.version" class="font-mono text-3xs text-primary">v{{ ann.version }}</span>
+              <span v-if="ann.version" class="font-mono text-2xs text-primary">v{{ ann.version }}</span>
             </div>
             <p class="mt-1 text-2xs text-muted">{{ ann.body }}</p>
           </div>
@@ -1364,7 +1364,7 @@ function openFullNotes(url?: string): void {
       <p
         role="status"
         aria-live="polite"
-        class="border-t border-muted/60 px-3 py-1 text-3xs text-muted"
+        class="border-t border-muted/60 px-3 py-1 text-2xs text-muted"
         :class="actionFeedback ? '' : 'sr-only'"
       >
         {{ actionFeedback ?? '' }}
@@ -1435,7 +1435,7 @@ function openFullNotes(url?: string): void {
         </div>
         <div class="flex items-center gap-2 text-xs">
           <span
-            class="rounded-full px-1.5 py-0.5 font-mono text-3xs font-semibold"
+            class="rounded-full px-1.5 py-0.5 font-mono text-2xs font-semibold"
             :class="riskBadgeClass(pendingRunRisk)"
           >
             {{ riskBadgeLabel(pendingRunRisk) }}

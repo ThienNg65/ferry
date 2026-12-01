@@ -8,10 +8,10 @@
 
 Ferry is a lightweight, high-precision SFTP, SSH, and live remote log-tailing desktop client built on **Neutralinojs (`WebView2`)**, **Vue 3.5**, **Nuxt UI v4.9**, and **Tailwind CSS v4.0**.
 
-Ferry supports a dual-mode visual architecture controlled by a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)):
-1. **Classic UI Mode (`glassUiEnabled: false`, Default):**
-   - Solid opaque surfaces, system UI font stack (`Segoe UI Variable`), and 1px solid borders.
-2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *In Development Preview*):**
+Ferry has one design system, **Modern Glass**, with a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)). **Decision (UI audit 2026-12-01, [docs/ui-ux-audit-2026-12-01.md](docs/ui-ux-audit-2026-12-01.md)): Glass is the default.** Classic is the *same tokens made opaque* (the same state `prefers-reduced-transparency` produces): one neutral family (`slate`), one radius scale, one type scale, one button role map. New installs start in Glass; a stored `ferry:ui:glassUi = 'false'` is respected. Both modes:
+1. **Classic UI Mode (`glassUiEnabled: false`, shown in Settings as "Reduce transparency"):**
+   - Opaque surfaces, system UI font stack (`Segoe UI Variable`), 1px solid borders, the same tokens as Glass.
+2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *default*):**
    - **Visual Philosophy:** Minimalist Glassmorphism inspired by [Mikołaj Gałęziowski's Dribbble explorations](https://dribbble.com/galeziowski), combining multi-layered frosted glass (`backdrop-filter: blur() saturate()`), `1px` specular edge highlights, soft ambient shadows, and a static, accent-reactive **Ambient Mesh Canvas** (`.ferry-ambient-canvas`) with high-legibility **Content Wells** (`0.82–0.92` alpha) for dense data views.
    - **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** for Ferry's Vue 3.5, Nuxt UI v4.9, and Glassmorphism architecture without altering our frosted-glass visual identity. It sets cause-and-effect motion physics, critically damped spring transitions (`bounce: 0` on state), faster exits (`140ms`), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
    - **Typography:** **Plus Jakarta Sans Variable** (UI & Display) paired with **Cascadia Code / JetBrains Mono Variable** (Monospace), selected from [Figma's *33 Modern Fonts To Elevate Your Designs*](https://www.figma.com/resource-library/modern-fonts/) and bundled locally so they work offline.
@@ -30,6 +30,7 @@ Always load the specific sub-document that matches your task rather than guessin
 | **[04 — Design Patterns & Rollout Spec](docs/design-system/04-design-patterns-and-rollout.md)** | Component-by-component mapping (`App.vue`, `SiteTabBar`, `SessionManagerView`, `FilePane`, `BottomDock`, modals), virtualized list & `xterm.js` guardrails, `@container` responsive slot breakpoints, pointer/touch/keyboard modality rules, Arc UI micro-interaction mapping, `SettingsDialog.vue` feature switch (`In Development`), and the one-time discovery toast. | Implementing or modifying Vue components, resizable pane layouts, `ui.store.ts`, `SettingsDialog.vue`, or `App.vue`. |
 | **[05 - App Icon](docs/design-system/05-app-icon.md)** | Ferry vessel and wake, editable vector layers, and platform exports. | Reviewing or updating the Ferry app icon. |
 | **[Motion System](docs/motion-system.md)** | Shared motion philosophy (cause-and-effect, `bounce: 0` state discipline, faster exits, interruptibility, popup-anchor press guard), complete duration/easing/`linear()` spring tokens, programmatic JS/WAAPI presets, Arc UI micro-interaction patterns, WebView2 glass compositor rules, and `prefers-reduced-motion` rules. | Adding or modifying transitions, dock animations, tab switches, destructive confirmation patterns, overlay entrances/exits, or folder navigation effects. |
+| **[UI Audit 2026-12-01](docs/ui-ux-audit-2026-12-01.md)** (+ [Log Tail](docs/ui-ux-audit-2026-12-01-log-tail.md)) | Current polish plan: Glass becomes the default and Classic becomes the same tokens made opaque, role-based type scale, button role map, three-step radius scale, phased implementation. | Starting any UI polish work, or checking why a token, radius, type size or button variant changed. |
 | **[Design Specification](docs/superpowers/specs/2026-11-18-glassmorphism-ui-research-design.md)** | Approved architectural specification, goals/anti-goals, constraints, and builder rulings for the Glassmorphism UI redesign. | Reviewing project scope, rationale, or resolving design trade-offs. |
 | **[Implementation Plan: Arc UI Motion & Responsive Polish](docs/superpowers/plans/2026-11-19-arc-ui-motion-and-responsive-polish.md)** | Step-by-step TDD implementation plan for `motionTokens.ts`, `main.css` spring/exit/modality tokens, tooltip warmup, directional dock transitions, `@container` slot rules, and `ConfirmDialog.vue` double-click guard. | Executing Phase 2 motion, micro-interaction, and container-responsive code changes in `src/renderer/`. |
 
@@ -38,7 +39,7 @@ Always load the specific sub-document that matches your task rather than guessin
 ## 3. Golden Rules & Non-Negotiable Guardrails for Agents
 
 1. **Strict `.ferry-glass` Root Scoping (Zero Classic Regression):**
-   - When `ui.glassUiEnabled` is `false` (default), `<html>` has no `.ferry-glass` class and Ferry must look and behave 100% identically to classic mode. Never leak glass styles or font overrides outside `html.ferry-glass`.
+   - When `ui.glassUiEnabled` is `false`, `<html>` has no `.ferry-glass` class and Ferry renders the same tokens with opaque surfaces and the system font. Colour, radius and type tokens are shared (declared on `:root`), so only translucency, blur, the Plus Jakarta font and the ambient mesh live under `html.ferry-glass`. Never leak glass-only styles or font overrides outside `html.ferry-glass`.
 2. **Never Nest `backdrop-filter` Inside Another `backdrop-filter`:**
    - In Chromium/WebView2, any parent with `backdrop-filter`, `opacity < 1`, or `filter` creates a Backdrop Root that blocks child `backdrop-filter` elements from sampling `.ferry-ambient-canvas`. Keep `<main>` and layout wrappers transparent (`bg-transparent`) without `backdrop-filter`; apply blur only to leaf chrome, cards, and `<body>`-teleported overlays.
 3. **Zero Per-Row Blur on Virtualized Lists (`FileRow.vue`, `TransferQueue.vue`):**
@@ -53,8 +54,8 @@ Always load the specific sub-document that matches your task rather than guessin
    - Bundle `PlusJakartaSans-Variable.woff2` and `JetBrainsMono-Variable.woff2` locally under `src/renderer/src/assets/fonts/` and register their SIL OFL-1.1 licenses in `scripts/generate-third-party-licenses.mjs`. Never fetch fonts from external CDNs (`fonts.googleapis.com`).
 8. **Typographic Legibility on Glass (`font-weight >= 400` & `tabular-nums`):**
    - Never use font weights below `400` on translucent surfaces. Always apply `tabular-nums` (`font-variant-numeric: tabular-nums`) to file sizes, dates, transfer speeds, port numbers, and resource metrics.
-9. **Gate Discovery Toast Behind Legal Consent:**
-   - The one-time `"Try Glass UI"` toast in `App.vue` must wait until `settingsStore.loaded && !needsLegalConsent.value && !ui.glassUiEnabled && !ui.glassUiPromoDismissed`.
+9. **No Glass Promo Toast:**
+   - Glass is the default, so there is no discovery toast. The Companion first-run notice waits for the first successful connect plus a quiet moment (`App.vue`, `companion.noticeReady`) so it never stacks on legal consent or host-key prompts.
 10. **Honor OS Accessibility Preferences:**
     - Always maintain `@media (prefers-reduced-transparency: reduce)` (`>= 0.98` opaque fallback, `backdrop-filter: none`) and `@media (prefers-reduced-motion: reduce)` alongside WCAG 2.2 AA contrast ratios (>= 4.5:1 normal text, >= 7:1 in content wells).
 11. **Cause-and-Effect Motion & Zero Overshoot on State (`bounce: 0`):**
@@ -77,8 +78,8 @@ Always load the specific sub-document that matches your task rather than guessin
 | `.ferry-glass-well` | Tier 2B Content Well | Container tint only | `0.82` / `0.78` | `FileList.vue`, `LogTailViewer.vue`, `TransferQueue.vue`, `ActivityPanel.vue`, `MonitorPanel.vue`. |
 | `.ferry-glass-overlay` | Tier 3 Floating Overlay | `blur(24px) saturate(180%)` | `0.78` / `0.72` | `SettingsDialog.vue`, `CommandPalette.vue`, `HistoryDialog.vue`, popovers, context menus, toasts. |
 | `--ferry-skeleton-*` | Loading Skeleton Shimmer | None (Gradient Shimmer) | `0.11–0.22` / `0.18–0.34` | High-contrast `<USkeleton>` shimmer inside Tier 2A/2B/3 glass containers (`FilePreviewDialog`, `FileList`, `EditorDialog`). |
-| `ferry:ui:glassUi` | `localStorage` Key | — | Default `'false'` | Persists `ui.glassUiEnabled` toggle in `ui.store.ts`. |
-| `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Default `'false'` | Persists one-time discovery toast dismissal in `ui.store.ts`. |
+| `ferry:ui:glassUi` | `localStorage` Key | — | Default on (only a stored `'false'` turns Glass off) | Persists `ui.glassUiEnabled` in `ui.store.ts`; the Settings switch is "Reduce transparency". |
+| `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Legacy | No longer read by the UI (the promo toast was removed). |
 
 ### Motion & Interaction Tokens (`src/renderer/src/assets/main.css`)
 

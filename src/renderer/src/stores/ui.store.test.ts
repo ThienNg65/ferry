@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampDockHeight, clampDockWidth, DEFAULT_DOCK_WIDTH, MIN_DOCK_HEIGHT, MIN_DOCK_WIDTH } from './ui.store'
+import { clampDockHeight, clampDockWidth, COMPACT_HEADER_PX, DEFAULT_DOCK_WIDTH, MIN_DOCK_HEIGHT, MIN_DOCK_WIDTH, UNMEASURED_PANE_WIDTH } from './ui.store'
 
 describe('clampDockHeight', () => {
   it('floors a too-small value at MIN_DOCK_HEIGHT', () => {
@@ -68,6 +68,36 @@ describe('ui store layout state', () => {
     expect(ui.activePane).toBe('remote')
     ui.activePane = 'local'
     expect(data.size).toBe(0)
+  })
+
+  it('switches both pane headers to the compact layout when either pane is narrow', async () => {
+    const { ui } = await freshStore()
+    expect(ui.compactHeader).toBe(false)
+    ui.setPaneWidth('local', 500)
+    ui.setPaneWidth('remote', 700)
+    expect(ui.compactHeader).toBe(false)
+    ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
+    expect(ui.compactHeader).toBe(true)
+    ui.setPaneWidth('local', UNMEASURED_PANE_WIDTH)
+    expect(ui.compactHeader).toBe(false)
+  })
+
+  it('hiding the Local pane hands the active pane to Remote so pane shortcuts keep working', async () => {
+    const { ui, data } = await freshStore()
+    ui.activePane = 'local'
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(false)
+    expect(ui.activePane).toBe('remote')
+    expect(data.get('ferry:ui:showLocalPane')).toBe('false')
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(true)
+    expect(ui.activePane).toBe('remote')
+  })
+
+  it('ignores a zero width from a hidden pane', async () => {
+    const { ui } = await freshStore()
+    ui.setPaneWidth('remote', 0)
+    expect(ui.compactHeader).toBe(false)
   })
 
   it('defaults density to comfortable and persists setDensity', async () => {
@@ -222,10 +252,13 @@ describe('ui store layout state', () => {
     expect(ui.terminalPredictiveEcho).toBe(false)
   })
 
-  it('defaults glassUiEnabled and glassUiPromoDismissed to false and restores stored values', async () => {
+  it('defaults glassUiEnabled to true (new installs), respects a stored false, and keeps promoDismissed false by default', async () => {
     const { ui: defaults } = await freshStore()
-    expect(defaults.glassUiEnabled).toBe(false)
+    expect(defaults.glassUiEnabled).toBe(true)
     expect(defaults.glassUiPromoDismissed).toBe(false)
+
+    const { ui: optedOut } = await freshStore({ 'ferry:ui:glassUi': 'false' })
+    expect(optedOut.glassUiEnabled).toBe(false)
 
     const { ui: restored } = await freshStore({
       'ferry:ui:glassUi': 'true',
@@ -254,7 +287,7 @@ describe('ui store layout state', () => {
         style: { setProperty: vi.fn() }
       }
     })
-    const { ui, data } = await freshStore({ 'ferry:ui:theme': 'dark' })
+    const { ui, data } = await freshStore({ 'ferry:ui:theme': 'dark', 'ferry:ui:glassUi': 'false' })
     vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
 
     ui.initGlassUi()
@@ -400,7 +433,7 @@ describe('ui store layout state', () => {
       querySelector: (sel: string) => (sel === 'link[rel="icon"]' ? faviconLink : null)
     })
 
-    const { ui, data } = await freshStore()
+    const { ui, data } = await freshStore({ 'ferry:ui:glassUi': 'false' })
     vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
 
     ui.setGlassUiEnabled(true)
@@ -417,7 +450,7 @@ describe('ui store layout state', () => {
     // Simulate a fresh Neutralino launch on a new port where localStorage is empty
     data.clear()
     classes.clear()
-    const { ui: restarted } = await freshStore()
+    const { ui: restarted } = await freshStore({ 'ferry:ui:glassUi': 'false' })
     expect(restarted.glassUiEnabled).toBe(false)
     expect(restarted.glassUiPromoDismissed).toBe(false)
 

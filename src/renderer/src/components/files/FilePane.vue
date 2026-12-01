@@ -20,7 +20,7 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useBookmarksStore } from '../../stores/bookmarks.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
-import { useUiStore } from '../../stores/ui.store'
+import { UNMEASURED_PANE_WIDTH, useUiStore } from '../../stores/ui.store'
 import { OPEN_REMOTE_EDITOR_EVENT, useCompanionStore } from '../../stores/companion.store'
 import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { resolveConnectionFilterKey, resolveLegacyConnectionFilterKey, useFileFiltersStore } from '../../stores/fileFilters.store'
@@ -87,6 +87,20 @@ const store = props.side === 'local' ? localFs : remoteFs
 
 const paneEl = ref<HTMLElement | null>(null)
 const toolbarRef = ref<InstanceType<typeof FileToolbar> | null>(null)
+// Feeds ui.compactHeader: the narrower pane decides the header layout for both panes.
+const headerRef = ref<HTMLElement | null>(null)
+let headerObserver: ResizeObserver | null = null
+watch(headerRef, (el) => {
+  headerObserver?.disconnect()
+  headerObserver = null
+  if (!el) {
+    if (collapsedRail.value) ui.setPaneWidth(props.side, UNMEASURED_PANE_WIDTH)
+    return
+  }
+  headerObserver = new ResizeObserver(([entry]) => ui.setPaneWidth(props.side, entry.contentRect.width))
+  headerObserver.observe(el)
+}, { flush: 'post' })
+onBeforeUnmount(() => headerObserver?.disconnect())
 const fileListRef = ref<InstanceType<typeof FileList> | null>(null)
 const showNewFolder = ref(false)
 const newEntryKind = ref<'folder' | 'file'>('folder')
@@ -1208,19 +1222,22 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
     </button>
     <template v-else>
       <div
-        class="@container flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
+        ref="headerRef"
+        class="flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
         :class="[
+          ui.compactHeader ? 'flex-wrap' : 'flex-nowrap',
           ui.glassUiEnabled ? 'ferry-glass-chrome' : ui.activePane === side ? 'bg-elevated' : 'bg-default',
           ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
         ]"
       >
         <div
-          class="flex h-7 min-w-[160px] flex-1 basis-full items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors @[580px]:basis-0"
-          :class="
+          class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
+          :class="[
+            ui.compactHeader ? 'min-w-[160px] basis-full' : 'min-w-24 basis-0',
             ui.glassUiEnabled
               ? 'border border-[var(--ferry-glass-chrome-border)] bg-[var(--ferry-surface-subtle)] hover:bg-[var(--ui-bg)]/55 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]/90'
               : 'bg-muted/35 ring-1 ring-inset ring-muted/60 hover:bg-muted/55 focus-within:bg-default focus-within:ring-primary/50'
-          "
+          ]"
         >
           <UIcon
             :name="side === 'local' ? 'i-lucide-monitor' : 'i-lucide-server'"
@@ -1260,6 +1277,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @remove-bookmark="onRemoveBookmark"
         @sync-folder="syncDialogOpen = true"
         @compare-folder="compareDialogOpen = true"
+        @hide-pane="ui.toggleLocalPane()"
         />
       </div>
       <Transition name="slide-down">

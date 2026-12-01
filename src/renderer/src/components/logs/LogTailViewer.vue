@@ -37,6 +37,9 @@ import {
   buildSafeSearchRegex,
   extractJsonPayload,
   getLogLevelStyles,
+  logDateKey,
+  parseTimestampPrefix,
+  timestampDisplayTokens,
   tokenizeLogLine
 } from '../../utils/logParser'
 import { reconcileTailLines, type TailLineCache } from '../../utils/tailLineCache'
@@ -108,11 +111,11 @@ function toggleWrap(): void {
 const fontSizeClass = computed(() => {
   switch (fontSize.value) {
     case 'sm':
-      return 'text-3xs'
+      return 'text-2xs leading-[19px]'
     case 'lg':
-      return 'text-row'
+      return 'text-sm leading-6'
     default:
-      return 'text-2xs'
+      return 'text-row leading-[22px]'
   }
 })
 
@@ -121,7 +124,7 @@ const rowEstimateSize = computed(() => {
     case 'sm':
       return 19
     case 'lg':
-      return 25
+      return 24
     default:
       return 22
   }
@@ -233,6 +236,33 @@ const filteredLines = computed(() => {
   }
 
   return all
+})
+
+// A date divider sits above the first visible line of each day (keyed by sequence, which is stable across evictions).
+const dateKeyCache = new Map<number, { text: string; key: string | null }>()
+const dateDividers = computed<Array<string | null>>(() => {
+  let previous: string | null = null
+  const live = new Set<number>()
+  const out = filteredLines.value.map((l) => {
+    live.add(l.sequence)
+    let hit = dateKeyCache.get(l.sequence)
+    // Sequence numbers restart after Clear, so a cached key is only valid for the same line text.
+    if (!hit || hit.text !== l.text) {
+      const ts = parseTimestampPrefix(l.text).timestamp
+      hit = { text: l.text, key: ts ? logDateKey(ts) : null }
+      dateKeyCache.set(l.sequence, hit)
+    }
+    const key = hit.key
+    if (key && key !== previous) {
+      previous = key
+      return key
+    }
+    return null
+  })
+  if (dateKeyCache.size > live.size * 2 + 1000) {
+    for (const k of dateKeyCache.keys()) if (!live.has(k)) dateKeyCache.delete(k)
+  }
+  return out
 })
 
 // Filter pills configuration (every count matches its exact filter predicate)
@@ -786,7 +816,7 @@ watchEffect(() => {
             :key="opt.id"
             type="button"
             :aria-pressed="levelFilter === opt.id"
-            class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 font-mono text-2xs transition-colors"
+            class="flex cursor-pointer items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
                 ? 'border border-default/30 bg-default font-semibold text-default shadow-xs'
@@ -840,7 +870,7 @@ watchEffect(() => {
           role="listbox"
           aria-label="Log output"
           tabindex="0"
-          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           :class="fontSizeClass"
           @scroll="onScroll"
         >
@@ -866,7 +896,8 @@ watchEffect(() => {
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? activeMatchIndex : -1,
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
               keywordRegex,
-              wrapLines
+              wrapLines,
+              dateDividers[virtualRow.index]
             ]"
             role="option"
             :aria-selected="selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex"
@@ -879,14 +910,24 @@ watchEffect(() => {
               minWidth: '100%',
               transform: `translateY(${virtualRow.start}px)`
             }"
-            class="group flex items-start cursor-pointer transition-colors"
-            :class="[
-              selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
-                ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
-                : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
-            ]"
-            @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
+            class="group"
           >
+            <div
+              v-if="dateDividers[virtualRow.index]"
+              class="flex h-5 items-center gap-2 px-3 text-2xs font-medium text-muted select-none"
+            >
+              <span class="tabular-nums">{{ dateDividers[virtualRow.index] }}</span>
+              <span class="h-px flex-1 bg-[var(--ui-border)]" />
+            </div>
+            <div
+              class="flex items-start cursor-pointer transition-colors"
+              :class="[
+                selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
+                  ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
+                  : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
+              ]"
+              @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
+            >
             <!-- Left border color accent bar -->
             <div
               class="self-stretch w-1 shrink-0"
@@ -895,7 +936,7 @@ watchEffect(() => {
 
             <!-- Line number gutter -->
             <div
-              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-3xs tabular-nums text-muted border-r border-default/20"
+              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-2xs leading-[inherit] tabular-nums text-muted border-r border-default/20"
             >
               {{ filteredLines[virtualRow.index].originalIndex + 1 }}
             </div>
@@ -926,7 +967,7 @@ watchEffect(() => {
               <!-- JSON Indicator Chip -->
               <span
                 v-if="hasJsonLine(filteredLines[virtualRow.index].text)"
-                class="inline-block rounded bg-primary/10 px-1 py-0.2 mr-1.5 font-mono text-3xs leading-none font-semibold text-primary ring-1 ring-primary/20 align-middle select-none"
+                class="inline-block rounded bg-primary/10 px-1 py-0.2 mr-1.5 font-mono text-2xs leading-none font-semibold text-primary ring-1 ring-primary/20 align-middle select-none"
               >
                 JSON
               </span>
@@ -944,8 +985,8 @@ watchEffect(() => {
                 ]"
                 :key="'tok'"
               >
-                <span v-if="tokenized.timestamp" class="text-muted text-3xs font-mono mr-1.5 select-text tracking-tight inline-block">
-                  <template v-for="(tTok, tIdx) in tokenized.timestampTokens" :key="tIdx">
+                <span v-if="tokenized.timestamp" :title="tokenized.timestamp" class="text-muted text-2xs font-mono mr-1.5 select-text tracking-tight inline-block">
+                  <template v-for="(tTok, tIdx) in timestampDisplayTokens(tokenized.timestampTokens, tokenized.timestamp)" :key="tIdx">
                     <mark
                       v-if="tTok.isMatch"
                       :data-active-match="tTok.isActiveMatch ? 'true' : undefined"
@@ -972,16 +1013,16 @@ watchEffect(() => {
                   <mark
                     v-else-if="rTok.keywordGroup !== null"
                     class="rounded-xs px-0.5 text-inherit"
-                    :class="KEYWORD_CLASSES[rTok.keywordGroup]"
+                    :class="[KEYWORD_CLASSES[rTok.keywordGroup], rTok.dim ? 'opacity-60' : '']"
                   >{{ rTok.text }}</mark>
-                  <span v-else>{{ rTok.text }}</span>
+                  <span v-else :class="rTok.dim ? 'opacity-60' : ''">{{ rTok.text }}</span>
                 </template>
               </template>
             </div>
 
             <!-- Row Quick Hover Actions (sticky right) -->
             <div
-              class="sticky right-1.5 ml-auto flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
+              class="sticky right-1.5 ml-auto -my-1 flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
               :class="
                 pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
                   ? 'opacity-100'
@@ -993,7 +1034,7 @@ watchEffect(() => {
                 <button
                   type="button"
                   :aria-label="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'"
-                  class="rounded p-0.5 transition-colors cursor-pointer"
+                  class="inline-flex size-6 items-center justify-center rounded transition-colors cursor-pointer"
                   :class="
                     pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
                       ? 'text-primary hover:bg-primary/10'
@@ -1001,29 +1042,20 @@ watchEffect(() => {
                   "
                   @click="tailStreams.togglePin(tailId, filteredLines[virtualRow.index].originalIndex)"
                 >
-                  <UIcon name="i-lucide-bookmark" class="size-3" />
-                </button>
-              </UTooltip>
-              <UTooltip text="Explain with Companion">
-                <button
-                  type="button"
-                  aria-label="Explain log line with Companion"
-                  class="rounded p-0.5 text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-                  @click="explainLogEntry(filteredLines[virtualRow.index].originalIndex, filteredLines[virtualRow.index].text)"
-                >
-                  <UIcon name="i-lucide-sparkles" class="size-3" />
+                  <UIcon name="i-lucide-bookmark" class="size-3.5" />
                 </button>
               </UTooltip>
               <UTooltip text="Copy line">
                 <button
                   type="button"
                   aria-label="Copy line"
-                  class="rounded p-0.5 text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
+                  class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
                   @click="copyText(filteredLines[virtualRow.index].text, 'Line copied')"
                 >
-                  <UIcon name="i-lucide-copy" class="size-3" />
+                  <UIcon name="i-lucide-copy" class="size-3.5" />
                 </button>
               </UTooltip>
+            </div>
             </div>
           </div>
         </div>
@@ -1094,6 +1126,45 @@ watchEffect(() => {
           @close="selectedOriginalIndex = null"
         />
       </Transition>
+    </div>
+
+    <!-- Footer: stream stats, or a clear Paused bar while following is off -->
+    <div
+      v-if="lines.length > 0"
+      role="status"
+      aria-live="polite"
+      class="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-muted px-2.5 text-2xs tabular-nums select-none"
+      :class="!autoScroll && streamStatus === 'streaming' ? 'bg-primary/10 text-primary' : 'text-muted'"
+    >
+      <template v-if="!autoScroll && streamStatus === 'streaming'">
+        <span class="font-medium">
+          Paused<template v-if="newLinesCount > 0"> · {{ newLinesCount.toLocaleString() }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
+        </span>
+        <button
+          type="button"
+          class="cursor-pointer rounded px-1.5 py-0.5 font-semibold hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
+          @click="toggleAutoScroll"
+        >
+          Resume (Space)
+        </button>
+      </template>
+      <template v-else>
+        <span>
+          <template v-if="streamStatus === 'streaming'">{{ linesPerSec.toLocaleString() }}/s · </template>
+          <span class="font-semibold text-default">{{ filteredLines.length.toLocaleString() }}</span>
+          <template v-if="filteredLines.length !== lines.length"> of {{ lines.length.toLocaleString() }}</template>
+          lines
+        </span>
+        <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
+          <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+            <div
+              class="h-full rounded-full transition-all duration-300"
+              :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
+              :style="{ width: `${bufferPct}%` }"
+            />
+          </div>
+        </UTooltip>
+      </template>
     </div>
 
     <!-- Error Banner if Stream Failed -->

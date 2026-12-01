@@ -128,8 +128,9 @@ const groups = computed<PaletteGroup[]>(() => {
     },
     {
       id: 'act-fullscreen',
-      label: 'Toggle full screen (F11)',
+      label: 'Toggle full screen',
       icon: 'i-lucide-maximize-2',
+      suffix: 'F11',
       onSelect: () => run(() => invoke<void>(INVOKE_CHANNELS.windowFullScreenToggle))
     },
     {
@@ -198,6 +199,10 @@ const groups = computed<PaletteGroup[]>(() => {
       { id: 'act-dock-transfers', label: 'Open Transfers dock', icon: 'i-lucide-arrow-down-up', onSelect: () => run(() => openDock('transfers')) }
     )
   }
+
+  // Window chrome actions rank after the core actions.
+  const windowActionIds = ['act-fullscreen', 'act-maximize', 'act-minimize']
+  actionItems.push(...actionItems.splice(0).sort((a, b) => Number(windowActionIds.includes(a.id)) - Number(windowActionIds.includes(b.id))))
 
   const side = ui.activePane
   const paneActions = getPaneActions(side)
@@ -421,7 +426,7 @@ function onPaletteKeydown(event: KeyboardEvent): void {
             No matching commands for "{{ searchQuery.trim() }}"
           </p>
           <div v-for="group in filteredGroups" :key="group.id" role="group" :aria-label="group.label" class="mb-1 last:mb-0">
-            <div class="px-2 py-1 text-2xs font-semibold uppercase tracking-wide text-muted">
+            <div class="px-2 py-1 text-2xs font-semibold text-muted">
               {{ group.label }}
             </div>
             <button
