@@ -65,7 +65,7 @@ const isResizingPane = ref(false)
 const viewportWidth = ref(window.innerWidth)
 const effectiveLocalWidth = computed(() => clampLocalPaneWidth(ui.localPaneWidth, viewportWidth.value))
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
-  ui.companionLayoutMode === 'split' && viewportWidth.value >= 1024 && !companion.forceOverlay ? 'split' : 'overlay'
+  ui.companionLayoutMode === 'split' && viewportWidth.value >= 1280 && !companion.forceOverlay ? 'split' : 'overlay'
 )
 const onWindowResize = (): void => {
   viewportWidth.value = window.innerWidth
@@ -316,73 +316,36 @@ const unsubscribeUpdateDownloaded = onEvent<UpdateDownloadedEvent>(EVENT_CHANNEL
   })
 })
 
-let promoToastShown = false
-let promoToastId: string | number | null = null
-
+// The Companion notice waits for the first successful connect plus a quiet moment, so it never
+// stacks on the legal consent and host-key prompts.
+const NOTICE_IDLE_MS = 8000
+companion.noticeReady = false
+let noticeIdleTimer: ReturnType<typeof setTimeout> | undefined
+function armNoticeIdle(): void {
+  clearTimeout(noticeIdleTimer)
+  noticeIdleTimer = setTimeout(() => {
+    companion.noticeReady = true
+    window.removeEventListener('keydown', armNoticeIdle)
+    window.removeEventListener('pointerdown', armNoticeIdle)
+  }, NOTICE_IDLE_MS)
+}
 watch(
-  () => ui.glassUiEnabled,
-  (enabled) => {
-    if (enabled && promoToastId !== null) {
-      toast.remove(promoToastId)
-      promoToastId = null
-    }
+  () => sessions.status,
+  (status) => {
+    if (status !== 'connected' || companion.noticeReady) return
+    window.addEventListener('keydown', armNoticeIdle)
+    window.addEventListener('pointerdown', armNoticeIdle)
+    armNoticeIdle()
   }
 )
-
-watch(
-  [() => settingsStore.loaded, needsLegalConsent, () => companion.onboarded],
-  ([loaded, consentNeeded, onboarded]) => {
-    if (!loaded || consentNeeded || !onboarded || promoToastShown) return
-    if (ui.glassUiEnabled || ui.glassUiPromoDismissed) return
-    promoToastShown = true
-
-    const { id } = toast.add({
-      title: 'Modern Glass UI (In Development)',
-      description: 'Try Ferry’s new minimalist translucent design in Settings → Appearance.',
-      icon: 'i-lucide-sparkles',
-      color: 'primary',
-      duration: 0,
-      'onUpdate:open': (open: boolean) => {
-        if (!open) {
-          promoToastId = null
-          ui.dismissGlassUiPromo()
-        }
-      },
-      actions: [
-        {
-          label: 'Try Glass UI',
-          color: 'primary',
-          variant: 'solid',
-          onClick: () => {
-            ui.setGlassUiEnabled(true)
-            ui.dismissGlassUiPromo()
-            toast.remove(id)
-            promoToastId = null
-            notify.success(
-              'Modern Glass UI enabled',
-              'You can switch back anytime in Settings → Appearance.'
-            )
-          }
-        },
-        {
-          label: 'Dismiss',
-          color: 'neutral',
-          variant: 'ghost',
-          onClick: () => {
-            ui.dismissGlassUiPromo()
-            toast.remove(id)
-            promoToastId = null
-          }
-        }
-      ]
-    })
-    promoToastId = id
-  },
-  { immediate: true }
-)
+onUnmounted(() => {
+  clearTimeout(noticeIdleTimer)
+  window.removeEventListener('keydown', armNoticeIdle)
+  window.removeEventListener('pointerdown', armNoticeIdle)
+})
 
 // Initialize Ferry Companion lifecycle after legal consent and settings hydration
-// (decoupled from Glass UI promo toast so currentVersion populates immediately on boot).
+// so currentVersion populates immediately on boot.
 watch(
   [() => settingsStore.loaded, needsLegalConsent],
   ([loaded, consentNeeded]) => {

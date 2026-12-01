@@ -25,7 +25,7 @@ const emit = defineEmits<{
 const transformMenuItems = computed(() => {
   const base = [
     [
-      { label: 'Format JSON (Prettify)', icon: 'i-lucide-sparkles', onSelect: () => emit('transform', 'format-json') },
+      { label: 'Format JSON (Prettify)', icon: 'i-lucide-align-left', onSelect: () => emit('transform', 'format-json') },
       { label: 'Minify JSON', icon: 'i-lucide-minimize-2', onSelect: () => emit('transform', 'minify-json') },
       { label: 'Trim trailing whitespace', icon: 'i-lucide-scissors', onSelect: () => emit('transform', 'trim-whitespace') }
     ],
@@ -132,6 +132,7 @@ const companionMenuItems = computed(() => [
           color="neutral"
           variant="ghost"
           label="Ask AI"
+          :ui="{ leadingIcon: 'text-primary' }"
           aria-label="Ask Ferry Companion"
         />
       </UDropdownMenu>

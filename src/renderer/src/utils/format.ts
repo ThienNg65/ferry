@@ -24,16 +24,14 @@ export function formatSpeed(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`
 }
 
-/** Compact date for file lists: "Nov 10, 14:32" within the current year, "Nov 10, 2025" otherwise; '' for null. */
-export function formatShortDate(iso: string | null, now: Date = new Date()): string {
+/** Fixed-width local date for file lists ("2026-12-01 09:31"), so the Modified column never goes ragged; '' for null. Full locale date lives in the cell tooltip. */
+export function formatShortDate(iso: string | null): string {
   if (!iso) {
     return ''
   }
-  const date = new Date(iso)
-  if (date.getFullYear() === now.getFullYear()) {
-    return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  }
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  const d = new Date(iso)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
 /** Compact elapsed-time string, e.g. "8s", "2m 05s", "1h 12m". */

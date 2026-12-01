@@ -102,9 +102,10 @@ const statusIcon = computed(() => {
           <UButton
             aria-label="Troubleshoot operation"
             icon="i-lucide-sparkles"
-            color="warning"
+            color="neutral"
             variant="ghost"
             size="xs"
+            :ui="{ leadingIcon: 'text-primary' }"
             data-troubleshoot-operation
             @click="emit('troubleshoot')"
           />

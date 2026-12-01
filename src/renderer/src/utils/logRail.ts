@@ -43,3 +43,12 @@ export function railPositionToIndex(ratio: number, total: number): number {
   if (!Number.isFinite(ratio)) return 0
   return Math.min(total - 1, Math.max(0, Math.floor(ratio * total)))
 }
+
+/** Semantic fill for a rail cell: errors win over warnings; null when the cell has neither. */
+export function railMarkClass(b: RailBucket): string | null {
+  if (b.error) return 'bg-error'
+  if (b.warn) return 'bg-warning'
+  return null
+}
+
+export const RAIL_PIN_CLASS = 'bg-info'

@@ -4,6 +4,7 @@ import Popover from '@nuxt/ui/components/Popover.vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Bookmark } from '@shared/contract'
 import type { FileVisibilityFilter } from '../../utils/fileVisibilityFilter'
+import { useUiStore } from '../../stores/ui.store'
 import FileVisibilityPopover from './FileVisibilityPopover.vue'
 
 const props = defineProps<{
@@ -41,8 +42,10 @@ const emit = defineEmits<{
   'remove-bookmark': [id: string]
   'sync-folder': []
   'compare-folder': []
+  'hide-pane': []
 }>()
 
+const ui = useUiStore()
 const moreOpen = ref(false)
 
 function emitAfterMenuClose(eventName: 'sync-folder' | 'compare-folder'): void {
@@ -108,7 +111,8 @@ function onFilterInput(value: string | number): void {
   <div
     role="toolbar"
     :aria-label="`${side === 'local' ? 'Local' : 'Remote'} file actions`"
-    class="flex min-w-0 basis-full shrink-0 flex-wrap items-center justify-between gap-1 @[580px]:basis-auto @[580px]:flex-nowrap @[580px]:justify-start @[580px]:gap-0.5"
+    class="flex min-w-0 shrink-0 items-center"
+    :class="ui.compactHeader ? 'basis-full flex-wrap justify-between gap-1' : 'flex-nowrap gap-0.5'"
   >
     <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
       <UTooltip text="Back (Alt+Left)">
@@ -136,23 +140,13 @@ function onFilterInput(value: string | number): void {
     <span
       role="separator"
       aria-orientation="vertical"
-      class="mx-1 hidden h-3.5 w-px shrink-0 border-l border-muted/70 @[580px]:inline-block"
+      class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
+      :class="ui.compactHeader ? 'hidden' : 'inline-block'"
       aria-hidden="true"
     />
     <div role="group" aria-label="File actions" class="flex shrink-0 items-center gap-0.5">
       <UTooltip text="New folder">
         <UButton class="ferry-pressable" icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
-      </UTooltip>
-      <UTooltip text="New file">
-        <UButton
-          icon="i-lucide-file-plus"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="New file"
-          class="ferry-pressable hidden @[480px]:inline-flex"
-          @click="emit('touch')"
-        />
       </UTooltip>
       <UTooltip :text="showFilterInput ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
         <UButton
@@ -230,15 +224,19 @@ function onFilterInput(value: string | number): void {
       <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
         <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
       </UDropdownMenu>
+      <UTooltip v-if="side === 'local'" text="Hide Local pane">
+        <UButton class="ferry-pressable" icon="i-lucide-panel-left-close" color="neutral" variant="ghost" size="xs" aria-label="Hide Local pane" @click="emit('hide-pane')" />
+      </UTooltip>
     </div>
-    <div v-if="showFilterInput" class="basis-full pt-0.5 @[580px]:basis-auto @[580px]:pt-0">
+    <div v-if="showFilterInput" :class="ui.compactHeader ? 'basis-full pt-0.5' : 'basis-auto'">
       <UInput
         ref="filterInputRef"
         :model-value="filterText ?? ''"
         icon="i-lucide-search"
         placeholder="Search…"
         size="xs"
-        class="w-full @[580px]:w-36 focus-within:@[580px]:w-44 transition-[width] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)]"
+        :class="ui.compactHeader ? 'w-full' : 'w-36 focus-within:w-44'"
+        class="transition-[width] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)]"
         :ui="{ trailing: 'pointer-events-auto' }"
         @update:model-value="onFilterInput"
         @keydown.esc.stop="clearAndCollapseFilter"
