@@ -824,7 +824,7 @@ watchEffect(() => {
             :key="opt.id"
             type="button"
             :aria-pressed="levelFilter === opt.id"
-            class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 font-mono text-2xs transition-colors"
+            class="flex cursor-pointer items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
                 ? 'border border-default/30 bg-default font-semibold text-default shadow-xs'
@@ -1144,6 +1144,45 @@ watchEffect(() => {
           @close="selectedOriginalIndex = null"
         />
       </Transition>
+    </div>
+
+    <!-- Footer: stream stats, or a clear Paused bar while following is off -->
+    <div
+      v-if="lines.length > 0"
+      role="status"
+      aria-live="polite"
+      class="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-muted px-2.5 text-2xs tabular-nums select-none"
+      :class="!autoScroll && streamStatus === 'streaming' ? 'bg-primary/10 text-primary' : 'text-muted'"
+    >
+      <template v-if="!autoScroll && streamStatus === 'streaming'">
+        <span class="font-medium">
+          Paused<template v-if="newLinesCount > 0"> · {{ newLinesCount.toLocaleString() }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
+        </span>
+        <button
+          type="button"
+          class="cursor-pointer rounded px-1.5 py-0.5 font-semibold hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
+          @click="toggleAutoScroll"
+        >
+          Resume (Space)
+        </button>
+      </template>
+      <template v-else>
+        <span>
+          <template v-if="streamStatus === 'streaming'">{{ linesPerSec.toLocaleString() }}/s · </template>
+          <span class="font-semibold text-default">{{ filteredLines.length.toLocaleString() }}</span>
+          <template v-if="filteredLines.length !== lines.length"> of {{ lines.length.toLocaleString() }}</template>
+          lines
+        </span>
+        <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
+          <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+            <div
+              class="h-full rounded-full transition-all duration-300"
+              :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
+              :style="{ width: `${bufferPct}%` }"
+            />
+          </div>
+        </UTooltip>
+      </template>
     </div>
 
     <!-- Error Banner if Stream Failed -->

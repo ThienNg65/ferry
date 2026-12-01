@@ -126,21 +126,48 @@ function onKeydown(e: KeyboardEvent): void {
         icon="i-lucide-search"
         size="xs"
         class="w-full"
-        :class="modelValue.length > 0 ? '[&_input]:pr-7' : ''"
+        :ui="{ trailing: 'pointer-events-auto gap-0.5 pe-1' }"
         :color="regexError ? 'error' : 'neutral'"
         @update:model-value="emit('update:modelValue', String($event))"
         @keydown="onKeydown"
-      />
-      <button
-        v-if="modelValue.length > 0"
-        type="button"
-        aria-label="Clear search"
-        class="absolute right-2 text-muted hover:text-default transition-colors p-0.5 rounded cursor-pointer"
-        title="Clear search"
-        @click="clearQuery"
       >
-        <UIcon name="i-lucide-x" class="size-3" />
-      </button>
+        <template #trailing>
+          <button
+            v-if="modelValue.length > 0"
+            type="button"
+            aria-label="Clear search"
+            class="cursor-pointer rounded p-0.5 text-muted transition-colors hover:text-default"
+            title="Clear search"
+            @click="clearQuery"
+          >
+            <UIcon name="i-lucide-x" class="size-3" />
+          </button>
+          <UTooltip text="Match Case (Alt+C)">
+            <button
+              type="button"
+              aria-label="Match Case (Alt+C)"
+              :aria-pressed="caseSensitive"
+              class="h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
+              :class="caseSensitive ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted hover:text-default'"
+              @click="emit('update:caseSensitive', !caseSensitive)"
+            >
+              Aa
+            </button>
+          </UTooltip>
+          <UTooltip text="Use Regular Expression (Alt+R)">
+            <button
+              type="button"
+              aria-label="Use Regular Expression (Alt+R)"
+              :aria-pressed="isRegex"
+              class="h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
+              :class="isRegex ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted hover:text-default'"
+              @click="emit('update:isRegex', !isRegex)"
+            >
+              .*
+            </button>
+          </UTooltip>
+        </template>
+      </UInput>
     </div>
 
     <!-- Match counter / status -->
@@ -156,7 +183,7 @@ function onKeydown(e: KeyboardEvent): void {
         v-else-if="modelValue.length > 0 && matchCount > 0"
         class="rounded px-1.5 py-0.5 bg-default/80 border border-muted text-muted font-medium"
       >
-        <span class="font-bold text-default">{{ currentMatch }}</span> / {{ matchCount }}
+        <span class="font-bold text-default">{{ currentMatch }}</span> of {{ matchCount }}
       </span>
       <span
         v-else-if="modelValue.length > 0 && !searchPending && matchCount === 0"
@@ -192,32 +219,6 @@ function onKeydown(e: KeyboardEvent): void {
 
     <!-- Options: Case Sensitivity, Regex & Filter Mode -->
     <div class="h-4 w-px bg-muted mx-0.5" />
-
-    <UTooltip text="Match Case (Alt+C)">
-      <UButton
-        aria-label="Match Case (Alt+C)"
-        :aria-pressed="caseSensitive"
-        label="Aa"
-        size="xs"
-        :color="caseSensitive ? 'primary' : 'neutral'"
-        :variant="caseSensitive ? 'soft' : 'ghost'"
-        class="font-mono text-2xs px-1.5 min-w-6"
-        @click="emit('update:caseSensitive', !caseSensitive)"
-      />
-    </UTooltip>
-
-    <UTooltip text="Use Regular Expression (Alt+R)">
-      <UButton
-        aria-label="Use Regular Expression (Alt+R)"
-        :aria-pressed="isRegex"
-        label=".*"
-        size="xs"
-        :color="isRegex ? 'primary' : 'neutral'"
-        :variant="isRegex ? 'soft' : 'ghost'"
-        class="font-mono text-2xs px-1.5 min-w-6"
-        @click="emit('update:isRegex', !isRegex)"
-      />
-    </UTooltip>
 
     <template v-if="showLogControls">
       <UTooltip text="Filter mode: only display matching lines (Alt+F)">
