@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampDockHeight, clampDockWidth, DEFAULT_DOCK_WIDTH, MIN_DOCK_HEIGHT, MIN_DOCK_WIDTH } from './ui.store'
+import { clampDockHeight, clampDockWidth, COMPACT_HEADER_PX, DEFAULT_DOCK_WIDTH, MIN_DOCK_HEIGHT, MIN_DOCK_WIDTH, UNMEASURED_PANE_WIDTH } from './ui.store'
 
 describe('clampDockHeight', () => {
   it('floors a too-small value at MIN_DOCK_HEIGHT', () => {
@@ -68,6 +68,24 @@ describe('ui store layout state', () => {
     expect(ui.activePane).toBe('remote')
     ui.activePane = 'local'
     expect(data.size).toBe(0)
+  })
+
+  it('switches both pane headers to the compact layout when either pane is narrow', async () => {
+    const { ui } = await freshStore()
+    expect(ui.compactHeader).toBe(false)
+    ui.setPaneWidth('local', 500)
+    ui.setPaneWidth('remote', 700)
+    expect(ui.compactHeader).toBe(false)
+    ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
+    expect(ui.compactHeader).toBe(true)
+    ui.setPaneWidth('local', UNMEASURED_PANE_WIDTH)
+    expect(ui.compactHeader).toBe(false)
+  })
+
+  it('ignores a zero width from a hidden pane', async () => {
+    const { ui } = await freshStore()
+    ui.setPaneWidth('remote', 0)
+    expect(ui.compactHeader).toBe(false)
   })
 
   it('defaults density to comfortable and persists setDensity', async () => {

@@ -252,7 +252,7 @@ function onMouseLeave(): void {
       dropHover ? 'ring-2 ring-primary ring-inset' : '',
       selected
         ? active
-          ? [ui.glassUiEnabled ? 'bg-primary/14' : 'bg-primary/25', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-primary)]']
+          ? ['bg-primary/22', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-primary)]']
           : [ui.glassUiEnabled ? 'bg-muted/70' : 'bg-elevated', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-border-accented)]']
         : ['text-default', ui.glassUiEnabled ? 'hover:bg-muted/50' : 'hover:bg-elevated/60']
     ]"
@@ -329,7 +329,7 @@ function onMouseLeave(): void {
       <UTooltip :text="`Owner permissions: ${technicalPermissions} (${entry.permissions}). Click to edit`">
         <button
           type="button"
-          class="max-w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-2xs transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="relative max-w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-2xs after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           :class="ui.permissionsDisplay === 'technical' ? 'font-mono text-muted' : 'text-muted'"
           @click.stop="emit('chmod', entry)"
         >
