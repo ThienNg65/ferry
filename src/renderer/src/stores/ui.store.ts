@@ -377,6 +377,8 @@ export const useUiStore = defineStore('ui', {
 
     toggleLocalPane(): void {
       this.showLocalPane = !this.showLocalPane
+      // A hidden pane can't be active: the window keydown fallback only serves the active pane.
+      if (!this.showLocalPane && this.activePane === 'local') this.activePane = 'remote'
       writeStored(STORAGE_KEY, String(this.showLocalPane))
     },
 

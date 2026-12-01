@@ -82,6 +82,18 @@ describe('ui store layout state', () => {
     expect(ui.compactHeader).toBe(false)
   })
 
+  it('hiding the Local pane hands the active pane to Remote so pane shortcuts keep working', async () => {
+    const { ui, data } = await freshStore()
+    ui.activePane = 'local'
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(false)
+    expect(ui.activePane).toBe('remote')
+    expect(data.get('ferry:ui:showLocalPane')).toBe('false')
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(true)
+    expect(ui.activePane).toBe('remote')
+  })
+
   it('ignores a zero width from a hidden pane', async () => {
     const { ui } = await freshStore()
     ui.setPaneWidth('remote', 0)
