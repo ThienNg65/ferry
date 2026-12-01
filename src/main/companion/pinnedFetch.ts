@@ -94,6 +94,7 @@ export function fetchWithPinnedDns(
   new Headers(init.headers).forEach((value, name) => {
     headers[name] = value
   })
+  headers['accept-encoding'] ??= 'identity'
   const method = (init.method ?? 'GET').toUpperCase()
   const options: HttpsRequestOptions = {
     hostname,
