@@ -108,7 +108,7 @@ if (skipLaunch) {
     } catch (error) {
       check('removes packaged opener smoke fixture', false, String(error))
     }
-  } else {
+  } else if (result.ok) {
     check('reports packaged opener smoke fixture path', false)
   }
 
