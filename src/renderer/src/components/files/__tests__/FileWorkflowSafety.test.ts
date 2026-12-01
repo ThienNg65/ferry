@@ -10,6 +10,7 @@ import { useFileClipboardStore } from '../../../stores/fileClipboard.store'
 import { useLocalFsStore } from '../../../stores/localFs.store'
 import { useRemoteFsStore } from '../../../stores/remoteFs.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
+import { useEditorDialog } from '../../../composables/useEditorDialog'
 import CompareDialog from '../CompareDialog.vue'
 import EditorDialog from '../EditorDialog.vue'
 import FileList from '../FileList.vue'
@@ -478,30 +479,28 @@ describe('local OS drops into folders', () => {
 })
 
 describe('local file editing', () => {
-  it('opens EditorDialog for local text files up to 5 MB and external editor for non-text files', async () => {
+  it('opens shared EditorDialog for local text files up to 5 MB and external editor for non-text files', async () => {
+    const editorDialog = useEditorDialog()
+    editorDialog.clearTabs()
+    editorDialog.isOpen.value = false
     const textFile: FileEntry = { name: 'notes.txt', path: '/local/notes.txt', isDir: false, isSymlink: false, size: 128, modifiedAt: null }
     const imageFile: FileEntry = { name: 'photo.png', path: '/local/photo.png', isDir: false, isSymlink: false, size: 128, modifiedAt: null }
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.fsLocalList) return { path: '/local', entries: [textFile, imageFile] } as never
-      if (channel === INVOKE_CHANNELS.fsLocalReadFile) {
-        return { path: textFile.path, content: 'notes', truncated: false } as never
-      }
       return undefined as never
     })
 
     wrapper = shallowMount(FilePane, {
       props: { side: 'local' },
-      global: { stubs: { ...stubs, EditorDialog: false } }
+      global: { stubs }
     })
     await vi.dynamicImportSettled()
 
     wrapper.getComponent(FileList).vm.$emit('edit', textFile)
     await flushPromises()
 
-    const editor = wrapper.findComponent(EditorDialog)
-    expect(editor.exists()).toBe(true)
-    expect(editor.props()).toMatchObject({
-      open: true,
+    expect(editorDialog.isOpen.value).toBe(true)
+    expect(editorDialog.tabs.value[0]).toMatchObject({
       editId: null,
       localTempPath: '/local/notes.txt',
       remotePath: null
@@ -510,6 +509,8 @@ describe('local file editing', () => {
     wrapper.getComponent(FileList).vm.$emit('edit', imageFile)
     await flushPromises()
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.editOpenLocal, '/local/photo.png')
+    editorDialog.clearTabs()
+    editorDialog.isOpen.value = false
   })
 
   it('refreshes localFs when saving a local file in EditorDialog', async () => {
@@ -531,6 +532,202 @@ describe('local file editing', () => {
 
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalWriteFile, { path: '/local/notes.txt', content: 'after' })
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalList, '/local')
+  })
+})
+
+describe('archive operation refresh targets', () => {
+  it('does not reload a newly selected local directory when compression finishes', async () => {
+    const local = useLocalFsStore()
+    const entry: FileEntry = {
+      name: 'report.txt',
+      path: 'C:\\Users\\me\\files\\report.txt',
+      isDir: false,
+      isSymlink: false,
+      size: 12,
+      modifiedAt: null
+    }
+    Object.assign(local, { currentPath: 'C:\\Users\\me\\files', entries: [entry] })
+    const compression = deferred<void>()
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.archiveCompressLocal) return compression.promise as never
+      return undefined as never
+    })
+
+    wrapper = shallowMount(FilePane, { props: { side: 'local' }, global: { stubs } })
+    await vi.dynamicImportSettled()
+    wrapper.getComponent(FileList).vm.$emit('compress', entry)
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.archiveCompressLocal, {
+      sourcePath: entry.path,
+      destPath: 'C:\\Users\\me\\files\\report.txt.zip'
+    })
+
+    local.currentPath = 'C:\\Users\\me\\other'
+    compression.resolve()
+    await flushPromises()
+
+    expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalList, 'C:\\Users\\me\\other')
+  })
+
+  it('refreshes the originating remote directory after compression when the active tab changes', async () => {
+    const sessions = useSessionsStore()
+    const firstTab = sessions.activeTab
+    Object.assign(firstTab, { sessionId: 'server-a', status: 'connected', hostLabel: 'a.example' })
+    sessions.openNewTab()
+    const secondTab = sessions.activeTab
+    Object.assign(secondTab, { sessionId: 'server-b', status: 'connected', hostLabel: 'b.example' })
+    sessions.activeTabId = firstTab.tabId
+
+    const entry: FileEntry = {
+      name: 'report.txt',
+      path: '/tab-a/report.txt',
+      isDir: false,
+      isSymlink: false,
+      size: 12,
+      modifiedAt: null
+    }
+    const zip: FileEntry = { ...entry, name: 'report.txt.zip', path: '/tab-a/report.txt.zip' }
+    const remote = useRemoteFsStore()
+    Object.assign(remote.ensureBucket('server-a'), { currentPath: '/tab-a', entries: [entry] })
+    Object.assign(remote.ensureBucket('server-b'), { currentPath: '/tab-b', entries: [] })
+
+    const compression = deferred<void>()
+    vi.mocked(invoke).mockClear()
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.archiveCompressRemote) return compression.promise as never
+      if (channel === INVOKE_CHANNELS.fsRemoteList) return { path: '/tab-a', entries: [entry, zip] } as never
+      return undefined as never
+    })
+
+    wrapper = shallowMount(FilePane, { props: { side: 'remote' }, global: { stubs } })
+    await vi.dynamicImportSettled()
+    wrapper.getComponent(FileList).vm.$emit('compress', entry)
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.archiveCompressRemote, {
+      sessionId: 'server-a',
+      sourcePath: entry.path,
+      destPath: '/tab-a/report.txt.zip'
+    })
+
+    sessions.activeTabId = secondTab.tabId
+    compression.resolve()
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsRemoteList, 'server-a', '/tab-a', true)
+    expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.fsRemoteList, 'server-b', '/tab-b', false)
+    expect(remote.bySession['server-a'].entries.map((item) => item.name)).toContain('report.txt.zip')
+    expect(remote.bySession['server-b'].entries).toEqual([])
+  })
+
+  it('invalidates the original remote cache without refreshing a newly opened directory', async () => {
+    const sessions = useSessionsStore()
+    const tab = sessions.activeTab
+    Object.assign(tab, { sessionId: 'server-a', status: 'connected', hostLabel: 'a.example' })
+
+    const entry: FileEntry = {
+      name: 'report.txt',
+      path: '/tab-a/report.txt',
+      isDir: false,
+      isSymlink: false,
+      size: 12,
+      modifiedAt: null
+    }
+    const remote = useRemoteFsStore()
+    const bucket = remote.ensureBucket('server-a')
+    Object.assign(bucket, { currentPath: '/tab-a', entries: [entry] })
+    bucket.dirCache.set('/tab-a', { path: '/tab-a', entries: [entry], timestamp: Date.now() })
+
+    const compression = deferred<void>()
+    vi.mocked(invoke).mockClear()
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.archiveCompressRemote) return compression.promise as never
+      return undefined as never
+    })
+
+    wrapper = shallowMount(FilePane, { props: { side: 'remote' }, global: { stubs } })
+    await vi.dynamicImportSettled()
+    wrapper.getComponent(FileList).vm.$emit('compress', entry)
+    await flushPromises()
+
+    bucket.currentPath = '/tab-a/other'
+    compression.resolve()
+    await flushPromises()
+
+    expect(bucket.dirCache.has('/tab-a')).toBe(false)
+    expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.fsRemoteList, 'server-a', '/tab-a/other', false)
+  })
+
+  it('keeps extraction bound to its original session while the folder-conflict dialog is open', async () => {
+    const sessions = useSessionsStore()
+    const firstTab = sessions.activeTab
+    Object.assign(firstTab, { sessionId: 'server-a', status: 'connected', hostLabel: 'a.example' })
+    sessions.openNewTab()
+    const secondTab = sessions.activeTab
+    Object.assign(secondTab, { sessionId: 'server-b', status: 'connected', hostLabel: 'b.example' })
+    sessions.activeTabId = firstTab.tabId
+
+    const archive: FileEntry = {
+      name: 'logs.zip',
+      path: '/tab-a/logs.zip',
+      isDir: false,
+      isSymlink: false,
+      size: 20,
+      modifiedAt: null
+    }
+    const folder: FileEntry = {
+      name: 'logs',
+      path: '/tab-a/logs',
+      isDir: true,
+      isSymlink: false,
+      size: 0,
+      modifiedAt: null
+    }
+    const extracted: FileEntry = {
+      name: 'access.log',
+      path: '/tab-a/logs/access.log',
+      isDir: false,
+      isSymlink: false,
+      size: 10,
+      modifiedAt: null
+    }
+    const remote = useRemoteFsStore()
+    Object.assign(remote.ensureBucket('server-a'), { currentPath: '/tab-a', entries: [archive, folder] })
+    Object.assign(remote.ensureBucket('server-b'), { currentPath: '/tab-b', entries: [] })
+
+    const extraction = deferred<void>()
+    vi.mocked(invoke).mockClear()
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.unzipRun) return extraction.promise as never
+      if (channel === INVOKE_CHANNELS.fsRemoteList) return { path: '/tab-a', entries: [archive, folder, extracted] } as never
+      return undefined as never
+    })
+
+    wrapper = shallowMount(FilePane, { props: { side: 'remote' }, global: { stubs } })
+    await vi.dynamicImportSettled()
+    wrapper.getComponent(FileList).vm.$emit('extract', archive)
+    await flushPromises()
+    expect(wrapper.text()).toContain('already exists here')
+
+    sessions.activeTabId = secondTab.tabId
+    const extractButton = wrapper.findAll('button').find((item) => item.text() === 'Extract here')
+    expect(extractButton).toBeDefined()
+    await extractButton!.trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.unzipRun, {
+      sessionId: 'server-a',
+      archivePath: archive.path,
+      targetDir: '/tab-a/logs'
+    })
+
+    extraction.resolve()
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsRemoteList, 'server-a', '/tab-a', true)
+    expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.fsRemoteList, 'server-b', '/tab-b', false)
+    expect(remote.bySession['server-a'].entries).toEqual([folder, extracted, archive])
   })
 })
 

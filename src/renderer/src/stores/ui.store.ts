@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS, type WindowThemeSyncInput } from '@shared/contract'
 import { invoke } from '../api'
+import { useEditorPrefsStore } from './editorPrefs.store'
 import { clearDirtyUiPrefs, isDirtyUiPref, readStored, writeStored } from '../utils/uiPref'
 import { clampColumnWidth, parseColumnPrefs, type ColumnKey, type ColumnPrefs } from '../utils/columnPrefs'
 import { generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
@@ -512,6 +513,7 @@ export const useUiStore = defineStore('ui', {
       applyGlassUiClass(this.glassUiEnabled)
       applyAccentColor(this.accentColor)
       void applyTheme(this.theme)
+      useEditorPrefsStore().hydrateFromPrefs(prefs)
     },
 
     /** Applies the persisted accent color to the document — call once on app start, alongside initTheme(). */

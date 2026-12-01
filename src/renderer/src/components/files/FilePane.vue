@@ -44,13 +44,13 @@ import type { TransferIntent } from '../../composables/useTransferIntents'
 import { useTransferIntents } from '../../composables/useTransferIntents'
 import { usePaneKeyboard } from '../../composables/usePaneKeyboard'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
+import { useEditorDialog } from '../../composables/useEditorDialog'
 import FileToolbar from './FileToolbar.vue'
 import PathBreadcrumb from './PathBreadcrumb.vue'
 import FileList from './FileList.vue'
 import TransferConflictDialog from './TransferConflictDialog.vue'
 
 const FilePreviewDialog = defineAsyncComponent(() => import('./FilePreviewDialog.vue'))
-const EditorDialog = defineAsyncComponent(() => import('./EditorDialog.vue'))
 const ChmodDialog = defineAsyncComponent(() => import('./ChmodDialog.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./SyncDialog.vue'))
 const CompareDialog = defineAsyncComponent(() => import('./CompareDialog.vue'))
@@ -174,13 +174,12 @@ const selectionSummary = computed(() => {
 
 const previewOpen = ref(false)
 const previewEntry = ref<FileEntry | null>(null)
-const extractConflict = ref<{ entry: FileEntry; baseName: string; suggestedName: string } | null>(null)
+const extractConflict = ref<{ entry: FileEntry; baseName: string; suggestedName: string; sessionId: string; targetDir: string } | null>(null)
 const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
 const chmodTarget = ref<FileEntry | null>(null)
-const editorOpen = ref(false)
-const editorState = ref<{ editId: string | null; localTempPath: string; remotePath: string | null } | null>(null)
+const editorDialog = useEditorDialog()
 const diffOpen = ref(false)
 const diffState = ref<{ sessionId: string; localPath: string; remotePath: string } | null>(null)
 
@@ -333,7 +332,7 @@ const onKeydown = usePaneKeyboard({
 })
 
 function onWindowKeydownFallback(event: KeyboardEvent): void {
-  if (ui.activePane !== props.side || (props.side === 'remote' && sessions.status !== 'connected') || collapsedRail.value) return
+  if (ui.activePane !== props.side || sessions.status !== 'connected' || collapsedRail.value) return
   if (event.defaultPrevented) return
   if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="menu"]:not([data-state="closed"]), [role="listbox"]:not([data-state="closed"])')) return
   const target = event.target as HTMLElement | null
@@ -361,8 +360,7 @@ async function onOpenRemoteEditorEvent(event: Event): Promise<void> {
       builtin: true,
       viaSudo: false
     })
-    editorState.value = { editId: res.editId, localTempPath: res.localTempPath, remotePath }
-    editorOpen.value = true
+    editorDialog.openFile({ editId: res.editId, localTempPath: res.localTempPath, remotePath, viaSudo: false })
   } catch (e) {
     notify.error('Could not open for editing', e instanceof Error ? e.message : String(e))
   }
@@ -631,8 +629,7 @@ async function performEdit(entry: FileEntry, viaSudo = false): Promise<void> {
   try {
     if (props.side === 'local') {
       if (isTextPreviewable(entry.name) && entry.size <= 5 * 1024 * 1024) {
-        editorState.value = { editId: null, localTempPath: entry.path, remotePath: null }
-        editorOpen.value = true
+        editorDialog.openFile({ editId: null, localTempPath: entry.path, remotePath: null })
         return
       }
       await invoke<void>(INVOKE_CHANNELS.editOpenLocal, entry.path)
@@ -644,8 +641,7 @@ async function performEdit(entry: FileEntry, viaSudo = false): Promise<void> {
       return
     }
     const res = await invoke<{ editId: string; localTempPath: string }>(INVOKE_CHANNELS.editOpenRemote, { sessionId, path: entry.path, builtin: true, viaSudo })
-    editorState.value = { editId: res.editId, localTempPath: res.localTempPath, remotePath: entry.path }
-    editorOpen.value = true
+    editorDialog.openFile({ editId: res.editId, localTempPath: res.localTempPath, remotePath: entry.path, viaSudo })
   } catch (e) {
     notify.error('Could not open for editing', e instanceof Error ? e.message : String(e))
   }
@@ -689,23 +685,26 @@ async function onCompress(entry: FileEntry): Promise<void> {
   const zipName = firstAvailableZipName(`${entry.name}.zip`)
   try {
     if (props.side === 'local') {
-      const sep = store.currentPath.includes('\\') ? '\\' : '/'
+      const targetDir = localFs.currentPath
+      const sep = targetDir.includes('\\') ? '\\' : '/'
       await invoke<void>(INVOKE_CHANNELS.archiveCompressLocal, {
         sourcePath: entry.path,
-        destPath: `${store.currentPath.replace(/[/\\]+$/, '')}${sep}${zipName}`
+        destPath: `${targetDir.replace(/[/\\]+$/, '')}${sep}${zipName}`
       })
+      await localFs.refreshIfViewing(targetDir)
     } else {
       const sessionId = sessions.activeSessionId
       if (!sessionId) {
         return
       }
+      const targetDir = remoteFs.currentPath
       await invoke<UnzipResult>(INVOKE_CHANNELS.archiveCompressRemote, {
         sessionId,
         sourcePath: entry.path,
-        destPath: `${remoteFs.currentPath.replace(/\/$/, '')}/${zipName}`
+        destPath: `${targetDir.replace(/\/$/, '')}/${zipName}`
       })
+      await remoteFs.refreshSessionIfViewing(sessionId, targetDir)
     }
-    await store.load(store.currentPath, { forceRefresh: true })
     notify.success('Compressed', `${entry.name} → ${zipName}`)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
@@ -713,35 +712,38 @@ async function onCompress(entry: FileEntry): Promise<void> {
   }
 }
 
-async function performExtract(entry: FileEntry, folderName: string): Promise<void> {
-  const sessionId = sessions.activeSessionId
-  if (!sessionId) {
-    return
-  }
+async function performExtract(entry: FileEntry, folderName: string, sessionId: string, targetDir: string): Promise<void> {
   try {
     await invoke<UnzipResult>(INVOKE_CHANNELS.unzipRun, {
       sessionId,
       archivePath: entry.path,
-      targetDir: `${remoteFs.currentPath.replace(/\/$/, '')}/${folderName}`
+      targetDir: `${targetDir.replace(/\/$/, '')}/${folderName}`
     })
-    await remoteFs.load(remoteFs.currentPath, { forceRefresh: true })
+    await remoteFs.refreshSessionIfViewing(sessionId, targetDir)
     notify.success('Extracted', `${entry.name} → ${folderName}`)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    remoteFs.setError(message)
+    if (sessions.activeSessionId === sessionId) {
+      remoteFs.setError(message)
+    }
     notify.error('Extract failed', message)
   }
 }
 
 /** Extracts into a folder named after the archive (not the current directory) — prompts if that folder already exists. */
 async function onExtract(entry: FileEntry): Promise<void> {
+  const sessionId = sessions.activeSessionId
+  if (!sessionId) {
+    return
+  }
+  const targetDir = remoteFs.currentPath
   const baseName = archiveBaseName(entry.name)
   const exists = remoteFs.entries.some((e) => e.isDir && e.name === baseName)
   if (!exists) {
-    await performExtract(entry, baseName)
+    await performExtract(entry, baseName, sessionId, targetDir)
     return
   }
-  extractConflict.value = { entry, baseName, suggestedName: firstAvailableName(baseName) }
+  extractConflict.value = { entry, baseName, suggestedName: firstAvailableName(baseName), sessionId, targetDir }
 }
 
 async function resolveExtractConflict(choice: 'overwrite' | 'newFolder'): Promise<void> {
@@ -750,7 +752,7 @@ async function resolveExtractConflict(choice: 'overwrite' | 'newFolder'): Promis
     return
   }
   extractConflict.value = null
-  await performExtract(conflict.entry, choice === 'overwrite' ? conflict.baseName : conflict.suggestedName)
+  await performExtract(conflict.entry, choice === 'overwrite' ? conflict.baseName : conflict.suggestedName, conflict.sessionId, conflict.targetDir)
 }
 
 /** True for a native OS drag (from Explorer/Finder, or from a local row's native drag — see FileRow.vue) — never for our in-app pane-to-pane drag, which only ever carries `text/plain`. */
@@ -1421,12 +1423,6 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @tail="onTail"
         @download="onTransfer"
         @edit="onEdit"
-      />
-      <EditorDialog
-        v-model:open="editorOpen"
-        :edit-id="editorState?.editId ?? null"
-        :local-temp-path="editorState?.localTempPath ?? null"
-        :remote-path="editorState?.remotePath ?? null"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />
       <CompareDialog

@@ -7,7 +7,7 @@ Scope: the Vue renderer only. The Electron main process is treated as a black bo
 - `C:\toys\ui` (local `@nuxt/ui` v4.9.0 clone) is **source only** — no `dist/`, so its `exports` map (`./vue-plugin`, `./vite`, etc.) can't resolve without a local build step. **Install `@nuxt/ui` from npm** instead; keep the clone purely as reference/skill material, not a dependency.
 - Confirmed via `C:\toys\ui\playgrounds\vue` and the bundled `nuxt-ui` skill: the plain-Vite integration path is `@nuxt/ui/vite` Vite plugin + `@nuxt/ui/vue-plugin` Vue plugin (`app.use(ui)`) + `<UApp>` root wrapper + `@import "tailwindcss"; @import "@nuxt/ui";` in one CSS file. No Nuxt required.
 - The component set covers exactly what this app needs: `UDashboardGroup/Panel/Sidebar/Navbar/Toolbar/ResizeHandle` (resizable multi-pane layout), `UTree`, `UTable`, `UContextMenu`, `UProgress`, `UFileUpload`, `UCommandPalette`, `UColorModeButton/Switch`. `@tanstack/vue-virtual` is already a transitive dependency — safe to depend on directly for log virtualization.
-- Node v22.14.0 satisfies `@nuxt/ui`'s `engines` requirement (`^20.19.0 || >=22.12.0`).
+- Node v24.22.3 satisfies `@nuxt/ui`'s `engines` requirement (`^20.19.0 || >=22.12.0`).
 
 ## 1. Tech Choices
 

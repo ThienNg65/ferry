@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "Ferry",
-  platforms: [.macOS(.v12)],
+  platforms: [.macOS("13.5")],
   targets: [
     .executableTarget(name: "Ferry", path: "Sources/Ferry")
   ]

@@ -63,6 +63,7 @@ import { useUiStore } from './ui.store'
 
 export const OPEN_FILE_FILTERS_EVENT = 'ferry:open-file-filters'
 export const OPEN_REMOTE_EDITOR_EVENT = 'ferry:open-remote-editor'
+export type CompanionEditorMode = 'explain' | 'review' | 'fix'
 
 const QUIET_KEY = 'ferry:ui:companionQuiet'
 const SHOW_IN_DOCK_KEY = 'ferry:ui:companionShowDock'
@@ -1824,6 +1825,26 @@ export const useCompanionStore = defineStore('companion', {
         role: 'assistant',
         text
       })
+    },
+
+    async askAboutEditorFile(input: {
+      path: string
+      language: string
+      contentSnippet: string
+      selectionSnippet?: string
+      mode: CompanionEditorMode
+    }): Promise<void> {
+      const target = input.selectionSnippet?.trim() ? input.selectionSnippet : input.contentSnippet
+      const verb =
+        input.mode === 'review'
+          ? 'Review this file for bugs, security risks, or misconfigurations before saving'
+          : input.mode === 'fix'
+            ? 'Help fix syntax or configuration issues in this file'
+            : 'Explain what this configuration or code does'
+      this.openPanel('chat')
+      await this.ask(
+        `${verb} (${input.language} · ${input.path}):\n\`\`\`${input.language}\n${target}\n\`\`\``
+      )
     },
 
     clearConversation(): void {
