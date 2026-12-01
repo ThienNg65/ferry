@@ -42,7 +42,7 @@ describe('createPlatformOpenPath', () => {
     const filename = '-ferry-open-path.txt'
     const targetPath = path.join(directory, filename)
     const previousDirectory = process.cwd()
-    writeFileSync(targetPath, 'Ferry relative path test\\n')
+    writeFileSync(targetPath, 'Ferry relative path test\n')
 
     try {
       process.chdir(directory)
@@ -118,7 +118,7 @@ describe('createPlatformOpenPath', () => {
   it.skipIf(process.platform !== 'darwin')('launches a real file through macOS Launch Services', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'ferry-open-path-'))
     const target = path.join(directory, 'ferry-open-path.txt')
-    writeFileSync(target, 'Ferry macOS open-path smoke test\\n')
+    writeFileSync(target, 'Ferry macOS open-path smoke test\n')
 
     let childExit: Promise<number | null> | null = null
     const spawnProcess = ((command: string, args: string[], options: SpawnOptions) => {
