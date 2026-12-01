@@ -780,7 +780,8 @@ export class AiCompanionService {
 
   constructor(deps: AiCompanionServiceDeps = {}) {
     this.fetchImpl = deps.fetchImpl ?? fetch
-    this.fetchPinnedImpl = deps.fetchPinnedImpl ?? (deps.fetchImpl ? (url, init) => this.fetchImpl(url, init) : fetchWithPinnedDns)
+    this.fetchPinnedImpl =
+      deps.fetchPinnedImpl ?? (deps.fetchImpl ? (url, init) => this.fetchImpl(url, init) : fetchWithPinnedDns)
     this.getConfig = deps.getConfig ?? (() => AppSettingsStore.getInstance().getDecryptedCompanionAiConfig())
     this.dnsLookupImpl = deps.dnsLookupImpl ?? ((hostname) => dnsLookup(hostname, { all: true }))
     this.timeoutMs = deps.timeoutMs ?? AI_TIMEOUT_MS
