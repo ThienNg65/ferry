@@ -35,7 +35,7 @@ const tooltipText = computed(() =>
 const tooltipSide = computed(() => (props.placement === 'dock-right-rail' ? 'left' : 'bottom'))
 
 const showBubble = computed(
-  () => props.showNotice && companion.notice !== null && !companion.quietMode && !companion.open
+  () => props.showNotice && companion.noticeReady && companion.notice !== null && !companion.quietMode && !companion.open
 )
 
 function updateBubblePosition(): void {

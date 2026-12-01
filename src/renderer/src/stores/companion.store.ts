@@ -282,6 +282,8 @@ interface CompanionState {
   lastGreetingDate: string | null
   currentVersion: string
   notice: CompanionNotice | null
+  /** False while App holds the bubble back (first-run: until after the first connect and a quiet moment). Not persisted. */
+  noticeReady: boolean
   announcements: CompanionAnnouncement[]
   messages: CompanionMessage[]
   releases: CompanionReleaseHighlight[]
@@ -328,6 +330,7 @@ export const useCompanionStore = defineStore('companion', {
     lastGreetingDate: readStored(GREET_DATE_KEY),
     currentVersion: '',
     notice: null,
+    noticeReady: true,
     announcements: [],
     messages: [],
     releases: [],

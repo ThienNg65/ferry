@@ -313,6 +313,34 @@ const unsubscribeUpdateDownloaded = onEvent<UpdateDownloadedEvent>(EVENT_CHANNEL
   })
 })
 
+// First-run interruptions come one at a time: the Companion notice waits for the first successful
+// connect plus a quiet moment, and the promo toast waits until that notice is gone.
+const NOTICE_IDLE_MS = 8000
+companion.noticeReady = false
+let noticeIdleTimer: ReturnType<typeof setTimeout> | undefined
+function armNoticeIdle(): void {
+  clearTimeout(noticeIdleTimer)
+  noticeIdleTimer = setTimeout(() => {
+    companion.noticeReady = true
+    window.removeEventListener('keydown', armNoticeIdle)
+    window.removeEventListener('pointerdown', armNoticeIdle)
+  }, NOTICE_IDLE_MS)
+}
+watch(
+  () => sessions.status,
+  (status) => {
+    if (status !== 'connected' || companion.noticeReady) return
+    window.addEventListener('keydown', armNoticeIdle)
+    window.addEventListener('pointerdown', armNoticeIdle)
+    armNoticeIdle()
+  }
+)
+onUnmounted(() => {
+  clearTimeout(noticeIdleTimer)
+  window.removeEventListener('keydown', armNoticeIdle)
+  window.removeEventListener('pointerdown', armNoticeIdle)
+})
+
 let promoToastShown = false
 let promoToastId: string | number | null = null
 
@@ -327,9 +355,9 @@ watch(
 )
 
 watch(
-  [() => settingsStore.loaded, needsLegalConsent, () => companion.onboarded],
-  ([loaded, consentNeeded, onboarded]) => {
-    if (!loaded || consentNeeded || !onboarded || promoToastShown) return
+  [() => settingsStore.loaded, needsLegalConsent, () => companion.onboarded, () => companion.notice],
+  ([loaded, consentNeeded, onboarded, notice]) => {
+    if (!loaded || consentNeeded || !onboarded || notice !== null || promoToastShown) return
     if (ui.glassUiEnabled || ui.glassUiPromoDismissed) return
     promoToastShown = true
 

@@ -64,6 +64,8 @@ const quickSubmitted = ref(false)
 const quickTouched = reactive({ host: false, port: false, username: false, privateKeyPath: false })
 let pendingFocusQuickPassword = false
 
+// With no saved sites the two cards are equal height and Quick Connect leads.
+const noSites = computed(() => !sites.loading && sites.sites.length === 0)
 const recentQuickMenuItems = computed(() =>
   sessions.recentQuickConnects.map((entry) => ({
     label: `${entry.username}@${entry.host}:${entry.port}`,
@@ -695,9 +697,15 @@ const groupedSites = computed<SiteGroupSection[]>(() => {
         </div>
       </UCard>
 
-      <div class="grid grid-cols-1 gap-6 @[860px]:grid-cols-[1.2fr_1fr] @[860px]:items-start">
-        <section aria-labelledby="sites-heading">
-          <UCard :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''">
+      <div
+        class="grid grid-cols-1 gap-6"
+        :class="noSites ? '@[860px]:grid-cols-[1fr_1.2fr]' : '@[860px]:grid-cols-[1.2fr_1fr] @[860px]:items-start'"
+      >
+        <section aria-labelledby="sites-heading" :class="noSites ? '@[860px]:order-2' : ''">
+          <UCard
+            :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''"
+            :ui="noSites ? { root: 'h-full flex flex-col', body: 'flex flex-1 flex-col justify-center' } : undefined"
+          >
             <template #header>
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h1 id="sites-heading" class="text-lg font-semibold text-highlighted">Sites</h1>
@@ -885,8 +893,8 @@ const groupedSites = computed<SiteGroupSection[]>(() => {
               @close="closeSiteDetails"
             />
           </section>
-          <section v-else key="quick-connect" aria-labelledby="connect-panel-heading">
-            <UCard :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''">
+          <section v-else key="quick-connect" aria-labelledby="connect-panel-heading" :class="noSites ? '@[860px]:order-1' : ''">
+            <UCard :class="[ui.glassUiEnabled ? 'ferry-glass-card' : '', noSites ? 'h-full' : '']">
               <template #header>
                 <div class="flex items-center justify-between gap-2">
                   <h2 id="connect-panel-heading" class="text-base font-medium text-highlighted">Quick Connect</h2>
