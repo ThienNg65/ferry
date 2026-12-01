@@ -28,8 +28,9 @@ export function createPlatformOpenPath(
   spawnProcess: typeof spawn = spawn
 ): Host['openPath'] {
   return async (p) => {
-    if (!existsSync(p)) {
-      return `Could not open ${p}: not found`
+    const targetPath = path.resolve(p)
+    if (!existsSync(targetPath)) {
+      return `Could not open ${targetPath}: not found`
     }
 
     const command = platform === 'darwin'
@@ -41,7 +42,7 @@ export function createPlatformOpenPath(
           : null
 
     if (!command) {
-      return `Could not open ${p}: unsupported platform ${platform}`
+      return `Could not open ${targetPath}: unsupported platform ${platform}`
     }
 
     return new Promise<string>((resolve) => {
@@ -53,8 +54,8 @@ export function createPlatformOpenPath(
       }
 
       try {
-        const child = spawnProcess(command, [p], { detached: true, stdio: 'ignore' })
-        child.once('error', (error) => finish(`Could not open ${p}: ${error.message}`))
+        const child = spawnProcess(command, [targetPath], { detached: true, stdio: 'ignore' })
+        child.once('error', (error) => finish(`Could not open ${targetPath}: ${error.message}`))
         child.once('close', (code, signal) => {
           if (code === 0) {
             finish('')
@@ -66,11 +67,11 @@ export function createPlatformOpenPath(
             : signal
               ? `signal ${signal}`
               : 'unknown exit status'
-          finish(`Could not open ${p}: opener exited with ${reason}`)
+          finish(`Could not open ${targetPath}: opener exited with ${reason}`)
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        finish(`Could not open ${p}: ${message}`)
+        finish(`Could not open ${targetPath}: ${message}`)
       }
     })
   }
