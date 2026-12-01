@@ -95,11 +95,11 @@ describe('parseLogLevel', () => {
 describe('getLogLevelStyles', () => {
   it('returns valid styles for each level', () => {
     const errorStyles = getLogLevelStyles('error')
-    expect(errorStyles.borderClass).toContain('border-rose-500')
+    expect(errorStyles.borderClass).toContain('border-error-500')
     expect(errorStyles.badgeText).toBe('ERR')
 
     const warnStyles = getLogLevelStyles('warn')
-    expect(warnStyles.borderClass).toContain('border-amber-500')
+    expect(warnStyles.borderClass).toContain('border-warning-500')
     expect(warnStyles.badgeText).toBe('WRN')
 
     const infoStyles = getLogLevelStyles('info')
@@ -110,6 +110,11 @@ describe('getLogLevelStyles', () => {
 
     const defaultStyles = getLogLevelStyles('default')
     expect(defaultStyles.badgeText).toBe('')
+  })
+
+  it('uses semantic theme colours instead of raw palette names', () => {
+    const all = (['error', 'warn', 'info', 'debug', 'default'] as const).map((l) => JSON.stringify(getLogLevelStyles(l))).join('')
+    expect(all).not.toMatch(/rose|amber|sky|neutral-[0-9]/)
   })
 })
 

@@ -225,7 +225,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
       <!-- Extracted Prefix (if line has text before JSON) -->
       <div v-if="jsonPayload && jsonPayload.prefix" class="space-y-1">
         <div class="text-2xs font-medium text-muted">Message</div>
-        <div class="rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 font-mono text-2xs text-default break-words select-text">
+        <div class="rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 font-mono text-row text-default break-words select-text">
           {{ jsonPayload.prefix }}
         </div>
       </div>
@@ -279,7 +279,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
             @click="copyValue(formattedJson, 'Formatted JSON copied')"
           />
         </div>
-        <pre class="overflow-x-auto rounded-md border border-muted bg-muted/40 p-2.5 font-mono text-2xs leading-relaxed text-default select-text">{{ formattedJson }}</pre>
+        <pre class="overflow-x-auto rounded-md border border-muted bg-muted/40 p-2.5 font-mono text-meta leading-relaxed text-default select-text">{{ formattedJson }}</pre>
       </div>
 
       <!-- Raw Line -->
@@ -287,7 +287,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
         <div class="flex items-center justify-between">
           <span class="text-2xs font-medium text-muted">Raw line</span>
         </div>
-        <div class="rounded-md border border-muted bg-muted/20 p-2.5 font-mono text-2xs leading-relaxed text-default whitespace-pre-wrap break-all select-text">
+        <div class="rounded-md border border-muted bg-muted/20 p-2.5 font-mono text-row leading-relaxed text-default whitespace-pre-wrap break-all select-text">
           {{ text }}
         </div>
       </div>

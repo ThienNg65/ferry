@@ -108,11 +108,11 @@ function toggleWrap(): void {
 const fontSizeClass = computed(() => {
   switch (fontSize.value) {
     case 'sm':
-      return 'text-3xs'
+      return 'text-2xs leading-[19px]'
     case 'lg':
-      return 'text-row'
+      return 'text-sm leading-6'
     default:
-      return 'text-2xs'
+      return 'text-row leading-[22px]'
   }
 })
 
@@ -121,7 +121,7 @@ const rowEstimateSize = computed(() => {
     case 'sm':
       return 19
     case 'lg':
-      return 25
+      return 24
     default:
       return 22
   }
@@ -840,7 +840,7 @@ watchEffect(() => {
           role="listbox"
           aria-label="Log output"
           tabindex="0"
-          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           :class="fontSizeClass"
           @scroll="onScroll"
         >
@@ -895,7 +895,7 @@ watchEffect(() => {
 
             <!-- Line number gutter -->
             <div
-              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-2xs tabular-nums text-muted border-r border-default/20"
+              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-2xs leading-[inherit] tabular-nums text-muted border-r border-default/20"
             >
               {{ filteredLines[virtualRow.index].originalIndex + 1 }}
             </div>

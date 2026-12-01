@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildRailMarks, railPositionToIndex } from './logRail'
+import { buildRailMarks, railMarkClass, railPositionToIndex, RAIL_PIN_CLASS } from './logRail'
 import type { ParsedTailLine } from './tailLineCache'
 
 const line = (i: number, level: ParsedTailLine['level']): ParsedTailLine => ({
@@ -37,5 +37,15 @@ describe('railPositionToIndex', () => {
     expect(railPositionToIndex(0.5, 0)).toBe(0)
     expect(railPositionToIndex(Number.NaN, 10)).toBe(0)
     expect(railPositionToIndex(0.5, Number.NaN)).toBe(0)
+  })
+})
+
+describe('railMarkClass', () => {
+  const cell = { error: false, warn: false, match: false, pinned: false }
+  it('uses semantic colours and lets errors win over warnings', () => {
+    expect(railMarkClass({ ...cell, error: true, warn: true })).toBe('bg-error')
+    expect(railMarkClass({ ...cell, warn: true })).toBe('bg-warning')
+    expect(railMarkClass(cell)).toBeNull()
+    expect(RAIL_PIN_CLASS).toBe('bg-info')
   })
 })

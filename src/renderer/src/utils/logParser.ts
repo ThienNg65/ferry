@@ -101,18 +101,18 @@ export function getLogLevelStyles(level: LogLevel): LogLevelStyles {
   switch (level) {
     case 'error':
       return {
-        borderClass: 'border-l-2 border-rose-500 dark:border-rose-400',
-        bgClass: 'bg-rose-500/10 dark:bg-rose-500/15',
-        textClass: 'text-rose-700 dark:text-rose-300 font-medium',
-        badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 ring-1 ring-rose-500/25 font-bold',
+        borderClass: 'border-l-2 border-error-500 dark:border-error-400',
+        bgClass: 'bg-error/10 dark:bg-error/15',
+        textClass: 'text-error-700 dark:text-error-300 font-medium',
+        badgeClass: 'bg-error/15 text-error-700 dark:text-error-300 ring-1 ring-error/25 font-bold',
         badgeText: 'ERR'
       }
     case 'warn':
       return {
-        borderClass: 'border-l-2 border-amber-500 dark:border-amber-400',
-        bgClass: 'bg-amber-500/10 dark:bg-amber-500/15',
-        textClass: 'text-amber-800 dark:text-amber-300',
-        badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-1 ring-amber-500/25 font-bold',
+        borderClass: 'border-l-2 border-warning-500 dark:border-warning-400',
+        bgClass: 'bg-warning/10 dark:bg-warning/15',
+        textClass: 'text-warning-800 dark:text-warning-300',
+        badgeClass: 'bg-warning/15 text-warning-800 dark:text-warning-300 ring-1 ring-warning/25 font-bold',
         badgeText: 'WRN'
       }
     case 'info':
@@ -120,15 +120,15 @@ export function getLogLevelStyles(level: LogLevel): LogLevelStyles {
         borderClass: 'border-l-2 border-transparent',
         bgClass: '',
         textClass: 'text-default',
-        badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-1 ring-sky-500/25 font-medium',
+        badgeClass: 'bg-info/15 text-info-700 dark:text-info-300 ring-1 ring-info/25 font-medium',
         badgeText: 'INF'
       }
     case 'debug':
       return {
         borderClass: 'border-l-2 border-transparent',
         bgClass: '',
-        textClass: 'text-neutral-500 dark:text-neutral-400 font-normal',
-        badgeClass: 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-400 ring-1 ring-neutral-500/25 font-medium',
+        textClass: 'text-muted font-normal',
+        badgeClass: 'bg-muted text-muted ring-1 ring-default font-medium',
         badgeText: 'DBG'
       }
     default:
