@@ -227,6 +227,28 @@ function normalizeStoredSite(raw: unknown): StoredSite | null {
 }
 
 /**
+ * Migrates legacy single-hop records while preserving malformed entries for
+ * the defensive read normalizer to discard without blocking the whole store.
+ */
+export function migrateLegacySiteRecords(current: unknown): unknown[] | null {
+  if (!Array.isArray(current)) return null
+  let changed = false
+  const migrated = current.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return raw
+    }
+    const site = raw as Record<string, unknown>
+    if (!site.jumpHosts && site.jumpHost) {
+      changed = true
+      const { jumpHost, ...rest } = site
+      return { ...rest, jumpHosts: [jumpHost] }
+    }
+    return raw
+  })
+  return changed ? migrated : null
+}
+
+/**
  * Persists saved connection profiles to `sites.json` under the OS userData
  * directory. Secrets are encrypted with `host().encrypt` (DPAPI-backed AES-GCM
  * on Windows) and only ever decrypted in-process at connect-time — the
@@ -244,19 +266,9 @@ export class SiteStore {
         defaults: { schemaVersion: 1, sites: [] },
         schemaVersion: 1,
         migrate: (store) => {
-          const current = store.get('sites')
-          if (!Array.isArray(current)) return
-          let changed = false
-          const migrated = current.map((s) => {
-            if (!s.jumpHosts && s.jumpHost) {
-              changed = true
-              const { jumpHost, ...rest } = s
-              return { ...rest, jumpHosts: [jumpHost] }
-            }
-            return s
-          })
-          if (changed) {
-            store.set('sites', migrated)
+          const migrated = migrateLegacySiteRecords(store.get('sites'))
+          if (migrated) {
+            store.set('sites', migrated as StoredSite[])
           }
         }
       })
