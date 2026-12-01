@@ -19,6 +19,7 @@ import {
 } from '../../shared/contract'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { readJsonWithLimit } from './httpJson'
+import { fetchWithPinnedDns, type PinnedDnsAddress, type PinnedFetchImpl } from './pinnedFetch'
 import {
   consumeSseChunk,
   extractPartialSummaryField,
@@ -750,10 +751,11 @@ async function extractHttpErrorDetail(res: Response, apiKey?: string): Promise<s
   return null
 }
 
-export type AiDnsLookupFn = (hostname: string) => Promise<Array<{ address: string; family?: number }>>
+export type AiDnsLookupFn = (hostname: string) => Promise<PinnedDnsAddress[]>
 
 export interface AiCompanionServiceDeps {
   fetchImpl?: typeof fetch
+  fetchPinnedImpl?: PinnedFetchImpl
   getConfig?: () => ReturnType<AppSettingsStore['getDecryptedCompanionAiConfig']>
   dnsLookupImpl?: AiDnsLookupFn
   timeoutMs?: number
@@ -768,6 +770,7 @@ interface ActiveRequestEntry {
 export class AiCompanionService {
   private static instance: AiCompanionService | null = null
   private readonly fetchImpl: typeof fetch
+  private readonly fetchPinnedImpl: PinnedFetchImpl
   private readonly getConfig: () => ReturnType<AppSettingsStore['getDecryptedCompanionAiConfig']>
   private readonly dnsLookupImpl: AiDnsLookupFn
   private readonly timeoutMs: number
@@ -777,6 +780,7 @@ export class AiCompanionService {
 
   constructor(deps: AiCompanionServiceDeps = {}) {
     this.fetchImpl = deps.fetchImpl ?? fetch
+    this.fetchPinnedImpl = deps.fetchPinnedImpl ?? (deps.fetchImpl ? (url, init) => this.fetchImpl(url, init) : fetchWithPinnedDns)
     this.getConfig = deps.getConfig ?? (() => AppSettingsStore.getInstance().getDecryptedCompanionAiConfig())
     this.dnsLookupImpl = deps.dnsLookupImpl ?? ((hostname) => dnsLookup(hostname, { all: true }))
     this.timeoutMs = deps.timeoutMs ?? AI_TIMEOUT_MS
@@ -810,8 +814,15 @@ export class AiCompanionService {
     return true
   }
 
-  private async fetchWithRetry(url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
-    const first = await this.fetchImpl(url, init)
+  private async fetchWithRetry(
+    url: string,
+    init: RequestInit,
+    signal: AbortSignal,
+    pinnedAddresses?: readonly PinnedDnsAddress[]
+  ): Promise<Response> {
+    const send = (): Promise<Response> =>
+      pinnedAddresses ? this.fetchPinnedImpl(url, init, pinnedAddresses) : this.fetchImpl(url, init)
+    const first = await send()
     if ((first.status === 429 || first.status === 503) && !signal.aborted) {
       const delayMs = parseRetryAfterMs(first) ?? Math.min(this.retryDelayMs, MAX_RETRY_DELAY_MS)
       await first.body?.cancel?.().catch(() => {})
@@ -819,7 +830,7 @@ export class AiCompanionService {
       if (signal.aborted) {
         throw signal.reason ?? new Error('Aborted')
       }
-      return this.fetchImpl(url, init)
+      return send()
     }
     return first
   }
@@ -982,6 +993,7 @@ export class AiCompanionService {
 
     const wantStream = options?.stream !== false
 
+    let pinnedAddresses: PinnedDnsAddress[] | undefined
     try {
       const endpointHost = normalizeHostname(endpointUrl.hostname)
       if (!isExplicitLoopbackHost(endpointHost) && net.isIP(endpointHost) === 0) {
@@ -1035,6 +1047,7 @@ export class AiCompanionService {
             }
           }
         }
+        pinnedAddresses = addresses
       }
       if (config.provider === 'gemini') {
         if (!config.apiKey?.trim()) {
@@ -1071,7 +1084,8 @@ export class AiCompanionService {
             },
             body: JSON.stringify(bodyPayload)
           },
-          controller.signal
+          controller.signal,
+          pinnedAddresses
         )
         if (!res.ok) {
           const detail = await extractHttpErrorDetail(res, config.apiKey)
@@ -1133,7 +1147,8 @@ export class AiCompanionService {
             ...(wantStream ? { stream: true } : {})
           })
         },
-        controller.signal
+        controller.signal,
+        pinnedAddresses
       )
       if (!res.ok) {
         const detail = await extractHttpErrorDetail(res, config.apiKey)
