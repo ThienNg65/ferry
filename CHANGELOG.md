@@ -28,6 +28,13 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.8.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.7.1...ferry-v1.8.0) (2026-12-01)
+
+
+### Features
+
+* **ui:** apply 2026-12-01 UI audit (phases 0–7, Log Tail LT-A–LT-D) ([#306](https://github.com/ThienNg65/ferry/issues/306)) ([2217add](https://github.com/ThienNg65/ferry/commit/2217add9eef5b993ad75337f95c5d29b484e87f1))
+
 ## [1.7.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.7.0...ferry-v1.7.1) (2026-12-01)
 
 
