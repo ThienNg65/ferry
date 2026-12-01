@@ -137,7 +137,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
         </span>
         <span
           v-if="jsonPayload"
-          class="inline-block shrink-0 rounded bg-primary/10 px-1 py-0.2 font-mono text-3xs font-semibold text-primary ring-1 ring-primary/20"
+          class="inline-block shrink-0 rounded bg-primary/10 px-1 py-0.2 font-mono text-2xs font-semibold text-primary ring-1 ring-primary/20"
         >
           JSON
         </span>
@@ -236,7 +236,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
           <span class="text-2xs font-medium text-muted">
             Fields ({{ flattenedJson.fields.length }}{{ flattenedJson.truncated ? '+' : '' }})
           </span>
-          <span v-if="flattenedJson.truncated" class="text-3xs text-warning">
+          <span v-if="flattenedJson.truncated" class="text-2xs text-warning">
             Truncated (max {{ MAX_FLAT_FIELDS }} fields / depth {{ MAX_FLAT_DEPTH }})
           </span>
         </div>

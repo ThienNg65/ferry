@@ -71,7 +71,7 @@ const statusLabel = computed(() => {
 
     <span
       v-if="isStreaming"
-      class="hidden font-mono text-3xs tabular-nums text-muted sm:inline"
+      class="hidden font-mono text-2xs tabular-nums text-muted sm:inline"
       :class="{ 'opacity-50': tailControls.linesPerSec === 0 }"
     >
       {{ tailControls.linesPerSec.toLocaleString() }}/s
@@ -80,7 +80,7 @@ const statusLabel = computed(() => {
     <UTooltip
       :text="`Rolling buffer: ${tailControls.totalCount.toLocaleString()} / ${tailControls.maxLines.toLocaleString()} lines (${tailControls.bufferPct}%)`"
     >
-      <div class="flex items-center gap-1.5 font-mono text-3xs tabular-nums text-muted">
+      <div class="flex items-center gap-1.5 font-mono text-2xs tabular-nums text-muted">
         <span>
           <span class="font-semibold text-default">{{ tailControls.visibleCount.toLocaleString() }}</span>
           <span v-if="tailControls.visibleCount !== tailControls.totalCount">

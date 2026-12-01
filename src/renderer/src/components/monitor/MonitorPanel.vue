@@ -452,7 +452,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                   />
                 </div>
               </UTooltip>
-              <span v-if="hiddenCoreCount > 0" class="ml-0.5 text-3xs text-muted tabular-nums">
+              <span v-if="hiddenCoreCount > 0" class="ml-0.5 text-2xs text-muted tabular-nums">
                 +{{ hiddenCoreCount }}
               </span>
             </div>
@@ -499,7 +499,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 />
               </UTooltip>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-3xs text-muted tabular-nums">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-2xs text-muted tabular-nums">
               <span class="flex items-center gap-1">
                 <span class="size-1.5 rounded-full" :class="toneBgClass(usageTone(memPercent))" />
                 Used {{ formatBytes(monitor.latest.memory.usedBytes) }}
