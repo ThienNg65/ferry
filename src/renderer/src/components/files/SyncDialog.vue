@@ -339,7 +339,7 @@ function close(): void {
                   View Diff
                 </UButton>
                 <span
-                  class="rounded px-1.5 py-0.5 text-[10px] font-medium uppercase"
+                  class="rounded px-1.5 py-0.5 text-2xs font-medium"
                   :class="entry.action === 'overwrite' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'"
                 >
                   {{ entry.action === 'overwrite' ? 'Overwrite' : 'New' }}
@@ -383,7 +383,7 @@ function close(): void {
               <UIcon name="i-lucide-shield-alert" class="size-4 shrink-0" />
               <span>Companion pre-flight safety check</span>
             </div>
-            <UButton size="xs" color="warning" variant="soft" icon="i-lucide-sparkles" @click="askCompanionAboutSync">
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-sparkles" :ui="{ leadingIcon: 'text-primary' }" @click="askCompanionAboutSync">
               Ask Companion
             </UButton>
           </div>

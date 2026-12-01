@@ -1275,6 +1275,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @remove-bookmark="onRemoveBookmark"
         @sync-folder="syncDialogOpen = true"
         @compare-folder="compareDialogOpen = true"
+        @hide-pane="ui.toggleLocalPane()"
         />
       </div>
       <Transition name="slide-down">

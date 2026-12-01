@@ -149,8 +149,9 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
             aria-label="Explain this log with Companion"
             icon="i-lucide-sparkles"
             size="xs"
-            color="primary"
-            variant="soft"
+            color="neutral"
+            variant="ghost"
+            :ui="{ leadingIcon: 'text-primary' }"
             @click="emit('explain')"
           />
         </UTooltip>
@@ -223,7 +224,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
 
       <!-- Extracted Prefix (if line has text before JSON) -->
       <div v-if="jsonPayload && jsonPayload.prefix" class="space-y-1">
-        <div class="text-2xs font-medium uppercase tracking-wider text-muted">Message</div>
+        <div class="text-2xs font-medium text-muted">Message</div>
         <div class="rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 font-mono text-2xs text-default break-words select-text">
           {{ jsonPayload.prefix }}
         </div>
@@ -232,7 +233,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
       <!-- Structured JSON Fields -->
       <div v-if="flattenedJson.fields.length > 0" class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-2xs font-medium uppercase tracking-wider text-muted">
+          <span class="text-2xs font-medium text-muted">
             Fields ({{ flattenedJson.fields.length }}{{ flattenedJson.truncated ? '+' : '' }})
           </span>
           <span v-if="flattenedJson.truncated" class="text-3xs text-warning">
@@ -268,7 +269,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
       <!-- Pretty-Printed JSON -->
       <div v-if="jsonPayload" class="space-y-1">
         <div class="flex items-center justify-between">
-          <span class="text-2xs font-medium uppercase tracking-wider text-muted">JSON Payload</span>
+          <span class="text-2xs font-medium text-muted">JSON payload</span>
           <UButton
             label="Copy JSON"
             icon="i-lucide-copy"
@@ -284,7 +285,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
       <!-- Raw Line -->
       <div class="space-y-1">
         <div class="flex items-center justify-between">
-          <span class="text-2xs font-medium uppercase tracking-wider text-muted">Raw Line</span>
+          <span class="text-2xs font-medium text-muted">Raw line</span>
         </div>
         <div class="rounded-md border border-muted bg-muted/20 p-2.5 font-mono text-2xs leading-relaxed text-default whitespace-pre-wrap break-all select-text">
           {{ text }}

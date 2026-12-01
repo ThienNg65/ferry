@@ -124,7 +124,7 @@ async function copyText(label: string, value: string): Promise<void> {
 
     <!-- Sortable Table Header -->
     <div
-      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-3xs font-medium uppercase tracking-wide text-muted select-none"
+      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-3xs font-medium text-muted select-none"
     >
       <button
         type="button"

@@ -42,6 +42,7 @@ const emit = defineEmits<{
   'remove-bookmark': [id: string]
   'sync-folder': []
   'compare-folder': []
+  'hide-pane': []
 }>()
 
 const ui = useUiStore()
@@ -223,6 +224,9 @@ function onFilterInput(value: string | number): void {
       <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
         <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
       </UDropdownMenu>
+      <UTooltip v-if="side === 'local'" text="Hide Local pane">
+        <UButton class="ferry-pressable" icon="i-lucide-panel-left-close" color="neutral" variant="ghost" size="xs" aria-label="Hide Local pane" @click="emit('hide-pane')" />
+      </UTooltip>
     </div>
     <div v-if="showFilterInput" :class="ui.compactHeader ? 'basis-full pt-0.5' : 'basis-auto'">
       <UInput

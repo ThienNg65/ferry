@@ -108,9 +108,10 @@ const progressRightLabel = computed(() => {
         <UTooltip v-if="state === 'error'" text="Troubleshoot with Ferry Companion">
           <UButton
             icon="i-lucide-sparkles"
-            color="warning"
+            color="neutral"
             variant="ghost"
             size="xs"
+            :ui="{ leadingIcon: 'text-primary' }"
             aria-label="Troubleshoot transfer"
             data-troubleshoot-transfer
             @click="emit('troubleshoot')"

@@ -712,6 +712,7 @@ const groupedSites = computed<SiteGroupSection[]>(() => {
                   />
                   <UDropdownMenu :items="importExportMenuItems">
                     <UButton
+                      aria-label="Import or export sites"
                       icon="i-lucide-folder-down"
                       trailing-icon="i-lucide-chevron-down"
                       size="sm"
@@ -725,7 +726,6 @@ const groupedSites = computed<SiteGroupSection[]>(() => {
                     v-if="sites.sites.length > 0"
                     icon="i-lucide-plus"
                     size="sm"
-                    variant="soft"
                     @click="openCreateDialog"
                   >
                     Add site
@@ -762,7 +762,7 @@ const groupedSites = computed<SiteGroupSection[]>(() => {
                 </p>
               </div>
               <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-                <UButton icon="i-lucide-plus" size="sm" variant="soft" @click="openCreateDialog">Add site</UButton>
+                <UButton icon="i-lucide-plus" size="sm" @click="openCreateDialog">Add site</UButton>
                 <UButton icon="i-lucide-import" size="sm" color="neutral" variant="outline" @click="importOpen = true">
                   Import sessions
                 </UButton>
@@ -836,7 +836,7 @@ const groupedSites = computed<SiteGroupSection[]>(() => {
                 @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
               >
                 <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
-                  <h2 v-if="section.name" class="mt-2 px-2 text-xs font-medium uppercase tracking-wide text-muted first:mt-0">
+                  <h2 v-if="section.name" class="mt-2 px-2 text-xs font-medium text-muted first:mt-0">
                     {{ section.name }}
                   </h2>
                   <ul class="flex flex-col gap-1">

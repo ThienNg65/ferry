@@ -107,6 +107,10 @@ const densityOptions: { label: string; value: Density }[] = [
   { label: 'Comfortable', value: 'comfortable' },
   { label: 'Compact', value: 'compact' }
 ]
+const themeOptions = [
+  { label: 'Light', value: 'light' },
+  { label: 'Dark', value: 'dark' }
+]
 const dockPositionOptions: { label: string; value: 'bottom' | 'right' }[] = [
   { label: 'Bottom', value: 'bottom' },
   { label: 'Right', value: 'right' }
@@ -822,6 +826,15 @@ async function saveNetwork(): Promise<void> {
                     ui.setGlassUiEnabled(v)
                     ui.dismissGlassUiPromo()
                   }"
+                />
+              </SettingsRow>
+              <SettingsRow label="Theme" description="Light or dark appearance (also in the command palette).">
+                <URadioGroup
+                  :model-value="ui.theme"
+                  :items="themeOptions"
+                  orientation="horizontal"
+                  :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
+                  @update:model-value="(v: string) => { if (v !== ui.theme) ui.toggleTheme() }"
                 />
               </SettingsRow>
               <SettingsRow label="Accent color" description="Used for focus rings, selection and primary actions." stacked>
