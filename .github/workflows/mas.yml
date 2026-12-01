@@ -107,7 +107,7 @@ jobs:
           rm -f "$RUNNER_TEMP/Ferry.provisionprofile"
 
       - name: Upload package
-        if: '!cancelled()'
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.SIGN == 'true' && 'Ferry-mas-signed' || 'Ferry-mas-unsigned' }}

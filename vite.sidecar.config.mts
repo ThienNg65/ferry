@@ -28,7 +28,7 @@ export default defineConfig({
     ssr: 'src/sidecar/index.ts',
     outDir: 'out/sidecar',
     emptyOutDir: true,
-    target: 'node22',
+    target: 'node24',
     minify: 'esbuild',
     commonjsOptions: {
       ignore: (id) => id.endsWith('.node') || id === 'cpu-features'
