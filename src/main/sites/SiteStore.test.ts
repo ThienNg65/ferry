@@ -165,6 +165,54 @@ describe('exportSites', () => {
     ])
   })
 
+  it('normalizes malformed jump-host containers without blocking saved-site reads', () => {
+    const store = new SiteStore()
+    const legacyJumpHost = {
+      host: 'jump.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'password'
+    }
+
+    disks.get('sites')!.sites = [
+      {
+        id: 's-malformed-jumps',
+        name: 'Malformed jump hosts',
+        host: 'target.example.com',
+        port: 22,
+        username: 'alice',
+        authMethod: 'password',
+        jumpHosts: 'broken',
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01'
+      },
+      {
+        id: 's-legacy-jump',
+        name: 'Legacy jump host',
+        host: 'legacy-target.example.com',
+        port: 22,
+        username: 'bob',
+        authMethod: 'password',
+        jumpHosts: 'broken',
+        jumpHost: legacyJumpHost,
+        createdAt: '2026-01-01',
+        updatedAt: '2026-01-01'
+      }
+    ]
+
+    const sites = store.list()
+    expect(sites).toHaveLength(2)
+    expect(sites.find((site) => site.id === 's-malformed-jumps')?.jumpHosts).toBeUndefined()
+    expect(sites.find((site) => site.id === 's-legacy-jump')?.jumpHosts?.map((hop) => hop.host)).toEqual([
+      'jump.example.com'
+    ])
+
+    expect(store.getRaw('s-malformed-jumps')?.jumpHosts).toEqual([])
+    expect(store.getRaw('s-malformed-jumps')?.jumpHost).toBeUndefined()
+    expect(store.getDecryptedJumpHosts('s-malformed-jumps')).toEqual([])
+    expect(store.getRaw('s-legacy-jump')?.jumpHost).toBeUndefined()
+  })
+
   it('recovers cleanly from non-array or malformed site records on disk (P1-4)', () => {
     const store = new SiteStore()
     disks.get('sites')!.sites = 'corrupted-scalar'
