@@ -9,10 +9,8 @@ import { createPlatformOpenPath } from './nodeHost'
 const existingPath = path.resolve(process.cwd(), 'package.json')
 type SpawnFunction = typeof import('child_process').spawn
 
-function createChild(): { child: ChildProcess; unref: ReturnType<typeof vi.fn> } {
-  const unref = vi.fn()
-  const child = Object.assign(new EventEmitter(), { unref }) as unknown as ChildProcess
-  return { child, unref }
+function createChild(): ChildProcess {
+  return new EventEmitter() as unknown as ChildProcess
 }
 
 describe('createPlatformOpenPath', () => {
@@ -20,23 +18,27 @@ describe('createPlatformOpenPath', () => {
     { platform: 'darwin' as NodeJS.Platform, command: 'open' },
     { platform: 'linux' as NodeJS.Platform, command: 'xdg-open' },
     { platform: 'win32' as NodeJS.Platform, command: 'explorer.exe' }
-  ])('uses $command on $platform', async ({ platform, command }) => {
-    const { child, unref } = createChild()
+  ])('uses $command on $platform and waits for a successful exit', async ({ platform, command }) => {
+    const child = createChild()
     const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
-
     const result = createPlatformOpenPath(platform, spawnProcess)(existingPath)
-    child.emit('spawn')
+    let settled = false
+    void result.then(() => { settled = true })
 
+    child.emit('spawn')
+    await Promise.resolve()
+    expect(settled).toBe(false)
+
+    child.emit('close', 0, null)
     await expect(result).resolves.toBe('')
     expect(spawnProcess).toHaveBeenCalledWith(command, [existingPath], {
       detached: true,
       stdio: 'ignore'
     })
-    expect(unref).toHaveBeenCalledOnce()
   })
 
   it('returns a non-empty error when the platform opener cannot be spawned', async () => {
-    const { child, unref } = createChild()
+    const child = createChild()
     const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
     const error = Object.assign(new Error('spawn xdg-open ENOENT'), { code: 'ENOENT' })
 
@@ -44,7 +46,21 @@ describe('createPlatformOpenPath', () => {
     child.emit('error', error)
 
     await expect(result).resolves.toBe(`Could not open ${existingPath}: ${error.message}`)
-    expect(unref).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { code: 1, signal: null, reason: 'exit code 1' },
+    { code: null, signal: 'SIGTERM' as NodeJS.Signals, reason: 'signal SIGTERM' },
+    { code: null, signal: null, reason: 'unknown exit status' }
+  ])('reports opener failure when it exits with $reason', async ({ code, signal, reason }) => {
+    const child = createChild()
+    const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
+    const result = createPlatformOpenPath('linux', spawnProcess)(existingPath)
+
+    child.emit('spawn')
+    child.emit('close', code, signal)
+
+    await expect(result).resolves.toBe(`Could not open ${existingPath}: opener exited with ${reason}`)
   })
 
   it('returns an error without spawning when the target does not exist', async () => {
@@ -76,7 +92,7 @@ describe('createPlatformOpenPath', () => {
   it.skipIf(process.platform !== 'darwin')('launches a real file through macOS Launch Services', async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'ferry-open-path-'))
     const target = path.join(directory, 'ferry-open-path.txt')
-    writeFileSync(target, 'Ferry macOS open-path smoke test\n')
+    writeFileSync(target, 'Ferry macOS open-path smoke test\\n')
 
     let childExit: Promise<number | null> | null = null
     const spawnProcess = ((command: string, args: string[], options: SpawnOptions) => {
