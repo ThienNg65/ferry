@@ -39,7 +39,7 @@ import {
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
-type TabId = 'appearance' | 'terminal' | 'network' | 'privacy' | 'updates'
+type TabId = 'appearance' | 'companion' | 'terminal' | 'network' | 'privacy' | 'updates'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -56,12 +56,14 @@ const ui = useUiStore()
 
 const tabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
+  { id: 'companion', label: 'Companion & AI', icon: 'i-lucide-sparkles' },
   { id: 'terminal', label: 'Terminal', icon: 'i-lucide-square-terminal' },
   { id: 'network', label: 'Network', icon: 'i-lucide-network' },
   { id: 'privacy', label: 'Privacy & Legal', icon: 'i-lucide-shield-check' },
   { id: 'updates', label: 'Updates & About', icon: 'i-lucide-refresh-cw' }
 ]
 const activeTab = ref<TabId>('appearance')
+const showCustomPicker = ref(false)
 
 const knownHosts = ref<KnownHostEntry[]>([])
 const legalDoc = ref<'privacy' | 'terms' | 'licenses' | null>(null)
@@ -764,7 +766,7 @@ async function saveNetwork(): Promise<void> {
     :open="open"
     title="Settings"
     :content="{ onKeydown: (e: KeyboardEvent) => { if (e.key === 'Tab') onDialogTabKeydown(e) } }"
-    :ui="{ content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
+    :ui="{ overlay: ui.glassUiEnabled ? '' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
     @update:open="(v: boolean) => { if (!v) close() }"
   >
     <template #body>
@@ -839,6 +841,15 @@ async function saveNetwork(): Promise<void> {
                           <UIcon v-if="ui.accentColor === preset.hex" name="i-lucide-check" class="size-3.5 text-white" />
                         </button>
                       </UTooltip>
+                      <button
+                        type="button"
+                        class="flex h-6 items-center gap-1 rounded-full border border-default px-2 text-2xs text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                        :aria-expanded="showCustomPicker"
+                        @click="showCustomPicker = !showCustomPicker"
+                      >
+                        <UIcon name="i-lucide-pipette" class="size-3" />
+                        Custom…
+                      </button>
                     </div>
                     <div class="flex items-center gap-2">
                       <span
@@ -862,7 +873,7 @@ async function saveNetwork(): Promise<void> {
                       <span v-if="hexInputInvalid" role="alert" class="text-2xs text-error">Use #rrggbb</span>
                     </div>
                   </div>
-                  <div ref="colorPickerHostRef" class="shrink-0 rounded-md border border-muted bg-muted/20 p-2">
+                  <div v-show="showCustomPicker" ref="colorPickerHostRef" class="shrink-0 rounded-md border border-muted bg-muted/20 p-2">
                     <ColorPicker
                       :model-value="ui.accentColor"
                       format="hex"
@@ -905,148 +916,145 @@ async function saveNetwork(): Promise<void> {
                   @update:model-value="(v: boolean) => ui.setShortenPath(v)"
                 />
               </SettingsRow>
-              <div class="mt-6 border-t border-muted pt-4">
-                <h3 class="text-sm font-semibold text-highlighted">Ferry Companion</h3>
-                <p class="mt-0.5 mb-2 text-xs text-muted">
-                  Optional workspace guide, release highlights, and guided issue reporting (Ctrl+Space).
-                </p>
-                <SettingsRow
-                  label="Quiet Mode"
-                  description="Mute all proactive bubbles, greetings, and tips. Companion stays available on click."
-                >
-                  <USwitch
-                    :model-value="companion.quietMode"
-                    aria-label="Companion Quiet Mode"
-                    @update:model-value="(v: boolean) => companion.setQuietMode(v)"
+            </div>
+
+            <div
+              v-show="activeTab === 'companion'"
+              id="settings-panel-companion"
+              role="tabpanel"
+              aria-labelledby="settings-tab-companion"
+            >
+              <h2 class="text-base font-semibold text-highlighted">Companion &amp; AI</h2>
+              <p class="mt-0.5 mb-2 text-xs text-muted">
+                Optional workspace guide, release highlights, and guided issue reporting (Ctrl+Space).
+              </p>
+              <SettingsRow
+                label="Quiet Mode"
+                description="Mute all proactive bubbles, greetings, and tips. Companion stays available on click."
+              >
+                <USwitch
+                  :model-value="companion.quietMode"
+                  aria-label="Companion Quiet Mode"
+                  @update:model-value="(v: boolean) => companion.setQuietMode(v)"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Show Companion in bottom/right dock"
+                description="Also show the companion avatar in the connected dock (the top-bar icon remains available)."
+              >
+                <USwitch
+                  :model-value="companion.showInDock"
+                  aria-label="Show Companion in dock"
+                  @update:model-value="(v: boolean) => companion.setShowInDock(v)"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Release announcements"
+                description="Show a one-time What's New notice after Ferry updates to a new version."
+              >
+                <USwitch
+                  :model-value="companion.showReleaseAnnouncements"
+                  aria-label="Companion release announcements"
+                  @update:model-value="(v: boolean) => companion.setShowReleaseAnnouncements(v)"
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Contextual tips"
+                description="Offer non-blocking daily greetings and optional transfer-error help."
+              >
+                <USwitch
+                  :model-value="companion.contextualTips"
+                  aria-label="Companion contextual tips"
+                  @update:model-value="(v: boolean) => companion.setContextualTips(v)"
+                />
+              </SettingsRow>
+              <div class="mt-3 rounded-lg border border-default/80 bg-muted/20 p-3">
+                <p class="text-xs font-semibold text-highlighted">AI provider</p>
+                  <p class="mt-1 text-2xs text-muted">
+                    Bring your own Google AI Studio Gemini key, or use Ferry Pro for a managed proxy. Prompts are redacted locally before transit.
+                  </p>
+                <div class="mt-2.5 flex flex-col gap-2">
+                  <URadioGroup
+                    v-model="aiProvider"
+                    :items="aiProviderOptions"
+                    orientation="horizontal"
+                    :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
                   />
-                </SettingsRow>
-                <SettingsRow
-                  label="Show Companion in bottom/right dock"
-                  description="Also show the companion avatar in the connected dock (the top-bar icon remains available)."
-                >
-                  <USwitch
-                    :model-value="companion.showInDock"
-                    aria-label="Show Companion in dock"
-                    @update:model-value="(v: boolean) => companion.setShowInDock(v)"
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  label="Release announcements"
-                  description="Show a one-time What's New notice after Ferry updates to a new version."
-                >
-                  <USwitch
-                    :model-value="companion.showReleaseAnnouncements"
-                    aria-label="Companion release announcements"
-                    @update:model-value="(v: boolean) => companion.setShowReleaseAnnouncements(v)"
-                  />
-                </SettingsRow>
-                <SettingsRow
-                  label="Contextual tips"
-                  description="Offer non-blocking daily greetings and optional transfer-error help."
-                >
-                  <USwitch
-                    :model-value="companion.contextualTips"
-                    aria-label="Companion contextual tips"
-                    @update:model-value="(v: boolean) => companion.setContextualTips(v)"
-                  />
-                </SettingsRow>
-                <div class="mt-3 rounded-lg border border-default/80 bg-muted/20 p-3">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <p class="text-xs font-semibold text-highlighted">Google Gemini AI &amp; Companion Tiers</p>
-                        <UBadge color="success" variant="subtle" size="xs">Starter (Free)</UBadge>
-                        <UBadge color="primary" variant="subtle" size="xs">Pro</UBadge>
-                        <UBadge color="neutral" variant="outline" size="xs">Ultra · Team · Enterprise (Under Construction)</UBadge>
-                      </div>
-                      <p class="mt-1 text-2xs text-muted">
-                        Starter (Free) includes local Snippets, Command History, Pre-Flight Safety Guardrails, and unlimited BYO Google AI Studio Gemini keys (unlocking full AI Chat, Explain This Log, Diagnose Spike, and Action Cards). Pro adds a turnkey Managed AI Proxy with zero API-key setup. Prompts are locally redacted before transit.
-                      </p>
-                    </div>
-                  </div>
-                  <div class="mt-2.5 flex flex-col gap-2">
-                    <URadioGroup
-                      v-model="aiProvider"
-                      :items="aiProviderOptions"
-                      orientation="horizontal"
-                      :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                    />
-                    <template v-if="aiProvider !== 'none'">
-                      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <label class="flex flex-col gap-1 text-xs">
-                          <span class="text-muted">
-                            {{ aiProvider === 'ferry-pro' ? 'Ferry Pro Proxy URL' : 'Gemini API Endpoint' }}
-                          </span>
-                          <UInput
-                            v-model="aiEndpoint"
-                            size="xs"
-                            :placeholder="aiProvider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : 'https://api.ferry.example/companion'"
-                          />
-                        </label>
-                        <label class="flex flex-col gap-1 text-xs">
-                          <span class="text-muted">{{ aiProvider === 'ferry-pro' ? 'Model' : 'Gemini Model' }}</span>
-                          <UInput
-                            v-model="aiModel"
-                            size="xs"
-                            :placeholder="DEFAULT_GEMINI_MODEL"
-                            list="ferry-gemini-models"
-                          />
-                          <datalist id="ferry-gemini-models">
-                            <option v-for="m in GEMINI_MODEL_OPTIONS" :key="m" :value="m" />
-                          </datalist>
-                        </label>
-                      </div>
-                      <div class="flex flex-col gap-1 text-xs">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                          <label for="companion-ai-api-key" class="text-muted">
-                            {{ aiProvider === 'ferry-pro' ? 'Ferry Pro License Token' : 'Google AI Studio Gemini API Key' }}
-                            {{ hasSavedKeyForSelectedProvider ? ' (saved, leave blank to keep)' : ' (encrypted via OS secret store)' }}
-                          </label>
-                          <button
-                            v-if="aiProvider === 'gemini'"
-                            type="button"
-                            class="inline-flex cursor-pointer items-center gap-1 text-2xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                            @click="openExternal('https://aistudio.google.com/apikey').catch(() => {})"
-                          >
-                            <span>Get a free Gemini API key</span>
-                            <UIcon name="i-lucide-external-link" class="size-3" />
-                          </button>
-                        </div>
-                        <PasswordInput
-                          id="companion-ai-api-key"
-                          v-model="aiApiKey"
-                          :placeholder="aiProvider === 'ferry-pro' ? 'ferry_pro_…' : 'AIza…'"
+                  <template v-if="aiProvider !== 'none'">
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label class="flex flex-col gap-1 text-xs">
+                        <span class="text-muted">
+                          {{ aiProvider === 'ferry-pro' ? 'Ferry Pro Proxy URL' : 'Gemini API Endpoint' }}
+                        </span>
+                        <UInput
+                          v-model="aiEndpoint"
+                          size="xs"
+                          :placeholder="aiProvider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : 'https://api.ferry.example/companion'"
                         />
-                      </div>
-                    </template>
-                    <p v-if="aiError" class="text-2xs text-error">{{ aiError }}</p>
-                    <p v-else-if="aiTestStatus" class="text-2xs text-success">{{ aiTestStatus }}</p>
-                    <div class="flex flex-wrap items-center justify-end gap-1.5">
-                      <UButton
-                        v-if="aiProvider !== 'none' && hasSavedKeyForSelectedProvider"
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        :disabled="aiSaving || aiTesting"
-                        @click="saveCompanionAi(true)"
-                      >
-                        Clear key
-                      </UButton>
-                      <UButton
-                        v-if="aiProvider !== 'none'"
-                        size="xs"
-                        color="neutral"
-                        variant="outline"
-                        :loading="aiTesting"
-                        :disabled="aiSaving"
-                        @click="testCompanionAi"
-                      >
-                        Test connection
-                      </UButton>
-                      <UButton size="xs" color="primary" variant="soft" :loading="aiSaving" :disabled="aiTesting" @click="saveCompanionAi(false)">
-                        Save AI settings
-                      </UButton>
+                      </label>
+                      <label class="flex flex-col gap-1 text-xs">
+                        <span class="text-muted">{{ aiProvider === 'ferry-pro' ? 'Model' : 'Gemini Model' }}</span>
+                        <UInput
+                          v-model="aiModel"
+                          size="xs"
+                          :placeholder="DEFAULT_GEMINI_MODEL"
+                          list="ferry-gemini-models"
+                        />
+                        <datalist id="ferry-gemini-models">
+                          <option v-for="m in GEMINI_MODEL_OPTIONS" :key="m" :value="m" />
+                        </datalist>
+                      </label>
                     </div>
+                    <div class="flex flex-col gap-1 text-xs">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label for="companion-ai-api-key" class="text-muted">
+                          {{ aiProvider === 'ferry-pro' ? 'Ferry Pro License Token' : 'Google AI Studio Gemini API Key' }}
+                          {{ hasSavedKeyForSelectedProvider ? ' (saved, leave blank to keep)' : ' (encrypted via OS secret store)' }}
+                        </label>
+                        <button
+                          v-if="aiProvider === 'gemini'"
+                          type="button"
+                          class="inline-flex cursor-pointer items-center gap-1 text-2xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                          @click="openExternal('https://aistudio.google.com/apikey').catch(() => {})"
+                        >
+                          <span>Get a free Gemini API key</span>
+                          <UIcon name="i-lucide-external-link" class="size-3" />
+                        </button>
+                      </div>
+                      <PasswordInput
+                        id="companion-ai-api-key"
+                        v-model="aiApiKey"
+                        :placeholder="aiProvider === 'ferry-pro' ? 'ferry_pro_…' : 'AIza…'"
+                      />
+                    </div>
+                  </template>
+                  <p v-if="aiError" class="text-2xs text-error">{{ aiError }}</p>
+                  <p v-else-if="aiTestStatus" class="text-2xs text-success">{{ aiTestStatus }}</p>
+                  <div class="flex flex-wrap items-center justify-end gap-1.5">
+                    <UButton
+                      v-if="aiProvider !== 'none' && hasSavedKeyForSelectedProvider"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      :disabled="aiSaving || aiTesting"
+                      @click="saveCompanionAi(true)"
+                    >
+                      Clear key
+                    </UButton>
+                    <UButton
+                      v-if="aiProvider !== 'none'"
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :loading="aiTesting"
+                      :disabled="aiSaving"
+                      @click="testCompanionAi"
+                    >
+                      Test connection
+                    </UButton>
+                    <UButton size="xs" color="primary" variant="soft" :loading="aiSaving" :disabled="aiTesting" @click="saveCompanionAi(false)">
+                      Save AI settings
+                    </UButton>
                   </div>
                 </div>
               </div>
