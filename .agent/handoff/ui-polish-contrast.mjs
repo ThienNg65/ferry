@@ -12,15 +12,15 @@ const blue400=hex('#5cb2fa'), blue300=hex('#92cffd'), blue500=hex('#0a84ff');
 const out=[];
 // LIGHT glass: canvas #f4f6fb; lobes at peak
 const lc=hex('#f4f6fb');
-const lightBgs={ 'primary-400 lobe 40%':over(blue400,.40,lc), 'violet lobe':over(oklch(.78,.16,300),.32,lc), 'canvas':lc};
+const lightBgs={ 'primary-400 lobe 40%':over(blue400,.40,lc), 'accent lobe (primary-500 22%)':over(blue500,.22,lc), 'canvas':lc};
 const surfacesL={well:[[1,1,1],.88],chrome:[hex('#f8fafc'),.80],card:[[1,1,1],.78]};
-const textsL={muted:'#475569',default:'#1e293b'};
+const textsL={muted:'#475569',default:'#334155'};
 for(const [bn,bg] of Object.entries(lightBgs))for(const [sn,[c,a]] of Object.entries(surfacesL)){const s=over(c,a,bg);for(const [tn,t] of Object.entries(textsL))out.push(['light',bn,sn,tn,cr(hex(t),s).toFixed(2)])}
 // DARK glass
 const dc=hex('#090d16');
-const darkBgs={'primary-400 lobe 34%':over(blue400,.34,dc),'violet lobe':over(oklch(.48,.19,295),.30,dc),'canvas':dc};
+const darkBgs={'primary-400 lobe 34%':over(blue400,.34,dc),'accent lobe (primary-600 34%)':over(hex('#0968d6'),.34,dc),'canvas':dc};
 const surfacesD={well:[hex('#0b0f19'),.78],chrome:[hex('#0d121e'),.62],card:[hex('#0f172a'),.60]};
-const textsD={muted:'#94a3b8',default:'#e2e8f0',primary400:'#5cb2fa'};
+const textsD={muted:'#a5b2c4',default:'#e2e8f0',primary400:'#5cb2fa'};
 for(const [bn,bg] of Object.entries(darkBgs))for(const [sn,[c,a]] of Object.entries(surfacesD)){const s=over(c,a,bg);for(const [tn,t] of Object.entries(textsD))out.push(['dark',bn,sn,tn,cr(hex(t),s).toFixed(2)])}
 // Light primary text on chrome (active tab label, links)
 out.push(['light','primary-400 lobe','chrome','primary-600 #0968d6',cr(hex('#0968d6'),over(hex('#f8fafc'),.8,lightBgs['primary-400 lobe 40%'])).toFixed(2)]);
@@ -30,4 +30,4 @@ console.log('light selected row bg vs well (3:1 needed for UI):',cr(over(hex('#0
 const wellD=over(hex('#0b0f19'),.78,darkBgs['primary-400 lobe 34%']);
 console.log('dark  selected row bg vs well:',cr(over(hex('#5cb2fa'),.14,wellD),wellD).toFixed(2));
 console.log('classic light selected primary/25 vs white:',cr(over(hex('#0968d6'),.25,[1,1,1]),[1,1,1]).toFixed(2));
-for(const r of out.sort((a,b)=>a[4]-b[4]).slice(0,10))console.log(r.join(' | '));
+for(const r of out.sort((a,b)=>a[4]-b[4]).filter(r=>r[2]==='well'||r[4]<7).slice(0,14))console.log(r.join(' | '));

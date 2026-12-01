@@ -8,9 +8,9 @@
 
 Ferry is a lightweight, high-precision SFTP, SSH, and live remote log-tailing desktop client built on **Neutralinojs (`WebView2`)**, **Vue 3.5**, **Nuxt UI v4.9**, and **Tailwind CSS v4.0**.
 
-Ferry supports a dual-mode visual architecture controlled by a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)):
-1. **Classic UI Mode (`glassUiEnabled: false`, Default):**
-   - Solid opaque surfaces, system UI font stack (`Segoe UI Variable`), and 1px solid borders.
+Ferry has one design system, **Modern Glass**, with a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)). **Decision (UI audit 2026-12-01, [docs/ui-ux-audit-2026-12-01.md](docs/ui-ux-audit-2026-12-01.md)): Glass is the target default.** Classic is the *same tokens made opaque* (the same state `prefers-reduced-transparency` produces): one neutral family (`slate`), one radius scale, one type scale, one button role map. The default flips in the last phase of the audit plan; until then the stored default is still Classic. Both modes:
+1. **Classic UI Mode (`glassUiEnabled: false`, current stored default, becomes "Reduce transparency"):**
+   - Opaque surfaces, system UI font stack (`Segoe UI Variable`), 1px solid borders, the same tokens as Glass.
 2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *In Development Preview*):**
    - **Visual Philosophy:** Minimalist Glassmorphism inspired by [Mikołaj Gałęziowski's Dribbble explorations](https://dribbble.com/galeziowski), combining multi-layered frosted glass (`backdrop-filter: blur() saturate()`), `1px` specular edge highlights, soft ambient shadows, and a static, accent-reactive **Ambient Mesh Canvas** (`.ferry-ambient-canvas`) with high-legibility **Content Wells** (`0.82–0.92` alpha) for dense data views.
    - **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** for Ferry's Vue 3.5, Nuxt UI v4.9, and Glassmorphism architecture without altering our frosted-glass visual identity. It sets cause-and-effect motion physics, critically damped spring transitions (`bounce: 0` on state), faster exits (`140ms`), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
@@ -39,7 +39,7 @@ Always load the specific sub-document that matches your task rather than guessin
 ## 3. Golden Rules & Non-Negotiable Guardrails for Agents
 
 1. **Strict `.ferry-glass` Root Scoping (Zero Classic Regression):**
-   - When `ui.glassUiEnabled` is `false` (default), `<html>` has no `.ferry-glass` class and Ferry must look and behave 100% identically to classic mode. Never leak glass styles or font overrides outside `html.ferry-glass`.
+   - When `ui.glassUiEnabled` is `false`, `<html>` has no `.ferry-glass` class and Ferry renders the same tokens with opaque surfaces and the system font. Colour, radius and type tokens are shared (declared on `:root`), so only translucency, blur, the Plus Jakarta font and the ambient mesh live under `html.ferry-glass`. Never leak glass-only styles or font overrides outside `html.ferry-glass`.
 2. **Never Nest `backdrop-filter` Inside Another `backdrop-filter`:**
    - In Chromium/WebView2, any parent with `backdrop-filter`, `opacity < 1`, or `filter` creates a Backdrop Root that blocks child `backdrop-filter` elements from sampling `.ferry-ambient-canvas`. Keep `<main>` and layout wrappers transparent (`bg-transparent`) without `backdrop-filter`; apply blur only to leaf chrome, cards, and `<body>`-teleported overlays.
 3. **Zero Per-Row Blur on Virtualized Lists (`FileRow.vue`, `TransferQueue.vue`):**
