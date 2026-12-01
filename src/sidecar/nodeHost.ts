@@ -45,16 +45,32 @@ export function createPlatformOpenPath(
     }
 
     return new Promise<string>((resolve) => {
+      let settled = false
+      const finish = (result: string) => {
+        if (settled) return
+        settled = true
+        resolve(result)
+      }
+
       try {
         const child = spawnProcess(command, [p], { detached: true, stdio: 'ignore' })
-        child.once('error', (error) => resolve(`Could not open ${p}: ${error.message}`))
-        child.once('spawn', () => {
-          child.unref()
-          resolve('')
+        child.once('error', (error) => finish(`Could not open ${p}: ${error.message}`))
+        child.once('close', (code, signal) => {
+          if (code === 0) {
+            finish('')
+            return
+          }
+
+          const reason = code !== null
+            ? `exit code ${code}`
+            : signal
+              ? `signal ${signal}`
+              : 'unknown exit status'
+          finish(`Could not open ${p}: opener exited with ${reason}`)
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        resolve(`Could not open ${p}: ${message}`)
+        finish(`Could not open ${p}: ${message}`)
       }
     })
   }
