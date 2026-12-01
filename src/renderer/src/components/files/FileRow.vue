@@ -329,11 +329,11 @@ function onMouseLeave(): void {
       <UTooltip :text="`Owner permissions: ${technicalPermissions} (${entry.permissions}). Click to edit`">
         <button
           type="button"
-          class="relative max-w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-2xs after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="relative inline-flex max-w-full cursor-pointer items-center rounded px-1.5 py-0.5 text-2xs after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           :class="ui.permissionsDisplay === 'technical' ? 'font-mono text-muted' : 'text-muted'"
           @click.stop="emit('chmod', entry)"
         >
-          {{ ui.permissionsDisplay === 'technical' ? technicalPermissions : friendlyPermissions }}
+          <span class="truncate">{{ ui.permissionsDisplay === 'technical' ? technicalPermissions : friendlyPermissions }}</span>
         </button>
       </UTooltip>
     </div>

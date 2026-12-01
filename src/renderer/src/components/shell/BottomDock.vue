@@ -284,20 +284,36 @@ function openTerminalSearch(): void {
 }
 
 const tailTablistRef = ref<HTMLElement | null>(null)
+// A newly opened tail becomes active before its tab is in the strip, and every tab keeps changing width afterwards
+// (status dot, +N badge). One scroll at activation time left the active tab clipped at the strip's edge in a narrow
+// right dock, so re-reveal it on tab-count changes and whenever any tab in the strip resizes.
+let tabStripObserver: ResizeObserver | null = null
+function revealActiveTailTab(): void {
+  const id = tailStreams.activeTailId
+  if (!id) return
+  tailTablistRef.value
+    ?.querySelector<HTMLElement>(`[data-tail-tab-id="${CSS.escape(id)}"]`)
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 watch(
-  [() => tailStreams.activeTailId, tailActive],
+  [() => tailStreams.activeTailId, tailActive, () => tailStreams.tabs.length],
   ([activeId, isTailActive]) => {
+    tabStripObserver?.disconnect()
+    tabStripObserver = null
     if (!activeId || !isTailActive) return
     void nextTick(() => {
       const strip = tailTablistRef.value
       if (!strip) return
-      strip
-        .querySelector<HTMLElement>(`[data-tail-tab-id="${CSS.escape(activeId)}"]`)
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      revealActiveTailTab()
+      if (typeof ResizeObserver !== 'undefined') {
+        tabStripObserver = new ResizeObserver(revealActiveTailTab)
+        strip.querySelectorAll('[data-tail-tab-id]').forEach((el) => tabStripObserver?.observe(el))
+      }
     })
   },
   { flush: 'post' }
 )
+onBeforeUnmount(() => tabStripObserver?.disconnect())
 </script>
 
 <template>
