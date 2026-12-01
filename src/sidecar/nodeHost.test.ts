@@ -37,6 +37,32 @@ describe('createPlatformOpenPath', () => {
     })
   })
 
+  it('passes relative filenames as absolute operands to avoid option parsing', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'ferry-open-relative-'))
+    const filename = '-ferry-open-path.txt'
+    const targetPath = path.join(directory, filename)
+    const previousDirectory = process.cwd()
+    writeFileSync(targetPath, 'Ferry relative path test\\n')
+
+    try {
+      process.chdir(directory)
+      const child = createChild()
+      const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
+      const result = createPlatformOpenPath('darwin', spawnProcess)(filename)
+
+      child.emit('close', 0, null)
+
+      await expect(result).resolves.toBe('')
+      expect(spawnProcess).toHaveBeenCalledWith('open', [targetPath], {
+        detached: true,
+        stdio: 'ignore'
+      })
+    } finally {
+      process.chdir(previousDirectory)
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('returns a non-empty error when the platform opener cannot be spawned', async () => {
     const child = createChild()
     const spawnProcess = vi.fn(() => child) as unknown as SpawnFunction
