@@ -3,6 +3,7 @@ import {
   buildSafeSearchRegex,
   extractJsonPayload,
   clipTokens,
+  extractLogSource,
   formatLogTime,
   getLogLevelStyles,
   leadingLevelTokenLength,
@@ -258,5 +259,24 @@ describe('clipTokens and the dimmed level token', () => {
     expect(t.restTokens.map((x) => x.text).join('')).toBe('[WARN] slow query')
     expect(t.restTokens[0]).toMatchObject({ text: '[WARN]', dim: true })
     expect(t.restTokens.slice(1).some((x) => x.dim)).toBe(false)
+  })
+})
+
+describe('extractLogSource', () => {
+  it('splits the source and message after the timestamp and level token', () => {
+    expect(extractLogSource('2026-12-01T03:32:05.000Z [WARN] billing-api: Slow query seq=4368')).toEqual({
+      source: 'billing-api',
+      message: 'Slow query seq=4368'
+    })
+    expect(extractLogSource('2026-12-01 03:32:05 ERROR auth.service: token expired')).toEqual({
+      source: 'auth.service',
+      message: 'token expired'
+    })
+  })
+
+  it('returns no source when the message has none, and ignores level words', () => {
+    expect(extractLogSource('2026-12-01T03:32:05Z [INFO] Heartbeat tick')).toEqual({ source: null, message: 'Heartbeat tick' })
+    expect(extractLogSource('Exception: boom')).toEqual({ source: null, message: 'Exception: boom' })
+    expect(extractLogSource('plain line')).toEqual({ source: null, message: 'plain line' })
   })
 })

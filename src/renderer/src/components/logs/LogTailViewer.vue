@@ -1030,7 +1030,7 @@ watchEffect(() => {
 
             <!-- Row Quick Hover Actions (sticky right) -->
             <div
-              class="sticky right-1.5 ml-auto flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
+              class="sticky right-1.5 ml-auto -my-1 flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
               :class="
                 pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
                   ? 'opacity-100'
@@ -1042,7 +1042,7 @@ watchEffect(() => {
                 <button
                   type="button"
                   :aria-label="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'"
-                  class="rounded p-0.5 transition-colors cursor-pointer"
+                  class="inline-flex size-6 items-center justify-center rounded transition-colors cursor-pointer"
                   :class="
                     pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
                       ? 'text-primary hover:bg-primary/10'
@@ -1050,27 +1050,17 @@ watchEffect(() => {
                   "
                   @click="tailStreams.togglePin(tailId, filteredLines[virtualRow.index].originalIndex)"
                 >
-                  <UIcon name="i-lucide-bookmark" class="size-3" />
-                </button>
-              </UTooltip>
-              <UTooltip text="Explain with Companion">
-                <button
-                  type="button"
-                  aria-label="Explain log line with Companion"
-                  class="rounded p-0.5 text-primary hover:bg-primary/10 transition-colors cursor-pointer"
-                  @click="explainLogEntry(filteredLines[virtualRow.index].originalIndex, filteredLines[virtualRow.index].text)"
-                >
-                  <UIcon name="i-lucide-sparkles" class="size-3" />
+                  <UIcon name="i-lucide-bookmark" class="size-3.5" />
                 </button>
               </UTooltip>
               <UTooltip text="Copy line">
                 <button
                   type="button"
                   aria-label="Copy line"
-                  class="rounded p-0.5 text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
+                  class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
                   @click="copyText(filteredLines[virtualRow.index].text, 'Line copied')"
                 >
-                  <UIcon name="i-lucide-copy" class="size-3" />
+                  <UIcon name="i-lucide-copy" class="size-3.5" />
                 </button>
               </UTooltip>
             </div>

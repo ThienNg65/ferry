@@ -509,6 +509,18 @@ export function leadingLevelTokenLength(rest: string): number {
   return LEVEL_TOKEN_REGEX.exec(rest)?.[0].length ?? 0
 }
 
+const SOURCE_REGEX = /^([A-Za-z0-9_.\-/]{2,40}):\s+/
+const LEVEL_WORD_REGEX = /^(?:fatal|critical|error|exception|warn|warning|info|notice|debug|trace)$/i
+
+/** The message of a log line without its timestamp and level token, plus its "source:" prefix when it has one. */
+export function extractLogSource(line: string): { source: string | null; message: string } {
+  let rest = parseTimestampPrefix(line).rest
+  rest = rest.slice(leadingLevelTokenLength(rest)).trimStart()
+  const m = SOURCE_REGEX.exec(rest)
+  if (m && !LEVEL_WORD_REGEX.test(m[1])) return { source: m[1], message: rest.slice(m[0].length) }
+  return { source: null, message: rest }
+}
+
 /** Clips tokens to the character range [from, to) of their concatenated text, splitting tokens at the edges. */
 export function clipTokens(tokens: LogTextToken[], from: number, to: number): LogTextToken[] {
   const out: LogTextToken[] = []

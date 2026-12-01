@@ -91,6 +91,10 @@ watch(tab, (next, prev) => {
 const dragging = ref(false)
 const liveHeight = ref(ui.dockHeight)
 const liveWidth = ref(ui.dockWidth)
+// Store-driven changes (e.g. opening a log tail) resize the dock; drags set liveHeight themselves.
+watch(() => ui.dockHeight, (h) => {
+  if (!dragging.value) liveHeight.value = h
+})
 let dragStartY = 0
 let dragStartX = 0
 let dragStartHeight = 0

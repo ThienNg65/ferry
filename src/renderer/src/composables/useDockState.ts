@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
+import { clampDockHeight, useUiStore } from '../stores/ui.store'
 
 export type DockTab = 'transfers' | 'tail' | 'terminal' | 'activity' | 'monitor' | 'edits' | 'tunnels'
 
@@ -22,6 +23,11 @@ const isMaximized = ref(false)
  */
 const terminalEverShown = ref(false)
 
+/** Height a bottom dock opens at for a log tail: about half the window, or the current height if that is larger. */
+export function tailDockHeight(currentHeight: number, windowInnerHeight: number): number {
+  return clampDockHeight(Math.max(currentHeight, Math.round(windowInnerHeight * 0.5)), windowInnerHeight)
+}
+
 /**
  * Shared BottomDock open/tab state. BottomDock.vue owns the rendering; other
  * components (e.g. the TitleBar busy indicator) can call `openDock()` to
@@ -33,6 +39,10 @@ export function useDockState() {
     tab.value = target
     if (target === 'terminal') {
       terminalEverShown.value = true
+    }
+    if (target === 'tail') {
+      const ui = useUiStore()
+      if (ui.dockPosition === 'bottom') ui.setDockHeight(tailDockHeight(ui.dockHeight, window.innerHeight))
     }
   }
 
