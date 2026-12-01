@@ -107,6 +107,19 @@ jobs:
       - name: Install dependencies
         run: npm ci --registry=https://registry.npmjs.org
 
+      - name: Install ksh93 for shell portability verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ksh
+          version="$(ksh --version 2>&1 || true)"
+          printf '%s\\n' "$version"
+          printf '%s\\n' "$version" | grep -q '93u+m'
+
+      - name: Verify ksh93 printf path decoding
+        env:
+          FERRY_REQUIRE_KSH93: '1'
+        run: npm test -- src/main/ssh/RemoteShell.test.ts
+
       - name: Start disposable OpenSSH/SFTP server
         run: |
           docker run -d --name ferry-test-sftp \
