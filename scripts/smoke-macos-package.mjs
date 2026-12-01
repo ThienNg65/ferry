@@ -36,14 +36,14 @@ const sh = (cmd, cmdArgs) => {
 if (!existsSync(exe)) throw new Error(`Missing ${exe}; run scripts/pack-macos.mjs first`)
 
 for (const [label, file] of [['shell', exe], ['node', nodeBin]]) {
-  const archs = sh('lipo', ['-archs', file]).trim().split(/\\s+/).sort().join(' ')
+  const archs = sh('lipo', ['-archs', file]).trim().split(/\s+/).sort().join(' ')
   check(`${label} is universal`, archs === 'arm64 x86_64', archs)
 }
 const plistMin = sh('plutil', ['-extract', 'LSMinimumSystemVersion', 'raw', join(app, 'Contents', 'Info.plist')]).trim()
 const notNewer = (a, b) => { const [x, y] = [a, b].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0); return true }
 for (const [label, file] of [['shell', exe], ['node', nodeBin]]) {
   for (const sliceArch of ['arm64', 'x86_64']) {
-    const minos = sh('vtool', ['-arch', sliceArch, '-show-build', file]).match(/minos\\s+([\\d.]+)/)?.[1] ?? ''
+    const minos = sh('vtool', ['-arch', sliceArch, '-show-build', file]).match(/minos\s+([\d.]+)/)?.[1] ?? ''
     check(`${label} ${sliceArch} minos ${minos || '?'} <= LSMinimumSystemVersion ${plistMin}`, !!minos && notNewer(minos, plistMin))
   }
 }
@@ -53,7 +53,7 @@ for (const rel of ['renderer/index.html', 'sidecar.cjs', 'Ferry.icns']) {
 check('Info.plist has encryption declaration', sh('plutil', ['-extract', 'ITSAppUsesNonExemptEncryption', 'raw', join(app, 'Contents', 'Info.plist')]).trim() === 'false')
 
 const verify = sh('codesign', ['--verify', '--strict', '--verbose=2', app])
-check('app signature verifies (strict)', !/invalid|not valid|modified|a sealed resource is missing/i.test(verify), verify.trim().split('\\n').pop())
+check('app signature verifies (strict)', !/invalid|not valid|modified|a sealed resource is missing/i.test(verify), verify.trim().split('\n').pop())
 
 const parentEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', app])
 for (const key of ['app-sandbox', 'network.client', 'files.user-selected.read-write', 'files.bookmarks.app-scope']) {
@@ -89,7 +89,7 @@ if (skipLaunch) {
     const timer = setTimeout(() => finish({ ok: false, log }), 60_000)
     const onData = (d) => {
       log += d
-      const m = log.match(/SELFTEST success\\((.*)\\)\\n/s)
+      const m = log.match(/SELFTEST success\((.*)\)\n/s)
       if (m) finish({ ok: true, log, payload: m[1] })
     }
     child.stderr.on('data', onData)
@@ -134,7 +134,7 @@ if (skipLaunch) {
 }
 
 if (failures.length) {
-  console.error(`\\n${failures.length} check(s) failed`)
+  console.error(`\n${failures.length} check(s) failed`)
   process.exit(1)
 }
-console.log('\\nmacOS package smoke test passed')
+console.log('\nmacOS package smoke test passed')
