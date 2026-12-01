@@ -3,6 +3,8 @@
 **Date:** 2026-12-01
 **Audit (the plan):** [docs/ui-ux-audit-2026-12-01.md](../../docs/ui-ux-audit-2026-12-01.md) (untracked, not committed)
 **Audited at:** `feat/modern-code-editor` HEAD `4ccad95` (2 commits ahead of `main`, not merged)
+**Log Tail plan:** [docs/ui-ux-audit-2026-12-01-log-tail.md](../../docs/ui-ux-audit-2026-12-01-log-tail.md) (phases LT-A to LT-D, run after Phase 1)
+**Mockup (before/after, private):** https://claude.ai/artifact/9npg7dKwz2DvWN3LWmxmNq
 **Contrast check:** [ui-polish-contrast.mjs](ui-polish-contrast.mjs) (`node .agent/handoff/ui-polish-contrast.mjs`)
 **Status:** audit only. No source file has been changed. Phase 0 is half done: the audit is saved, but it isn't linked from DESIGN.md yet and the evidence captures aren't saved.
 
