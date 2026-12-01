@@ -86,6 +86,55 @@ describe('AiCompanionService', () => {
     expect(dnsFailFetch).not.toHaveBeenCalled()
   })
 
+  it('pins validated DNS answers for requests and retries without resolving the hostname again', async () => {
+    const validatedAddresses = [{ address: '93.184.216.34', family: 4 }]
+    const dnsLookupImpl = vi
+      .fn()
+      .mockResolvedValueOnce(validatedAddresses)
+      .mockResolvedValue([{ address: '169.254.169.254', family: 4 }])
+    const fetchImpl = vi.fn()
+    const fetchPinnedImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'retry-after': '0' } }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ text: 'OK' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        })
+      )
+    const svc = new AiCompanionService({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchPinnedImpl: fetchPinnedImpl as unknown as (
+        url: string,
+        init: RequestInit,
+        addresses: readonly { address: string; family?: number }[]
+      ) => Promise<Response>,
+      dnsLookupImpl,
+      retryDelayMs: 0,
+      getConfig: () => ({
+        provider: 'ferry-pro',
+        endpoint: 'https://rebind.ferry.example',
+        model: DEFAULT_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: 'ferry-pro-secret'
+      })
+    })
+
+    const result = await svc.chat({
+      prompt: 'Test pinned DNS retry',
+      context: { appVersion: '1.6.0', isConnected: false, theme: 'dark' }
+    })
+
+    expect(result.ok).toBe(true)
+    expect(dnsLookupImpl).toHaveBeenCalledTimes(1)
+    expect(fetchPinnedImpl).toHaveBeenCalledTimes(2)
+    expect(fetchPinnedImpl.mock.calls.map(([, , addresses]) => addresses)).toEqual([
+      validatedAddresses,
+      validatedAddresses
+    ])
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
   it('refuses to call fetch when provider is disabled', async () => {
     const fetchImpl = vi.fn()
     const svc = new AiCompanionService({
