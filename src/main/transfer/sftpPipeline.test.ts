@@ -707,7 +707,10 @@ describe('sftpPipeline.transferPipelined', () => {
 
       queue.retry(transferId, true)
       await vi.waitFor(() => expect(terminalEvents().length).toBe(2))
-      expect(terminalEvents().at(-1)?.error).toMatch(/symbolic links and reparse points/)
+      // A Windows junction can be rejected by realpath containment before lstat reports a symlink.
+      expect(terminalEvents().at(-1)?.error).toMatch(
+        /Unsafe download destination: component "sub": (?:symbolic links and reparse points are not allowed beneath the selected folder|it resolves outside the selected folder)/
+      )
       expect(await fs.readdir(outside)).toEqual([])
     } finally {
       queue.cancel(transferId)
