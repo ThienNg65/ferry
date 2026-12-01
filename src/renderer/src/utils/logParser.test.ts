@@ -8,6 +8,7 @@ import {
   getLogLevelStyles,
   leadingLevelTokenLength,
   logDateKey,
+  timestampDisplayTokens,
   parseLogLevel,
   parseTimestampPrefix,
   splitLineMatches,
@@ -252,6 +253,15 @@ describe('clipTokens and the dimmed level token', () => {
     expect(leadingLevelTokenLength('ERROR: boom')).toBe(6)
     expect(leadingLevelTokenLength('billing-api: [WARN] later')).toBe(0)
     expect(leadingLevelTokenLength('plain text')).toBe(0)
+    expect(leadingLevelTokenLength('WARN slow query')).toBe(4)
+  })
+
+  it('does not treat a level word inside a name as a level token', () => {
+    expect(leadingLevelTokenLength('error-handler: failed')).toBe(0)
+    expect(leadingLevelTokenLength('info.service: ready')).toBe(0)
+    expect(leadingLevelTokenLength('warning_count=3')).toBe(0)
+    expect(extractLogSource('2026-12-01T03:32:05Z error-handler: failed')).toEqual({ source: 'error-handler', message: 'failed' })
+    expect(extractLogSource('2026-12-01T03:32:05Z info.service: ready')).toEqual({ source: 'info.service', message: 'ready' })
   })
 
   it('flags the level token as dim without changing the text', () => {
@@ -278,5 +288,33 @@ describe('extractLogSource', () => {
     expect(extractLogSource('2026-12-01T03:32:05Z [INFO] Heartbeat tick')).toEqual({ source: null, message: 'Heartbeat tick' })
     expect(extractLogSource('Exception: boom')).toEqual({ source: null, message: 'Exception: boom' })
     expect(extractLogSource('plain line')).toEqual({ source: null, message: 'plain line' })
+  })
+})
+
+describe('timestampDisplayTokens', () => {
+  const ts = '2026-12-01T03:32:05.000Z'
+  const plain = [{ text: ts, isMatch: false, isActiveMatch: false, keywordGroup: null }]
+
+  it('shows the time of day only when no search match is hidden', () => {
+    expect(timestampDisplayTokens(plain, ts).map((t) => t.text).join('')).toBe('03:32:05.000')
+  })
+
+  it('keeps a match inside the time span visible in the time-only text', () => {
+    const tokens = [
+      { text: '2026-12-01T', isMatch: false, isActiveMatch: false, keywordGroup: null },
+      { text: '03:32', isMatch: true, isActiveMatch: true, keywordGroup: null },
+      { text: ':05.000Z', isMatch: false, isActiveMatch: false, keywordGroup: null }
+    ]
+    const out = timestampDisplayTokens(tokens, ts)
+    expect(out.map((t) => t.text).join('')).toBe('03:32:05.000')
+    expect(out.some((t) => t.isMatch)).toBe(true)
+  })
+
+  it('shows the full timestamp when a match falls outside the time span', () => {
+    const tokens = [
+      { text: '2026-12-01', isMatch: true, isActiveMatch: true, keywordGroup: null },
+      { text: 'T03:32:05.000Z', isMatch: false, isActiveMatch: false, keywordGroup: null }
+    ]
+    expect(timestampDisplayTokens(tokens, ts).map((t) => t.text).join('')).toBe(ts)
   })
 })

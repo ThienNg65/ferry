@@ -487,7 +487,7 @@ function tokenizeSlice(
 
 const TIME_OF_DAY_REGEX = /(?<!\d)\d{2}:\d{2}:\d{2}(?:[.,]\d+)?/
 const LEVEL_TOKEN_REGEX =
-  /^\[?(?:FATAL|CRITICAL|CRIT|EMERG|EMERGENCY|ERROR|ERR|SEVERE|WARN|WARNING|WRN|INFO|INF|NOTICE|DEBUG|DBG|TRACE|TRC|VERBOSE|FINE|FINER|FINEST)(?:\]|:|\b)\]?:?/i
+  /^\[?(?:FATAL|CRITICAL|CRIT|EMERG|EMERGENCY|ERROR|ERR|SEVERE|WARN|WARNING|WRN|INFO|INF|NOTICE|DEBUG|DBG|TRACE|TRC|VERBOSE|FINE|FINER|FINEST)(?:\]|:|(?=\s|$))\]?:?/i
 
 /** The time of day of a timestamp ("03:32:05.000"); the full value belongs in a tooltip. */
 export function formatLogTime(timestamp: string): string {
@@ -511,6 +511,23 @@ export function leadingLevelTokenLength(rest: string): number {
 
 const SOURCE_REGEX = /^([A-Za-z0-9_.\-/]{2,40}):\s+/
 const LEVEL_WORD_REGEX = /^(?:fatal|critical|error|exception|warn|warning|info|notice|debug|trace)$/i
+
+/**
+ * Tokens for the timestamp shown on a row: the time of day only, unless a search match sits outside that span
+ * (e.g. searching "2026-12-01"), in which case the full timestamp is shown so the match stays visible.
+ */
+export function timestampDisplayTokens(tokens: LogTextToken[], timestamp: string): LogTextToken[] {
+  const time = formatLogTime(timestamp)
+  const start = timestamp.indexOf(time)
+  const end = start + time.length
+  let offset = 0
+  for (const t of tokens) {
+    const outside = offset < start || offset + t.text.length > end
+    if (t.isMatch && outside) return tokens
+    offset += t.text.length
+  }
+  return clipTokens(tokens, start, end)
+}
 
 /** The message of a log line without its timestamp and level token, plus its "source:" prefix when it has one. */
 export function extractLogSource(line: string): { source: string | null; message: string } {

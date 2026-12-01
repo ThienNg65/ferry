@@ -35,14 +35,12 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useNotify } from '../../composables/useNotify'
 import {
   buildSafeSearchRegex,
-  clipTokens,
   extractJsonPayload,
-  formatLogTime,
   getLogLevelStyles,
   logDateKey,
   parseTimestampPrefix,
-  tokenizeLogLine,
-  type TokenizedLogLine
+  timestampDisplayTokens,
+  tokenizeLogLine
 } from '../../utils/logParser'
 import { reconcileTailLines, type TailLineCache } from '../../utils/tailLineCache'
 import LogSearchBar from './LogSearchBar.vue'
@@ -241,18 +239,20 @@ const filteredLines = computed(() => {
 })
 
 // A date divider sits above the first visible line of each day (keyed by sequence, which is stable across evictions).
-const dateKeyCache = new Map<number, string | null>()
+const dateKeyCache = new Map<number, { text: string; key: string | null }>()
 const dateDividers = computed<Array<string | null>>(() => {
   let previous: string | null = null
   const live = new Set<number>()
   const out = filteredLines.value.map((l) => {
     live.add(l.sequence)
-    let key = dateKeyCache.get(l.sequence)
-    if (key === undefined) {
+    let hit = dateKeyCache.get(l.sequence)
+    // Sequence numbers restart after Clear, so a cached key is only valid for the same line text.
+    if (!hit || hit.text !== l.text) {
       const ts = parseTimestampPrefix(l.text).timestamp
-      key = ts ? logDateKey(ts) : null
-      dateKeyCache.set(l.sequence, key)
+      hit = { text: l.text, key: ts ? logDateKey(ts) : null }
+      dateKeyCache.set(l.sequence, hit)
     }
+    const key = hit.key
     if (key && key !== previous) {
       previous = key
       return key
@@ -264,14 +264,6 @@ const dateDividers = computed<Array<string | null>>(() => {
   }
   return out
 })
-
-// Rows show the time of day only; the full timestamp is the tooltip.
-function timeOnlyTokens(t: TokenizedLogLine): TokenizedLogLine['timestampTokens'] {
-  const ts = t.timestamp ?? ''
-  const time = formatLogTime(ts)
-  const start = ts.indexOf(time)
-  return clipTokens(t.timestampTokens, start, start + time.length)
-}
 
 // Filter pills configuration (every count matches its exact filter predicate)
 const filterOptions = computed(() => [
@@ -994,7 +986,7 @@ watchEffect(() => {
                 :key="'tok'"
               >
                 <span v-if="tokenized.timestamp" :title="tokenized.timestamp" class="text-muted text-2xs font-mono mr-1.5 select-text tracking-tight inline-block">
-                  <template v-for="(tTok, tIdx) in timeOnlyTokens(tokenized)" :key="tIdx">
+                  <template v-for="(tTok, tIdx) in timestampDisplayTokens(tokenized.timestampTokens, tokenized.timestamp)" :key="tIdx">
                     <mark
                       v-if="tTok.isMatch"
                       :data-active-match="tTok.isActiveMatch ? 'true' : undefined"

@@ -126,7 +126,7 @@ function onKeydown(e: KeyboardEvent): void {
         icon="i-lucide-search"
         size="xs"
         class="w-full"
-        :ui="{ trailing: 'pointer-events-auto gap-0.5 pe-1' }"
+        :ui="{ trailing: 'pointer-events-auto gap-0.5 pe-1', base: modelValue.length > 0 ? 'pe-24' : 'pe-[4.5rem]' }"
         :color="regexError ? 'error' : 'neutral'"
         @update:model-value="emit('update:modelValue', String($event))"
         @keydown="onKeydown"
