@@ -254,7 +254,7 @@ describe('runSync approval and recovery', () => {
       reportProgress: () => controller.abort()
     })).rejects.toMatchObject({
       code: 'CANCELLED',
-      message: expect.stringContaining(`Confirmed deletions\n${join(localPath, 'extra', 'reviewed.txt')}`)
+      message: expect.stringContaining(`Confirmed deletions\n${join(await realpath(localPath), 'extra', 'reviewed.txt')}`)
     })
     expect((await previewSync(options)).toDelete).toEqual(['extra'])
   })
