@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     do {
       try sidecar.start(node: res.nodeBinary, script: res.sidecarScript, dataDir: support.path, key: key)
     } catch {
-      fail("Could not start the Ferry sidecar: \\(error.localizedDescription)"); return
+      fail("Could not start the Ferry sidecar: \(error.localizedDescription)"); return
     }
     webView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
     window.makeKeyAndOrderFront(nil)
@@ -46,21 +46,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       let env = ProcessInfo.processInfo.environment
       let dir = env["FERRY_SELFTEST_LIST"] ?? support.path
       let f = dir + "/file1.txt"
-      var msg = "PARENT restored=\\(restored)"
-      do { let d = try Data(contentsOf: URL(fileURLWithPath: f)); msg += " read=\\(d.count)" } catch { msg += " readError=\\(error)" }
-      msg += " ls=\\((try? FileManager.default.contentsOfDirectory(atPath: dir).count) ?? -1)"
-      FileHandle.standardError.write(Data((msg + "\\n").utf8))
+      var msg = "PARENT restored=\(restored)"
+      do { let d = try Data(contentsOf: URL(fileURLWithPath: f)); msg += " read=\(d.count)" } catch { msg += " readError=\(error)" }
+      msg += " ls=\((try? FileManager.default.contentsOfDirectory(atPath: dir).count) ?? -1)"
+      FileHandle.standardError.write(Data((msg + "\n").utf8))
       let openPathURL: URL? = env["FERRY_SELFTEST_OPEN_PATH"] == nil
         ? nil
         : FileManager.default.temporaryDirectory
-          .appendingPathComponent("ferry-open-path-smoke-\\(ProcessInfo.processInfo.processIdentifier).txt")
+          .appendingPathComponent("ferry-open-path-smoke-\(ProcessInfo.processInfo.processIdentifier).txt")
       if let openPathURL = openPathURL {
-        FileHandle.standardError.write(Data("SELFTEST openPathTarget=\\(openPathURL.path)\\n".utf8))
+        FileHandle.standardError.write(Data("SELFTEST openPathTarget=\(openPathURL.path)\n".utf8))
       }
       var openPathError: String?
       if let openPathURL = openPathURL {
         do {
-          try Data("Ferry external-editor smoke test\\n".utf8).write(to: openPathURL, options: .atomic)
+          try Data("Ferry external-editor smoke test\n".utf8).write(to: openPathURL, options: .atomic)
         } catch {
           openPathError = error.localizedDescription
         }
@@ -71,35 +71,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// Development aid: report what the page rendered and whether sidecar RPC answers.
   private func runSelfTest(defaultListPath: String, openPath: String?, openPathError: String?) {
-    FileHandle.standardError.write(Data("SELFTEST armed\\n".utf8))
+    FileHandle.standardError.write(Data("SELFTEST armed\n".utf8))
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [self] in
-      FileHandle.standardError.write(Data("SELFTEST fire\\n".utf8))
+      FileHandle.standardError.write(Data("SELFTEST fire\n".utf8))
       let env = ProcessInfo.processInfo.environment
       let pick = env["FERRY_SELFTEST_PICK"] != nil
       let list = env["FERRY_SELFTEST_LIST"] ?? defaultListPath
       let openPathTest = openPath.map { path in
-        "try { r.openPath = await window.api.invoke('edit:openLocal', \\(String(reflecting: path))) } catch (e) { r.openPathError = String(e) }"
+        "try { r.openPath = await window.api.invoke('edit:openLocal', \(String(reflecting: path))) } catch (e) { r.openPathError = String(e) }"
       } ?? openPathError.map { error in
-        "r.openPathError = \\(String(reflecting: error))"
+        "r.openPathError = \(String(reflecting: error))"
       } ?? ""
       let js = """
       return (async () => {
         const r = { api: typeof window.api, text: document.body.innerText.slice(0, 120) }
-        let path = \\(String(reflecting: list))
-        if (\\(pick)) {
+        let path = \(String(reflecting: list))
+        if (\(pick)) {
           const picked = await window.api.invoke('dialog:pickFolder')
           r.picked = JSON.stringify(picked)
           path = picked?.data ?? picked
         }
         try { r.list = JSON.stringify(await window.api.invoke('fs:local:list', path)).slice(0, 200) } catch (e) { r.listError = String(e) }
         try { r.update = JSON.stringify(await window.api.invoke('update:getStatus')).slice(0, 200) } catch (e) { r.updateError = String(e) }
-        \\(openPathTest)
+        \(openPathTest)
         return JSON.stringify(r)
       })()
       """
       let custom = env["FERRY_SELFTEST_JS"]
       webView.callAsyncJavaScript(custom ?? js, in: nil, in: .page) { result in
-        FileHandle.standardError.write(Data("SELFTEST \\(result)\\n".utf8))
+        FileHandle.standardError.write(Data("SELFTEST \(result)\n".utf8))
       }
     }
   }
