@@ -68,7 +68,7 @@ describe('createPlatformOpenPath', () => {
       child.emit('close', 0, null)
 
       await expect(result).resolves.toBe('')
-      expect(spawnProcess).toHaveBeenCalledWith('open', [targetPath], {
+      expect(spawnProcess).toHaveBeenCalledWith('open', [path.resolve(filename)], {
         detached: true,
         stdio: 'ignore'
       })
