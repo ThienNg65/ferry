@@ -30,8 +30,40 @@ vi.mock('conf', () => {
   return { default: FakeConf }
 })
 
-const { pickSecret, SiteStore } = await import('./SiteStore')
+const { migrateLegacySiteRecords, pickSecret, SiteStore } = await import('./SiteStore')
 
+
+describe('migrateLegacySiteRecords', () => {
+  it('preserves malformed entries while migrating valid legacy jump hosts', () => {
+    const legacyJumpHost = {
+      host: 'jump.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'password'
+    }
+
+    expect(
+      migrateLegacySiteRecords([
+        null,
+        'malformed-record',
+        [],
+        { id: 'legacy', jumpHost: legacyJumpHost },
+        { id: 'current', jumpHosts: [] }
+      ])
+    ).toEqual([
+      null,
+      'malformed-record',
+      [],
+      { id: 'legacy', jumpHosts: [legacyJumpHost] },
+      { id: 'current', jumpHosts: [] }
+    ])
+  })
+
+  it('does not request a migration when the input is invalid or already current', () => {
+    expect(migrateLegacySiteRecords('malformed-sites')).toBeNull()
+    expect(migrateLegacySiteRecords([{ id: 'current', jumpHosts: [] }])).toBeNull()
+  })
+})
 
 describe('pickSecret', () => {
   it('clears the secret when the current auth method does not use it, even if one is provided', () => {
