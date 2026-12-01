@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   buildSafeSearchRegex,
   extractJsonPayload,
+  clipTokens,
+  formatLogTime,
   getLogLevelStyles,
+  leadingLevelTokenLength,
+  logDateKey,
   parseLogLevel,
   parseTimestampPrefix,
   splitLineMatches,
@@ -100,6 +104,8 @@ describe('getLogLevelStyles', () => {
 
     const warnStyles = getLogLevelStyles('warn')
     expect(warnStyles.borderClass).toContain('border-warning-500')
+    expect(warnStyles.bgClass).toBe('')
+    expect(errorStyles.bgClass).toContain('bg-error')
     expect(warnStyles.badgeText).toBe('WRN')
 
     const infoStyles = getLogLevelStyles('info')
@@ -209,5 +215,48 @@ describe('tokenizeLogLine and extractJsonPayload limits', () => {
     })
 
     expect(extractJsonPayload(`{"a":"${'x'.repeat(70_000)}"}`)).toBeNull()
+  })
+})
+
+describe('formatLogTime and logDateKey', () => {
+  it('shows only the time of day for common timestamp formats', () => {
+    expect(formatLogTime('2026-12-01T03:32:05.000Z')).toBe('03:32:05.000')
+    expect(formatLogTime('[2026-11-09 18:38:49,123]')).toBe('18:38:49,123')
+    expect(formatLogTime('Nov  9 18:38:49')).toBe('18:38:49')
+    expect(formatLogTime('01/Dec/2026:09:31:00 +0000')).toBe('09:31:00')
+    expect(formatLogTime('18:38:49.102')).toBe('18:38:49.102')
+  })
+
+  it('extracts a day key, or null when the timestamp has no date', () => {
+    expect(logDateKey('2026-12-01T03:32:05.000Z')).toBe('2026-12-01')
+    expect(logDateKey('[2026-11-09 18:38:49]')).toBe('2026-11-09')
+    expect(logDateKey('Nov  9 18:38:49')).toBe('Nov 9')
+    expect(logDateKey('01/Dec/2026:09:31:00 +0000')).toBe('01/Dec/2026')
+    expect(logDateKey('18:38:49.102')).toBeNull()
+  })
+})
+
+describe('clipTokens and the dimmed level token', () => {
+  it('clips tokens to a character range, splitting a token that straddles it', () => {
+    const tokens = [
+      { text: 'abc', isMatch: false, isActiveMatch: false, keywordGroup: null },
+      { text: 'def', isMatch: true, isActiveMatch: false, keywordGroup: null }
+    ]
+    expect(clipTokens(tokens, 1, 4).map((t) => t.text)).toEqual(['bc', 'd'])
+    expect(clipTokens(tokens, 1, 4)[1].isMatch).toBe(true)
+  })
+
+  it('measures a leading level token, with or without brackets', () => {
+    expect(leadingLevelTokenLength('[WARN] slow query')).toBe(6)
+    expect(leadingLevelTokenLength('ERROR: boom')).toBe(6)
+    expect(leadingLevelTokenLength('billing-api: [WARN] later')).toBe(0)
+    expect(leadingLevelTokenLength('plain text')).toBe(0)
+  })
+
+  it('flags the level token as dim without changing the text', () => {
+    const t = tokenizeLogLine('2026-12-01T03:32:05.000Z [WARN] slow query', null, null)
+    expect(t.restTokens.map((x) => x.text).join('')).toBe('[WARN] slow query')
+    expect(t.restTokens[0]).toMatchObject({ text: '[WARN]', dim: true })
+    expect(t.restTokens.slice(1).some((x) => x.dim)).toBe(false)
   })
 })

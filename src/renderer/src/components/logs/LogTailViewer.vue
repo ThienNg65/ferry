@@ -35,9 +35,14 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useNotify } from '../../composables/useNotify'
 import {
   buildSafeSearchRegex,
+  clipTokens,
   extractJsonPayload,
+  formatLogTime,
   getLogLevelStyles,
-  tokenizeLogLine
+  logDateKey,
+  parseTimestampPrefix,
+  tokenizeLogLine,
+  type TokenizedLogLine
 } from '../../utils/logParser'
 import { reconcileTailLines, type TailLineCache } from '../../utils/tailLineCache'
 import LogSearchBar from './LogSearchBar.vue'
@@ -234,6 +239,39 @@ const filteredLines = computed(() => {
 
   return all
 })
+
+// A date divider sits above the first visible line of each day (keyed by sequence, which is stable across evictions).
+const dateKeyCache = new Map<number, string | null>()
+const dateDividers = computed<Array<string | null>>(() => {
+  let previous: string | null = null
+  const live = new Set<number>()
+  const out = filteredLines.value.map((l) => {
+    live.add(l.sequence)
+    let key = dateKeyCache.get(l.sequence)
+    if (key === undefined) {
+      const ts = parseTimestampPrefix(l.text).timestamp
+      key = ts ? logDateKey(ts) : null
+      dateKeyCache.set(l.sequence, key)
+    }
+    if (key && key !== previous) {
+      previous = key
+      return key
+    }
+    return null
+  })
+  if (dateKeyCache.size > live.size * 2 + 1000) {
+    for (const k of dateKeyCache.keys()) if (!live.has(k)) dateKeyCache.delete(k)
+  }
+  return out
+})
+
+// Rows show the time of day only; the full timestamp is the tooltip.
+function timeOnlyTokens(t: TokenizedLogLine): TokenizedLogLine['timestampTokens'] {
+  const ts = t.timestamp ?? ''
+  const time = formatLogTime(ts)
+  const start = ts.indexOf(time)
+  return clipTokens(t.timestampTokens, start, start + time.length)
+}
 
 // Filter pills configuration (every count matches its exact filter predicate)
 const filterOptions = computed(() => [
@@ -866,7 +904,8 @@ watchEffect(() => {
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? activeMatchIndex : -1,
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
               keywordRegex,
-              wrapLines
+              wrapLines,
+              dateDividers[virtualRow.index]
             ]"
             role="option"
             :aria-selected="selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex"
@@ -879,14 +918,24 @@ watchEffect(() => {
               minWidth: '100%',
               transform: `translateY(${virtualRow.start}px)`
             }"
-            class="group flex items-start cursor-pointer transition-colors"
-            :class="[
-              selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
-                ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
-                : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
-            ]"
-            @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
+            class="group"
           >
+            <div
+              v-if="dateDividers[virtualRow.index]"
+              class="flex h-5 items-center gap-2 px-3 text-2xs font-medium text-muted select-none"
+            >
+              <span class="tabular-nums">{{ dateDividers[virtualRow.index] }}</span>
+              <span class="h-px flex-1 bg-[var(--ui-border)]" />
+            </div>
+            <div
+              class="flex items-start cursor-pointer transition-colors"
+              :class="[
+                selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
+                  ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
+                  : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
+              ]"
+              @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
+            >
             <!-- Left border color accent bar -->
             <div
               class="self-stretch w-1 shrink-0"
@@ -944,8 +993,8 @@ watchEffect(() => {
                 ]"
                 :key="'tok'"
               >
-                <span v-if="tokenized.timestamp" class="text-muted text-2xs font-mono mr-1.5 select-text tracking-tight inline-block">
-                  <template v-for="(tTok, tIdx) in tokenized.timestampTokens" :key="tIdx">
+                <span v-if="tokenized.timestamp" :title="tokenized.timestamp" class="text-muted text-2xs font-mono mr-1.5 select-text tracking-tight inline-block">
+                  <template v-for="(tTok, tIdx) in timeOnlyTokens(tokenized)" :key="tIdx">
                     <mark
                       v-if="tTok.isMatch"
                       :data-active-match="tTok.isActiveMatch ? 'true' : undefined"
@@ -972,9 +1021,9 @@ watchEffect(() => {
                   <mark
                     v-else-if="rTok.keywordGroup !== null"
                     class="rounded-xs px-0.5 text-inherit"
-                    :class="KEYWORD_CLASSES[rTok.keywordGroup]"
+                    :class="[KEYWORD_CLASSES[rTok.keywordGroup], rTok.dim ? 'opacity-60' : '']"
                   >{{ rTok.text }}</mark>
-                  <span v-else>{{ rTok.text }}</span>
+                  <span v-else :class="rTok.dim ? 'opacity-60' : ''">{{ rTok.text }}</span>
                 </template>
               </template>
             </div>
@@ -1024,6 +1073,7 @@ watchEffect(() => {
                   <UIcon name="i-lucide-copy" class="size-3" />
                 </button>
               </UTooltip>
+            </div>
             </div>
           </div>
         </div>

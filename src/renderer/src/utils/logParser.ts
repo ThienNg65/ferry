@@ -110,7 +110,7 @@ export function getLogLevelStyles(level: LogLevel): LogLevelStyles {
     case 'warn':
       return {
         borderClass: 'border-l-2 border-warning-500 dark:border-warning-400',
-        bgClass: 'bg-warning/10 dark:bg-warning/15',
+        bgClass: '',
         textClass: 'text-warning-800 dark:text-warning-300',
         badgeClass: 'bg-warning/15 text-warning-800 dark:text-warning-300 ring-1 ring-warning/25 font-bold',
         badgeText: 'WRN'
@@ -396,6 +396,8 @@ export interface LogTextToken {
   isMatch: boolean
   isActiveMatch: boolean
   keywordGroup: number | null
+  /** Set on the raw leading [LEVEL] token, which the badge already shows. */
+  dim?: boolean
 }
 
 export interface TokenizedLogLine {
@@ -483,6 +485,43 @@ function tokenizeSlice(
   return tokens
 }
 
+const TIME_OF_DAY_REGEX = /(?<!\d)\d{2}:\d{2}:\d{2}(?:[.,]\d+)?/
+const LEVEL_TOKEN_REGEX =
+  /^\[?(?:FATAL|CRITICAL|CRIT|EMERG|EMERGENCY|ERROR|ERR|SEVERE|WARN|WARNING|WRN|INFO|INF|NOTICE|DEBUG|DBG|TRACE|TRC|VERBOSE|FINE|FINER|FINEST)(?:\]|:|\b)\]?:?/i
+
+/** The time of day of a timestamp ("03:32:05.000"); the full value belongs in a tooltip. */
+export function formatLogTime(timestamp: string): string {
+  return TIME_OF_DAY_REGEX.exec(timestamp)?.[0] ?? timestamp
+}
+
+/** The day of a timestamp, used to place a date divider where it changes; null for time-only timestamps. */
+export function logDateKey(timestamp: string): string | null {
+  const iso = /(\d{4}-\d{2}-\d{2})[T ]/.exec(timestamp)
+  if (iso) return iso[1]
+  const clf = /(\d{2}\/[A-Za-z]{3}\/\d{4}):/.exec(timestamp)
+  if (clf) return clf[1]
+  const syslog = /^\[?([A-Za-z]{3})\s+(\d{1,2})\s/.exec(timestamp)
+  return syslog ? `${syslog[1]} ${syslog[2]}` : null
+}
+
+/** Length of a leading level token ("[WARN]", "ERROR:") in a message, or 0. */
+export function leadingLevelTokenLength(rest: string): number {
+  return LEVEL_TOKEN_REGEX.exec(rest)?.[0].length ?? 0
+}
+
+/** Clips tokens to the character range [from, to) of their concatenated text, splitting tokens at the edges. */
+export function clipTokens(tokens: LogTextToken[], from: number, to: number): LogTextToken[] {
+  const out: LogTextToken[] = []
+  let offset = 0
+  for (const t of tokens) {
+    const start = Math.max(from - offset, 0)
+    const end = Math.min(to - offset, t.text.length)
+    if (end > start) out.push({ ...t, text: t.text.slice(start, end) })
+    offset += t.text.length
+  }
+  return out
+}
+
 /**
  * Tokenizes a log line into timestamp and body tokens, composing search matches and keyword highlights.
  */
@@ -498,9 +537,14 @@ export function tokenizeLogLine(
   const tsEnd = timestamp ? line.indexOf(timestamp) + timestamp.length : 0
   const restStart = line.length - rest.length
 
+  const restTokens = tokenizeSlice(line, restStart, line.length, ranges, keywordRegex)
+  const levelLen = leadingLevelTokenLength(rest)
+
   return {
     timestamp,
     timestampTokens: timestamp ? tokenizeSlice(line, 0, tsEnd, ranges, null) : [],
-    restTokens: tokenizeSlice(line, restStart, line.length, ranges, keywordRegex)
+    restTokens: levelLen
+      ? [...clipTokens(restTokens, 0, levelLen).map((t) => ({ ...t, dim: true })), ...clipTokens(restTokens, levelLen, Infinity)]
+      : restTokens
   }
 }
