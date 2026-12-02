@@ -985,10 +985,10 @@ const dialogContentProps = computed(() => ({
 
 const modalUi = computed(() =>
   isFullscreen.value
-    ? { content: 'flex flex-col', body: 'p-0 sm:p-0 flex-1 overflow-hidden', header: 'py-2.5' }
+    ? { content: 'flex flex-col', body: 'p-0 sm:p-0 flex-1 min-h-0 flex flex-col overflow-hidden', header: 'py-2.5' }
     : {
         content: 'max-w-none max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col',
-        body: 'p-0 sm:p-0 flex-1 overflow-hidden',
+        body: 'p-0 sm:p-0 flex-1 min-h-0 flex flex-col overflow-hidden',
         header: 'py-2.5'
       }
 )
@@ -1160,18 +1160,17 @@ const modalTitle = computed(() => {
           <USkeleton v-for="i in 8" :key="i" class="h-3.5" :style="{ width: `${45 + ((i * 23) % 45)}%` }" />
         </div>
 
-        <Codemirror
-          v-else
-          :key="activeKey ?? 'empty'"
-          v-model="contentModel"
-          :extensions="extensions"
-          :autofocus="true"
-          :indent-with-tab="true"
-          :tab-size="prefs.config.tabSize"
-          class="ferry-editor min-h-0 flex-1 w-full text-sm"
-          :style="{ height: '100%' }"
-          @ready="handleReady"
-        />
+        <div v-else class="ferry-editor min-h-0 flex-1 w-full overflow-hidden text-sm">
+          <Codemirror
+            :key="activeKey ?? 'empty'"
+            v-model="contentModel"
+            :extensions="extensions"
+            :autofocus="true"
+            :indent-with-tab="true"
+            :tab-size="prefs.config.tabSize"
+            @ready="handleReady"
+          />
+        </div>
 
         <EditorStatusBar
           v-if="prefs.config.layout.showStatusBar"
