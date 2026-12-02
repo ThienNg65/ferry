@@ -163,7 +163,7 @@ export async function initAutoUpdater(checkImmediately = true): Promise<void> {
   }
   periodicTimer = setInterval(() => {
     const settings = AppSettingsStore.getInstance().get()
-    if (settings.autoCheckUpdates !== false && ensureState().status !== 'downloaded') {
+    if (settings.autoCheckUpdates !== false) {
       void checkForUpdates(false)
     }
   }, SIX_HOURS_MS)

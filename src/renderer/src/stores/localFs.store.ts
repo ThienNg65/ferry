@@ -17,6 +17,19 @@ function normalizeLocalDir(dirPath: string): string {
   return trimmed.length === 0 ? '/' : trimmed
 }
 
+function parentLocalDir(entry: FileEntry): string {
+  const parent = entry.path.slice(0, entry.path.length - entry.name.length)
+  return normalizeLocalDir(parent)
+}
+
+function bumpDirVersion(dirVersions: Record<string, number>, dirPath: string): number {
+  const key = normalizeLocalDir(dirPath)
+  if (!key) return 0
+  const next = (dirVersions[key] ?? 0) + 1
+  dirVersions[key] = next
+  return next
+}
+
 interface LocalFsState {
   currentPath: string
   entries: FileEntry[]
@@ -29,7 +42,7 @@ interface LocalFsState {
   sortDirection: SortDirection
   history: NavHistory
   loadSeq: number
-  refreshSeq: number
+  dirVersions: Record<string, number>
   pendingRefreshPath: string | null
 }
 
@@ -46,7 +59,7 @@ export const useLocalFsStore = defineStore('localFs', {
     sortDirection: 'asc',
     history: emptyHistory(),
     loadSeq: 0,
-    refreshSeq: 0,
+    dirVersions: {},
     pendingRefreshPath: null
   }),
 
@@ -58,7 +71,7 @@ export const useLocalFsStore = defineStore('localFs', {
   actions: {
     async load(dirPath?: string, options?: { skipHistory?: boolean }): Promise<boolean> {
       const seq = ++this.loadSeq
-      const refreshSeqAtStart = ++this.refreshSeq
+      const versionsAtStart = { ...this.dirVersions }
       this.loading = true
       this.error = null
       this.failedPath = null
@@ -73,8 +86,13 @@ export const useLocalFsStore = defineStore('localFs', {
           this.history = recordVisit(this.history, from)
         }
         this.currentPath = result.path
-        if (this.refreshSeq !== refreshSeqAtStart) {
-          this.pendingRefreshPath ??= normalizeLocalDir(result.path)
+        const committedDir = normalizeLocalDir(result.path)
+        if (committedDir && (this.dirVersions[committedDir] ?? 0) !== (versionsAtStart[committedDir] ?? 0)) {
+          if (result.path !== from) {
+            this.selected = new Set()
+            this.selectAnchor = null
+          }
+          this.pendingRefreshPath = committedDir
           return true
         }
         this.entries = result.entries.sort(compareEntries(this.sortColumn, this.sortDirection))
@@ -118,12 +136,12 @@ export const useLocalFsStore = defineStore('localFs', {
       const pathAtStart = this.currentPath
       // Supersede older background refreshes so out-of-order responses cannot overwrite newer listings.
       const loadSeqAtStart = this.loadSeq
-      const refreshSeqAtStart = ++this.refreshSeq
+      const dirVersionAtStart = bumpDirVersion(this.dirVersions, normalizedTarget)
       try {
         const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsLocalList, pathAtStart)
         if (
           this.loadSeq !== loadSeqAtStart ||
-          this.refreshSeq !== refreshSeqAtStart ||
+          (this.dirVersions[normalizedTarget] ?? 0) !== dirVersionAtStart ||
           normalizeLocalDir(this.currentPath) !== normalizedTarget
         ) {
           return
@@ -200,7 +218,7 @@ export const useLocalFsStore = defineStore('localFs', {
     /** Deletes `entry` and drops it from the in-memory listing directly — no full directory reload. */
     async remove(entry: FileEntry): Promise<void> {
       await invoke<void>(INVOKE_CHANNELS.fsLocalDelete, entry.path, entry.isDir)
-      this.refreshSeq += 1
+      bumpDirVersion(this.dirVersions, parentLocalDir(entry))
       this.entries = this.entries.filter((e) => e.path !== entry.path)
       this.selected.delete(entry.path)
     },
@@ -215,11 +233,11 @@ export const useLocalFsStore = defineStore('localFs', {
       results.forEach((result, i) => {
         if (result.status === 'fulfilled') {
           removedPaths.add(entries[i].path)
+          bumpDirVersion(this.dirVersions, parentLocalDir(entries[i]))
         } else {
           failures.push(entries[i].name)
         }
       })
-      this.refreshSeq += 1
       this.entries = this.entries.filter((e) => !removedPaths.has(e.path))
       for (const path of removedPaths) {
         this.selected.delete(path)
@@ -234,7 +252,7 @@ export const useLocalFsStore = defineStore('localFs', {
       const parent = entry.path.slice(0, entry.path.length - entry.name.length)
       const newPath = `${parent}${newName}`
       await invoke<void>(INVOKE_CHANNELS.fsLocalRename, entry.path, newPath, replace)
-      this.refreshSeq += 1
+      bumpDirVersion(this.dirVersions, parentLocalDir(entry))
       const target = this.entries.find((e) => e.path === entry.path)
       if (target) {
         this.entries = this.entries.filter((e) => e.path !== newPath && e.path !== entry.path)

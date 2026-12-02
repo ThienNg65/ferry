@@ -12,6 +12,7 @@ import { useNotify } from '../composables/useNotify'
 interface TunnelsState {
   unsubscribe: (() => void) | null
   unsubscribeSidecarDisconnected: (() => void) | null
+  unsubscribeSidecarReady: (() => void) | null
   tunnels: ActiveTunnelInfo[]
   pendingKeys: Record<string, boolean>
   errorsByKey: Record<string, string>
@@ -26,6 +27,7 @@ export const useTunnelsStore = defineStore('tunnels', {
   state: (): TunnelsState => ({
     unsubscribe: null,
     unsubscribeSidecarDisconnected: null,
+    unsubscribeSidecarReady: null,
     tunnels: [],
     pendingKeys: {},
     errorsByKey: {},
@@ -53,6 +55,16 @@ export const useTunnelsStore = defineStore('tunnels', {
           this.pendingKeys = {}
           this.errorsByKey = {}
           this.hydrated = false
+        })
+      }
+      if (!this.unsubscribeSidecarReady) {
+        this.unsubscribeSidecarReady = onEvent(EVENT_CHANNELS.sidecarReady, () => {
+          if (!this.hydrated) {
+            this.hydrated = true
+            void this.hydrate().catch(() => {
+              this.hydrated = false
+            })
+          }
         })
       }
       if (this.unsubscribe) {

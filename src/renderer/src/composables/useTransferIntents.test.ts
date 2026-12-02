@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { effectScope } from 'vue'
 import { INVOKE_CHANNELS, type FileEntry } from '@shared/contract'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { invoke } from '../api'
+import { invoke, IpcError } from '../api'
 import { useCompanionStore } from '../stores/companion.store'
 import { useTransferQueueStore } from '../stores/transferQueue.store'
 import { useTransferIntents, type TransferIntent } from './useTransferIntents'
@@ -49,7 +49,7 @@ describe('useTransferIntents', () => {
     const transfers = useTransferQueueStore()
     vi.spyOn(transfers, 'enqueue')
       .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('queue full'))
+      .mockRejectedValueOnce(new IpcError('UNKNOWN', 'queue full'))
 
     const scope = effectScope()
     const api = scope.run(() => useTransferIntents())!
@@ -68,7 +68,7 @@ describe('useTransferIntents', () => {
 
   it('cleans up skipped staged files and catches enqueue errors in resolveTransferConflict', async () => {
     const transfers = useTransferQueueStore()
-    vi.spyOn(transfers, 'enqueue').mockRejectedValueOnce(new Error('enqueue failed'))
+    vi.spyOn(transfers, 'enqueue').mockRejectedValueOnce(new IpcError('UNKNOWN', 'enqueue failed'))
 
     const scope = effectScope()
     const api = scope.run(() => useTransferIntents())!
@@ -102,5 +102,21 @@ describe('useTransferIntents', () => {
 
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: [a.localPath] })
     expect(api.transferConflict.value).toBeNull()
+  })
+
+  it('retains staged paths when enqueue fails with a non-IpcError transport/timeout error', async () => {
+    const transfers = useTransferQueueStore()
+    vi.spyOn(transfers, 'enqueue').mockRejectedValueOnce(new Error('Sidecar RPC timed out'))
+
+    const scope = effectScope()
+    const api = scope.run(() => useTransferIntents())!
+    const staged = stagedIntent('upload.txt', true)
+
+    await expect(api.enqueueIntents([staged])).rejects.toThrow('Sidecar RPC timed out')
+    expect(invoke).not.toHaveBeenCalledWith(
+      INVOKE_CHANNELS.fsLocalCleanupStagedDrop,
+      expect.anything()
+    )
+    scope.stop()
   })
 })

@@ -1067,4 +1067,57 @@ describe('sessions.store quick connect and promotion', () => {
     expect(store.activeTabId).toBe(userActiveTabId)
     expect(store.tabs.some((t) => t.siteId === 'site-restored')).toBe(true)
   })
+
+  it('preserves disconnectedSessionId across sidecar disconnect so openSession rebinds tails and closes prior session', async () => {
+    const { useSessionsStore } = await import('../sessions.store')
+    const store = useSessionsStore()
+    await store.connect({
+      name: 'QC',
+      host: 'a.example.com',
+      port: 22,
+      username: 'alice',
+      authMethod: 'password',
+      password: 'pw'
+    })
+    const firstSid = store.activeTab.sessionId!
+
+    store.handleSidecarDisconnected('bridge lost')
+    expect(store.activeTab.sessionId).toBeNull()
+    expect(store.activeTab.disconnectedSessionId).toBe(firstSid)
+    expect(mockTailStreams.closeForSession).not.toHaveBeenCalled()
+
+    await store.reconnectTab(store.activeTab.tabId)
+    const secondSid = store.activeTab.sessionId!
+    expect(secondSid).not.toBe(firstSid)
+    expect(store.activeTab.disconnectedSessionId).toBeNull()
+    expect(mockTailStreams.rebindSession).toHaveBeenCalledWith(firstSid, secondSid)
+    expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.sessionClose, firstSid)
+  })
+
+  it('cleans up tails and best-effort closes disconnectedSessionId when closing a disconnected tab', async () => {
+    const { useSessionsStore } = await import('../sessions.store')
+    const store = useSessionsStore()
+    await store.connect({
+      name: 'QC',
+      host: 'a.example.com',
+      port: 22,
+      username: 'alice',
+      authMethod: 'password',
+      password: 'pw'
+    })
+    const firstSid = store.activeTab.sessionId!
+    const tabId = store.activeTab.tabId
+
+    store.handleSidecarDisconnected('bridge lost')
+    vi.mocked(api.invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.sessionClose) {
+        throw new Error('sidecar restarted')
+      }
+      return undefined
+    })
+
+    await expect(store.closeTab(tabId)).resolves.toBeUndefined()
+    expect(mockTailStreams.closeForSession).toHaveBeenCalledWith(firstSid)
+    expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.sessionClose, firstSid)
+  })
 })

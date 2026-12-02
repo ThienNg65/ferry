@@ -5,7 +5,7 @@ import {
   type LocalUploadScanResult,
   type MonitorDiskUsage
 } from '@shared/contract'
-import { invoke } from '../api'
+import { invoke, IpcError } from '../api'
 import { useCompanionStore } from '../stores/companion.store'
 import { useLocalFsStore } from '../stores/localFs.store'
 import { useMonitorStore } from '../stores/monitor.store'
@@ -161,8 +161,9 @@ export function useTransferIntents() {
   }
 
   function isAmbiguousEnqueueError(err: unknown): boolean {
-    const msg = err instanceof Error ? err.message : String(err)
-    return /timed out|timeout|disconnect|closed|sidecar/i.test(msg)
+    // invoke() throws IpcError only when main/sidecar returned an explicit { ok: false } refusal.
+    // Plain Errors (RPC timeout, sidecar disconnect, transport failure) may have already queued the transfer.
+    return !(err instanceof IpcError)
   }
 
   function cleanupUnusedStagedPaths(allIntents: TransferIntent[], keptIntents: TransferIntent[]): void {

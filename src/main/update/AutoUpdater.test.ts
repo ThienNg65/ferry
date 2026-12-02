@@ -263,7 +263,7 @@ describe('AutoUpdater', () => {
     expect(retried).toEqual({ status: 'available', version: '0.25.0' })
   })
 
-  it('respects autoCheckUpdates setting and skips periodic check once downloaded', async () => {
+  it('respects autoCheckUpdates setting and runs periodic missing-installer recovery when downloaded', async () => {
     vi.useFakeTimers()
     hostState.isPackaged = true
     appSettingsMock.get.mockReturnValue({ autoCheckUpdates: false })
@@ -282,10 +282,25 @@ describe('AutoUpdater', () => {
     appSettingsMock.get.mockReturnValue({ autoCheckUpdates: true })
     autoUpdaterMock.checkForUpdates.mockResolvedValue({ updateInfo: { version: '0.25.0' } })
 
-    await initAutoUpdater(false)
-    autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
-    await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
-    expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ferry-periodic-'))
+    const installerPath = path.join(dir, 'Ferry-Setup-0.25.0.exe')
+    writeFileSync(installerPath, 'MZ-installer')
+    autoUpdaterMock.getDownloadedInfo.mockReturnValue({ version: '0.25.0', installerPath })
+
+    try {
+      await initAutoUpdater(false)
+      autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
+      expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
+
+      // Missing installer on disk: periodic check should clear downloaded state and re-check
+      rmSync(installerPath)
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
+      expect(autoUpdaterMock.clearDownloaded).toHaveBeenCalled()
+      expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('guards installUpdateNow re-entrancy and keeps installInFlight=true on success until exit', async () => {

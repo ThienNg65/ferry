@@ -629,7 +629,7 @@ async function onUpdateOpen(nextOpen: boolean): Promise<void> {
 
 async function onReload(): Promise<void> {
   const tab = activeTab.value
-  if (!tab || tab.kind === 'virtual') return
+  if (!tab || tab.kind === 'virtual' || resolvingConflict.value) return
   if (isTabDirty(tab.key)) {
     const ok = await confirm({
       title: 'Reload from disk?',

@@ -1,5 +1,7 @@
+import { generateKeyPairSync, sign as signData } from 'node:crypto'
 import { createServer as createHttpServer } from 'node:http'
-import { createServer as createTlsServer } from 'node:tls'
+import { createServer as createHttpsServer } from 'node:https'
+import { createServer as createTlsServer, getCACertificates, setDefaultCACertificates } from 'node:tls'
 import type { AddressInfo } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -13,6 +15,61 @@ import {
   validateAiEndpoint
 } from './AiCompanionService'
 import { fetchWithPinnedDns } from './pinnedFetch'
+
+function derLen(len: number): Buffer {
+  if (len < 0x80) return Buffer.from([len])
+  const bytes: number[] = []
+  let n = len
+  while (n > 0) {
+    bytes.unshift(n & 0xff)
+    n >>= 8
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes])
+}
+
+function derTag(tag: number, content: Buffer): Buffer {
+  return Buffer.concat([Buffer.from([tag]), derLen(content.length), content])
+}
+
+function createSelfSignedCert(sanDnsName: string): { cert: string; key: string } {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const spki = publicKey.export({ type: 'spki', format: 'der' })
+  const ecdsaSha256Alg = derTag(0x30, Buffer.from([0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]))
+  const cnAttr = derTag(
+    0x31,
+    derTag(0x30, Buffer.concat([Buffer.from([0x06, 0x03, 0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from(sanDnsName))]))
+  )
+  const name = derTag(0x30, cnAttr)
+  const validity = derTag(
+    0x30,
+    Buffer.concat([derTag(0x17, Buffer.from('200101000000Z')), derTag(0x17, Buffer.from('491231235959Z'))])
+  )
+  const sanValue = derTag(0x30, derTag(0x82, Buffer.from(sanDnsName)))
+  const sanExt = derTag(0x30, Buffer.concat([Buffer.from([0x06, 0x03, 0x55, 0x1d, 0x11]), derTag(0x04, sanValue)]))
+  const tbs = derTag(
+    0x30,
+    Buffer.concat([
+      derTag(0xa0, derTag(0x02, Buffer.from([0x02]))), // v3
+      derTag(0x02, Buffer.from([0x01])), // serial 1
+      ecdsaSha256Alg,
+      name,
+      validity,
+      name,
+      spki,
+      derTag(0xa3, derTag(0x30, sanExt))
+    ])
+  )
+  const sig = signData('sha256', tbs, privateKey)
+  const certDer = derTag(
+    0x30,
+    Buffer.concat([tbs, ecdsaSha256Alg, derTag(0x03, Buffer.concat([Buffer.from([0x00]), sig]))])
+  )
+  const b64 = certDer.toString('base64').replace(/(.{64})/g, '$1\n')
+  return {
+    cert: `-----BEGIN CERTIFICATE-----\n${b64}\n-----END CERTIFICATE-----\n`,
+    key: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
+  }
+}
 
 describe('AiCompanionService', () => {
   it('enforces https for remote endpoints, defaults Gemini endpoint, and rejects private/metadata IPs, query/hash, and DNS rebinds or failures', async () => {
@@ -826,6 +883,98 @@ describe('AiCompanionService', () => {
       ).rejects.toThrow()
       expect(seenServername).toBe('ai.ferry.example')
     } finally {
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
+    }
+  })
+
+  it('retries directly against the vetted IP set over real sockets without re-resolving or swapping IPs', async () => {
+    let requestCount = 0
+    const seenHosts: Array<string | undefined> = []
+    const server = createHttpServer((req, res) => {
+      requestCount += 1
+      seenHosts.push(req.headers.host)
+      req.resume()
+      req.on('end', () => {
+        if (requestCount === 1) {
+          res.writeHead(503, { 'content-type': 'application/json', connection: 'close' })
+          res.end(JSON.stringify({ error: 'busy' }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+        res.end(JSON.stringify({ text: 'Recovered' }))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+
+    try {
+      const dnsLookupImpl = vi
+        .fn()
+        .mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }])
+      const svc = new AiCompanionService({
+        dnsLookupImpl,
+        retryDelayMs: 5,
+        getConfig: () => ({
+          provider: 'ferry-pro',
+          endpoint: `http://localhost:${port}`,
+          model: DEFAULT_GEMINI_MODEL,
+          hasApiKey: true,
+          apiKey: 'pro-token'
+        })
+      })
+
+      const res = await svc.chat(
+        {
+          prompt: 'Check status',
+          context: { appVersion: '1.8.0', isConnected: true, theme: 'dark' }
+        },
+        undefined,
+        { stream: false }
+      )
+
+      expect(res.ok).toBe(true)
+      expect(res.text).toBe('Recovered')
+      expect(requestCount).toBe(2)
+      expect(seenHosts).toEqual([`localhost:${port}`, `localhost:${port}`])
+    } finally {
+      server.closeAllConnections?.()
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
+    }
+  })
+
+  it('verifies TLS certificate SAN against configured hostname (passes on match, rejects with ERR_TLS_CERT_ALTNAME_INVALID on mismatch)', async () => {
+    const { cert, key } = createSelfSignedCert('ai.ferry.example')
+    const server = createHttpsServer({ cert, key }, (req, res) => {
+      req.resume()
+      req.on('end', () => {
+        res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+        res.end(JSON.stringify({ ok: true }))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+
+    const prevCerts = getCACertificates('default')
+    setDefaultCACertificates([...prevCerts, cert])
+    try {
+      const okRes = await fetchWithPinnedDns(
+        `https://ai.ferry.example:${port}/v1/companion/chat`,
+        { method: 'POST', redirect: 'error', body: '{}' },
+        [{ address: '127.0.0.1', family: 4 }]
+      )
+      expect(okRes.status).toBe(200)
+      await expect(okRes.json()).resolves.toEqual({ ok: true })
+
+      await expect(
+        fetchWithPinnedDns(
+          `https://wrong.ferry.example:${port}/v1/companion/chat`,
+          { method: 'POST', redirect: 'error', body: '{}' },
+          [{ address: '127.0.0.1', family: 4 }]
+        )
+      ).rejects.toMatchObject({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' })
+    } finally {
+      setDefaultCACertificates(prevCerts)
+      server.closeAllConnections?.()
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
     }
   })

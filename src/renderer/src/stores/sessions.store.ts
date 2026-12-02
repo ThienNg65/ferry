@@ -142,6 +142,8 @@ export interface SessionTab {
   tabId: string
   /** Null while the tab is showing the site picker (not connected yet). */
   sessionId: string | null
+  /** Session ID preserved across sidecar disconnects so reconnect can rebind tails and close the prior backend session. */
+  disconnectedSessionId?: string | null
   /** Saved site id this tab is connected to, or null for quick-connect (ad-hoc, no stable identity to dedup on). */
   siteId: string | null
   label: string | null
@@ -213,6 +215,7 @@ function freshTab(): SessionTab {
   return {
     tabId: crypto.randomUUID(),
     sessionId: null,
+    disconnectedSessionId: null,
     siteId: null,
     label: null,
     hostLabel: null,
@@ -397,6 +400,7 @@ export const useSessionsStore = defineStore('sessions', {
       for (const tab of this.tabs) {
         if (tab.sessionId) {
           sessionIdsToTeardown.push(tab.sessionId)
+          tab.disconnectedSessionId = tab.sessionId
         }
         if (tab.status === 'connected' || tab.status === 'connecting' || tab.connecting) {
           tab.status = 'error'
@@ -556,16 +560,17 @@ export const useSessionsStore = defineStore('sessions', {
         hadConnected: tab.hadConnected,
         quickConnectInput: tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
       }
-      const previousSessionId = tab.sessionId
+      const priorSid = tab.sessionId ?? tab.disconnectedSessionId ?? null
+      tab.disconnectedSessionId = null
       tab.connecting = true
       tab.status = 'connecting'
       tab.hadConnected = false
       const nextSessionId = crypto.randomUUID()
       tab.sessionId = nextSessionId
-      if (previousSessionId) {
-        this.clearPromptsForSession(previousSessionId)
-        void teardownSession(previousSessionId, nextSessionId)
-        void invoke<void>(INVOKE_CHANNELS.sessionClose, previousSessionId).catch(() => {})
+      if (priorSid) {
+        this.clearPromptsForSession(priorSid)
+        void teardownSession(priorSid, nextSessionId)
+        void invoke<void>(INVOKE_CHANNELS.sessionClose, priorSid).catch(() => {})
       }
       tab.progressMessages = []
       tab.statusMessage = null
@@ -1009,11 +1014,13 @@ export const useSessionsStore = defineStore('sessions', {
       }
       const tab = this.tabs[closedIndex]
       const sid = tab.sessionId
+      const disconnectedSid = tab.disconnectedSessionId ?? null
       const pendingConnect = tab.connectPromise
       tab.sessionId = null
+      tab.disconnectedSessionId = null
       tab.connecting = false
       tab.connectPromise = null
-      this.clearPromptsForSession(sid)
+      this.clearPromptsForSession(sid ?? disconnectedSid)
       ephemeralQuickSecrets.delete(tabId)
 
       // Update the visible tab state without ever exposing an empty `tabs` array
@@ -1040,6 +1047,10 @@ export const useSessionsStore = defineStore('sessions', {
       }
 
       if (!sid) {
+        if (disconnectedSid) {
+          void useTailStreamsStore().closeForSession(disconnectedSid).catch(() => {})
+          void invoke<void>(INVOKE_CHANNELS.sessionClose, disconnectedSid).catch(() => {})
+        }
         return
       }
       try {

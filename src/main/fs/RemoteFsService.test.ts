@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readFile as readLocalFile, writeFile, rm } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
+import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiff, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
 import { SessionManager } from '../ssh/SessionManager'
 
@@ -1137,5 +1137,62 @@ describe('RemoteFsService.downloadForEdit cancellation', () => {
     expect(wxRes.copied).toEqual([])
     expect(wxRes.failures[0].error).toMatch(/already exists/i)
     expect(unlink).not.toHaveBeenCalled()
+  })
+
+  it('downloadForEditSudo rejects immediately with CANCELLED when signal is pre-aborted without touching localPath', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-abort-'))
+    const localFile = join(dir, 'secret.conf')
+    const controller = new AbortController()
+    controller.abort()
+    const shell = { execStream: vi.fn() }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    try {
+      await expect(downloadForEditSudo('sess-1', '/etc/shadow', localFile, controller.signal)).rejects.toMatchObject({
+        code: 'CANCELLED'
+      })
+      expect(shell.execStream).not.toHaveBeenCalled()
+      await expect(readFile(localFile, 'utf8')).rejects.toThrow()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('readRemoteBufferForDiff handles 0-byte, in-limit, and growing files without Incomplete SFTP read', async () => {
+    const makeShell = (statSize: number, payload: Buffer | null) => ({
+      stat: vi.fn().mockResolvedValue({
+        size: statSize,
+        isDirectory: () => false
+      }),
+      sftp: vi.fn(async () => ({
+        createReadStream: vi.fn((_path: string, opts: { start: number; end: number }) => {
+          expect(opts).toEqual({ start: 0, end: 8 })
+          const stream = new PassThrough()
+          queueMicrotask(() => {
+            if (payload && payload.length > 0) {
+              stream.end(payload)
+            } else {
+              stream.end()
+            }
+          })
+          return stream
+        })
+      }))
+    })
+
+    // Empty 0-byte file
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(0, Buffer.alloc(0)) } as any)
+    const emptyRes = await readRemoteBufferForDiff('sess-1', '/srv/empty.txt', 8)
+    expect(emptyRes).toEqual({ size: 0, isDir: false, buffer: Buffer.alloc(0) })
+
+    // In-limit file (smaller than maxBytes)
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(5, Buffer.from('hello')) } as any)
+    const okRes = await readRemoteBufferForDiff('sess-1', '/srv/small.txt', 8)
+    expect(okRes).toEqual({ size: 5, isDir: false, buffer: Buffer.from('hello') })
+
+    // File whose stat.size <= maxBytes but grows beyond maxBytes during read
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(4, Buffer.from('0123456789')) } as any)
+    const grownRes = await readRemoteBufferForDiff('sess-1', '/srv/growing.txt', 8)
+    expect(grownRes).toEqual({ size: 9, isDir: false })
   })
 })

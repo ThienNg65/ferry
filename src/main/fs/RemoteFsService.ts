@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
-import { unlink as unlinkLocal, unlink as unlinkLocalFile } from 'fs/promises'
+import { once } from 'events'
+import { unlink as unlinkLocal } from 'fs/promises'
 import * as path from 'path'
 import { shellEscape } from '../ssh/shellEscape'
 import { createReadStream, createWriteStream } from 'fs'
@@ -10,6 +11,7 @@ import {
   DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS,
   DEFAULT_SFTP_READ_IDLE_TIMEOUT_MS,
   DEFAULT_SFTP_READ_TIMEOUT_MS,
+  SftpReadSizeLimitError,
   monitorSftpReadStream,
   type SftpReadStreamTimeouts
 } from '../ssh/sftpReadStream'
@@ -217,14 +219,26 @@ export async function readRemoteBufferForDiff(
   if (size > maxBytes) {
     return { size, isDir: false }
   }
-  const { buffer } = await shell.readFileBuffer(remotePath, maxBytes + 1, {
-    ...stats,
-    size: maxBytes + 1
-  } as Stats)
-  if (buffer.length > maxBytes) {
-    return { size: buffer.length, isDir: false }
+  const sftp = await shell.sftp()
+  const stream = sftp.createReadStream(remotePath, { start: 0, end: maxBytes })
+  const chunks: Buffer[] = []
+  try {
+    await monitorSftpReadStream(stream, {
+      remotePath,
+      maxBytes,
+      onData: (chunk) => chunks.push(chunk)
+    })
+  } catch (e) {
+    if (e instanceof SftpReadSizeLimitError) {
+      return { size: maxBytes + 1, isDir: false }
+    }
+    throw e
   }
-  return { size, isDir: false, buffer }
+  const buffer = Buffer.concat(chunks)
+  if (buffer.length > maxBytes) {
+    return { size: maxBytes + 1, isDir: false }
+  }
+  return { size: buffer.length, isDir: false, buffer }
 }
 
 /** Recursively deletes a remote file or directory. */
@@ -332,7 +346,7 @@ export async function downloadForEdit(
         writeStream.destroy()
       })
     }
-    await unlinkLocalFile(localPath).catch(() => undefined)
+    await unlinkLocal(localPath).catch(() => undefined)
     if (cancelled && !(error instanceof SshError && error.code === 'CANCELLED')) {
       throw new SshError('CANCELLED', `Download of "${remotePath}" was cancelled`)
     }
@@ -497,6 +511,9 @@ export async function downloadForEditSudo(
   localPath: string,
   signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw new SshError('CANCELLED', `Download of "${remotePath}" was cancelled`)
+  }
   const shell = SessionManager.getInstance().shell(sessionId)
   const stdoutStream = createWriteStream(localPath, { mode: 0o600 })
   try {
@@ -508,6 +525,11 @@ export async function downloadForEditSudo(
       throwSudoError(res.code, res.stderr)
     }
   } catch (e) {
+    stdoutStream.on('error', () => undefined)
+    stdoutStream.destroy()
+    if (!stdoutStream.closed) {
+      await once(stdoutStream, 'close').catch(() => undefined)
+    }
     await unlinkLocal(localPath).catch(() => undefined)
     throw e
   }

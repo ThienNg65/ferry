@@ -231,4 +231,42 @@ describe('localFs.store', () => {
 
     expect(store.entries.map((entry) => entry.name)).toEqual(['first.zip', 'notes.txt', 'second.zip'])
   })
+
+  it('displays new directory entries and clears selection when navigating /old -> /other while /old mutates', async () => {
+    const oldEntry: FileEntry = { name: 'old.txt', path: '/old/old.txt', isDir: false, isSymlink: false, size: 1, modifiedAt: null }
+    const otherEntry: FileEntry = { name: 'other.txt', path: '/other/other.txt', isDir: false, isSymlink: false, size: 2, modifiedAt: null }
+    let resolveOtherLoad!: (res: FileListResult) => void
+
+    vi.mocked(invoke).mockImplementation(async (channel, ...args) => {
+      if (channel === INVOKE_CHANNELS.fsLocalList && args[0] === '/old') {
+        return { path: '/old', entries: [oldEntry] }
+      }
+      if (channel === INVOKE_CHANNELS.fsLocalList && args[0] === '/other') {
+        return new Promise<FileListResult>((resolve) => {
+          resolveOtherLoad = resolve
+        })
+      }
+      if (channel === INVOKE_CHANNELS.fsLocalDelete) {
+        return undefined
+      }
+      throw new Error(`Unexpected invoke: ${channel}`)
+    })
+
+    const store = useLocalFsStore()
+    await store.load('/old')
+    store.selectOnly('/old/old.txt')
+    expect(store.selected.has('/old/old.txt')).toBe(true)
+
+    const navPromise = store.load('/other')
+    // Mutate /old while /other is loading
+    await store.remove(oldEntry)
+
+    resolveOtherLoad({ path: '/other', entries: [otherEntry] })
+    await navPromise
+
+    expect(store.currentPath).toBe('/other')
+    expect(store.entries.map((e) => e.name)).toEqual(['other.txt'])
+    expect(store.selected.size).toBe(0)
+    expect(store.selectAnchor).toBeNull()
+  })
 })
