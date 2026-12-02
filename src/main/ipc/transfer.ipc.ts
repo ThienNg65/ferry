@@ -1,5 +1,5 @@
 import { handle } from './envelope'
-import { optionalBoolean, requireEnum, requireNonEmptyString, requireObject } from './validation'
+import { failValidation, optionalBoolean, requireEnum, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type TransferEnqueueRequest, type TransferEnqueueResult } from '../../shared/contract'
 import { TransferQueue } from '../transfer/TransferQueue'
 
@@ -13,12 +13,20 @@ export function registerTransferHandlers(): void {
     const remotePath = requireNonEmptyString(request.remotePath, 'remotePath', INVOKE_CHANNELS.transferEnqueue)
     const isDir = optionalBoolean(request.isDir, 'isDir', INVOKE_CHANNELS.transferEnqueue) ?? false
     const createParents = optionalBoolean(request.createParents, 'createParents', INVOKE_CHANNELS.transferEnqueue) ?? false
+    const selectedLocalDownloadRoot = request.selectedLocalDownloadRoot === undefined
+      ? undefined
+      : requireNonEmptyString(request.selectedLocalDownloadRoot, 'selectedLocalDownloadRoot', INVOKE_CHANNELS.transferEnqueue)
+    if (selectedLocalDownloadRoot !== undefined && (kind !== 'download' || isDir)) {
+      failValidation(INVOKE_CHANNELS.transferEnqueue, 'selectedLocalDownloadRoot is only valid for single-file downloads')
+    }
     const queue = TransferQueue.getInstance()
     const transferId = isDir
       ? queue.enqueueTree(sessionId, kind, localPath, remotePath)
-      : createParents
-        ? queue.enqueue(sessionId, kind, localPath, remotePath, true)
-        : queue.enqueue(sessionId, kind, localPath, remotePath)
+      : selectedLocalDownloadRoot !== undefined
+        ? queue.enqueue(sessionId, kind, localPath, remotePath, createParents, selectedLocalDownloadRoot)
+        : createParents
+          ? queue.enqueue(sessionId, kind, localPath, remotePath, true)
+          : queue.enqueue(sessionId, kind, localPath, remotePath)
     return { transferId }
   })
 
