@@ -109,10 +109,12 @@ function connectHttp(
     let settled = false
     let onData: ((chunk: Buffer) => void) | null = null
 
-    const cleanupListeners = (): void => {
+    const cleanupListeners = (keepErrorGuard = false): void => {
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
-      socket.removeListener('error', onError)
+      if (!keepErrorGuard) {
+        socket.removeListener('error', onError)
+      }
       socket.removeListener('close', onClose)
       socket.removeListener('connect', onConnect)
       if (onData) {
@@ -135,6 +137,12 @@ function connectHttp(
       fail(`HTTP proxy ${proxy.host}:${proxy.port} connection cancelled`, 'CANCELLED')
     }
     const onError = (e: Error): void => {
+      if (settled) {
+        // Keep the socket protected until ssh2 attaches its own error handler.
+        // A failure during the handoff window must not become an unhandled error.
+        socket.destroy()
+        return
+      }
       fail(`HTTP proxy ${proxy.host}:${proxy.port} connection failed: ${e.message}`)
     }
     const onClose = (): void => {
@@ -181,7 +189,7 @@ function connectHttp(
           return
         }
         settled = true
-        cleanupListeners()
+        cleanupListeners(true)
         // Any bytes the proxy sent after the header block already belong to
         // the tunneled connection — push them back onto the read queue before
         // handing the socket over, so nothing is silently dropped.
