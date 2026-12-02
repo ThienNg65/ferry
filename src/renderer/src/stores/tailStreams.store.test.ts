@@ -248,4 +248,76 @@ describe('tailStreams.store', () => {
     store.rebindSession('s-old', 's-new')
     expect(store.tabs.every((t) => t.sessionId === 's-new')).toBe(true)
   })
+
+  it('flushes buffered lines, marks active tails error+ended, and resets openingCount on sidecar:disconnected (P1-1)', async () => {
+    let resolveOpen!: (val: { tailId: string }) => void
+    let n = 0
+    vi.mocked(api.invoke).mockImplementation((channel) => {
+      if (channel === INVOKE_CHANNELS.tailStart) {
+        n += 1
+        if (n === 1) return Promise.resolve({ tailId: 't-live' })
+        return new Promise((resolve) => {
+          resolveOpen = resolve as typeof resolveOpen
+        })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const { useTailStreamsStore } = await import('./tailStreams.store')
+    const store = useTailStreamsStore()
+
+    await store.open('s1', '/var/log/live.log')
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-live', line: 'buffered before crash' })
+    const inflightOpen = store.open('s1', '/var/log/pending.log')
+    expect(store.openingCount).toBe(1)
+
+    emitEvent(EVENT_CHANNELS.sidecarDisconnected, { reason: 'Sidecar died' })
+
+    expect(store.openingCount).toBe(0)
+    expect(store.linesMap['t-live']).toEqual(['buffered before crash'])
+    expect(store.statusMap['t-live']).toBe('error')
+    expect(store.endedMap['t-live']).toBe(true)
+    expect(store.errorMap['t-live']).toBe('Background service disconnected')
+
+    resolveOpen({ tailId: 't-pending' })
+    await inflightOpen
+  })
+
+  it('handles batched evt.lines and deduplicates restart() while reading live rebound sessionId (P3-2, P3-4)', async () => {
+    let resolveStop!: () => void
+    let startCount = 0
+    vi.mocked(api.invoke).mockImplementation((channel, payload) => {
+      if (channel === INVOKE_CHANNELS.tailStart) {
+        startCount += 1
+        return Promise.resolve({ tailId: `t-${startCount}` })
+      }
+      if (channel === INVOKE_CHANNELS.tailStop) {
+        if (payload === 't-1') {
+          return new Promise<void>((r) => { resolveStop = r })
+        }
+        return Promise.resolve(undefined)
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const { useTailStreamsStore } = await import('./tailStreams.store')
+    const store = useTailStreamsStore()
+    await store.open('s-old', '/var/log/app.log')
+
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'l1', lines: ['l1', 'l2'] })
+    vi.advanceTimersByTime(50)
+    expect(store.linesMap['t-1']).toEqual(['l1', 'l2'])
+
+    const r1 = store.restart('t-1')
+    const r2 = store.restart('t-1')
+    store.rebindSession('s-old', 's-new')
+    resolveStop()
+    await Promise.all([r1, r2])
+
+    expect(startCount).toBe(2)
+    expect(api.invoke).toHaveBeenLastCalledWith(INVOKE_CHANNELS.tailStart, {
+      sessionId: 's-new',
+      remotePath: '/var/log/app.log'
+    })
+  })
 })

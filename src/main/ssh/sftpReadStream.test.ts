@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { monitorSftpReadStream } from './sftpReadStream'
+import { monitorSftpReadStream, SftpReadSizeLimitError } from './sftpReadStream'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -147,6 +147,36 @@ describe('monitorSftpReadStream', () => {
     controller.abort()
 
     await expect(completion).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(stream.destroyed).toBe(true)
+  })
+
+  it('allows 0-byte and in-limit streams when only maxBytes is set', async () => {
+    const empty = new PassThrough()
+    const emptyCompletion = monitorSftpReadStream(empty, {
+      remotePath: '/srv/empty.txt',
+      maxBytes: 10
+    })
+    empty.end()
+    await expect(emptyCompletion).resolves.toBe(0)
+
+    const exact = new PassThrough()
+    const exactCompletion = monitorSftpReadStream(exact, {
+      remotePath: '/srv/exact.txt',
+      maxBytes: 5
+    })
+    exact.end('hello')
+    await expect(exactCompletion).resolves.toBe(5)
+  })
+
+  it('destroys the stream and rejects with SftpReadSizeLimitError when maxBytes is exceeded', async () => {
+    const stream = new PassThrough()
+    const completion = monitorSftpReadStream(stream, {
+      remotePath: '/srv/growing.txt',
+      maxBytes: 4
+    })
+    stream.write('12345')
+
+    await expect(completion).rejects.toBeInstanceOf(SftpReadSizeLimitError)
     expect(stream.destroyed).toBe(true)
   })
 })

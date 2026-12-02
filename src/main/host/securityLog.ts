@@ -5,6 +5,23 @@ import { host } from './host'
 const MAX_LOG_BYTES = 1_048_576
 const SENSITIVE_KEY_RE = /^(password|passphrase|secret|token|privateKey|secretPassword|secretPassphrase|authorization|cookie|nlToken|nlConnectToken)$/i
 
+let fallbackLogDataDir: string | null = null
+
+/** Sets a pre-host log directory so startup diagnostics before `setHost()` still persist to `<dataDir>/app.log`. */
+export function setFallbackLogDataDir(dir: string | null): void {
+  fallbackLogDataDir = dir ? path.resolve(dir) : null
+}
+
+function resolveLogDataDir(): string | null {
+  try {
+    const dir = host().dataDir
+    if (dir) return dir
+  } catch {
+    // Host not initialized yet — fall back to startup dataDir if configured.
+  }
+  return fallbackLogDataDir
+}
+
 export function redactValue(key: string, value: unknown): unknown {
   if (SENSITIVE_KEY_RE.test(key)) {
     return '[REDACTED]'
@@ -28,7 +45,7 @@ export function redactValue(key: string, value: unknown): unknown {
  */
 export function appendRotatingJsonl(fileName: string, entry: Record<string, unknown>): void {
   try {
-    const dataDir = host().dataDir
+    const dataDir = resolveLogDataDir()
     if (!dataDir) {
       return
     }

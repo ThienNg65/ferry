@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke, IpcError, onEvent } from '../../../api'
 import type { ConfirmOptions } from '../../../composables/useConfirm'
 import { useBookmarksStore } from '../../../stores/bookmarks.store'
+import { useEditSessionsStore } from '../../../stores/editSessions.store'
 import { useFileClipboardStore } from '../../../stores/fileClipboard.store'
 import { useLocalFsStore } from '../../../stores/localFs.store'
 import { useRemoteFsStore } from '../../../stores/remoteFs.store'
@@ -172,6 +173,29 @@ describe('sync and compare snapshots', () => {
     expect(wrapper.find('button[aria-label="Copy local to remote"]').exists()).toBe(false)
   })
 
+  it('keeps remote compare downloads contained within the selected local folder', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ relPath: 'nested/data.txt', status: 'remoteOnly', remoteSize: 4 }])
+      .mockResolvedValueOnce({ path: '/local/nested', entries: [] })
+      .mockResolvedValueOnce({ transferId: 't-download' })
+
+    wrapper = mount(CompareDialog, { props: dialogProps, global: { stubs } })
+    await flushPromises()
+    await wrapper.get('button[aria-label="Copy remote to local"]').trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalList, '/local/nested')
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.transferEnqueue, {
+      sessionId: 'server-a',
+      kind: 'download',
+      localPath: '/local/nested/data.txt',
+      remotePath: '/remote/nested/data.txt',
+      isDir: false,
+      createParents: true,
+      selectedLocalDownloadRoot: '/local'
+    })
+  })
+
   it('checks a nested destination and invalidates the overwrite prompt if the session changes', async () => {
     vi.mocked(invoke)
       .mockResolvedValueOnce([{ relPath: 'nested/data.txt', status: 'localOnly', localSize: 12 }])
@@ -257,6 +281,46 @@ it('keeps the built-in editor open when text changes during external handoff', a
   await flushPromises()
   expect(wrapper.emitted('update:open')).toBeUndefined()
   expect(wrapper.text()).toContain('Unsaved')
+})
+
+it('ignores stale loadToken in EditorDialog.onOverwriteServer when a new file loads mid-conflict (P3-4)', async () => {
+  const writeReq = deferred<void>()
+  const editSessions = useEditSessionsStore()
+  editSessions.edits = [
+    {
+      editId: 'edit-1',
+      sessionId: 's1',
+      remotePath: '/srv/a.txt',
+      localTempPath: '/tmp/a.txt',
+      dirty: true,
+      sessionClosed: false,
+      conflict: true
+    }
+  ]
+  vi.mocked(invoke).mockImplementation(async (channel) => {
+    if (channel === INVOKE_CHANNELS.fsLocalReadFile) {
+      return { content: 'file-a', truncated: false }
+    }
+    if (channel === INVOKE_CHANNELS.fsLocalWriteFile) {
+      return writeReq.promise
+    }
+    return undefined
+  })
+
+  wrapper = mount(EditorDialog, {
+    props: { open: true, editId: 'edit-1', localTempPath: '/tmp/a.txt', remotePath: '/srv/a.txt' },
+    global: { stubs }
+  })
+  await flushPromises()
+  await wrapper.get('textarea').setValue('modified-a')
+  await button('Overwrite server').trigger('click')
+
+  // Switch to another edit while fsLocalWriteFile is in flight -> increments loadToken
+  await wrapper.setProps({ editId: 'edit-2', localTempPath: '/tmp/b.txt', remotePath: '/srv/b.txt' })
+  writeReq.resolve(undefined)
+  await flushPromises()
+
+  expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.editForceReupload, expect.anything())
 })
 
 describe('remote deletion', () => {
@@ -475,6 +539,43 @@ describe('local OS drops into folders', () => {
       'The item was moved, but its temporary staging folder could not be removed.'
     )
     expect(notifyError).not.toHaveBeenCalledWith('Move failed', expect.anything())
+  })
+
+  it('cleans up staged upload paths when dropping onto a remote folder whose listing fails', async () => {
+    const staged: FileEntry = { name: 'upload.txt', path: '/tmp/ferry-drop-session/upload.txt', isDir: false, isSymlink: false, size: 7, modifiedAt: null }
+    setDropBridge(() => '')
+    const sessions = useSessionsStore()
+    sessions.tabs = [{
+      tabId: 'tab-1',
+      sessionId: 'sess-1',
+      siteId: null,
+      label: 'host',
+      hostLabel: 'user@host',
+      status: 'connected',
+      statusMessage: '',
+      connecting: false,
+      progressMessages: [],
+      connectPromise: null,
+      hadConnected: true,
+      pendingHostKeyMismatch: null
+    }]
+    sessions.activeTabId = 'tab-1'
+    const remoteFolder: FileEntry = { name: 'locked', path: '/remote/locked', isDir: true, isSymlink: false, size: 0, modifiedAt: null }
+
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.fsLocalStageDrop) return [staged] as never
+      if (channel === INVOKE_CHANNELS.fsRemoteList) throw new IpcError('SSH_EXEC', 'Permission denied')
+      return undefined as never
+    })
+
+    wrapper = shallowMount(FilePane, { props: { side: 'remote' }, global: { stubs } })
+    await vi.dynamicImportSettled()
+    wrapper.getComponent(FileList).vm.$emit('drop-on', remoteFolder, osDropEvent(new File(['payload'], 'upload.txt')))
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: [staged.path] })
+    expect(invoke).not.toHaveBeenCalledWith(INVOKE_CHANNELS.transferEnqueue, expect.anything())
+    expect(notifyError).toHaveBeenCalledWith('Move failed', 'Permission denied')
   })
 })
 

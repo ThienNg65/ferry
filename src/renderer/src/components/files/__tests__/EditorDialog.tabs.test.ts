@@ -7,6 +7,7 @@ import { invoke } from '../../../api'
 import type { ConfirmOptions } from '../../../composables/useConfirm'
 import { useEditorDialog } from '../../../composables/useEditorDialog'
 import { useEditorPrefsStore } from '../../../stores/editorPrefs.store'
+import { useEditSessionsStore } from '../../../stores/editSessions.store'
 import EditorDialog from '../EditorDialog.vue'
 
 const confirm = vi.hoisted(() => vi.fn<(options: ConfirmOptions) => Promise<boolean>>())
@@ -53,7 +54,7 @@ const stubs = {
   UTooltip: { template: '<div><slot /></div>' },
   UPopover: { template: '<div><slot /><slot name="content" /></div>' },
   UDropdownMenu: { template: '<div><slot /></div>' },
-  FileDiffModal: { template: '<div />' }
+  FileDiffModal: { name: 'FileDiffModal', template: '<div />' }
 }
 
 describe('EditorDialog multi-tab & virtual config', () => {
@@ -161,5 +162,57 @@ describe('EditorDialog multi-tab & virtual config', () => {
     await flushPromises()
     const cmB = wrapper.findComponent({ name: 'Codemirror' }).vm
     expect(cmB).not.toBe(cmA)
+  })
+
+  it('ignores reload while resolving a conflict', async () => {
+    const dialog = useEditorDialog()
+    const editSessions = useEditSessionsStore()
+    editSessions.edits = [
+      {
+        editId: 'e-conflict',
+        sessionId: 'sess-1',
+        remotePath: '/srv/c.txt',
+        localTempPath: '/tmp/c.txt',
+        conflict: true,
+        viaSudo: false
+      } as never
+    ]
+    let resolveReupload!: () => void
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.fsLocalReadFile) {
+        return { path: '/tmp/c.txt', content: 'remote C', truncated: false, size: 8 } as never
+      }
+      if (channel === INVOKE_CHANNELS.editForceReupload) {
+        return new Promise<void>((r) => {
+          resolveReupload = r
+        }) as never
+      }
+      return undefined as never
+    })
+
+    wrapper = mount(EditorDialog, {
+      props: { open: true, editId: null, localTempPath: null, remotePath: null },
+      global: { stubs }
+    })
+
+    dialog.openFile({ editId: 'e-conflict', localTempPath: '/tmp/c.txt', remotePath: '/srv/c.txt' })
+    await flushPromises()
+    await wrapper.get('textarea').setValue('edited C')
+
+    const readCallsBefore = vi.mocked(invoke).mock.calls.filter(([c]) => c === INVOKE_CHANNELS.fsLocalReadFile).length
+
+    const overwriteBtn = wrapper.findAll('button').find((b) => b.text().trim() === 'Overwrite server')!
+    await overwriteBtn.trigger('click')
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'EditorToolbar' }).vm.$emit('reload')
+    await flushPromises()
+
+    const readCallsDuring = vi.mocked(invoke).mock.calls.filter(([c]) => c === INVOKE_CHANNELS.fsLocalReadFile).length
+    expect(readCallsDuring).toBe(readCallsBefore)
+    expect(confirm).not.toHaveBeenCalled()
+
+    resolveReupload()
+    await flushPromises()
   })
 })

@@ -319,3 +319,45 @@ describe('sanitizeIntervalMs', () => {
     expect(sanitizeIntervalMs(1500.9)).toBe(1500)
   })
 })
+
+describe('MonitorManager P3-5 shell wrapping & abort', () => {
+  let MonitorManager: typeof import('./MonitorManager').MonitorManager
+  const execCalls: Array<{ command: string; signal?: AbortSignal }> = []
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    execCalls.length = 0
+    vi.doMock('../ssh/SessionManager', () => ({
+      SessionManager: {
+        getInstance: () => ({
+          shell: () => ({
+            exec: (command: string, opts?: { signal?: AbortSignal }) => {
+              execCalls.push({ command, signal: opts?.signal })
+              return new Promise(() => {})
+            }
+          })
+        })
+      }
+    }))
+    ;({ MonitorManager } = await import('./MonitorManager'))
+  })
+
+  afterEach(() => {
+    vi.doUnmock('../ssh/SessionManager')
+    vi.useRealTimers()
+  })
+
+  it('wraps commands in /bin/sh -c and aborts in-flight exec signal on stop()', async () => {
+    const manager = MonitorManager.getInstance()
+    manager.start('sess-sh', 2000)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(execCalls).toHaveLength(1)
+    expect(execCalls[0].command.startsWith('/bin/sh -c ')).toBe(true)
+    expect(execCalls[0].signal?.aborted).toBe(false)
+
+    manager.stop('sess-sh')
+    expect(execCalls[0].signal?.aborted).toBe(true)
+  })
+})

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mkdtemp, writeFile, rm, readFile as readLocalFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readFile as readLocalFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { commitRemoteFile, copyRemote, downloadForEdit, listRemote, readRemoteBufferForDiffSudo, removeRemote, renameRemote, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
+import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiff, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
 import { SessionManager } from '../ssh/SessionManager'
 
@@ -161,30 +161,84 @@ describe('RemoteFsService permission & sudo safety', () => {
     expect(shell.chmod).toHaveBeenCalledWith('/srv/secret.txt.part', '0000')
   })
 
-  it('uploadForEditSudo aborts and removes temp file if chown --reference fails', async () => {
+  it('uploadForEditSudo streams via execStream inside sudo -n sh -c with umask 077, symlink resolution, and mktemp', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-test-'))
     const localFile = join(dir, 'edit.txt')
     await writeFile(localFile, 'updated')
 
     const commands: string[] = []
+    let streamedPayload = ''
     const shell = {
-      execWithStdin: vi.fn(async (cmd: string) => {
+      execStream: vi.fn(async (cmd: string, opts: { stdinStream?: NodeJS.ReadableStream }) => {
         commands.push(cmd)
-        if (cmd.includes('chown --reference')) {
-          return { code: 1, stdout: Buffer.alloc(0), stderr: 'Operation not permitted' }
+        if (opts.stdinStream) {
+          const chunks: Buffer[] = []
+          for await (const chunk of opts.stdinStream) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          }
+          streamedPayload = Buffer.concat(chunks).toString('utf8')
         }
-        return { code: 0, stdout: Buffer.alloc(0), stderr: '' }
+        return { code: 1, stderr: 'Operation not permitted' }
       })
     }
     vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
 
     try {
       await expect(uploadForEditSudo('sess-1', localFile, '/etc/service.conf')).rejects.toThrow('Operation not permitted')
-      expect(commands.some((c) => c.includes('mv -f'))).toBe(false)
-      expect(commands.some((c) => c.includes('rm -f'))).toBe(true)
+      expect(streamedPayload).toBe('updated')
+      expect(commands[0]).toContain('sudo -n sh -c')
+      expect(commands[0]).toContain('umask 077')
+      expect(commands[0]).toContain('readlink')
+      expect(commands[0]).toContain('mktemp')
+      expect(commands[0]).toContain('chmod --reference')
+      expect(commands[0]).toContain('chown --reference')
+      expect(commands[0]).toContain('mv -f')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('downloadForEditSudo streams to 0600 local file and removes partial file on non-zero exit', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-dl-'))
+    const localFile = join(dir, 'secret.conf')
+    const shell = {
+      execStream: vi.fn(async (_cmd: string, opts: { stdoutStream?: Writable }) => {
+        opts.stdoutStream?.write('partial')
+        opts.stdoutStream?.end()
+        await new Promise((r) => opts.stdoutStream?.on('finish', r))
+        return { code: 1, stderr: 'sudo: a password is required' }
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    try {
+      await expect(downloadForEditSudo('sess-1', '/etc/shadow', localFile)).rejects.toThrow('Passwordless sudo is required')
+      await expect(readFile(localFile, 'utf8')).rejects.toThrow()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('statRemoteForEdit and statRemoteSudo return discriminated ok, not-found, and error results', async () => {
+    const shell = {
+      stat: vi.fn()
+        .mockResolvedValueOnce({ mtime: 42, size: 12, mode: 0o100644 })
+        .mockRejectedValueOnce(new SshError('NOT_FOUND', 'No such file'))
+        .mockRejectedValueOnce(new SshError('SFTP', 'Channel closed')),
+      execWithStdin: vi.fn()
+        .mockResolvedValueOnce({ code: 0, stdout: Buffer.from('42 12\n'), stderr: '' })
+        .mockResolvedValueOnce({ code: 1, stdout: Buffer.alloc(0), stderr: 'stat: cannot statx \'/missing\': No such file or directory' })
+        .mockResolvedValueOnce({ code: 1, stdout: Buffer.alloc(0), stderr: 'sudo: a password is required' })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    expect(await statRemoteForEdit('sess-1', '/a')).toEqual({ kind: 'ok', mtimeMs: 42_000, size: 12, mode: 0o644 })
+    expect(await statRemoteForEdit('sess-1', '/b')).toEqual({ kind: 'not-found' })
+    expect(await statRemoteForEdit('sess-1', '/c')).toEqual({ kind: 'error', message: 'Channel closed' })
+
+    expect(await statRemoteSudo('sess-1', '/a')).toEqual({ kind: 'ok', mtimeMs: 42_000, size: 12 })
+    expect(await statRemoteSudo('sess-1', '/missing')).toEqual({ kind: 'not-found' })
+    expect(await statRemoteSudo('sess-1', '/c')).toEqual({ kind: 'error', message: 'Passwordless sudo is required to edit as root' })
   })
 })
 
@@ -584,7 +638,7 @@ describe('RemoteFsService POSIX rename fallback', () => {
     const okRes = await readRemoteBufferForDiffSudo('sess-1', '/etc/shadow', 1024)
     expect(okRes).toEqual({ size: 11, isDir: false, buffer: Buffer.from('root-secret') })
     expect(execWithStdin).toHaveBeenNthCalledWith(1, "sudo -n stat -L -c '%F|%s' -- '/etc/shadow'", undefined, undefined)
-    expect(execWithStdin).toHaveBeenNthCalledWith(2, "sudo -n cat -- '/etc/shadow'", undefined, undefined)
+    expect(execWithStdin).toHaveBeenNthCalledWith(2, "sudo -n cat -- '/etc/shadow'", undefined, { maxOutputBytes: 1025 })
 
     const bigRes = await readRemoteBufferForDiffSudo('sess-1', '/var/log/huge.log', 1024)
     expect(bigRes).toEqual({ size: 2_000_000, isDir: false })
@@ -716,6 +770,134 @@ describe('RemoteFsService.copyRemote', () => {
     expect(Buffer.concat(chunks).toString('utf8')).toBe('stream-body')
   })
 
+  it('does not unlink a destination when the exclusive stream open fails before acquiring a handle', async () => {
+    const sftp = {
+      createReadStream: vi.fn(() => new PassThrough()),
+      createWriteStream: vi.fn(() => {
+        const stream = new Writable({
+          write(_chunk, _encoding, callback) {
+            callback()
+          }
+        })
+        // Simulate ssh2 returning a generic SFTP open failure without acquiring a handle or emitting close.
+        stream.destroy = function (this: Writable) {
+          return this
+        }
+        queueMicrotask(() => stream.emit('error', Object.assign(new Error('SFTP open failed'), { code: 4 })))
+        return stream
+      })
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const result = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+
+    expect(result.copied).toEqual([])
+    expect(result.failures[0].error).toMatch(/SFTP open failed/)
+    expect(shell.unlink).not.toHaveBeenCalled()
+  })
+
+  it('removes a partial destination when the source fails after handle acquisition but before open', async () => {
+    const source = new PassThrough()
+    let handleAcquired = false
+    const sftp = {
+      createReadStream: vi.fn(() => {
+        queueMicrotask(() => {
+          handleAcquired = true
+          source.emit('error', new Error('source read failed before open'))
+        })
+        return source
+      }),
+      createWriteStream: vi.fn(() => {
+        const stream = new Writable({
+          write(_chunk, _encoding, callback) {
+            callback()
+          }
+        })
+        Object.defineProperty(stream, 'pending', {
+          get: () => !handleAcquired
+        })
+        stream.destroy = function (this: Writable) {
+          queueMicrotask(() => this.emit('close'))
+          return this
+        }
+        return stream
+      })
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const result = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+
+    expect(result.copied).toEqual([])
+    expect(result.failures[0].error).toMatch(/source read failed before open/)
+    expect(shell.unlink).toHaveBeenCalledTimes(1)
+    expect(shell.unlink).toHaveBeenCalledWith('/srv/dest/file.txt')
+  })
+
+  it('removes a partial stream destination only after its write handle opened', async () => {
+    const sftp = {
+      createReadStream: vi.fn(() => {
+        const stream = new PassThrough()
+        stream.end('source')
+        return stream
+      }),
+      createWriteStream: vi.fn(() =>
+        new Writable({
+          write(this: Writable, _chunk, _encoding, callback) {
+            this.emit('open')
+            callback(new Error('remote write failed'))
+          }
+        })
+      )
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const result = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+
+    expect(result.copied).toEqual([])
+    expect(result.failures[0].error).toMatch(/remote write failed/)
+    expect(shell.unlink).toHaveBeenCalledTimes(1)
+    expect(shell.unlink).toHaveBeenCalledWith('/srv/dest/file.txt')
+  })
+
   it('rejects copying a remote folder into itself or a descendant', async () => {
     const shell = {
       sftp: vi.fn(),
@@ -833,5 +1015,184 @@ describe('RemoteFsService.downloadForEdit cancellation', () => {
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     await rm(dir, { recursive: true, force: true })
+  })
+
+  it('falls back to SFTP copy when exec channel fails to open (SFTP-only server) and preserves EEXIST from ext_copy_data', async () => {
+    const chunks: Buffer[] = []
+    const sftp = {
+      ext_copy_data: undefined as unknown,
+      open: vi.fn((_p: string, flags: string, cb: (err: Error | null, h?: Buffer) => void) => {
+        if (flags === 'wx') {
+          cb(Object.assign(new Error('File already exists'), { code: 11 }))
+          return
+        }
+        cb(null, Buffer.from(flags))
+      }),
+      close: vi.fn((_h: Buffer, cb: () => void) => cb()),
+      createReadStream: vi.fn(() => {
+        const pt = new PassThrough()
+        pt.end('sftp-only-body')
+        return pt
+      }),
+      createWriteStream: vi.fn(() => {
+        const ws = new Writable({
+          write(chunk, _enc, cb) {
+            chunks.push(Buffer.from(chunk))
+            cb()
+          }
+        })
+        ws.destroy = function (this: Writable) {
+          queueMicrotask(() => this.emit('close'))
+          return this
+        }
+        return ws
+      })
+    }
+    const dirStat = { isDirectory: () => true, isSymbolicLink: () => false }
+    const fileStat = { isDirectory: () => false, isSymbolicLink: () => false }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    // 1. SFTP-only server falls back to streamRemoteFileCopy when exec throws SSH_EXEC
+    const okRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(okRes.failures).toEqual([])
+    expect(okRes.copied).toEqual([{ sourcePath: '/srv/src/file.txt', targetPath: '/srv/dest/file.txt' }])
+    expect(Buffer.concat(chunks).toString('utf8')).toBe('sftp-only-body')
+
+    // 2. EEXIST from trySftpCopyData is preserved rather than overwriting via cp/stream
+    sftp.ext_copy_data = vi.fn()
+    const existRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(existRes.copied).toEqual([])
+    expect(existRes.failures[0].error).toMatch(/already exists/i)
+  })
+
+  it('unlinks partial destination when write handle is acquired before open event and source fails, without unlinking failed wx opens', async () => {
+    const unlink = vi.fn(async () => undefined)
+    const dirStat = { isDirectory: () => true, isSymbolicLink: () => false }
+    const fileStat = { isDirectory: () => false, isSymbolicLink: () => false }
+
+    // Case 1: writeStream acquires handle (before 'open' emits) and readStream fails -> must unlink
+    const sftpOwned = {
+      ext_copy_data: undefined as unknown,
+      createReadStream: vi.fn(() => {
+        const pt = new PassThrough()
+        queueMicrotask(() => pt.destroy(new Error('read aborted')))
+        return pt
+      }),
+      createWriteStream: vi.fn(() => {
+        const ws = new Writable({ write: (_c, _e, cb) => cb() }) as Writable & { handle?: Buffer }
+        ws.handle = Buffer.from('dest-handle')
+        ws.destroy = function (this: Writable) {
+          queueMicrotask(() => this.emit('close'))
+          return this
+        }
+        return ws
+      })
+    }
+    const shellOwned = {
+      sftp: vi.fn(async () => sftpOwned),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Exec disabled')
+      }),
+      unlink
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shellOwned } as any)
+
+    const ownedRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(ownedRes.copied).toEqual([])
+    expect(ownedRes.failures).toHaveLength(1)
+    expect(unlink).toHaveBeenCalledWith('/srv/dest/file.txt')
+
+    // Case 2: wx open fails with EEXIST (no handle) -> must NOT unlink existing destination
+    unlink.mockClear()
+    const sftpWx = {
+      ext_copy_data: undefined as unknown,
+      createReadStream: vi.fn(() => new PassThrough()),
+      createWriteStream: vi.fn(() => {
+        const ws = new Writable({ write: (_c, _e, cb) => cb() })
+        queueMicrotask(() => ws.emit('error', Object.assign(new Error('File already exists'), { code: 11 })))
+        return ws
+      })
+    }
+    shellOwned.sftp = vi.fn(async () => sftpWx)
+
+    const wxRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(wxRes.copied).toEqual([])
+    expect(wxRes.failures[0].error).toMatch(/already exists/i)
+    expect(unlink).not.toHaveBeenCalled()
+  })
+
+  it('downloadForEditSudo rejects immediately with CANCELLED when signal is pre-aborted without touching localPath', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-abort-'))
+    const localFile = join(dir, 'secret.conf')
+    const controller = new AbortController()
+    controller.abort()
+    const shell = { execStream: vi.fn() }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    try {
+      await expect(downloadForEditSudo('sess-1', '/etc/shadow', localFile, controller.signal)).rejects.toMatchObject({
+        code: 'CANCELLED'
+      })
+      expect(shell.execStream).not.toHaveBeenCalled()
+      await expect(readFile(localFile, 'utf8')).rejects.toThrow()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('readRemoteBufferForDiff handles 0-byte, in-limit, and growing files without Incomplete SFTP read', async () => {
+    const makeShell = (statSize: number, payload: Buffer | null) => ({
+      stat: vi.fn().mockResolvedValue({
+        size: statSize,
+        isDirectory: () => false
+      }),
+      sftp: vi.fn(async () => ({
+        createReadStream: vi.fn((_path: string, opts: { start: number; end: number }) => {
+          expect(opts).toEqual({ start: 0, end: 8 })
+          const stream = new PassThrough()
+          queueMicrotask(() => {
+            if (payload && payload.length > 0) {
+              stream.end(payload)
+            } else {
+              stream.end()
+            }
+          })
+          return stream
+        })
+      }))
+    })
+
+    // Empty 0-byte file
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(0, Buffer.alloc(0)) } as any)
+    const emptyRes = await readRemoteBufferForDiff('sess-1', '/srv/empty.txt', 8)
+    expect(emptyRes).toEqual({ size: 0, isDir: false, buffer: Buffer.alloc(0) })
+
+    // In-limit file (smaller than maxBytes)
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(5, Buffer.from('hello')) } as any)
+    const okRes = await readRemoteBufferForDiff('sess-1', '/srv/small.txt', 8)
+    expect(okRes).toEqual({ size: 5, isDir: false, buffer: Buffer.from('hello') })
+
+    // File whose stat.size <= maxBytes but grows beyond maxBytes during read
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(4, Buffer.from('0123456789')) } as any)
+    const grownRes = await readRemoteBufferForDiff('sess-1', '/srv/growing.txt', 8)
+    expect(grownRes).toEqual({ size: 9, isDir: false })
   })
 })

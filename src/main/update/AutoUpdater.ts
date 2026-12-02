@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import {
   EVENT_CHANNELS,
   type CheckUpdateResult,
@@ -162,7 +163,7 @@ export async function initAutoUpdater(checkImmediately = true): Promise<void> {
   }
   periodicTimer = setInterval(() => {
     const settings = AppSettingsStore.getInstance().get()
-    if (settings.autoCheckUpdates !== false && ensureState().status !== 'downloaded') {
+    if (settings.autoCheckUpdates !== false) {
       void checkForUpdates(false)
     }
   }, SIX_HOURS_MS)
@@ -190,12 +191,23 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
 
   await initAutoUpdater(false)
 
+  const autoUpdater = getAutoUpdater()
   const state = ensureState()
-  if (state.status === 'checking' || state.status === 'downloading') {
+  const downloaded = state.status === 'downloaded' ? autoUpdater.getDownloadedInfo?.() : undefined
+  const downloadedInstallerMissing =
+    downloaded !== undefined && (!downloaded.installerPath || !existsSync(downloaded.installerPath))
+  if (downloadedInstallerMissing) {
+    autoUpdater.clearDownloaded?.()
+  }
+  if (
+    installInFlight ||
+    autoUpdater.isInstallPendingOrScheduled?.() ||
+    state.status === 'checking' ||
+    state.status === 'downloading' ||
+    (state.status === 'downloaded' && !isManual && !downloadedInstallerMissing)
+  ) {
     return { status: state.status, version: state.availableVersion }
   }
-
-  const autoUpdater = getAutoUpdater()
 
   updateState({
     status: 'checking',
@@ -238,13 +250,12 @@ export async function installUpdateNow(): Promise<void> {
     const autoUpdater = getAutoUpdater()
     await autoUpdater.quitAndInstall(true, true)
   } catch (err) {
+    installInFlight = false
     const message = err instanceof Error ? err.message : String(err)
     const downloaded = getAutoUpdater().getDownloadedInfo?.()
     if (!downloaded?.installerPath) {
       updateState({ status: 'error', availableVersion: undefined, progress: undefined, error: message })
     }
     throw err
-  } finally {
-    installInFlight = false
   }
 }

@@ -14,18 +14,28 @@ export async function readJsonWithLimit(res: Response, maxBytes: number, limitEr
   const reader = res.body.getReader()
   const chunks: Uint8Array[] = []
   let total = 0
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) {
-      total += value.byteLength
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {})
-        throw new Error(limitErrorMessage)
+  let doneReading = false
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        doneReading = true
+        break
       }
-      chunks.push(value)
+      if (value) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          throw new Error(limitErrorMessage)
+        }
+        chunks.push(value)
+      }
     }
+    const merged = Buffer.concat(chunks)
+    return JSON.parse(merged.toString('utf8'))
+  } finally {
+    if (!doneReading) {
+      await reader.cancel().catch(() => {})
+    }
+    reader.releaseLock?.()
   }
-  const merged = Buffer.concat(chunks)
-  return JSON.parse(merged.toString('utf8'))
 }

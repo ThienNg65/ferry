@@ -8,6 +8,7 @@ import type { ClipboardTextResult, TerminalAckEvent, TerminalInputEvent, Termina
 import { invoke, onEvent } from '../api'
 import { TerminalEchoPredictor, updatePendingUtf8, type BufferSnapshot } from '../utils/terminalEchoPredictor'
 import { terminalKeyAction } from '../utils/terminalKeys'
+import { useNotify } from '../composables/useNotify'
 import { useUiStore } from './ui.store'
 
 interface TerminalInstance {
@@ -86,9 +87,13 @@ function copySelection(term: Terminal): void {
  * through the existing onData → terminal:write path like typed input.
  */
 async function pasteInto(term: Terminal): Promise<void> {
-  const { text } = await invoke<ClipboardTextResult>(INVOKE_CHANNELS.systemClipboardReadText)
-  if (text) {
-    term.paste(text)
+  try {
+    const { text } = await invoke<ClipboardTextResult>(INVOKE_CHANNELS.systemClipboardReadText)
+    if (text) {
+      term.paste(text)
+    }
+  } catch (err) {
+    useNotify().error('Clipboard paste failed', err instanceof Error ? err.message : String(err))
   }
 }
 

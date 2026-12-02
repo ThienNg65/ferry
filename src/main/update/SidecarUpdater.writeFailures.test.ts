@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'crypto'
-import { existsSync, mkdtempSync, rmSync, writeFileSync, type WriteStream } from 'fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync, type WriteStream } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { Writable } from 'stream'
@@ -51,7 +51,7 @@ describe('SidecarUpdater installer write failures', () => {
       await expect(downloadPromise).rejects.toThrow(`write ${code}`)
       expect(errors).toHaveLength(1)
       expect(errors[0]).toBe(fault)
-      expect(existsSync(path.join(dir, 'Ferry-Setup-0.24.0.exe.tmp'))).toBe(false)
+      expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
       expect(updater.getDownloadedInfo()).toEqual({ version: null, installerPath: null })
     })
   }
@@ -71,6 +71,6 @@ describe('SidecarUpdater installer write failures', () => {
     const { downloadPromise } = await updater.checkForUpdates()
     await expect(downloadPromise).rejects.toThrow(/closed before finishing/)
     expect(errors).toHaveLength(1)
-    expect(existsSync(path.join(dir, 'Ferry-Setup-0.24.0.exe.tmp'))).toBe(false)
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
   })
 })

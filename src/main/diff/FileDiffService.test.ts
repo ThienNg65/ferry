@@ -158,5 +158,31 @@ describe('FileDiffService', () => {
       expect(res.additions).toBe(1)
       expect(res.deletions).toBe(0)
     })
+
+    it('bounds defaultReadLocal for oversized localContent and files that grow after stat', async () => {
+      const { mkdtemp, writeFile, rm } = await import('node:fs/promises')
+      const { tmpdir } = await import('node:os')
+      const { join } = await import('node:path')
+
+      const oversizedText = 'é'.repeat(MAX_DIFF_BYTES)
+      const memRes = await diffLocalAndRemote(
+        { ...baseReq, localContent: oversizedText },
+        { readRemote: vi.fn(async () => ({ size: 2, isDir: false, buffer: Buffer.from('ok') })) }
+      )
+      expect(memRes.skipped).toMatchObject({ reason: 'too-large', side: 'local' })
+
+      const dir = await mkdtemp(join(tmpdir(), 'ferry-diff-bound-'))
+      const file = join(dir, 'big.txt')
+      await writeFile(file, Buffer.alloc(MAX_DIFF_BYTES + 100, 0x61))
+      try {
+        const diskRes = await diffLocalAndRemote(
+          { ...baseReq, localPath: file },
+          { readRemote: vi.fn(async () => ({ size: 2, isDir: false, buffer: Buffer.from('ok') })) }
+        )
+        expect(diskRes.skipped).toMatchObject({ reason: 'too-large', side: 'local' })
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    })
   })
 })

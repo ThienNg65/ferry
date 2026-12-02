@@ -286,3 +286,49 @@ describe('encodeLine', () => {
     expect((decoded as { polluted?: boolean }).polluted).toBeUndefined()
   })
 })
+
+describe('awaitNeutralinoStdinHandshake', () => {
+  it('aborts cleanly on stdin EOF and timeout, and resolves valid JSON handshake lines', async () => {
+    const { awaitNeutralinoStdinHandshake } = await import('./index')
+
+    const eofInput = new PassThrough()
+    const onAbortEof = vi.fn()
+    awaitNeutralinoStdinHandshake({
+      input: eofInput,
+      timeoutMs: 1000,
+      onHandshake: vi.fn(),
+      onAbort: onAbortEof
+    })
+    eofInput.end()
+    await settle()
+    expect(onAbortEof).toHaveBeenCalledWith('close')
+
+    vi.useFakeTimers()
+    try {
+      const slowInput = new PassThrough()
+      const onAbortTimeout = vi.fn()
+      awaitNeutralinoStdinHandshake({
+        input: slowInput,
+        timeoutMs: 500,
+        onHandshake: vi.fn(),
+        onAbort: onAbortTimeout
+      })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(onAbortTimeout).toHaveBeenCalledWith('timeout')
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const okInput = new PassThrough()
+    const onHandshake = vi.fn()
+    awaitNeutralinoStdinHandshake({
+      input: okInput,
+      timeoutMs: 1000,
+      onHandshake,
+      onAbort: vi.fn()
+    })
+    okInput.write(`${JSON.stringify({ nlPort: 45123, nlToken: 'tok', nlConnectToken: 'ctok' })}\n`)
+    await settle()
+    expect(onHandshake).toHaveBeenCalledWith({ nlPort: '45123', nlToken: 'tok', nlConnectToken: 'ctok' })
+  })
+})

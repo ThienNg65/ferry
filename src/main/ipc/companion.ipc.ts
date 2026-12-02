@@ -175,7 +175,7 @@ export function registerCompanionHandlers(): void {
         workspaceSignal: sanitizeWorkspaceSignal(req.workspaceSignal),
         context: {
           appVersion: safeSingleLine(ctx?.appVersion, 32),
-          isConnected: Boolean(ctx?.isConnected),
+          isConnected: optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false,
           theme: safeSingleLine(ctx?.theme, 32)
         }
       },

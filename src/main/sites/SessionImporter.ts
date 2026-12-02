@@ -4,8 +4,44 @@ import * as os from 'os'
 import * as path from 'path'
 import { promisify } from 'util'
 import { isStoreManaged } from '../host/distribution'
+import { runConcurrent } from '../util/concurrency'
 import type { ImportedSessionCandidate, JumpHostConfig } from '../../shared/contract'
 import { decodeSessionName, listRegSubkeyPaths, parseDword, parseRegValues } from './regQuery'
+
+function safeDefaultUsername(): string {
+  try {
+    return os.userInfo().username
+  } catch {
+    return process.env.USER || process.env.USERNAME || ''
+  }
+}
+
+function matchWildcard(pattern: string, text: string): boolean {
+  let pi = 0
+  let ti = 0
+  let starIdx = -1
+  let matchIdx = 0
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) {
+      pi += 1
+      ti += 1
+    } else if (pi < pattern.length && pattern[pi] === '*') {
+      starIdx = pi
+      matchIdx = ti
+      pi += 1
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1
+      matchIdx += 1
+      ti = matchIdx
+    } else {
+      return false
+    }
+  }
+  while (pi < pattern.length && pattern[pi] === '*') {
+    pi += 1
+  }
+  return pi === pattern.length
+}
 
 const execFileAsync = promisify(execFile)
 
@@ -15,7 +51,11 @@ const WINSCP_ROOT = 'HKCU\\Software\\Martin Prikryl\\WinSCP 2\\Sessions'
 /** Runs `reg query "<key>"` (no shell involved — `execFile` passes `key` as a single argv element). Returns null if the key doesn't exist or `reg` itself is unavailable, treated as "nothing found" rather than an error. */
 async function regQuery(key: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync('reg', ['query', key], { windowsHide: true })
+    const { stdout } = await execFileAsync('reg', ['query', key], {
+      windowsHide: true,
+      timeout: 5_000,
+      maxBuffer: 2 * 1024 * 1024
+    })
     return stdout
   } catch {
     return null
@@ -30,7 +70,7 @@ async function regQuery(key: string): Promise<string | null> {
 export async function scanPuttySessions(
   /** Overridable only for unit tests (see SessionImporter.test.ts) — real callers never pass this, so the win32 gate below still applies to them. */
   queryFn?: (key: string) => Promise<string | null>,
-  defaultUser: string = os.userInfo().username
+  defaultUser: string = safeDefaultUsername()
 ): Promise<ImportedSessionCandidate[]> {
   if (!queryFn && process.platform !== 'win32') {
     return []
@@ -41,20 +81,21 @@ export async function scanPuttySessions(
     return []
   }
   const candidates: ImportedSessionCandidate[] = []
-  for (const subkey of listRegSubkeyPaths(listing, PUTTY_ROOT)) {
+  const subkeys = listRegSubkeyPaths(listing, PUTTY_ROOT)
+  await runConcurrent(subkeys, 4, async (subkey) => {
     const rawName = subkey.slice(subkey.lastIndexOf('\\') + 1)
     const name = decodeSessionName(rawName)
     if (name === 'Default Settings') {
-      continue
+      return
     }
     const detail = await query(subkey)
     if (!detail) {
-      continue
+      return
     }
     const values = parseRegValues(detail)
     const host = values.get('HostName')
     if (!host) {
-      continue
+      return
     }
     const rawUser = values.get('UserName')?.trim()
     candidates.push({
@@ -65,7 +106,7 @@ export async function scanPuttySessions(
       username: rawUser || defaultUser,
       privateKeyPath: values.get('PublicKeyFile') || undefined
     })
-  }
+  })
   return candidates
 }
 
@@ -117,10 +158,8 @@ async function walkWinScpNode(
       remoteInitialPath: values.get('RemoteDirectory') || undefined
     })
   }
-  await Promise.all(
-    listRegSubkeyPaths(detail, subkey).map((child) =>
-      walkWinScpNode(child, names, candidates, depth + 1, queryFn, defaultUser)
-    )
+  await runConcurrent(listRegSubkeyPaths(detail, subkey), 4, (child) =>
+    walkWinScpNode(child, names, candidates, depth + 1, queryFn, defaultUser)
   )
 }
 
@@ -139,7 +178,7 @@ async function walkWinScpNode(
 export async function scanWinScpSessions(
   /** Overridable only for unit tests (see SessionImporter.test.ts) — real callers never pass this, so the win32 gate below still applies to them. */
   queryFn?: (key: string) => Promise<string | null>,
-  defaultUser: string = os.userInfo().username
+  defaultUser: string = safeDefaultUsername()
 ): Promise<ImportedSessionCandidate[]> {
   if (!queryFn && process.platform !== 'win32') {
     return []
@@ -150,10 +189,8 @@ export async function scanWinScpSessions(
     return []
   }
   const candidates: ImportedSessionCandidate[] = []
-  await Promise.all(
-    listRegSubkeyPaths(listing, WINSCP_ROOT).map((subkey) =>
-      walkWinScpNode(subkey, [], candidates, 0, query, defaultUser)
-    )
+  await runConcurrent(listRegSubkeyPaths(listing, WINSCP_ROOT), 4, (subkey) =>
+    walkWinScpNode(subkey, [], candidates, 0, query, defaultUser)
   )
   return candidates
 }
@@ -174,7 +211,7 @@ function expandHome(p: string, home: string): string {
 export function parseSshConfig(
   text: string,
   home: string = os.homedir(),
-  defaultUser: string = os.userInfo().username
+  defaultUser: string = safeDefaultUsername()
 ): ImportedSessionCandidate[] {
   // Host patterns select candidates; only concrete aliases are imported.
   // Resolve each option in OpenSSH's first-matching-value-wins order.
@@ -220,12 +257,7 @@ export function parseSshConfig(
     for (const raw of patterns) {
       const negated = raw.startsWith('!')
       const pattern = negated ? raw.slice(1) : raw
-      const escaped = [...pattern].map((char) => {
-        if (char === '*') return '.*'
-        if (char === '?') return '.'
-        return char.replace(/[\\^$+?.()|[\]{}]/g, '\\$&')
-      }).join('')
-      if (new RegExp('^' + escaped + '$').test(alias)) {
+      if (matchWildcard(pattern, alias)) {
         if (negated) return false
         positive = true
       }

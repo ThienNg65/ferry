@@ -31,6 +31,7 @@ describe('AiCompanionService stress & adversarial tests', () => {
 
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -144,6 +145,7 @@ describe('AiCompanionService stress & adversarial tests', () => {
 
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,
@@ -184,6 +186,7 @@ describe('AiCompanionService stress & adversarial tests', () => {
 
     const svc = new AiCompanionService({
       fetchImpl: fetchImpl as unknown as typeof fetch,
+      dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       getConfig: () => ({
         provider: 'gemini',
         endpoint: DEFAULT_GEMINI_ENDPOINT,

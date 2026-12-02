@@ -1,7 +1,16 @@
 import { readFile, stat, writeFile } from 'fs/promises'
 import { host } from '../host/host'
 import { handle } from './envelope'
-import { optionalString, requireNonEmptyString, requireObject, validateSiteInput } from './validation'
+import {
+  optionalBoolean,
+  optionalString,
+  requireArray,
+  requireNonEmptyString,
+  requireObject,
+  requireString,
+  requireStringArray,
+  validateSiteInput
+} from './validation'
 import { INVOKE_CHANNELS, type ExportSshConfigResult, type ImportedSessionCandidate, type Site, type SiteInput } from '../../shared/contract'
 import { SshError } from '../ssh/errors'
 import { SiteStore } from '../sites/SiteStore'
@@ -41,7 +50,7 @@ export function registerSitesHandlers(): void {
   })
 
   handle<ImportedSessionCandidate[]>(INVOKE_CHANNELS.sitesImportScan, (sshConfigPath?: unknown) => {
-    return scanImportCandidates(typeof sshConfigPath === 'string' && sshConfigPath.length > 0 ? sshConfigPath : undefined)
+    return scanImportCandidates(optionalString(sshConfigPath, 'sshConfigPath', INVOKE_CHANNELS.sitesImportScan))
   })
 
   handle<string>(INVOKE_CHANNELS.sitesExport, () => {
@@ -56,21 +65,14 @@ export function registerSitesHandlers(): void {
     if (req !== undefined && req !== null) {
       const obj = requireObject(req, channel)
       if (obj.siteIds !== undefined) {
-        if (!Array.isArray(obj.siteIds)) {
-          throw new SshError('VALIDATION', `${channel}: "siteIds" must be an array of site IDs`)
-        }
+        const rawIds = requireStringArray(obj.siteIds, 'siteIds', channel)
         const ids = new Set<string>()
-        for (const entry of obj.siteIds) {
+        for (const entry of rawIds) {
           ids.add(requireNonEmptyString(entry, 'siteIds[]', channel))
         }
         siteIds = ids
       }
-      if (obj.includeHeader !== undefined) {
-        if (typeof obj.includeHeader !== 'boolean') {
-          throw new SshError('VALIDATION', `${channel}: "includeHeader" must be a boolean`)
-        }
-        includeHeader = obj.includeHeader
-      }
+      includeHeader = optionalBoolean(obj.includeHeader, 'includeHeader', channel) ?? true
     }
 
     const allSites = SiteStore.getInstance().list()
@@ -80,9 +82,8 @@ export function registerSitesHandlers(): void {
 
   handle<{ imported: number; skipped: number } | null>(INVOKE_CHANNELS.sitesImportJson, async (filePathArg?: unknown) => {
     const filePath =
-      typeof filePathArg === 'string' && filePathArg.length > 0
-        ? filePathArg
-        : await host().pickOpenFile({ filters: [{ name: 'Ferry sites backup', extensions: ['json'] }] })
+      optionalString(filePathArg, 'filePath', INVOKE_CHANNELS.sitesImportJson) ??
+      (await host().pickOpenFile({ filters: [{ name: 'Ferry sites backup', extensions: ['json'] }] }))
     if (!filePath) {
       return null
     }
@@ -141,9 +142,19 @@ export function registerSitesHandlers(): void {
         }
       })
 
-      const customSnippets: FerryVaultSnippet[] = Array.isArray(obj.customSnippets)
-        ? (obj.customSnippets as FerryVaultSnippet[]).slice(0, 100)
-        : []
+      const customSnippets: FerryVaultSnippet[] = []
+      if (obj.customSnippets !== undefined) {
+        const rawSnippets = requireArray(obj.customSnippets, 'customSnippets', channel)
+        for (const rawSnippet of rawSnippets.slice(0, 100)) {
+          const s = requireObject(rawSnippet, channel)
+          customSnippets.push({
+            id: requireNonEmptyString(s.id, 'customSnippets[].id', channel),
+            label: requireNonEmptyString(s.label, 'customSnippets[].label', channel),
+            command: requireString(s.command, 'customSnippets[].command', channel),
+            description: requireString(s.description, 'customSnippets[].description', channel)
+          })
+        }
+      }
       const encrypted = await encryptVaultPayload(
         { exportedAt: new Date().toISOString(), sites, customSnippets },
         passphrase

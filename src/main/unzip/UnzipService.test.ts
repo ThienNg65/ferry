@@ -32,4 +32,23 @@ describe('buildExtractCommand', () => {
   it.runIf(hasShell())('is safe against a target directory containing a double quote and a payload', () => {
     assertPayloadNotExecuted(buildExtractCommand('tar', '/tmp/archive.tar', '/tmp/"$(echo INJECTED)"target'))
   })
+
+  it('rejects relative paths, .. segments, NUL bytes, and root targetDir', () => {
+    expect(() => buildExtractCommand('zip', 'relative.zip', '/tmp/out')).toThrow(/absolute/i)
+    expect(() => buildExtractCommand('zip', '/tmp/a.zip', 'relative-out')).toThrow(/absolute/i)
+    expect(() => buildExtractCommand('tar', '/tmp/../etc/a.tar', '/tmp/out')).toThrow(/traversal/i)
+    expect(() => buildExtractCommand('tar', '/tmp/a.tar', '/tmp/out/../escape')).toThrow(/traversal/i)
+    expect(() => buildExtractCommand('zip', '/tmp/a\0.zip', '/tmp/out')).toThrow(/NUL/i)
+    expect(() => buildExtractCommand('zip', '/tmp/a.zip', '/')).toThrow(/refusing/i)
+    expect(() => buildExtractCommand('zip', '/tmp/a.zip', '/tmp/..')).toThrow(/traversal/i)
+  })
+
+  it('neutralizes leading-dash and GNU tar host: names via absolute POSIX path validation', () => {
+    expect(() => buildExtractCommand('tar', '-evil.tar', '/tmp/out')).toThrow(/absolute/i)
+    expect(() => buildExtractCommand('tar', 'host:evil.tar', '/tmp/out')).toThrow(/absolute/i)
+    const cmd = buildExtractCommand('tar', '/tmp/-evil:archive.tar', '/tmp/-target')
+    expect(cmd).toContain('/tmp/-evil:archive.tar')
+    expect(cmd).toContain('mkdir -p -- ')
+    expect(cmd).toContain('/tmp/-target')
+  })
 })

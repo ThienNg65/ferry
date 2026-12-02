@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { INVOKE_CHANNELS, type TransferEvent } from '@shared/contract'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, type TransferEvent } from '@shared/contract'
 import { useTransferQueueStore } from '../transferQueue.store'
 import { useRemoteFsStore } from '../remoteFs.store'
 import { useLocalFsStore } from '../localFs.store'
 import * as api from '../../api'
 
-let eventHandler: ((evt: TransferEvent) => void) | null = null
+const eventHandlers = new Map<string, (evt: unknown) => void>()
 
 vi.mock('../../api', () => ({
   invoke: vi.fn(),
-  onEvent: vi.fn((_channel: string, cb: (evt: TransferEvent) => void) => {
-    eventHandler = cb
+  onEvent: vi.fn((channel: string, cb: (evt: unknown) => void) => {
+    eventHandlers.set(channel, cb)
     return () => {
-      eventHandler = null
+      eventHandlers.delete(channel)
     }
   })
 }))
@@ -35,7 +35,7 @@ describe('transferQueue.store', () => {
     vi.useFakeTimers()
     setActivePinia(createPinia())
     vi.clearAllMocks()
-    eventHandler = null
+    eventHandlers.clear()
   })
 
   afterEach(() => {
@@ -59,9 +59,10 @@ describe('transferQueue.store', () => {
     vi.mocked(api.invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.transferEnqueue) {
         // Simulate TransferQueue.push() synchronously emitting queued -> started -> done before RPC returns
-        eventHandler?.({ transferId: 't-fast', kind: 'upload', state: 'queued', sessionId: 'sess-1', localPath: 'C:\\tmp\\sshd.pid', remotePath: '/config/sshd.pid', isDir: false })
-        eventHandler?.({ transferId: 't-fast', kind: 'upload', state: 'started', sessionId: 'sess-1', localPath: 'C:\\tmp\\sshd.pid', remotePath: '/config/sshd.pid', isDir: false })
-        eventHandler?.({ transferId: 't-fast', kind: 'upload', state: 'done', sessionId: 'sess-1', localPath: 'C:\\tmp\\sshd.pid', remotePath: '/config/sshd.pid', isDir: false, bytesTransferred: 4, totalBytes: 4, filesDone: 1, filesTotal: 1 })
+        const emitTransfer = eventHandlers.get(EVENT_CHANNELS.transferEvent)
+        emitTransfer?.({ transferId: 't-fast', kind: 'upload', state: 'queued', sessionId: 'sess-1', localPath: 'C:\\tmp\\sshd.pid', remotePath: '/config/sshd.pid', isDir: false })
+        emitTransfer?.({ transferId: 't-fast', kind: 'upload', state: 'started', sessionId: 'sess-1', localPath: 'C:\\tmp\\sshd.pid', remotePath: '/config/sshd.pid', isDir: false })
+        emitTransfer?.({ transferId: 't-fast', kind: 'upload', state: 'done', sessionId: 'sess-1', localPath: 'C:\\tmp\\sshd.pid', remotePath: '/config/sshd.pid', isDir: false, bytesTransferred: 4, totalBytes: 4, filesDone: 1, filesTotal: 1 })
         return { transferId: 't-fast' }
       }
       if (channel === INVOKE_CHANNELS.fsRemoteList) {
@@ -114,8 +115,9 @@ describe('transferQueue.store', () => {
       ]
     })
 
-    eventHandler?.({ transferId: 'd-1', kind: 'download', state: 'done', sessionId: 'sess-1', localPath: 'C:\\a.txt', remotePath: '/config/a.txt', isDir: false })
-    eventHandler?.({ transferId: 'd-2', kind: 'download', state: 'done', sessionId: 'sess-1', localPath: 'C:\\b.txt', remotePath: '/config/b.txt', isDir: false })
+    const emitTransfer = eventHandlers.get(EVENT_CHANNELS.transferEvent)
+    emitTransfer?.({ transferId: 'd-1', kind: 'download', state: 'done', sessionId: 'sess-1', localPath: 'C:\\a.txt', remotePath: '/config/a.txt', isDir: false })
+    emitTransfer?.({ transferId: 'd-2', kind: 'download', state: 'done', sessionId: 'sess-1', localPath: 'C:\\b.txt', remotePath: '/config/b.txt', isDir: false })
 
     await vi.advanceTimersByTimeAsync(120)
 
@@ -129,9 +131,30 @@ describe('transferQueue.store', () => {
     const queue = useTransferQueueStore()
     queue.ensureSubscription()
 
-    eventHandler?.({ transferId: 't-done', kind: 'download', state: 'done', sessionId: 's1', localPath: 'C:\\a.bin', remotePath: '/a.bin', bytesTransferred: 100, totalBytes: 100, filesDone: 1, filesTotal: 1 })
-    eventHandler?.({ transferId: 't-cancel', kind: 'download', state: 'cancelled', sessionId: 's1', localPath: 'C:\\b.bin', remotePath: '/b.bin', bytesTransferred: 0, totalBytes: 900, filesDone: 0, filesTotal: 1 })
+    const emitTransfer = eventHandlers.get(EVENT_CHANNELS.transferEvent)
+    emitTransfer?.({ transferId: 't-done', kind: 'download', state: 'done', sessionId: 's1', localPath: 'C:\\a.bin', remotePath: '/a.bin', bytesTransferred: 100, totalBytes: 100, filesDone: 1, filesTotal: 1 })
+    emitTransfer?.({ transferId: 't-cancel', kind: 'download', state: 'cancelled', sessionId: 's1', localPath: 'C:\\b.bin', remotePath: '/b.bin', bytesTransferred: 0, totalBytes: 900, filesDone: 0, filesTotal: 1 })
 
     expect(queue.summary).toEqual({ filesDone: 1, filesTotal: 1, percent: 100 })
+  })
+
+  it('marks queued/in-progress/paused transfers as error on sidecar:disconnected (P1-1)', () => {
+    const queue = useTransferQueueStore()
+    queue.ensureSubscription()
+    const emitTransfer = eventHandlers.get(EVENT_CHANNELS.transferEvent)
+    emitTransfer?.({ transferId: 't-q', kind: 'upload', state: 'queued', sessionId: 's1', localPath: '/a', remotePath: '/a' } satisfies TransferEvent)
+    emitTransfer?.({ transferId: 't-p', kind: 'download', state: 'progress', sessionId: 's1', localPath: '/b', remotePath: '/b', bytesPerSec: 123 } satisfies TransferEvent)
+    emitTransfer?.({ transferId: 't-paused', kind: 'download', state: 'paused', sessionId: 's1', localPath: '/c', remotePath: '/c' } satisfies TransferEvent)
+    emitTransfer?.({ transferId: 't-done', kind: 'download', state: 'done', sessionId: 's1', localPath: '/d', remotePath: '/d' } satisfies TransferEvent)
+    expect(queue.activeCount).toBe(2)
+
+    eventHandlers.get(EVENT_CHANNELS.sidecarDisconnected)?.({ reason: 'crashed' })
+
+    expect(queue.activeCount).toBe(0)
+    expect(queue.items.get('t-q')?.state).toBe('error')
+    expect(queue.items.get('t-p')?.state).toBe('error')
+    expect(queue.items.get('t-p')?.bytesPerSec).toBe(0)
+    expect(queue.items.get('t-paused')?.state).toBe('error')
+    expect(queue.items.get('t-done')?.state).toBe('done')
   })
 })

@@ -293,4 +293,27 @@ describe('connectViaProxy (SOCKS5)', () => {
       code: 'PROXY_CONNECT'
     })
   })
+
+  it('keeps an error guard during SSH handoff and aborts cleanly via AbortSignal', async () => {
+    const started = await fakeHttpProxy(() => ({ status: 'HTTP/1.1 200 Connection Established' }))
+    server = started.server
+
+    const proxy: ProxyConfig = { type: 'http', host: '127.0.0.1', port: started.port }
+    const socket = await connectViaProxy(proxy, 'target.example.com', 443, 2000)
+    expect(socket.listenerCount('error')).toBe(1)
+    expect(socket.listenerCount('close')).toBe(0)
+    expect(socket.listenerCount('connect')).toBe(0)
+    expect(socket.listenerCount('data')).toBe(0)
+
+    // An error in the interval before ssh2 attaches its own listener must be
+    // handled and must close the unusable tunnel instead of crashing the sidecar.
+    socket.emit('error', new Error('proxy tunnel failed during handoff'))
+    expect(socket.destroyed).toBe(true)
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(connectViaProxy(proxy, 'target.example.com', 443, 2000, controller.signal)).rejects.toMatchObject({
+      code: 'CANCELLED'
+    })
+  })
 })
