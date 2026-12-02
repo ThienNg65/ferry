@@ -76,7 +76,7 @@ const SIDECAR_REDACTION_RULES: Array<{
     replacement: '$1[REDACTED]'
   },
   {
-    pattern: /(?<![A-Za-z0-9_-])(-u\s+[^\s:'"\\]+:)(?:"[^"]*"|'[^']*'|[^\s,;"']+)/g,
+    pattern: /(?<![A-Za-z0-9_-])((?:-u|--user)\s+)(?:"[^"]+:[^"]*"|'[^']+:[^']*'|[^\s:'"\\]+:[^\s,;'"\\]+)/g,
     replacement: '$1[REDACTED]'
   },
   {
