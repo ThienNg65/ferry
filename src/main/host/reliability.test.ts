@@ -97,7 +97,7 @@ describe('reliability hardening', () => {
 
     expect(existsSync(sitesPath)).toBe(true)
     expect(existsSync(sentinelPath)).toBe(true)
-    expect(readdirSync(tmpDir).some((file) => /^sites\\.corrupt\\./.test(file))).toBe(false)
+    expect(readdirSync(tmpDir).some((file) => file.startsWith('sites.corrupt.'))).toBe(false)
   })
 
   it('logAppEvent and IPC envelope redact secrets and record failed channel metadata', async () => {
