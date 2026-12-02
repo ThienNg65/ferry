@@ -572,21 +572,18 @@ describe('RemoteFsService.copyRemote', () => {
 
   it('does not unlink a destination when the exclusive stream open fails before acquiring a handle', async () => {
     const sftp = {
-      createReadStream: vi.fn(() => {
-        const stream = new PassThrough()
-        stream.end('source')
-        return stream
-      }),
+      createReadStream: vi.fn(() => new PassThrough()),
       createWriteStream: vi.fn(() => {
         const stream = new Writable({
           write(_chunk, _encoding, callback) {
-            callback(new Error('SFTP open failed'))
+            callback()
           }
         })
-        // Simulate ssh2 failing before it acquires a handle and emitting no close event.
+        // Simulate ssh2 returning a generic SFTP open failure without acquiring a handle or emitting close.
         stream.destroy = function (this: Writable) {
           return this
         }
+        queueMicrotask(() => stream.emit('error', Object.assign(new Error('SFTP open failed'), { code: 4 })))
         return stream
       })
     }
