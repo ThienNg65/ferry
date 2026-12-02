@@ -213,7 +213,13 @@ export function startNeutralinoExtension(options: NeutralinoExtensionOptions): W
   }
   const directToken = randomBytes(32).toString('hex')
   const expectedTokenBuf = Buffer.from(directToken, 'utf8')
-  const exitProcess = options.onExit ?? ((code: number) => process.exit(code))
+  const rawExitProcess = options.onExit ?? ((code: number) => process.exit(code))
+  let exited = false
+  const exitProcess = (code: number): void => {
+    if (exited) return
+    exited = true
+    rawExitProcess(code)
+  }
   const windowCloseFallbackMs = options.windowCloseFallbackMs ?? SHUTDOWN_DEADLINE_MS
   const shutdownDeadlineMs = options.shutdownDeadlineMs ?? SHUTDOWN_DEADLINE_MS
 
