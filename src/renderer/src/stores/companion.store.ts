@@ -63,6 +63,7 @@ import { useUiStore } from './ui.store'
 
 export const OPEN_FILE_FILTERS_EVENT = 'ferry:open-file-filters'
 export const OPEN_REMOTE_EDITOR_EVENT = 'ferry:open-remote-editor'
+export type CompanionEditorMode = 'explain' | 'review' | 'fix'
 
 const QUIET_KEY = 'ferry:ui:companionQuiet'
 const SHOW_IN_DOCK_KEY = 'ferry:ui:companionShowDock'
@@ -282,6 +283,8 @@ interface CompanionState {
   lastGreetingDate: string | null
   currentVersion: string
   notice: CompanionNotice | null
+  /** False while App holds the bubble back (first-run: until after the first connect and a quiet moment). Not persisted. */
+  noticeReady: boolean
   announcements: CompanionAnnouncement[]
   messages: CompanionMessage[]
   releases: CompanionReleaseHighlight[]
@@ -328,6 +331,7 @@ export const useCompanionStore = defineStore('companion', {
     lastGreetingDate: readStored(GREET_DATE_KEY),
     currentVersion: '',
     notice: null,
+    noticeReady: true,
     announcements: [],
     messages: [],
     releases: [],
@@ -1821,6 +1825,26 @@ export const useCompanionStore = defineStore('companion', {
         role: 'assistant',
         text
       })
+    },
+
+    async askAboutEditorFile(input: {
+      path: string
+      language: string
+      contentSnippet: string
+      selectionSnippet?: string
+      mode: CompanionEditorMode
+    }): Promise<void> {
+      const target = input.selectionSnippet?.trim() ? input.selectionSnippet : input.contentSnippet
+      const verb =
+        input.mode === 'review'
+          ? 'Review this file for bugs, security risks, or misconfigurations before saving'
+          : input.mode === 'fix'
+            ? 'Help fix syntax or configuration issues in this file'
+            : 'Explain what this configuration or code does'
+      this.openPanel('chat')
+      await this.ask(
+        `${verb} (${input.language} · ${input.path}):\n\`\`\`${input.language}\n${target}\n\`\`\``
+      )
     },
 
     clearConversation(): void {

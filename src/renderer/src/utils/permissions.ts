@@ -67,15 +67,13 @@ export function toFriendlyLabel(octal: string): string {
   const digits = octal.slice(-3).padStart(3, '0')
   const ownerDigit = Number(digits[0])
   const owner = parseTriplet(ownerDigit)
-  const parts: string[] = []
-  if (owner.read) parts.push('Read')
-  if (owner.write) parts.push('Write')
-  if (owner.execute) parts.push('Execute')
-  if (parts.length === 0) {
-    return 'No access'
-  }
-  if (parts.length === 1) {
-    return `${parts[0]} only`
-  }
-  return parts.slice(0, -1).join(', ') + ' & ' + parts[parts.length - 1]
+  const { read, write, execute } = owner
+  if (read && write && execute) return 'Full'
+  if (read && write) return 'Read & write'
+  if (read && execute) return 'Read & run'
+  if (write && execute) return 'Write & run'
+  if (read) return 'Read only'
+  if (write) return 'Write only'
+  if (execute) return 'Run only'
+  return 'No access'
 }

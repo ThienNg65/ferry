@@ -1,3 +1,6 @@
+import { createServer as createHttpServer } from 'node:http'
+import { createServer as createTlsServer } from 'node:tls'
+import type { AddressInfo } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import {
   AiCompanionService,
@@ -9,6 +12,7 @@ import {
   parseStructuredCompanionResponse,
   validateAiEndpoint
 } from './AiCompanionService'
+import { fetchWithPinnedDns } from './pinnedFetch'
 
 describe('AiCompanionService', () => {
   it('enforces https for remote endpoints, defaults Gemini endpoint, and rejects private/metadata IPs, query/hash, and DNS rebinds or failures', async () => {
@@ -727,5 +731,102 @@ describe('AiCompanionService', () => {
     expect(res.ok).toBe(false)
     expect(cancelMock).toHaveBeenCalledTimes(1)
     expect(releaseLockMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('pins initial public DNS resolution across 503 retry even if DNS later rebinds to 169.254.169.254', async () => {
+    let requestCount = 0
+    const seenHosts: Array<string | undefined> = []
+    const server = createHttpServer((req, res) => {
+      requestCount += 1
+      seenHosts.push(req.headers.host)
+      req.resume()
+      req.on('end', () => {
+        if (requestCount === 1) {
+          res.writeHead(503, { 'content-type': 'application/json', connection: 'close' })
+          res.end(JSON.stringify({ error: 'busy' }))
+          return
+        }
+        res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
+        res.end(JSON.stringify({ text: 'Recovered on pinned IP' }))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+
+    try {
+      const dnsLookupImpl = vi
+        .fn()
+        .mockResolvedValueOnce([{ address: '93.184.216.34', family: 4 }])
+        .mockResolvedValueOnce([{ address: '169.254.169.254', family: 4 }])
+
+      const seenPinnedAddresses: Array<readonly { address: string; family?: number }[]> = []
+      const svc = new AiCompanionService({
+        dnsLookupImpl,
+        retryDelayMs: 5,
+        fetchPinnedImpl: async (url, init, addresses) => {
+          seenPinnedAddresses.push(addresses)
+          const parsed = new URL(url)
+          return fetchWithPinnedDns(
+            `http://${parsed.hostname}:${port}${parsed.pathname}${parsed.search}`,
+            init,
+            [{ address: '127.0.0.1', family: 4 }]
+          )
+        },
+        getConfig: () => ({
+          provider: 'ferry-pro',
+          endpoint: 'https://rebind.ferry.example',
+          model: DEFAULT_GEMINI_MODEL,
+          hasApiKey: true,
+          apiKey: 'pro-token'
+        })
+      })
+
+      const res = await svc.chat(
+        {
+          prompt: 'Check status',
+          context: { appVersion: '1.8.0', isConnected: true, theme: 'dark' }
+        },
+        undefined,
+        { stream: false }
+      )
+
+      expect(res.ok).toBe(true)
+      expect(res.text).toBe('Recovered on pinned IP')
+      expect(dnsLookupImpl).toHaveBeenCalledTimes(1)
+      expect(requestCount).toBe(2)
+      expect(seenHosts).toEqual([`rebind.ferry.example:${port}`, `rebind.ferry.example:${port}`])
+      expect(seenPinnedAddresses).toEqual([
+        [{ address: '93.184.216.34', family: 4 }],
+        [{ address: '93.184.216.34', family: 4 }]
+      ])
+    } finally {
+      server.closeAllConnections?.()
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
+    }
+  })
+
+  it('sends configured URL hostname for TLS SNI and hostname verification instead of pinned IP', async () => {
+    let seenServername: string | undefined
+    const server = createTlsServer({
+      SNICallback: (servername, cb) => {
+        seenServername = servername
+        cb(new Error('reject-test-handshake'))
+      }
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+
+    try {
+      await expect(
+        fetchWithPinnedDns(
+          `https://ai.ferry.example:${port}/v1/companion/chat`,
+          { method: 'POST', redirect: 'error', body: '{}' },
+          [{ address: '127.0.0.1', family: 4 }]
+        )
+      ).rejects.toThrow()
+      expect(seenServername).toBe('ai.ferry.example')
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
+    }
   })
 })

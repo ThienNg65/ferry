@@ -124,7 +124,7 @@ async function copyText(label: string, value: string): Promise<void> {
 
     <!-- Sortable Table Header -->
     <div
-      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-3xs font-medium uppercase tracking-wide text-muted select-none"
+      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-2xs font-medium text-muted select-none"
     >
       <button
         type="button"
@@ -199,7 +199,7 @@ async function copyText(label: string, value: string): Promise<void> {
             </span>
             <span
               v-if="sortedProcesses[virtualRow.index].cmdline && sortedProcesses[virtualRow.index].cmdline !== sortedProcesses[virtualRow.index].name"
-              class="hidden min-w-0 flex-1 truncate font-mono text-3xs text-muted @[620px]:inline"
+              class="hidden min-w-0 flex-1 truncate font-mono text-2xs text-muted @[620px]:inline"
               :title="sortedProcesses[virtualRow.index].cmdline"
             >
               {{ sortedProcesses[virtualRow.index].cmdline }}
@@ -244,7 +244,7 @@ async function copyText(label: string, value: string): Promise<void> {
             <span class="shrink-0 whitespace-nowrap font-mono text-default">
               {{ formatBytes(sortedProcesses[virtualRow.index].rssBytes) }}
             </span>
-            <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right font-mono text-3xs text-muted @[480px]:inline">
+            <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right font-mono text-2xs text-muted @[480px]:inline">
               {{ ramPercent(sortedProcesses[virtualRow.index].rssBytes).toFixed(1) }}%
             </span>
             <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[620px]:block">

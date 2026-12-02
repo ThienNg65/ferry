@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { clearDirtyUiPrefs } from '../../../utils/uiPref'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -179,7 +180,8 @@ describe('Modern Glass UI rollout', () => {
     }
   })
 
-  it('SettingsDialog renders Modern Glass UI switch with In Development badge and updates store + root class', async () => {
+  it('SettingsDialog renders a Reduce transparency switch (Glass is the default) and updates store + root class', async () => {
+    localStorage.setItem('ferry:ui:glassUi', 'false')
     const ui = useUiStore()
     const w = trackMount(
       mount(SettingsDialog, {
@@ -189,8 +191,8 @@ describe('Modern Glass UI rollout', () => {
     )
 
     const panel = w.get('#settings-panel-appearance')
-    expect(panel.text()).toContain('Modern Glass UI')
-    expect(panel.text()).toContain('In Development')
+    expect(panel.text()).toContain('Reduce transparency')
+    expect(panel.text()).not.toContain('In Development')
 
     const logo = trackMount(mount(FerryLogo))
     const image = logo.get('img[data-ferry-logo]')
@@ -198,13 +200,12 @@ describe('Modern Glass UI rollout', () => {
     expect(image.attributes('src')).toBe('./ferry-classic.svg')
     expect(image.attributes('alt')).toBe('Ferry')
 
-    const toggle = panel.get('[aria-label="Modern Glass UI (In Development)"]')
+    const toggle = panel.get('[aria-label="Reduce transparency"]')
     expect(ui.glassUiEnabled).toBe(false)
     expect(document.documentElement.classList.contains('ferry-glass')).toBe(false)
 
     await toggle.trigger('click')
     expect(ui.glassUiEnabled).toBe(true)
-    expect(ui.glassUiPromoDismissed).toBe(true)
     expect(document.documentElement.classList.contains('ferry-glass')).toBe(true)
     expect(localStorage.getItem('ferry:ui:glassUi')).toBe('true')
     expect(image.attributes('data-ferry-logo')).toBe('glass')
@@ -213,7 +214,8 @@ describe('Modern Glass UI rollout', () => {
     expect(image.attributes('alt')).toBe('')
   })
 
-  it('App.vue keeps Classic UI untouched by default and mounts .ferry-ambient-canvas only when enabled', async () => {
+  it('App.vue renders the opaque Classic variant when Glass is turned off and mounts .ferry-ambient-canvas only when enabled', async () => {
+    localStorage.setItem('ferry:ui:glassUi', 'false')
     const w = trackMount(mount(App, { global: { stubs: commonStubs } }))
     const ui = useUiStore()
 
@@ -242,46 +244,20 @@ describe('Modern Glass UI rollout', () => {
     })
   })
 
-  it('App.vue gates discovery toast behind legal consent and supports Try Glass UI & close dismissal', async () => {
+  it('App.vue defaults to Glass and shows no Glass promo toast after consent and onboarding', async () => {
     const settings = useSettingsStore()
     settings.loaded = true
-    settings.termsAcceptance = null
+    settings.termsAcceptance = { version: LEGAL_POLICY_VERSION, acceptedAt: '2026-11-18T00:00:00.000Z' }
 
     trackMount(mount(App, { global: { stubs: commonStubs } }))
     const ui = useUiStore()
-    await nextTick()
-
-    // Held while needsLegalConsent is true
-    expect(toastMock.add).not.toHaveBeenCalled()
-
-    // Fires once user accepts current legal policy and completes first-run Companion onboarding
-    settings.termsAcceptance = { version: LEGAL_POLICY_VERSION, acceptedAt: '2026-11-18T00:00:00.000Z' }
-    await nextTick()
-    expect(toastMock.add).not.toHaveBeenCalled()
-
     const { useCompanionStore } = await import('../../../stores/companion.store')
     useCompanionStore().onboarded = true
     await nextTick()
 
-    expect(toastMock.add).toHaveBeenCalledTimes(1)
-    const promo = toastCalls[0]
-    expect(promo.title).toBe('Modern Glass UI (In Development)')
-    expect(promo.icon).toBe('i-lucide-sparkles')
-    expect(promo.duration).toBe(0)
-
-    // Clicking "Try Glass UI" enables Glass UI and dismisses promo
-    const actions = promo.actions as Array<{ label: string; onClick: () => void }>
-    actions.find((a) => a.label === 'Try Glass UI')!.onClick()
     expect(ui.glassUiEnabled).toBe(true)
-    expect(ui.glassUiPromoDismissed).toBe(true)
-    expect(toastMock.remove).toHaveBeenCalledWith(promo.id)
-
-    // Reset and test closing via onUpdate:open(false)
-    ui.setGlassUiEnabled(false)
-    ui.glassUiPromoDismissed = false
-    const onUpdateOpen = promo['onUpdate:open'] as (open: boolean) => void
-    onUpdateOpen(false)
-    expect(ui.glassUiPromoDismissed).toBe(true)
+    expect(document.documentElement.classList.contains('ferry-glass')).toBe(true)
+    expect(toastMock.add).not.toHaveBeenCalled()
   })
 
   it('deleteAllLocalData resets glassUiEnabled and removes .ferry-glass from documentElement', async () => {
@@ -319,6 +295,7 @@ describe('Modern Glass UI rollout', () => {
   })
 
   it('SiteTabBar uses floating pill tabs with inset indicator and hides FerryLogo in Glass mode (outside fullscreen)', async () => {
+    localStorage.setItem('ferry:ui:glassUi', 'false')
     const ui = useUiStore()
     const sessions = useSessionsStore()
     const w = trackMount(mount(SiteTabBar, { global: { stubs: commonStubs } }))
@@ -425,6 +402,7 @@ describe('Modern Glass UI rollout', () => {
   })
 
   it('does not re-hydrate or overwrite Glass UI edits on subsequent settings.fetch() after initial load', async () => {
+    clearDirtyUiPrefs()
     const ui = useUiStore()
     const settings = useSettingsStore()
 

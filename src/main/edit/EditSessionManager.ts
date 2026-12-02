@@ -73,7 +73,7 @@ interface EditEntry {
   debounceTimer: ReturnType<typeof setTimeout> | null
   /** File metadata from the initial download or the most recent successful upload. */
   lastSyncedRevision: string
-  remoteStamp: { mtimeMs: number; size: number } | null
+  remoteStamp: { mtimeMs: number; size: number } | 'unknown' | null
   conflict: boolean
   conflictRevision: number
   /** True once the underlying SSH session has closed — the watcher is stopped but the temp file is kept. */
@@ -379,7 +379,22 @@ export class EditSessionManager {
       // An explicit upload may already have handled this pending watch event.
       if (!force && revision === entry.lastSyncedRevision) return
       await this.writeTempMeta(tempDir, false)
-      if (!force && entry.remoteStamp) {
+      if (!force && entry.remoteStamp === 'unknown') {
+        entry.conflict = true
+        entry.conflictRevision += 1
+        this.broadcast({
+          editId: entry.editId,
+          sessionId: entry.sessionId,
+          remotePath: entry.remotePath,
+          localTempPath: entry.localTempPath,
+          state: 'remote-changed',
+          conflictRevision: entry.conflictRevision,
+          error: 'Remote file state after the previous upload could not be verified.'
+        })
+        return
+      }
+      if (!force && entry.remoteStamp && entry.remoteStamp !== 'unknown') {
+        const expectedStamp = entry.remoteStamp
         const current = await this.statRemote(entry.sessionId, entry.remotePath, entry.viaSudo)
         if (entry.sessionClosed || !this.edits.has(entry.editId)) {
           return
@@ -396,8 +411,8 @@ export class EditSessionManager {
           return
         }
         const changed = current.kind === 'not-found'
-          || current.mtimeMs !== entry.remoteStamp.mtimeMs
-          || current.size !== entry.remoteStamp.size
+          || current.mtimeMs !== expectedStamp.mtimeMs
+          || current.size !== expectedStamp.size
         if (changed) {
           entry.conflict = true
           entry.conflictRevision += 1
@@ -433,7 +448,7 @@ export class EditSessionManager {
         }
         if (revision !== null) entry.lastSyncedRevision = revision
         const nextStat = await this.statRemote(entry.sessionId, entry.remotePath, entry.viaSudo)
-        entry.remoteStamp = nextStat.kind === 'ok' ? { mtimeMs: nextStat.mtimeMs, size: nextStat.size } : null
+        entry.remoteStamp = nextStat.kind === 'ok' ? { mtimeMs: nextStat.mtimeMs, size: nextStat.size } : 'unknown'
         entry.conflict = false
         entry.conflictRevision = 0
         await this.writeTempMeta(tempDir, true)

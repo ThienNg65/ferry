@@ -20,7 +20,7 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useBookmarksStore } from '../../stores/bookmarks.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
-import { useUiStore } from '../../stores/ui.store'
+import { UNMEASURED_PANE_WIDTH, useUiStore } from '../../stores/ui.store'
 import { OPEN_REMOTE_EDITOR_EVENT, useCompanionStore } from '../../stores/companion.store'
 import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { resolveConnectionFilterKey, resolveLegacyConnectionFilterKey, useFileFiltersStore } from '../../stores/fileFilters.store'
@@ -44,13 +44,13 @@ import type { TransferIntent } from '../../composables/useTransferIntents'
 import { useTransferIntents } from '../../composables/useTransferIntents'
 import { usePaneKeyboard } from '../../composables/usePaneKeyboard'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
+import { useEditorDialog } from '../../composables/useEditorDialog'
 import FileToolbar from './FileToolbar.vue'
 import PathBreadcrumb from './PathBreadcrumb.vue'
 import FileList from './FileList.vue'
 import TransferConflictDialog from './TransferConflictDialog.vue'
 
 const FilePreviewDialog = defineAsyncComponent(() => import('./FilePreviewDialog.vue'))
-const EditorDialog = defineAsyncComponent(() => import('./EditorDialog.vue'))
 const ChmodDialog = defineAsyncComponent(() => import('./ChmodDialog.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./SyncDialog.vue'))
 const CompareDialog = defineAsyncComponent(() => import('./CompareDialog.vue'))
@@ -87,6 +87,20 @@ const store = props.side === 'local' ? localFs : remoteFs
 
 const paneEl = ref<HTMLElement | null>(null)
 const toolbarRef = ref<InstanceType<typeof FileToolbar> | null>(null)
+// Feeds ui.compactHeader: the narrower pane decides the header layout for both panes.
+const headerRef = ref<HTMLElement | null>(null)
+let headerObserver: ResizeObserver | null = null
+watch(headerRef, (el) => {
+  headerObserver?.disconnect()
+  headerObserver = null
+  if (!el) {
+    if (collapsedRail.value) ui.setPaneWidth(props.side, UNMEASURED_PANE_WIDTH)
+    return
+  }
+  headerObserver = new ResizeObserver(([entry]) => ui.setPaneWidth(props.side, entry.contentRect.width))
+  headerObserver.observe(el)
+}, { flush: 'post' })
+onBeforeUnmount(() => headerObserver?.disconnect())
 const fileListRef = ref<InstanceType<typeof FileList> | null>(null)
 const showNewFolder = ref(false)
 const newEntryKind = ref<'folder' | 'file'>('folder')
@@ -171,8 +185,7 @@ const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
 const chmodTarget = ref<FileEntry | null>(null)
-const editorOpen = ref(false)
-const editorState = ref<{ editId: string | null; localTempPath: string; remotePath: string | null } | null>(null)
+const editorDialog = useEditorDialog()
 const diffOpen = ref(false)
 const diffState = ref<{ sessionId: string; localPath: string; remotePath: string } | null>(null)
 
@@ -325,7 +338,7 @@ const onKeydown = usePaneKeyboard({
 })
 
 function onWindowKeydownFallback(event: KeyboardEvent): void {
-  if (ui.activePane !== props.side || (props.side === 'remote' && sessions.status !== 'connected') || collapsedRail.value) return
+  if (ui.activePane !== props.side || sessions.status !== 'connected' || collapsedRail.value) return
   if (event.defaultPrevented) return
   if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="menu"]:not([data-state="closed"]), [role="listbox"]:not([data-state="closed"])')) return
   const target = event.target as HTMLElement | null
@@ -353,8 +366,7 @@ async function onOpenRemoteEditorEvent(event: Event): Promise<void> {
       builtin: true,
       viaSudo: false
     })
-    editorState.value = { editId: res.editId, localTempPath: res.localTempPath, remotePath }
-    editorOpen.value = true
+    editorDialog.openFile({ editId: res.editId, localTempPath: res.localTempPath, remotePath, viaSudo: false })
   } catch (e) {
     notify.error('Could not open for editing', e instanceof Error ? e.message : String(e))
   }
@@ -623,8 +635,7 @@ async function performEdit(entry: FileEntry, viaSudo = false): Promise<void> {
   try {
     if (props.side === 'local') {
       if (isTextPreviewable(entry.name) && entry.size <= 5 * 1024 * 1024) {
-        editorState.value = { editId: null, localTempPath: entry.path, remotePath: null }
-        editorOpen.value = true
+        editorDialog.openFile({ editId: null, localTempPath: entry.path, remotePath: null })
         return
       }
       await invoke<void>(INVOKE_CHANNELS.editOpenLocal, entry.path)
@@ -636,8 +647,7 @@ async function performEdit(entry: FileEntry, viaSudo = false): Promise<void> {
       return
     }
     const res = await invoke<{ editId: string; localTempPath: string }>(INVOKE_CHANNELS.editOpenRemote, { sessionId, path: entry.path, builtin: true, viaSudo })
-    editorState.value = { editId: res.editId, localTempPath: res.localTempPath, remotePath: entry.path }
-    editorOpen.value = true
+    editorDialog.openFile({ editId: res.editId, localTempPath: res.localTempPath, remotePath: entry.path, viaSudo })
   } catch (e) {
     notify.error('Could not open for editing', e instanceof Error ? e.message : String(e))
   }
@@ -681,7 +691,7 @@ async function onCompress(entry: FileEntry): Promise<void> {
   const zipName = firstAvailableZipName(`${entry.name}.zip`)
   try {
     if (props.side === 'local') {
-      const targetDir = store.currentPath
+      const targetDir = localFs.currentPath
       const sep = targetDir.includes('\\') ? '\\' : '/'
       await invoke<void>(INVOKE_CHANNELS.archiveCompressLocal, {
         sourcePath: entry.path,
@@ -711,14 +721,9 @@ async function onCompress(entry: FileEntry): Promise<void> {
 async function performExtract(
   entry: FileEntry,
   folderName: string,
-  sessionIdOverride?: string,
-  targetParentPathOverride?: string
+  sessionId: string,
+  targetParentPath: string
 ): Promise<void> {
-  const sessionId = sessionIdOverride ?? sessions.activeSessionId
-  if (!sessionId) {
-    return
-  }
-  const targetParentPath = targetParentPathOverride ?? remoteFs.currentPath
   try {
     await invoke<UnzipResult>(INVOKE_CHANNELS.unzipRun, {
       sessionId,
@@ -1283,19 +1288,22 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
     </button>
     <template v-else>
       <div
-        class="@container flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
+        ref="headerRef"
+        class="flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
         :class="[
+          ui.compactHeader ? 'flex-wrap' : 'flex-nowrap',
           ui.glassUiEnabled ? 'ferry-glass-chrome' : ui.activePane === side ? 'bg-elevated' : 'bg-default',
           ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
         ]"
       >
         <div
-          class="flex h-7 min-w-[160px] flex-1 basis-full items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors @[580px]:basis-0"
-          :class="
+          class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
+          :class="[
+            ui.compactHeader ? 'min-w-[160px] basis-full' : 'min-w-24 basis-0',
             ui.glassUiEnabled
               ? 'border border-[var(--ferry-glass-chrome-border)] bg-[var(--ferry-surface-subtle)] hover:bg-[var(--ui-bg)]/55 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]/90'
               : 'bg-muted/35 ring-1 ring-inset ring-muted/60 hover:bg-muted/55 focus-within:bg-default focus-within:ring-primary/50'
-          "
+          ]"
         >
           <UIcon
             :name="side === 'local' ? 'i-lucide-monitor' : 'i-lucide-server'"
@@ -1335,6 +1343,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @remove-bookmark="onRemoveBookmark"
         @sync-folder="syncDialogOpen = true"
         @compare-folder="compareDialogOpen = true"
+        @hide-pane="ui.toggleLocalPane()"
         />
       </div>
       <Transition name="slide-down">
@@ -1480,12 +1489,6 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @tail="onTail"
         @download="onTransfer"
         @edit="onEdit"
-      />
-      <EditorDialog
-        v-model:open="editorOpen"
-        :edit-id="editorState?.editId ?? null"
-        :local-temp-path="editorState?.localTempPath ?? null"
-        :remote-path="editorState?.remotePath ?? null"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />
       <CompareDialog

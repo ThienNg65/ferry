@@ -49,7 +49,11 @@ const MAX_RECENT_QUICK_CONNECTS = 8
 /** Volatile in-memory Quick Connect credentials keyed by tabId — never persisted to localStorage. */
 const ephemeralQuickSecrets = new Map<string, { password?: string; passphrase?: string }>()
 
-function teardownSession(sessionId: string, rebindTailsTo?: string): Promise<void> {
+function teardownSession(
+  sessionId: string,
+  rebindTailsTo?: string,
+  options?: { preserveTails?: boolean }
+): Promise<void> {
   useRemoteFsStore().clearSession(sessionId)
   useFileFiltersStore().clearEphemeralSession(sessionId)
   useMonitorStore().clearSession(sessionId)
@@ -57,6 +61,9 @@ function teardownSession(sessionId: string, rebindTailsTo?: string): Promise<voi
   const tails = useTailStreamsStore()
   if (rebindTailsTo) {
     tails.rebindSession?.(sessionId, rebindTailsTo)
+    return Promise.resolve()
+  }
+  if (options?.preserveTails) {
     return Promise.resolve()
   }
   return tails.closeForSession(sessionId)
@@ -316,6 +323,9 @@ export const useSessionsStore = defineStore('sessions', {
       try {
         const sitesStore = useSitesStore()
         await sitesStore.fetchSites()
+        if (sitesStore.error) {
+          return
+        }
         const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
         const existingSiteIds = new Set(
           this.tabs.map((t) => t.siteId).filter((id): id is string => id !== null)
@@ -399,7 +409,7 @@ export const useSessionsStore = defineStore('sessions', {
         tab.pendingHostKeyMismatch = null
       }
       for (const sessionId of sessionIdsToTeardown) {
-        void teardownSession(sessionId).catch(() => {})
+        void teardownSession(sessionId, undefined, { preserveTails: true }).catch(() => {})
       }
     },
 

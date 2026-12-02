@@ -83,9 +83,6 @@ const bandwidthMenuItems = computed(() => {
         <template v-if="store.list.length > 0">
           {{ store.summary.filesDone }} of {{ store.summary.filesTotal }} · {{ store.summary.percent }}%
         </template>
-        <template v-else>
-          Transfer queue
-        </template>
       </span>
       <div class="flex shrink-0 items-center gap-1">
         <UDropdownMenu :items="bandwidthMenuItems" :content="{ align: 'end' }">

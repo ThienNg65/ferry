@@ -330,15 +330,41 @@ describe('AutoUpdater', () => {
     expect(getUpdateState()).toMatchObject({ status: 'error', error: 'SHA-512 verification failed' })
   })
 
-  it('guards checkForUpdates when status is downloaded', async () => {
+  it('allows manual refresh or recheck of missing installer when status is downloaded and no install is in flight', async () => {
     hostState.isPackaged = true
     const { initAutoUpdater, checkForUpdates } = await import('./AutoUpdater')
     await initAutoUpdater(false)
     autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
 
-    const res = await checkForUpdates(true)
-    expect(res).toEqual({ status: 'downloaded', version: '0.25.0' })
-    expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
+    // Periodic check when installer exists is skipped
+    const existingDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-autoupdater-existing-'))
+    try {
+      const existingInstaller = path.join(existingDir, 'Ferry-Setup-0.25.0.exe')
+      writeFileSync(existingInstaller, 'MZ')
+      autoUpdaterMock.getDownloadedInfo.mockReturnValueOnce({ version: '0.25.0', installerPath: existingInstaller })
+      const bgRes = await checkForUpdates(false)
+      expect(bgRes).toEqual({ status: 'downloaded', version: '0.25.0' })
+      expect(autoUpdaterMock.checkForUpdates).not.toHaveBeenCalled()
+
+      // Manual refresh is allowed even when installer exists
+      autoUpdaterMock.getDownloadedInfo.mockReturnValueOnce({ version: '0.25.0', installerPath: existingInstaller })
+      const manualRes = await checkForUpdates(true)
+      expect(manualRes).toEqual({ status: 'available', version: '0.25.0' })
+      expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(1)
+    } finally {
+      rmSync(existingDir, { recursive: true, force: true })
+    }
+
+    // Background check also re-checks if downloaded installer went missing on disk
+    autoUpdaterMock.emitMock('update-downloaded', { version: '0.25.0' })
+    autoUpdaterMock.getDownloadedInfo.mockReturnValueOnce({
+      version: '0.25.0',
+      installerPath: path.join(os.tmpdir(), 'nonexistent-installer-0.25.0.exe')
+    })
+    const missingRes = await checkForUpdates(false)
+    expect(missingRes).toEqual({ status: 'available', version: '0.25.0' })
+    expect(autoUpdaterMock.clearDownloaded).toHaveBeenCalledTimes(1)
+    expect(autoUpdaterMock.checkForUpdates).toHaveBeenCalledTimes(2)
   })
 
   describe('AutoUpdater + SidecarUpdater integration', () => {
@@ -1067,7 +1093,7 @@ describe('SidecarUpdater', () => {
     })
   })
 
-  it('runs backupUserDataBeforeUpgrade before final SHA-512 check in quitAndInstall', async () => {
+  it('defers backupUserDataBeforeUpgrade until final SHA-512 check passes in quitAndInstall', async () => {
     const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-updater-backup-order-'))
     try {
       setHost({ ...testHost, isPackaged: true, appVersion: '0.22.0', dataDir })
@@ -1088,14 +1114,29 @@ describe('SidecarUpdater', () => {
 
       const res = await updater.checkForUpdates()
       const installerPath = await res.downloadPromise
-      // Tamper after download; backupUserDataBeforeUpgrade should still run before SHA-512 check rejects.
+      // Tamper after download; backupUserDataBeforeUpgrade must NOT run or prune backups when SHA-512 check rejects.
       writeFileSync(installerPath!, 'tampered')
       await expect(updater.quitAndInstall()).rejects.toThrow(/SHA-512 verification failed/)
-      expect(existsSync(path.join(dataDir, 'upgrade-backups'))).toBe(true)
+      expect(existsSync(path.join(dataDir, 'upgrade-backups'))).toBe(false)
       expect(spawnMock).not.toHaveBeenCalled()
     } finally {
       rmSync(dataDir, { recursive: true, force: true })
     }
+  })
+
+  it('reaps stale .tmp files in downloadDir on SidecarUpdater startup', () => {
+    const staleTmp = path.join(tmpDir, 'Ferry-Setup-0.24.0.exe.deadbeef.tmp')
+    const validFile = path.join(tmpDir, 'Ferry-Setup-0.24.0.exe')
+    writeFileSync(staleTmp, 'partial')
+    writeFileSync(validFile, 'complete')
+
+    new SidecarUpdater({
+      feedUrl: 'https://example.invalid/releases',
+      downloadDir: tmpDir
+    })
+
+    expect(existsSync(staleTmp)).toBe(false)
+    expect(existsSync(validFile)).toBe(true)
   })
 
   it('aborts stalled write stream drain when downloadIdleTimeoutMs fires', async () => {

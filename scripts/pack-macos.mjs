@@ -32,7 +32,7 @@ const outDir = resolve(root, argValue('--out', 'dist/macos'))
 const skipBuild = args.includes('--skip-build')
 
 // Official standalone Node (statically bundled deps). Homebrew's dynamic build crashes in the sandbox.
-const NODE_VERSION = '22.23.5'
+const NODE_VERSION = '24.22.3'
 const NODE_CACHE = join(root, '.cache', 'node', `v${NODE_VERSION}`)
 
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -86,7 +86,7 @@ if (profilePath && adHoc) throw new Error('A provisioning profile needs a real a
 if (!skipBuild) {
   run('npm', ['run', 'build'])
   // One build per architecture (works with just the Command Line Tools), merged with lipo below.
-  for (const triple of ['arm64-apple-macosx12.0', 'x86_64-apple-macosx12.0']) {
+  for (const triple of ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']) {
     run('swift', ['build', '-c', 'release', '--triple', triple], { cwd: join(root, 'macos') })
   }
 }

@@ -315,7 +315,9 @@ Users who enable "Reduce transparency" (Windows 11 *Settings â†’ Accessibility â
 
 ### Verified contrast ratios (worst case over the primary ambient orb)
 
-Ferry configures Nuxt UI with `neutral: 'zinc'` (`vite.renderer.config.mts:20`) and overrides `--ui-text-muted` / `--ui-text-dimmed` in `main.css:42-52` to `var(--ui-color-neutral-600)` (`#52525b`) in Light mode and `var(--ui-color-neutral-400)` (`#a1a1aa`) in Dark mode. Because `.ferry-ambient-canvas` caps its radial orb opacity at `22%` in Light mode and `20%` in Dark mode, the worst-case composite background luminance beneath every glass tier passes WCAG 2.2 AA/AAA:
+Ferry configures Nuxt UI with `neutral: 'slate'` (`vite.renderer.config.mts`). Glass no longer hard-codes text hexes: both modes resolve the same `--ui-text-*` from the slate scale. `main.css` sets `--ui-text-muted` / `--ui-text-dimmed` to `neutral-600` (Light) and, in Dark Glass, to a 70/30 mix of `neutral-400` and `neutral-300` (about `#a5b2c4`) so muted text clears 7:1 on content wells. The ambient mesh lobes are derived from the accent (`--ui-color-primary-*`), not a fixed violet. Re-run `node .agent/handoff/ui-polish-contrast.mjs` after changing any of these. Measured worst cases: muted on content wells 7.26:1 Light / 8.06:1 Dark; muted on chrome and cards 6.8:1 (AA).
+
+The table below was measured with the earlier `zinc` values and is kept for the method, not the numbers:
 
 | Nuxt UI v4 Text Token | Foreground Color (`zinc` Light / Dark) | Over Tier 1 Chrome (`0.75` / `0.68`) | Over Tier 2A Card (`0.72` / `0.64`) | Over Tier 2B Content Well (`0.88` / `0.84`) | WCAG 2.2 Target |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -382,6 +384,28 @@ Nested containers obey the geometric rule $R_{\text{inner}} = \max(0\text{px}, R
 | Tier 2A Card / Tier 3 Overlay | `0.75rem` (`12px`) / `var(--ui-radius)` (`10px`) | `4px` to `6px` | `0.5rem` (`8px`) / `0.375rem` (`6px`) |
 | Grouped Control / Segmented Shell | `0.5rem` (`8px`) | `2px` to `3px` | `0.375rem` (`6px`) / `0.3125rem` (`5px`) |
 | Compact Badge / Tag / `<kbd>` | `0.375rem` (`6px`) | `2px` | `0.25rem` (`4px`) |
+
+### 6.2.1 Radius steps (three only)
+
+| Step | Token | Used for |
+| :--- | :--- | :--- |
+| Control | `--ferry-radius-control` (= `--ui-radius`) | Buttons, inputs, file rows, tabs, menu items |
+| Container | `--ferry-radius-container` (= `--ferry-radius-card`) | Cards, panels, wells; overlays use `--ferry-radius-overlay` (same value) |
+| Pill | `rounded-full` | Status dots, count badges and chips only |
+
+New code uses these three. Existing `rounded`, `rounded-xs` and `rounded-sm` usages are migrated only when the component is otherwise touched.
+
+### 6.2.2 Button role map
+
+| Role | Nuxt UI props | Rule |
+| :--- | :--- | :--- |
+| Primary | solid, `color="primary"` | One per surface (Connect, Add site, Transfer selected, Save) |
+| Secondary | `variant="outline" color="neutral"` | Cancel, Import, secondary actions beside a primary |
+| Toolbar / tertiary | `variant="ghost" color="neutral"` | Icon buttons, toolbars |
+| Destructive | `color="error"` | Delete, disconnect |
+| Toggled on | `variant="soft"` | Only for a toggled-on state (bandwidth capped, filter active) |
+
+`variant="subtle"` is retired for buttons. The AI ("ask Companion") action is neutral ghost with a `text-primary` sparkles icon, never `warning`; amber means a real warning state.
 
 ### 6.3 Pointer and keyboard focus rings, and `aria-busy`
 

@@ -17,7 +17,7 @@ export default defineConfig({
     ui({
       router: false,
       ui: {
-        colors: { primary: 'brand', neutral: 'zinc' },
+        colors: { primary: 'brand', neutral: 'slate' },
         checkbox: { slots: { base: 'rounded-[3px]' } }
       }
     })

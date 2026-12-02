@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS, type WindowThemeSyncInput } from '@shared/contract'
 import { invoke } from '../api'
+import { useEditorPrefsStore } from './editorPrefs.store'
 import { clearDirtyUiPrefs, isDirtyUiPref, readStored, writeStored } from '../utils/uiPref'
 import { clampColumnWidth, parseColumnPrefs, type ColumnKey, type ColumnPrefs } from '../utils/columnPrefs'
 import { generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
@@ -57,6 +58,10 @@ const COMPANION_LAYOUT_KEY = 'ferry:ui:companionLayoutMode'
 /** Matches this app's own default `--color-brand-500` (see main.css) — picking this preset is a no-op vs. today's look. */
 export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
+/** Below this pane width the file-pane header wraps to two rows; the narrower pane decides for both so the headers stay level. */
+export const COMPACT_HEADER_PX = 440
+/** Width reported for a pane that is collapsed or not yet measured, so it never forces the compact layout. */
+export const UNMEASURED_PANE_WIDTH = 100_000
 
 export type PermissionsDisplay = 'technical' | 'friendly'
 export type Theme = 'light' | 'dark'
@@ -138,6 +143,8 @@ interface UiState {
   terminalLineHeight: number
   /** Which file pane the user last interacted with — per-launch layout state, not persisted. */
   activePane: 'local' | 'remote'
+  /** Measured header width of each file pane (per-launch layout state, not persisted). */
+  paneWidth: Record<'local' | 'remote', number>
 }
 
 function loadPermissionsDisplay(): PermissionsDisplay {
@@ -269,7 +276,7 @@ function loadLocalPaneWidth(): number {
 }
 
 function loadGlassUiEnabled(): boolean {
-  return readStored(GLASS_UI_KEY) === 'true'
+  return readStored(GLASS_UI_KEY) !== 'false'
 }
 
 function loadGlassUiPromoDismissed(): boolean {
@@ -320,10 +327,12 @@ export const useUiStore = defineStore('ui', {
     terminalFontCustom: (readStored(TERM_FONT_CUSTOM_KEY) ?? '').slice(0, 60),
     terminalFontSize: loadTerminalNumber(TERM_FONT_SIZE_KEY, DEFAULT_FONT_SIZE, clampFontSize),
     terminalLineHeight: loadTerminalNumber(TERM_LINE_HEIGHT_KEY, DEFAULT_LINE_HEIGHT, clampLineHeight),
-    activePane: 'remote'
+    activePane: 'remote',
+    paneWidth: { local: UNMEASURED_PANE_WIDTH, remote: UNMEASURED_PANE_WIDTH }
   }),
 
   getters: {
+    compactHeader: (state): boolean => Math.min(state.paneWidth.local, state.paneWidth.remote) < COMPACT_HEADER_PX,
     terminalAppearance: (state): TerminalAppearance => ({
       fontFamily: buildFontFamily(state.terminalFont, state.terminalFontCustom),
       fontSize: state.terminalFontSize,
@@ -368,6 +377,8 @@ export const useUiStore = defineStore('ui', {
 
     toggleLocalPane(): void {
       this.showLocalPane = !this.showLocalPane
+      // A hidden pane can't be active: the window keydown fallback only serves the active pane.
+      if (!this.showLocalPane && this.activePane === 'local') this.activePane = 'remote'
       writeStored(STORAGE_KEY, String(this.showLocalPane))
     },
 
@@ -407,6 +418,11 @@ export const useUiStore = defineStore('ui', {
     toggleShowHidden(): void {
       this.showHidden = !this.showHidden
       writeStored(SHOW_HIDDEN_KEY, String(this.showHidden))
+    },
+
+    /** Records a pane header's width; 0 (a hidden tab) is ignored so it cannot force the compact layout. */
+    setPaneWidth(side: 'local' | 'remote', width: number): void {
+      if (width > 0) this.paneWidth[side] = width
     },
 
     setDensity(density: Density): void {
@@ -499,6 +515,7 @@ export const useUiStore = defineStore('ui', {
       applyGlassUiClass(this.glassUiEnabled)
       applyAccentColor(this.accentColor)
       void applyTheme(this.theme)
+      useEditorPrefsStore().hydrateFromPrefs(prefs)
     },
 
     /** Applies the persisted accent color to the document — call once on app start, alongside initTheme(). */

@@ -117,8 +117,15 @@ export function registerSettingsHandlers(): void {
     if (!key.startsWith('ferry:ui:') || key.length > 64) {
       failValidation(INVOKE_CHANNELS.settingsSetUiPref, 'settings:setUiPref requires a valid ferry:ui:* key')
     }
-    const maxLen =
-      key === 'ferry:ui:companionSnippets' || key === 'ferry:ui:companionCmdHistory' ? 131_072 : 4096
+    const LARGE_UI_PREF_KEYS = new Set([
+      'ferry:ui:companionSnippets',
+      'ferry:ui:companionCmdHistory',
+      'ferry:ui:editorConfig',
+      'ferry:ui:editorCustomCss',
+      'ferry:ui:editorSnippets',
+      'ferry:ui:editorMacros'
+    ])
+    const maxLen = LARGE_UI_PREF_KEYS.has(key) ? 131_072 : 4096
     const value = update?.value
     if (value !== null && (typeof value !== 'string' || value.length > maxLen)) {
       failValidation(

@@ -401,13 +401,14 @@ onBeforeUnmount(() => {
           !terminalStreams.exitedSessionIds.includes(sessions.activeSessionId)
         "
         data-fix-last-command-chip
-        class="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-warning/40 bg-default/95 p-0.5 pl-2 shadow-md backdrop-blur-sm"
+        class="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-default bg-default/95 p-0.5 pl-2 shadow-md backdrop-blur-sm"
       >
         <UButton
           icon="i-lucide-sparkles"
-          color="warning"
+          color="neutral"
           variant="ghost"
           size="xs"
+          :ui="{ leadingIcon: 'text-primary' }"
           @click="onFixLastCommand"
         >
           Fix last command

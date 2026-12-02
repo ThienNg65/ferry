@@ -458,6 +458,10 @@ export class SessionManager {
       this.tofuLocks.set(lockKey, nextLock)
       void prevLock
         .then(async () => {
+          if (!isActive()) {
+            verify(false)
+            return
+          }
           const presented = fingerprintHostKey(key)
           const algorithm = extractHostKeyAlgorithm(key)
           const known = KnownHostsStore.getInstance().get(host, port)
@@ -846,6 +850,9 @@ export class SessionManager {
           )
         )
         if (sock) {
+          if (sock.destroyed) {
+            throw new SshError('SSH_CONNECT', `Connection to ${hop.host}:${hop.port} closed before SSH handshake`, true)
+          }
           hopConfig.sock = sock
         }
         try {
@@ -891,6 +898,9 @@ export class SessionManager {
         )
       )
       if (sock) {
+        if (sock.destroyed) {
+          throw new SshError('SSH_CONNECT', `Connection to ${input.host}:${input.port} closed before SSH handshake`, true)
+        }
         targetConfig.sock = sock
       }
 

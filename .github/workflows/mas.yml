@@ -80,7 +80,14 @@ jobs:
         run: npm run pack:macos
 
       - name: Verify signature, entitlements and launch
-        run: npm run smoke:macos
+        run: |
+          if [ "$SIGN" = 'true' ]; then
+            npm run smoke:macos -- --skip-launch
+          else
+            npm run smoke:macos
+            # Exercise the static-only path used by signed Mac App Store builds as well.
+            npm run smoke:macos -- --skip-launch
+          fi
 
       - name: Verify installer package
         run: |
@@ -100,7 +107,7 @@ jobs:
           rm -f "$RUNNER_TEMP/Ferry.provisionprofile"
 
       - name: Upload package
-        if: '!cancelled()'
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.SIGN == 'true' && 'Ferry-mas-signed' || 'Ferry-mas-unsigned' }}

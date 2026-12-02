@@ -55,6 +55,18 @@ Rendering text over a `backdrop-filter: blur()` surface introduces subtle lumina
 
 Ferry's existing custom font-size tokens in [`src/renderer/src/assets/main.css`](../../src/renderer/src/assets/main.css) (`--text-row`, `--text-meta`, `--text-2xs`, `--text-3xs`) are preserved so layout density (`comfortable` vs. `compact`) never shifts when toggling `glassUiEnabled`.
 
+### Role-based scale (UI audit 2026-12-01)
+
+Read the table below by role. Hierarchy comes from size as well as weight and colour:
+
+| Role | Size | Token | Use |
+| :--- | :--- | :--- | :--- |
+| `title` | 15-16px | `text-base` | Dialog and panel titles |
+| `row` | 13px | `--text-row` | File names, log and terminal text, primary list content |
+| `ui` | 12px | `--text-meta` / `text-xs` | Controls and labels |
+| `meta` | 11px | `--text-2xs` | Minimum size for any readable text (metadata, hints, status) |
+| `3xs` | 10px | `--text-3xs` | Only `<kbd>` hints, count badges and uppercase pills; never body or readable copy |
+
 ### Type scale
 
 | Token / Role | Size (`rem` / `px`) | Line Height | Font Family | Weight | Tracking & Features | Primary Consumers |

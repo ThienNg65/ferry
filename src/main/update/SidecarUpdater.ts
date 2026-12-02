@@ -195,7 +195,7 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
         const kv = rest.match(/^([a-zA-Z0-9_]+)\s*:\s*(.+)$/)
         if (kv) {
           if (isBlockScalarIndicator(kv[2])) {
-            blockScalarIndent = indent
+            blockScalarIndent = rawLine.length - rest.length
           } else {
             assignManifestField(currentFile, kv[1], unquoteYamlScalar(kv[2]))
           }
@@ -512,6 +512,24 @@ export class SidecarUpdater extends EventEmitter {
       manifestTimeoutMs: deps.manifestTimeoutMs ?? DEFAULT_MANIFEST_TIMEOUT_MS,
       downloadIdleTimeoutMs: deps.downloadIdleTimeoutMs ?? DEFAULT_DOWNLOAD_IDLE_TIMEOUT_MS,
       exitDelayMs: deps.exitDelayMs ?? DEFAULT_EXIT_DELAY_MS
+    }
+    this.reapStaleTempFiles()
+  }
+
+  private reapStaleTempFiles(): void {
+    try {
+      const dir = this.getDownloadDir()
+      if (!existsSync(dir)) return
+      const dirStat = lstatSync(dir)
+      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.name.endsWith('.tmp') || entry.isSymbolicLink() || !entry.isFile()) {
+          continue
+        }
+        rmSync(path.join(dir, entry.name), { force: true })
+      }
+    } catch {
+      // Best-effort startup cleanup; host().dataDir may not be initialized in isolated tests.
     }
   }
 
@@ -951,12 +969,6 @@ export class SidecarUpdater extends EventEmitter {
         throw new Error('No verified update installer is ready to launch')
       }
 
-      try {
-        backupUserDataBeforeUpgrade(host().dataDir, host().appVersion ?? FALLBACK_APP_VERSION)
-      } catch {
-        // Host may not be initialized in isolated unit tests.
-      }
-
       let actualSha512: string
       try {
         actualSha512 = await computeFileSha512Base64(installerPath)
@@ -974,6 +986,12 @@ export class SidecarUpdater extends EventEmitter {
           actual: actualSha512
         })
         throw new Error(`SHA-512 verification failed before launching ${path.basename(installerPath)}`)
+      }
+
+      try {
+        backupUserDataBeforeUpgrade(host().dataDir, host().appVersion ?? FALLBACK_APP_VERSION)
+      } catch {
+        // Host may not be initialized in isolated unit tests.
       }
 
       logAppEvent('info', 'updater.launch_installer', {

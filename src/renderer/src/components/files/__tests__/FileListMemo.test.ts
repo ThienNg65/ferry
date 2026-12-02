@@ -113,6 +113,7 @@ describe('FileList v-memo UI preferences', () => {
 
   it('re-renders FileRow when density or glassUiEnabled changes', async () => {
     const ui = useUiStore()
+    ui.setGlassUiEnabled(false)
     wrapper = mountFileList()
     await flushPromises()
 

@@ -426,7 +426,6 @@ describe('RemoteShell recursive delete', () => {
     expect(exec.mock.calls[0][0]).toContain(encodedTargetAssignment('/tmp/report '))
   })
 
-
   it('preserves parent segments and filename whitespace in the shell operand', async () => {
     const { shell } = createHarness()
     const remotePath = '/tmp/link/../report '
@@ -449,7 +448,6 @@ describe('RemoteShell recursive delete', () => {
     expect(sftp.lstat).toHaveBeenCalledWith(remotePath, expect.any(Function))
     expect(sftp.unlink).toHaveBeenCalledWith(remotePath, expect.any(Function))
   })
-
   it('runs the preflight in POSIX sh without exposing shell-special path bytes', async () => {
     const { shell } = createHarness()
     const remotePath = "/tmp/report '$(touch /tmp/unsafe)\n"
@@ -700,8 +698,9 @@ describe('RemoteShell P3-2/P3-3 hardening', () => {
     const { shell } = createHarness()
     await expect(shell.readFileBuffer('/a', -1)).rejects.toMatchObject({ code: 'VALIDATION' })
 
-    const readStream = new EventEmitter() as EventEmitter & { destroy: () => void }
+    const readStream = new EventEmitter() as EventEmitter & { destroy: () => void; isPaused: () => boolean }
     readStream.destroy = vi.fn()
+    readStream.isPaused = () => false
     vi.spyOn(shell, 'sftp').mockResolvedValue({
       createReadStream: () => readStream
     } as never)

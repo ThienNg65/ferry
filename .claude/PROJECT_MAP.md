@@ -6,7 +6,7 @@ Ferry is a lightweight WinSCP alternative: a Neutralinojs/WebView2 and Vue 3 des
 
 ## Tech stack
 
-- Neutralinojs 6.10 for the Windows WebView2 shell, Node.js 22 for the sidecar, Vite for the renderer and sidecar builds, and NSIS/MSIX for distribution.
+- Neutralinojs 6.10 for the Windows WebView2 shell, Node.js 24 for the sidecar, Vite for the renderer and sidecar builds, and NSIS/MSIX for distribution.
 - Vue 3.5 (Composition API, `<script setup>`), Pinia 2.1, TypeScript 5.4 (strict)
 - `@nuxt/ui` 4.9.0 (installed from npm, NOT from the local source clone at `C:\toys\ui`) + Tailwind CSS v4 (`@tailwindcss/vite`)
 - `ssh2` 1.16 (direct — not `ssh2-sftp-client`, since raw exec channels are needed for tail/unzip alongside SFTP, and `client.shell()` for the interactive Terminal's PTY)
@@ -15,7 +15,7 @@ Ferry is a lightweight WinSCP alternative: a Neutralinojs/WebView2 and Vue 3 des
 - `archiver` 8.x (local "Compress to .zip" — note its v8 API is `new ZipArchive(opts)`, not the old `archiver('zip', opts)` factory, see Gotchas) for the sidecar's local ZIP work. `SidecarUpdater` handles standalone Windows updates.
 - `socks` (SOCKS5 proxy client — `SocksClient.createConnection` returns a connected socket, used as `ConnectConfig.sock` for hop 0 only; HTTP CONNECT is hand-rolled, no library needed for that one — see Conventions)
 - `@iconify/vue` + `@iconify-json/lucide` (full icon set pre-registered at startup — see Gotchas)
-- Node v22.14.0. npm installs on this machine need `--registry=https://registry.npmjs.org` explicitly.
+- Node v24.22.3. npm installs on this machine need `--registry=https://registry.npmjs.org` explicitly.
 
 ## Directory structure
 
@@ -112,6 +112,7 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 - **IPC contract-first.** Define types in `src/shared/contract.ts`, add a domain handler in `src/main/ipc/` and register it from `registerSidecar.ts`. Check validation and event coverage.
 - **fs/ services are plain exported functions, not classes** (stateless) — unlike `SessionManager`/`SiteStore`/`TailManager`/`TransferQueue`/`TerminalManager`, which ARE singletons (`getInstance()`) because they hold state.
 - **Remote tree downloads treat the explicitly selected local root as the trust boundary.** `transfer/safeLocalDownload.ts` canonicalizes that root (so a root symlink remains supported), rejects symlink/junction descendants with `lstat` plus real-path containment checks, and creates descendant directories one component at a time. `TransferQueue` revalidates `.part` and final paths before opening/committing files and guards retry cleanup; `sftpPipeline.ts` uses `O_NOFOLLOW` where supported and verifies the opened handle against its path before writing. Node's portable path APIs do not expose directory-relative open/rename on Windows, so do not describe repeated path checks as a complete defense against a hostile process concurrently replacing parent directories.
+- **Remote recursive deletion treats the POSIX filesystem root as a hard safety boundary.** Reject lexical root aliases and final `.`/`..` directory operands before deletion, use a non-destructive preflight executed through `/bin/sh` (not the account shell) to canonicalize directory operands, repeat the guard inside the SFTP fallback, and inspect with `lstat` before `realpath` so final symlinks remain deletion leaves. Preserve valid filename whitespace and validate SFTP entry names before constructing renderer-facing paths.
 - **Secrets never cross the IPC boundary decrypted.** `SiteStore` only returns `hasPassword`/`hasPassphrase` booleans to the renderer; decryption happens main-process-side, in-memory, at connect time only.
 - **No silent auto-reconnect for browsing sessions** (stale listings/in-flight transfers would be unsafe) — only `TailManager` auto-reconnects, since re-tailing is safe.
 - **Icons**: use `i-lucide-*` names anywhere (`UIcon`, `icon` props, even computed/dynamic bindings) — all Lucide icons are pre-registered offline, no need to worry about static-analysis detection.

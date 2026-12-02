@@ -154,7 +154,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
         <div class="flex min-w-0 flex-col">
           <div class="flex items-center gap-1.5">
             <span class="truncate font-medium text-default">{{ row.name }}</span>
-            <span class="rounded bg-default px-1 py-0.2 font-mono text-3xs text-muted">
+            <span class="rounded bg-default px-1 py-0.2 font-mono text-2xs text-muted">
               {{ specLabel(row) }}
             </span>
             <UTooltip v-if="row.exposedExternally" text="Bound to a non-loopback address (accessible from external hosts)">
@@ -162,7 +162,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
             </UTooltip>
             <span
               v-if="sessions.tabs.length > 1"
-              class="truncate rounded bg-default/70 px-1 py-0.2 font-mono text-3xs text-muted"
+              class="truncate rounded bg-default/70 px-1 py-0.2 font-mono text-2xs text-muted"
             >
               {{ sessionLabel(row.sessionId) }}
             </span>

@@ -201,7 +201,15 @@ describe('masterKey cross-platform secret store', () => {
     tempDirs.push(symDir)
     const targetFile = path.join(symDir, 'real-key')
     writeFileSync(targetFile, Buffer.alloc(32, 0x11).toString('base64'), 'utf8')
-    symlinkSync(targetFile, path.join(symDir, '.ferry-master-key'))
+    try {
+      symlinkSync(targetFile, path.join(symDir, '.ferry-master-key'))
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES')) {
+        return
+      }
+      throw err
+    }
     clearMasterKeyCache()
     expect(() =>
       unwrapOrCreateMasterKey(symDir, {

@@ -134,21 +134,35 @@ export function useTransferIntents() {
         }
       }
       for (const intent of intents) {
-        await transfers.enqueue(
-          intent.sessionId,
-          intent.direction,
-          intent.localPath,
-          intent.remotePath,
-          intent.isDir,
-          intent.createParents,
-          intent.selectedLocalDownloadRoot
-        )
-        handedOff.add(intent)
+        try {
+          await transfers.enqueue(
+            intent.sessionId,
+            intent.direction,
+            intent.localPath,
+            intent.remotePath,
+            intent.isDir,
+            intent.createParents,
+            intent.selectedLocalDownloadRoot
+          )
+          handedOff.add(intent)
+        } catch (err) {
+          // If the IPC timed out or the sidecar disconnected, the backend may have already queued this item.
+          // Retain its staged source rather than deleting a file an active upload could still be reading.
+          if (isAmbiguousEnqueueError(err)) {
+            handedOff.add(intent)
+          }
+          throw err
+        }
       }
     } catch (e) {
       cleanupUnusedStagedPaths(intents, [...handedOff])
       throw e
     }
+  }
+
+  function isAmbiguousEnqueueError(err: unknown): boolean {
+    const msg = err instanceof Error ? err.message : String(err)
+    return /timed out|timeout|disconnect|closed|sidecar/i.test(msg)
   }
 
   function cleanupUnusedStagedPaths(allIntents: TransferIntent[], keptIntents: TransferIntent[]): void {

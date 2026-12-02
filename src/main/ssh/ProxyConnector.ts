@@ -21,6 +21,9 @@ async function connectSocks5(
   }
   try {
     const { SocksClient } = await import('socks')
+    if (signal?.aborted) {
+      throw new SshError('CANCELLED', 'Proxy connection cancelled')
+    }
     const connectPromise = SocksClient.createConnection({
       command: 'connect',
       destination: { host: targetHost, port: targetPort },

@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import {
   EVENT_CHANNELS,
   type CheckUpdateResult,
@@ -192,12 +193,18 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
 
   const autoUpdater = getAutoUpdater()
   const state = ensureState()
+  const downloaded = state.status === 'downloaded' ? autoUpdater.getDownloadedInfo?.() : undefined
+  const downloadedInstallerMissing =
+    downloaded !== undefined && (!downloaded.installerPath || !existsSync(downloaded.installerPath))
+  if (downloadedInstallerMissing) {
+    autoUpdater.clearDownloaded?.()
+  }
   if (
     installInFlight ||
     autoUpdater.isInstallPendingOrScheduled?.() ||
     state.status === 'checking' ||
     state.status === 'downloading' ||
-    state.status === 'downloaded'
+    (state.status === 'downloaded' && !isManual && !downloadedInstallerMissing)
   ) {
     return { status: state.status, version: state.availableVersion }
   }

@@ -99,9 +99,15 @@ export class HistoryStore {
   }
 
   clear(): void {
+    const previous = [...this.entries]
     this.entries = []
-    // Immediate, not debounced — a deliberate, rare user action, not a burst.
-    this.flush()
+    try {
+      // Immediate, not debounced — a deliberate, rare user action, not a burst.
+      this.flush(true)
+    } catch (err) {
+      this.entries = previous
+      throw err
+    }
   }
 
   /** Drops history entries older than `retentionDays` (no-op when `retentionDays` is null or <= 0). */
@@ -120,7 +126,7 @@ export class HistoryStore {
     return removed
   }
 
-  private writeEntries(): void {
+  private writeEntries(rethrow = false): void {
     if (this._entries === null) {
       return
     }
@@ -131,6 +137,9 @@ export class HistoryStore {
         entryCount: this._entries.length,
         message: err instanceof Error ? err.message : String(err)
       })
+      if (rethrow) {
+        throw err
+      }
     }
   }
 
@@ -146,11 +155,11 @@ export class HistoryStore {
   }
 
   /** Forces any pending debounced write to disk immediately — call before app quit so a just-recorded burst isn't silently lost. */
-  flush(): void {
+  flush(rethrow = false): void {
     if (this.flushTimer) {
       clearTimeout(this.flushTimer)
       this.flushTimer = null
     }
-    this.writeEntries()
+    this.writeEntries(rethrow)
   }
 }

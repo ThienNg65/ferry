@@ -89,4 +89,33 @@ describe('SessionManager.close() during connect', () => {
     manager.close('early-abort')
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' })
   })
+
+  it('rejects with SSH_CONNECT before ssh2 handoff when sock is destroyed during buildConnectConfig', async () => {
+    const { SessionManager } = await import('./SessionManager')
+    const manager = SessionManager.getInstance()
+    const mgrPriv = manager as unknown as {
+      buildConnectConfig: (...args: unknown[]) => Promise<unknown>
+      connectClient: (...args: unknown[]) => Promise<void>
+    }
+    const connectSpy = vi.spyOn(mgrPriv, 'connectClient')
+    const origBuild = mgrPriv.buildConnectConfig.bind(manager)
+    const buildSpy = vi.spyOn(mgrPriv, 'buildConnectConfig').mockImplementation(async (...args: unknown[]) => {
+      // Simulate the underlying TCP/proxy socket dropping while buildConnectConfig awaits key/agent work.
+      sockets.forEach((s) => s.destroy())
+      await new Promise((r) => setTimeout(r, 20))
+      return origBuild(...args)
+    })
+
+    try {
+      const pending = manager.openQuickConnect(
+        { host: '127.0.0.1', port, username: 'u', authMethod: 'password', password: 'p' } as never,
+        'destroyed-sock-handoff'
+      )
+      await expect(pending).rejects.toMatchObject({ code: 'SSH_CONNECT', message: /closed before SSH handshake/ })
+      expect(connectSpy).not.toHaveBeenCalled()
+    } finally {
+      buildSpy.mockRestore()
+      connectSpy.mockRestore()
+    }
+  })
 })

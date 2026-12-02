@@ -101,18 +101,18 @@ export function getLogLevelStyles(level: LogLevel): LogLevelStyles {
   switch (level) {
     case 'error':
       return {
-        borderClass: 'border-l-2 border-rose-500 dark:border-rose-400',
-        bgClass: 'bg-rose-500/10 dark:bg-rose-500/15',
-        textClass: 'text-rose-700 dark:text-rose-300 font-medium',
-        badgeClass: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 ring-1 ring-rose-500/25 font-bold',
+        borderClass: 'border-l-2 border-error-500 dark:border-error-400',
+        bgClass: 'bg-error/10 dark:bg-error/15',
+        textClass: 'text-error-700 dark:text-error-300 font-medium',
+        badgeClass: 'bg-error/15 text-error-700 dark:text-error-300 ring-1 ring-error/25 font-bold',
         badgeText: 'ERR'
       }
     case 'warn':
       return {
-        borderClass: 'border-l-2 border-amber-500 dark:border-amber-400',
-        bgClass: 'bg-amber-500/10 dark:bg-amber-500/15',
-        textClass: 'text-amber-800 dark:text-amber-300',
-        badgeClass: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-1 ring-amber-500/25 font-bold',
+        borderClass: 'border-l-2 border-warning-500 dark:border-warning-400',
+        bgClass: '',
+        textClass: 'text-warning-800 dark:text-warning-300',
+        badgeClass: 'bg-warning/15 text-warning-800 dark:text-warning-300 ring-1 ring-warning/25 font-bold',
         badgeText: 'WRN'
       }
     case 'info':
@@ -120,15 +120,15 @@ export function getLogLevelStyles(level: LogLevel): LogLevelStyles {
         borderClass: 'border-l-2 border-transparent',
         bgClass: '',
         textClass: 'text-default',
-        badgeClass: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 ring-1 ring-sky-500/25 font-medium',
+        badgeClass: 'bg-info/15 text-info-700 dark:text-info-300 ring-1 ring-info/25 font-medium',
         badgeText: 'INF'
       }
     case 'debug':
       return {
         borderClass: 'border-l-2 border-transparent',
         bgClass: '',
-        textClass: 'text-neutral-500 dark:text-neutral-400 font-normal',
-        badgeClass: 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-400 ring-1 ring-neutral-500/25 font-medium',
+        textClass: 'text-muted font-normal',
+        badgeClass: 'bg-muted text-muted ring-1 ring-default font-medium',
         badgeText: 'DBG'
       }
     default:
@@ -396,6 +396,8 @@ export interface LogTextToken {
   isMatch: boolean
   isActiveMatch: boolean
   keywordGroup: number | null
+  /** Set on the raw leading [LEVEL] token, which the badge already shows. */
+  dim?: boolean
 }
 
 export interface TokenizedLogLine {
@@ -483,6 +485,72 @@ function tokenizeSlice(
   return tokens
 }
 
+const TIME_OF_DAY_REGEX = /(?<!\d)\d{2}:\d{2}:\d{2}(?:[.,]\d+)?/
+const LEVEL_TOKEN_REGEX =
+  /^\[?(?:FATAL|CRITICAL|CRIT|EMERG|EMERGENCY|ERROR|ERR|SEVERE|WARN|WARNING|WRN|INFO|INF|NOTICE|DEBUG|DBG|TRACE|TRC|VERBOSE|FINE|FINER|FINEST)(?:\]|:|(?=\s|$))\]?:?/i
+
+/** The time of day of a timestamp ("03:32:05.000"); the full value belongs in a tooltip. */
+export function formatLogTime(timestamp: string): string {
+  return TIME_OF_DAY_REGEX.exec(timestamp)?.[0] ?? timestamp
+}
+
+/** The day of a timestamp, used to place a date divider where it changes; null for time-only timestamps. */
+export function logDateKey(timestamp: string): string | null {
+  const iso = /(\d{4}-\d{2}-\d{2})[T ]/.exec(timestamp)
+  if (iso) return iso[1]
+  const clf = /(\d{2}\/[A-Za-z]{3}\/\d{4}):/.exec(timestamp)
+  if (clf) return clf[1]
+  const syslog = /^\[?([A-Za-z]{3})\s+(\d{1,2})\s/.exec(timestamp)
+  return syslog ? `${syslog[1]} ${syslog[2]}` : null
+}
+
+/** Length of a leading level token ("[WARN]", "ERROR:") in a message, or 0. */
+export function leadingLevelTokenLength(rest: string): number {
+  return LEVEL_TOKEN_REGEX.exec(rest)?.[0].length ?? 0
+}
+
+const SOURCE_REGEX = /^([A-Za-z0-9_.\-/]{2,40}):\s+/
+const LEVEL_WORD_REGEX = /^(?:fatal|critical|error|exception|warn|warning|info|notice|debug|trace)$/i
+
+/**
+ * Tokens for the timestamp shown on a row: the time of day only, unless a search match sits outside that span
+ * (e.g. searching "2026-12-01"), in which case the full timestamp is shown so the match stays visible.
+ */
+export function timestampDisplayTokens(tokens: LogTextToken[], timestamp: string): LogTextToken[] {
+  const time = formatLogTime(timestamp)
+  const start = timestamp.indexOf(time)
+  const end = start + time.length
+  let offset = 0
+  for (const t of tokens) {
+    const outside = offset < start || offset + t.text.length > end
+    if (t.isMatch && outside) return tokens
+    offset += t.text.length
+  }
+  return clipTokens(tokens, start, end)
+}
+
+/** The message of a log line without its timestamp and level token, plus its "source:" prefix when it has one. */
+export function extractLogSource(line: string): { source: string | null; message: string } {
+  let rest = parseTimestampPrefix(line).rest
+  rest = rest.slice(leadingLevelTokenLength(rest)).trimStart()
+  const m = SOURCE_REGEX.exec(rest)
+  if (m && !LEVEL_WORD_REGEX.test(m[1])) return { source: m[1], message: rest.slice(m[0].length) }
+  return { source: null, message: rest }
+}
+
+/** Clips tokens to the character range [from, to) of their concatenated text, splitting tokens at the edges. */
+export function clipTokens(tokens: LogTextToken[], from: number, to: number): LogTextToken[] {
+  const out: LogTextToken[] = []
+  let offset = 0
+  for (const t of tokens) {
+    const start = Math.max(from - offset, 0)
+    const end = Math.min(to - offset, t.text.length)
+    if (end > start) out.push({ ...t, text: t.text.slice(start, end) })
+    offset += t.text.length
+  }
+  return out
+}
+
 /**
  * Tokenizes a log line into timestamp and body tokens, composing search matches and keyword highlights.
  */
@@ -498,9 +566,14 @@ export function tokenizeLogLine(
   const tsEnd = timestamp ? line.indexOf(timestamp) + timestamp.length : 0
   const restStart = line.length - rest.length
 
+  const restTokens = tokenizeSlice(line, restStart, line.length, ranges, keywordRegex)
+  const levelLen = leadingLevelTokenLength(rest)
+
   return {
     timestamp,
     timestampTokens: timestamp ? tokenizeSlice(line, 0, tsEnd, ranges, null) : [],
-    restTokens: tokenizeSlice(line, restStart, line.length, ranges, keywordRegex)
+    restTokens: levelLen
+      ? [...clipTokens(restTokens, 0, levelLen).map((t) => ({ ...t, dim: true })), ...clipTokens(restTokens, levelLen, Infinity)]
+      : restTokens
   }
 }

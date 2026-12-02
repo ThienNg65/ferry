@@ -102,8 +102,8 @@ type StoreSchema = {
   companionAi: StoredCompanionAi | null
 }
 
-function normalizeOrigin(endpoint: string | undefined): string | null {
-  if (!endpoint) return null
+function normalizeOrigin(endpoint: unknown): string | null {
+  if (typeof endpoint !== 'string') return null
   const trimmed = endpoint.trim()
   if (!trimmed) return null
   try {

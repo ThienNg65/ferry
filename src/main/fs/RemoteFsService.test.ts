@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readFile as readLocalFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiffSudo, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
+import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
 import { SessionManager } from '../ssh/SessionManager'
 
@@ -94,6 +94,55 @@ describe('RemoteFsService.listRemote', () => {
     await listRemote('sess-1', '/var/log/nginx', true)
     expect(mockManager.setCwd).not.toHaveBeenCalled()
   })
+
+  it.each(['../escape', 'nested/escape', 'nested\\escape', ''])(
+    'omits unsafe SFTP entry name "%s" without aborting the listing',
+    async (filename) => {
+      mockShell.exec.mockResolvedValueOnce({ code: 127, stdout: '', stderr: 'exec unavailable' })
+      mockShell.realpath.mockResolvedValueOnce('/srv')
+      mockShell.readdir.mockResolvedValueOnce([
+        {
+          filename,
+          longname: filename,
+          isDirectory: false,
+          isSymlink: false,
+          size: 1,
+          mtimeMs: 0,
+          permissions: '0644'
+        },
+        {
+          filename: 'safe.txt',
+          longname: 'safe.txt',
+          isDirectory: false,
+          isSymlink: false,
+          size: 2,
+          mtimeMs: 0,
+          permissions: '0644'
+        }
+      ])
+
+      const result = await listRemote('sess-1', '/srv')
+
+      expect(result.entries).toHaveLength(1)
+      expect(result.entries[0]).toMatchObject({ name: 'safe.txt', path: '/srv/safe.txt' })
+      expect(mockManager.setCwd).toHaveBeenCalledWith('sess-1', '/srv')
+    }
+  )
+
+  it('resolves relative delete targets against the active session cwd', async () => {
+    const shell = { deleteRecursive: vi.fn(async () => undefined) }
+    const manager = {
+      shell: vi.fn(() => shell),
+      cwd: vi.fn(() => '/home/user')
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue(manager as any)
+
+    await removeRemote('sess-1', '.')
+
+    expect(manager.cwd).toHaveBeenCalledWith('sess-1')
+    expect(shell.deleteRecursive).toHaveBeenCalledWith('.', '/home/user')
+  })
+
 })
 
 describe('RemoteFsService permission & sudo safety', () => {
@@ -190,6 +239,157 @@ describe('RemoteFsService permission & sudo safety', () => {
     expect(await statRemoteSudo('sess-1', '/a')).toEqual({ kind: 'ok', mtimeMs: 42_000, size: 12 })
     expect(await statRemoteSudo('sess-1', '/missing')).toEqual({ kind: 'not-found' })
     expect(await statRemoteSudo('sess-1', '/c')).toEqual({ kind: 'error', message: 'Passwordless sudo is required to edit as root' })
+  })
+})
+
+describe('RemoteFsService.downloadForEdit stream completion', () => {
+  async function fixture() {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-download-test-'))
+    return { dir, localPath: join(dir, 'remote.txt') }
+  }
+
+  function setup(readStream: PassThrough, size: number) {
+    const sftp = { createReadStream: vi.fn(() => readStream) }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => ({ size }))
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+    return { shell, sftp }
+  }
+
+  it('writes the complete remote file and reports byte progress', async () => {
+    const { dir, localPath } = await fixture()
+    const content = 'remote file contents'
+    const stream = new PassThrough()
+    const { shell, sftp } = setup(stream, Buffer.byteLength(content))
+    const onProgress = vi.fn()
+
+    try {
+      const download = downloadForEdit('sess-1', '/srv/remote.txt', localPath, onProgress)
+      stream.end(content)
+      await download
+
+      expect(await readLocalFile(localPath, 'utf8')).toBe(content)
+      expect(onProgress).toHaveBeenLastCalledWith(Buffer.byteLength(content))
+      expect(shell.stat).toHaveBeenCalledWith('/srv/remote.txt', { signal: undefined })
+      expect(sftp.createReadStream).toHaveBeenCalledWith('/srv/remote.txt')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an early remote close and removes the partial local file', async () => {
+    const { dir, localPath } = await fixture()
+    const stream = new PassThrough()
+    const { sftp } = setup(stream, 20)
+
+    try {
+      const download = downloadForEdit('sess-1', '/srv/remote.txt', localPath)
+      await vi.waitFor(() => expect(sftp.createReadStream).toHaveBeenCalledTimes(1))
+      stream.write('partial')
+      stream.destroy()
+
+      await expect(download).rejects.toMatchObject({ code: 'SFTP' })
+      await expect(readLocalFile(localPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects remote stream errors and removes the partial local file', async () => {
+    const { dir, localPath } = await fixture()
+    const stream = new PassThrough()
+    const { sftp } = setup(stream, 20)
+
+    try {
+      const download = downloadForEdit('sess-1', '/srv/remote.txt', localPath)
+      await vi.waitFor(() => expect(sftp.createReadStream).toHaveBeenCalledTimes(1))
+      stream.write('partial')
+      stream.destroy(new Error('channel lost'))
+
+      await expect(download).rejects.toMatchObject({ code: 'SFTP' })
+      await expect(readLocalFile(localPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects an incomplete download and removes the partial local file', async () => {
+    const { dir, localPath } = await fixture()
+    const stream = new PassThrough()
+    const { sftp } = setup(stream, 20)
+
+    try {
+      const download = downloadForEdit('sess-1', '/srv/remote.txt', localPath)
+      await vi.waitFor(() => expect(sftp.createReadStream).toHaveBeenCalledTimes(1))
+      stream.end('short')
+
+      await expect(download).rejects.toMatchObject({ code: 'SFTP' })
+      await expect(readLocalFile(localPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('times out an idle editor download and removes the partial local file', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const { dir, localPath } = await fixture()
+    const stream = new PassThrough()
+    const { sftp } = setup(stream, 20)
+    let resolveProgress!: () => void
+    const progress = new Promise<void>((resolve) => {
+      resolveProgress = resolve
+    })
+    const onProgress = vi.fn(() => resolveProgress())
+
+    try {
+      const download = downloadForEdit('sess-1', '/srv/remote.txt', localPath, onProgress, undefined, {
+        idleTimeoutMs: 50,
+        timeoutMs: 1_000
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(sftp.createReadStream).toHaveBeenCalledTimes(1)
+      stream.write('partial')
+      await progress
+      const assertion = expect(download).rejects.toMatchObject({ code: 'SSH_TIMEOUT' })
+
+      await vi.advanceTimersByTimeAsync(51)
+
+      await assertion
+      expect(stream.destroyed).toBe(true)
+      await expect(readLocalFile(localPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      vi.useRealTimers()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('cancels an active download and removes the partial local file', async () => {
+    const { dir, localPath } = await fixture()
+    const stream = new PassThrough()
+    const { shell, sftp } = setup(stream, 20)
+    const controller = new AbortController()
+    let resolveProgress!: () => void
+    const progress = new Promise<void>((resolve) => {
+      resolveProgress = resolve
+    })
+    const onProgress = vi.fn(() => resolveProgress())
+
+    try {
+      const download = downloadForEdit('sess-1', '/srv/remote.txt', localPath, onProgress, controller.signal)
+      await vi.waitFor(() => expect(sftp.createReadStream).toHaveBeenCalledTimes(1))
+      stream.write('partial')
+      await progress
+      controller.abort()
+
+      await expect(download).rejects.toMatchObject({ code: 'CANCELLED' })
+      expect(shell.stat).toHaveBeenCalledWith('/srv/remote.txt', { signal: controller.signal })
+      await expect(readLocalFile(localPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
 
@@ -750,6 +950,7 @@ describe('RemoteFsService.copyRemote', () => {
   })
 })
 
+
 describe('RemoteFsService.downloadForEdit cancellation', () => {
   it.each([true, false])('rejects with CANCELLED (pre-aborted=%s)', async (preAborted) => {
     const sftp = { createReadStream: vi.fn(() => new PassThrough()) }
@@ -824,5 +1025,67 @@ describe('RemoteFsService.downloadForEdit cancellation', () => {
     const existRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
     expect(existRes.copied).toEqual([])
     expect(existRes.failures[0].error).toMatch(/already exists/i)
+  })
+
+  it('unlinks partial destination when write handle is acquired before open event and source fails, without unlinking failed wx opens', async () => {
+    const unlink = vi.fn(async () => undefined)
+    const dirStat = { isDirectory: () => true, isSymbolicLink: () => false }
+    const fileStat = { isDirectory: () => false, isSymbolicLink: () => false }
+
+    // Case 1: writeStream acquires handle (before 'open' emits) and readStream fails -> must unlink
+    const sftpOwned = {
+      ext_copy_data: undefined as unknown,
+      createReadStream: vi.fn(() => {
+        const pt = new PassThrough()
+        queueMicrotask(() => pt.destroy(new Error('read aborted')))
+        return pt
+      }),
+      createWriteStream: vi.fn(() => {
+        const ws = new Writable({ write: (_c, _e, cb) => cb() }) as Writable & { handle?: Buffer }
+        ws.handle = Buffer.from('dest-handle')
+        ws.destroy = function (this: Writable) {
+          queueMicrotask(() => this.emit('close'))
+          return this
+        }
+        return ws
+      })
+    }
+    const shellOwned = {
+      sftp: vi.fn(async () => sftpOwned),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Exec disabled')
+      }),
+      unlink
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shellOwned } as any)
+
+    const ownedRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(ownedRes.copied).toEqual([])
+    expect(ownedRes.failures).toHaveLength(1)
+    expect(unlink).toHaveBeenCalledWith('/srv/dest/file.txt')
+
+    // Case 2: wx open fails with EEXIST (no handle) -> must NOT unlink existing destination
+    unlink.mockClear()
+    const sftpWx = {
+      ext_copy_data: undefined as unknown,
+      createReadStream: vi.fn(() => new PassThrough()),
+      createWriteStream: vi.fn(() => {
+        const ws = new Writable({ write: (_c, _e, cb) => cb() })
+        queueMicrotask(() => ws.emit('error', Object.assign(new Error('File already exists'), { code: 11 })))
+        return ws
+      })
+    }
+    shellOwned.sftp = vi.fn(async () => sftpWx)
+
+    const wxRes = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+    expect(wxRes.copied).toEqual([])
+    expect(wxRes.failures[0].error).toMatch(/already exists/i)
+    expect(unlink).not.toHaveBeenCalled()
   })
 })
