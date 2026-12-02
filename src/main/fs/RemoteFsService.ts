@@ -719,7 +719,12 @@ async function streamRemoteFileCopy(
     const writeStream = sftp.createWriteStream(destPath, { autoClose: false, flags: 'wx' })
     let settled = false
     let finished = false
+    let opened = false
     let pendingFailure: SshError | null = null
+
+    writeStream.once('open', () => {
+      opened = true
+    })
 
     const cleanup = (): void => {
       signal?.removeEventListener('abort', onAbort)
@@ -730,10 +735,20 @@ async function streamRemoteFileCopy(
     const fail = (err: SshError): void => {
       if (settled) return
       settled = true
-      pendingFailure = err
-      const closed = (writeStream as unknown as { closed?: boolean; destroyed?: boolean }).closed === true
+      const destinationCreated = opened && err.code !== 'ALREADY_EXISTS'
+      const closed = (writeStream as unknown as { closed?: boolean }).closed === true
+      if (destinationCreated) {
+        pendingFailure = err
+      }
       cleanup()
+      if (!destinationCreated) {
+        // An exclusive open can fail before a handle exists. Never remove a path we did not create,
+        // and do not wait for a close event that ssh2 may not emit without an opened handle.
+        reject(err)
+        return
+      }
       if (closed) {
+        pendingFailure = null
         void shell.unlink(destPath).catch(() => undefined).finally(() => reject(err))
       }
     }

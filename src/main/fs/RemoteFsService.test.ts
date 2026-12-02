@@ -570,6 +570,87 @@ describe('RemoteFsService.copyRemote', () => {
     expect(Buffer.concat(chunks).toString('utf8')).toBe('stream-body')
   })
 
+  it('does not unlink a destination when the exclusive stream open fails before acquiring a handle', async () => {
+    const sftp = {
+      createReadStream: vi.fn(() => {
+        const stream = new PassThrough()
+        stream.end('source')
+        return stream
+      }),
+      createWriteStream: vi.fn(() => {
+        const stream = new Writable({
+          write(_chunk, _encoding, callback) {
+            callback(new Error('SFTP open failed'))
+          }
+        })
+        // Simulate ssh2 failing before it acquires a handle and emitting no close event.
+        stream.destroy = function (this: Writable) {
+          return this
+        }
+        return stream
+      })
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const result = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+
+    expect(result.copied).toEqual([])
+    expect(result.failures[0].error).toMatch(/SFTP open failed/)
+    expect(shell.unlink).not.toHaveBeenCalled()
+  })
+
+  it('removes a partial stream destination only after its write handle opened', async () => {
+    const sftp = {
+      createReadStream: vi.fn(() => {
+        const stream = new PassThrough()
+        stream.end('source')
+        return stream
+      }),
+      createWriteStream: vi.fn(() =>
+        new Writable({
+          write(this: Writable, _chunk, _encoding, callback) {
+            this.emit('open')
+            callback(new Error('remote write failed'))
+          }
+        })
+      )
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const result = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+
+    expect(result.copied).toEqual([])
+    expect(result.failures[0].error).toMatch(/remote write failed/)
+    expect(shell.unlink).toHaveBeenCalledTimes(1)
+    expect(shell.unlink).toHaveBeenCalledWith('/srv/dest/file.txt')
+  })
+
   it('rejects copying a remote folder into itself or a descendant', async () => {
     const shell = {
       sftp: vi.fn(),
