@@ -63,10 +63,31 @@ const connectionPhase = computed(() => {
 })
 const isResizingPane = ref(false)
 const panesContainerRef = ref<HTMLElement | null>(null)
+const panesContainerWidth = ref(0)
+let panesContainerObserver: ResizeObserver | null = null
+watch(
+  panesContainerRef,
+  (el) => {
+    panesContainerObserver?.disconnect()
+    panesContainerObserver = null
+    if (!el) {
+      panesContainerWidth.value = 0
+      return
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      panesContainerObserver = new ResizeObserver(([entry]) => {
+        const width = entry.contentRect.width
+        if (width > 0) panesContainerWidth.value = width
+      })
+      panesContainerObserver.observe(el)
+    }
+  },
+  { flush: 'post' }
+)
 const liveLocalWidth = ref<number | null>(null)
 const viewportWidth = ref(window.innerWidth)
 const effectiveLocalWidth = computed(() => {
-  const containerWidth = panesContainerRef.value?.clientWidth || viewportWidth.value
+  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
   return clampLocalPaneWidth(liveLocalWidth.value ?? ui.localPaneWidth, containerWidth)
 })
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
@@ -85,7 +106,10 @@ onUnmounted(() => {
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onCloseTabShortcut, true)
   window.removeEventListener('keydown', onTabShortcut)
+  panesContainerObserver?.disconnect()
+  panesContainerObserver = null
   detachPaneResizeListeners()
+  activePanePointerId = null
   if (paneResizeRaf !== null) {
     cancelAnimationFrame(paneResizeRaf)
     paneResizeRaf = null
@@ -141,13 +165,15 @@ if (typeof requestAnimationFrame === 'function') {
 }
 
 let paneResizeRaf: number | null = null
+let activePanePointerId: number | null = null
 let dragRectLeft = 0
 let dragRectWidth = 0
 let latestPanePointerX = 0
 
 function onPaneResizerPointerDown(e: PointerEvent) {
-  if (e.button !== 0) return
+  if (e.button !== 0 || activePanePointerId !== null) return
   const rect = panesContainerRef.value?.getBoundingClientRect()
+  activePanePointerId = e.pointerId
   dragRectLeft = rect?.left ?? 0
   dragRectWidth = rect?.width || window.innerWidth
   latestPanePointerX = e.clientX
@@ -161,7 +187,7 @@ function onPaneResizerPointerDown(e: PointerEvent) {
 }
 
 function onPaneResizerPointerMove(e: PointerEvent) {
-  if (!isResizingPane.value) return
+  if (!isResizingPane.value || e.pointerId !== activePanePointerId) return
   latestPanePointerX = e.clientX
   if (paneResizeRaf !== null) return
   paneResizeRaf = requestAnimationFrame(() => {
@@ -181,7 +207,7 @@ function onPaneResizerKeyDown(e: KeyboardEvent): void {
   const step = e.key === 'ArrowLeft' ? -2 : e.key === 'ArrowRight' ? 2 : 0
   if (!step) return
   e.preventDefault()
-  const containerWidth = panesContainerRef.value?.clientWidth || window.innerWidth
+  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : window.innerWidth
   ui.setLocalPaneWidth(clampLocalPaneWidth(effectiveLocalWidth.value + step, containerWidth))
   ui.saveLocalPaneWidth()
 }
@@ -191,12 +217,13 @@ function resetPaneWidth(): void {
   ui.saveLocalPaneWidth()
 }
 
-function onPaneResizerPointerUp() {
-  if (!isResizingPane.value) return
+function onPaneResizerPointerUp(e: PointerEvent) {
+  if (!isResizingPane.value || e.pointerId !== activePanePointerId) return
   if (paneResizeRaf !== null) {
     cancelAnimationFrame(paneResizeRaf)
     paneResizeRaf = null
   }
+  activePanePointerId = null
   isResizingPane.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
