@@ -110,34 +110,44 @@ export async function fetchWithPinnedDns(
 
   return new Promise<Response>((resolve, reject) => {
     const onResponse = (incoming: import('node:http').IncomingMessage): void => {
-      const responseHeaders = new Headers()
-      for (const [name, value] of Object.entries(incoming.headers)) {
-        if (value === undefined) continue
-        if (Array.isArray(value)) {
-          for (const item of value) responseHeaders.append(name, item)
-        } else {
-          responseHeaders.set(name, value)
+      try {
+        const responseHeaders = new Headers()
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          if (value === undefined) continue
+          if (Array.isArray(value)) {
+            for (const item of value) responseHeaders.append(name, item)
+          } else {
+            responseHeaders.set(name, value)
+          }
         }
-      }
 
-      const status = incoming.statusCode ?? 500
-      if (status >= 300 && status < 400 && responseHeaders.has('location')) {
+        const status = incoming.statusCode ?? 500
+        if (status >= 300 && status < 400 && responseHeaders.has('location')) {
+          incoming.destroy()
+          reject(new TypeError('fetch failed: redirect not allowed'))
+          return
+        }
+        if (status < 200 || status > 599) {
+          incoming.destroy()
+          reject(new RangeError(`fetch failed: invalid HTTP status ${status}`))
+          return
+        }
+
+        const responseBody =
+          method === 'HEAD' || status === 204 || status === 205 || status === 304
+            ? null
+            : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>)
+        resolve(
+          new Response(responseBody, {
+            status,
+            statusText: incoming.statusMessage,
+            headers: responseHeaders
+          })
+        )
+      } catch (error) {
         incoming.destroy()
-        reject(new TypeError('fetch failed: redirect not allowed'))
-        return
+        reject(error)
       }
-
-      const responseBody =
-        method === 'HEAD' || status === 204 || status === 205 || status === 304
-          ? null
-          : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>)
-      resolve(
-        new Response(responseBody, {
-          status,
-          statusText: incoming.statusMessage,
-          headers: responseHeaders
-        })
-      )
     }
 
     const request =
@@ -145,6 +155,10 @@ export async function fetchWithPinnedDns(
         ? httpsRequest(options, onResponse)
         : httpRequest(options as HttpRequestOptions, onResponse)
     request.once('error', reject)
+    request.once('upgrade', (_response, socket) => {
+      socket.destroy()
+      reject(new TypeError('fetch failed: protocol upgrade not allowed'))
+    })
     request.end(requestBody)
   })
 }
