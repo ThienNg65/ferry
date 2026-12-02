@@ -1,16 +1,20 @@
 import { createServer } from 'node:http'
 import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { fetchWithPinnedDns } from './pinnedFetch'
 
 async function withRawTcpResponse(
   rawResponse: string,
-  run: (port: number) => Promise<void>
+  run: (port: number, state: { socketClosed: boolean }) => Promise<void>
 ): Promise<void> {
   const sockets = new Set<Socket>()
+  const state = { socketClosed: false }
   const server = createTcpServer((socket) => {
     sockets.add(socket)
-    socket.on('close', () => sockets.delete(socket))
+    socket.on('close', () => {
+      state.socketClosed = true
+      sockets.delete(socket)
+    })
     socket.once('data', () => {
       socket.write(rawResponse)
     })
@@ -23,7 +27,7 @@ async function withRawTcpResponse(
 
   const address = server.address() as AddressInfo
   try {
-    await run(address.port)
+    await run(address.port, state)
   } finally {
     for (const socket of sockets) {
       socket.destroy()
@@ -117,4 +121,17 @@ it('rejects 101 protocol upgrade responses instead of hanging', async () => {
       ).rejects.toThrow(/protocol upgrade not allowed/i)
     }
   )
+})
+
+it('destroys the underlying socket before returning null body on 205 responses', async () => {
+  await withRawTcpResponse('HTTP/1.1 205 Reset Content\r\n\r\n', async (port, state) => {
+    const result = await fetchWithPinnedDns(
+      `http://ferry-public.test:${port}/v1/chat`,
+      { method: 'POST', redirect: 'error', body: '{}' },
+      [{ address: '127.0.0.1', family: 4 }]
+    )
+    expect(result.status).toBe(205)
+    expect(result.body).toBeNull()
+    await vi.waitFor(() => expect(state.socketClosed).toBe(true))
+  })
 })

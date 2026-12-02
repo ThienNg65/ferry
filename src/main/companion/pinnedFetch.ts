@@ -133,10 +133,14 @@ export async function fetchWithPinnedDns(
           return
         }
 
-        const responseBody =
+        const hasNoBody =
           method === 'HEAD' || status === 204 || status === 205 || status === 304
-            ? null
-            : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>)
+        if (hasNoBody) {
+          incoming.destroy()
+        }
+        const responseBody = hasNoBody
+          ? null
+          : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>)
         resolve(
           new Response(responseBody, {
             status,
