@@ -320,10 +320,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
   <div
     ref="dockEl"
     class="ferry-dock-shell flex shrink-0 overflow-hidden border-default"
-    :class="[
-      dragging || tab === 'terminal' ? '' : 'ferry-dock-expandable',
-      isRight ? 'flex-row border-l' : 'flex-col border-t'
-    ]"
+    :class="isRight ? 'flex-row border-l' : 'flex-col border-t'"
     :style="dockShellStyle"
     @keydown="onDockKeydown"
   >

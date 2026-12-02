@@ -98,6 +98,11 @@ flowchart LR
 
 ## Development Rules
 
+### Layout & UI Performance
+- Never animate layout properties (`width`, `height`) on panels containing virtualized lists, `ResizeObserver`, terminals, or `backdrop-filter`. Use composited `transform`/`opacity` only, or update layout in 1 frame.
+- Split-pane resizers must use `PointerEvent` (`pointerdown`/`pointermove`/`pointerup`/`pointercancel`), throttle via `requestAnimationFrame`, measure the direct container's `getBoundingClientRect()` (never `window.innerWidth`), and commit to store/`localStorage` only on drag end.
+- Flex items with `min-w-0`/`min-h-0` that can shrink to `0px` while holding `shrink-0` children must include `overflow-hidden`.
+
 ### Git Commit Attribution
 - Never include AI attribution in Git commit messages.
 - Do not append `Co-Authored-By`, `Generated with`, or any AI-related trailers.

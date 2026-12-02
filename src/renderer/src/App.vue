@@ -13,7 +13,7 @@ import { useTunnelsStore } from './stores/tunnels.store'
 import { useSettingsStore } from './stores/settings.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
-import { clampLocalPaneWidth } from './utils/paneColumns'
+import { clampLocalPaneWidth, computeLocalPanePercent } from './utils/paneColumns'
 import { initWindowBoundsPersistence } from './utils/windowBounds'
 import { useGlobalActivity } from './composables/useGlobalActivity'
 import { useSettingsDialog } from './composables/useSettingsDialog'
@@ -62,8 +62,34 @@ const connectionPhase = computed(() => {
   return messages[messages.length - 1] ?? 'Opening SSH connection…'
 })
 const isResizingPane = ref(false)
+const panesContainerRef = ref<HTMLElement | null>(null)
+const panesContainerWidth = ref(0)
+let panesContainerObserver: ResizeObserver | null = null
+watch(
+  panesContainerRef,
+  (el) => {
+    panesContainerObserver?.disconnect()
+    panesContainerObserver = null
+    if (!el) {
+      panesContainerWidth.value = 0
+      return
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      panesContainerObserver = new ResizeObserver(([entry]) => {
+        const width = entry.contentRect.width
+        if (width > 0) panesContainerWidth.value = width
+      })
+      panesContainerObserver.observe(el)
+    }
+  },
+  { flush: 'post' }
+)
+const liveLocalWidth = ref<number | null>(null)
 const viewportWidth = ref(window.innerWidth)
-const effectiveLocalWidth = computed(() => clampLocalPaneWidth(ui.localPaneWidth, viewportWidth.value))
+const effectiveLocalWidth = computed(() => {
+  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
+  return clampLocalPaneWidth(liveLocalWidth.value ?? ui.localPaneWidth, containerWidth)
+})
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
   ui.companionLayoutMode === 'split' && viewportWidth.value >= 1280 && !companion.forceOverlay ? 'split' : 'overlay'
 )
@@ -80,8 +106,14 @@ onUnmounted(() => {
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onCloseTabShortcut, true)
   window.removeEventListener('keydown', onTabShortcut)
-  window.removeEventListener('mousemove', onPaneResizerMouseMove)
-  window.removeEventListener('mouseup', onPaneResizerMouseUp)
+  panesContainerObserver?.disconnect()
+  panesContainerObserver = null
+  detachPaneResizeListeners()
+  activePanePointerId = null
+  if (paneResizeRaf !== null) {
+    cancelAnimationFrame(paneResizeRaf)
+    paneResizeRaf = null
+  }
 })
 // Gates the connected subtree's FIRST mount only, so FilePane/BottomDock stay off the
 // cold-start bundle-eval path until the user actually connects — v-show (not this flag) handles
@@ -132,24 +164,51 @@ if (typeof requestAnimationFrame === 'function') {
   }, 0)
 }
 
-function onPaneResizerMouseDown() {
+let paneResizeRaf: number | null = null
+let activePanePointerId: number | null = null
+let dragRectLeft = 0
+let dragRectWidth = 0
+let latestPanePointerX = 0
+
+function onPaneResizerPointerDown(e: PointerEvent) {
+  if (e.button !== 0 || activePanePointerId !== null) return
+  const rect = panesContainerRef.value?.getBoundingClientRect()
+  activePanePointerId = e.pointerId
+  dragRectLeft = rect?.left ?? 0
+  dragRectWidth = rect?.width || window.innerWidth
+  latestPanePointerX = e.clientX
   isResizingPane.value = true
+  liveLocalWidth.value = effectiveLocalWidth.value
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
-  window.addEventListener('mousemove', onPaneResizerMouseMove)
-  window.addEventListener('mouseup', onPaneResizerMouseUp)
+  window.addEventListener('pointermove', onPaneResizerPointerMove)
+  window.addEventListener('pointerup', onPaneResizerPointerUp)
+  window.addEventListener('pointercancel', onPaneResizerPointerUp)
 }
 
-function onPaneResizerMouseMove(e: MouseEvent) {
-  if (!isResizingPane.value) return
-  ui.setLocalPaneWidth(clampLocalPaneWidth((e.clientX / window.innerWidth) * 100, window.innerWidth))
+function onPaneResizerPointerMove(e: PointerEvent) {
+  if (!isResizingPane.value || e.pointerId !== activePanePointerId) return
+  latestPanePointerX = e.clientX
+  if (paneResizeRaf !== null) return
+  paneResizeRaf = requestAnimationFrame(() => {
+    paneResizeRaf = null
+    if (!isResizingPane.value) return
+    liveLocalWidth.value = computeLocalPanePercent(latestPanePointerX, dragRectLeft, dragRectWidth)
+  })
+}
+
+function detachPaneResizeListeners(): void {
+  window.removeEventListener('pointermove', onPaneResizerPointerMove)
+  window.removeEventListener('pointerup', onPaneResizerPointerUp)
+  window.removeEventListener('pointercancel', onPaneResizerPointerUp)
 }
 
 function onPaneResizerKeyDown(e: KeyboardEvent): void {
   const step = e.key === 'ArrowLeft' ? -2 : e.key === 'ArrowRight' ? 2 : 0
   if (!step) return
   e.preventDefault()
-  ui.setLocalPaneWidth(clampLocalPaneWidth(effectiveLocalWidth.value + step, window.innerWidth))
+  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : window.innerWidth
+  ui.setLocalPaneWidth(clampLocalPaneWidth(effectiveLocalWidth.value + step, containerWidth))
   ui.saveLocalPaneWidth()
 }
 
@@ -158,12 +217,20 @@ function resetPaneWidth(): void {
   ui.saveLocalPaneWidth()
 }
 
-function onPaneResizerMouseUp() {
+function onPaneResizerPointerUp(e: PointerEvent) {
+  if (!isResizingPane.value || e.pointerId !== activePanePointerId) return
+  if (paneResizeRaf !== null) {
+    cancelAnimationFrame(paneResizeRaf)
+    paneResizeRaf = null
+  }
+  activePanePointerId = null
   isResizingPane.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
-  window.removeEventListener('mousemove', onPaneResizerMouseMove)
-  window.removeEventListener('mouseup', onPaneResizerMouseUp)
+  detachPaneResizeListeners()
+  const finalWidth = computeLocalPanePercent(latestPanePointerX, dragRectLeft, dragRectWidth)
+  liveLocalWidth.value = null
+  ui.setLocalPaneWidth(finalWidth)
   ui.saveLocalPaneWidth()
 }
 
@@ -456,12 +523,10 @@ watch(
           class="flex h-full"
           :class="ui.dockPosition === 'right' ? 'flex-row' : 'flex-col'"
         >
-          <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
-          <div :inert="isDockFullHeight" class="flex min-h-0 min-w-0 flex-1 relative">
+          <div ref="panesContainerRef" :inert="isDockFullHeight" class="flex min-h-0 min-w-0 flex-1 relative overflow-hidden">
             <FilePane 
               side="local" 
               :style="ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : undefined"
-              :class="isResizingPane ? '!transition-none' : ''"
             />
             
             <div 
@@ -478,7 +543,7 @@ watch(
                 aria-valuemax="100"
                 class="absolute top-0 bottom-0 -ml-1 w-2 touch-none select-none cursor-col-resize outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary"
                 :class="isResizingPane ? 'bg-primary' : ''"
-                @mousedown.prevent="onPaneResizerMouseDown"
+                @pointerdown.prevent="onPaneResizerPointerDown"
                 @keydown="onPaneResizerKeyDown"
                 @dblclick="resetPaneWidth"
               />
