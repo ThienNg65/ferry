@@ -652,6 +652,9 @@ describe('AiCompanionService', () => {
         'cmd --api-key secret123 --token "tok456"',
         'sshpass -p mypass ssh root@10.0.0.1',
         'curl -u alice:s3cr3t https://example.com',
+        'curl -u "alice:swordfish" https://example.com',
+        "curl -u 'bob:correct horse battery staple' https://example.com",
+        'curl --user "carol:top secret" https://example.com',
         'Cookie: session=abc123',
         'Set-Cookie: sid=xyz789',
         'X-API-Key: key999',
@@ -662,6 +665,11 @@ describe('AiCompanionService', () => {
     expect(out).not.toContain('tok456')
     expect(out).not.toContain('mypass')
     expect(out).not.toContain('s3cr3t')
+    expect(out).not.toContain('swordfish')
+    expect(out).not.toContain('correct horse battery staple')
+    expect(out).not.toContain('top secret')
+    expect(out).toContain('curl -u [REDACTED] https://example.com')
+    expect(out).toContain('curl --user [REDACTED] https://example.com')
     expect(out).not.toContain('abc123')
     expect(out).not.toContain('xyz789')
     expect(out).not.toContain('key999')
