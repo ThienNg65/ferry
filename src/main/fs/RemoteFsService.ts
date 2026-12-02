@@ -786,7 +786,9 @@ async function streamRemoteFileCopy(
     const fail = (err: SshError): void => {
       if (settled) return
       settled = true
-      const destinationCreated = hasDestinationHandle() && err.code !== 'ALREADY_EXISTS'
+      // ssh2 assigns the handle before fchmod and emits 'open' only after that completes.
+      const destinationCreated =
+        (hasDestinationHandle() || writeStream.pending === false) && err.code !== 'ALREADY_EXISTS'
       const closed = (writeStream as unknown as { closed?: boolean }).closed === true
       if (destinationCreated) {
         pendingFailure = err
