@@ -512,6 +512,8 @@ export interface TransferEnqueueRequest {
   /** True to recursively transfer a whole directory tree instead of a single file. */
   isDir?: boolean
   createParents?: boolean
+  /** Restricts a single-file download to this selected local destination root. */
+  selectedLocalDownloadRoot?: string
 }
 
 /** Result of enqueueing a transfer. */
