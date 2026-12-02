@@ -92,7 +92,9 @@ export const useMonitorStore = defineStore('monitor', {
       const sampleUnsub = onEvent<MonitorSample>(EVENT_CHANNELS.monitorSample, (sample) => {
         const bucket = this.bySession[sample.sessionId]
         if (!bucket) return
-        bucket.latest = sample
+        // Preserve the last known CPU reading across the first delta-less tick after tab re-open.
+        const prevCpu = bucket.latest?.cpu ?? null
+        bucket.latest = sample.cpu === null && prevCpu ? { ...sample, cpu: prevCpu } : sample
         bucket.status = 'started'
         bucket.statusMessage = null
         bucket.history.push({ timestamp: sample.timestamp, cpuPct: sample.cpu?.aggregatePct ?? null })

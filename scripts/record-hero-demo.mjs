@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 /**
  * Deterministic 2-in-1 Hero & Promo product demo recorder for Ferry (Dark + Light Modern Glass UI).
- * Runs strictly against the local test-env Docker SSH/SFTP cluster and isolated profiles.
+ *
+ * Key properties:
+ * - Runs strictly against the local test-env Docker SSH/SFTP cluster with 100% synthetic data.
+ * - Captures at 1280x720 @ 2x DPR (2560x1440 native retina pixels) so text is 25% larger and
+ *   razor-sharp on both Desktop and Mobile viewports even during 1.24x zoom-in close-ups.
+ * - Synchronizes wall-clock choreography to the first CDP screencast frame timestamp (t0) so
+ *   Dark and Light MP4s share identical frame counts, exact chapter timestamps, and camera curves.
+ * - Applies smooth cosine-eased 60fps camera zoom-in / zoom-out via ffmpeg filtergraph.
  *
  * Usage:
- *   node test-env/scripts/record-hero-demo.mjs [--themes=dark,light] [--out=docs/marketing/hero-demo]
+ *   node scripts/record-hero-demo.mjs [--themes=dark,light] [--out=docs/marketing/hero-demo]
  */
 import { spawn, spawnSync } from 'child_process'
 import { createRequire } from 'module'
@@ -33,8 +40,43 @@ const themes = themesArg
   .map((s) => s.trim().toLowerCase())
   .filter((s) => s === 'dark' || s === 'light')
 const outDir = path.resolve(rootDir, argVal('--out=', 'docs/marketing/hero-demo'))
-const VIEWPORT = { width: 1600, height: 900 }
+
+// 1280x720 logical @ 2x DPR = 2560x1440 retina source -> 1600x900 supersampled output
+const VIEWPORT = { width: 1280, height: 720 }
+const DEVICE_SCALE_FACTOR = 2
+const SRC_W = VIEWPORT.width * DEVICE_SCALE_FACTOR
+const SRC_H = VIEWPORT.height * DEVICE_SCALE_FACTOR
+const OUT_W = 1600
+const OUT_H = 900
+const TARGET_DURATION_SEC = 24.0
 const MAX_VIDEO_BYTES = 3.45 * 1024 * 1024
+
+// Identical cosine-eased virtual camera keyframes for Dark & Light (t in seconds, z=zoom, cx/cy in [0..1])
+// Carefully clamped so left/right edges never clip filenames, badges, or LogRail.
+const CAMERA_KEYFRAMES = [
+  { t: 0.0, z: 1.0, cx: 0.5, cy: 0.5 }, // Wide establishing workspace
+  { t: 0.5, z: 1.0, cx: 0.5, cy: 0.5 },
+  { t: 1.2, z: 1.08, cx: 0.44, cy: 0.28 }, // Gentle dual-pane upload focus (0px left clip)
+  { t: 3.05, z: 1.08, cx: 0.44, cy: 0.28 },
+  { t: 3.75, z: 1.18, cx: 0.25, cy: 0.72 }, // Smooth glide down-left onto docked SSH Terminal
+  { t: 5.85, z: 1.18, cx: 0.25, cy: 0.72 },
+  { t: 6.45, z: 1.0, cx: 0.5, cy: 0.5 }, // Smooth zoom-out for Log Tail tab switch
+  { t: 7.25, z: 1.12, cx: 0.44, cy: 0.74 }, // Zoom into live streaming log lines
+  { t: 8.9, z: 1.12, cx: 0.44, cy: 0.74 },
+  { t: 9.65, z: 1.12, cx: 0.56, cy: 0.74 }, // Gentle pan right onto Errors filter + LogRail
+  { t: 11.85, z: 1.12, cx: 0.56, cy: 0.74 },
+  { t: 12.45, z: 1.0, cx: 0.5, cy: 0.5 }, // Smooth zoom-out for Monitor tab switch
+  { t: 13.3, z: 1.1, cx: 0.45, cy: 0.75 }, // Zoom into CPU/Memory/Storage + ProcessTable
+  { t: 14.8, z: 1.1, cx: 0.45, cy: 0.75 },
+  { t: 15.45, z: 1.12, cx: 0.56, cy: 0.75 }, // Gentle pan right as RAM sort clicks
+  { t: 17.35, z: 1.12, cx: 0.56, cy: 0.75 },
+  { t: 17.95, z: 1.0, cx: 0.5, cy: 0.5 }, // Pull back to wide as nginx.conf opens
+  { t: 18.9, z: 1.0, cx: 0.5, cy: 0.5 },
+  { t: 19.6, z: 1.16, cx: 0.5, cy: 0.52 }, // Crisp focus on EditorDialog (code + status bar)
+  { t: 21.2, z: 1.16, cx: 0.5, cy: 0.52 },
+  { t: 22.05, z: 1.0, cx: 0.5, cy: 0.5 }, // Smooth zoom-out as editor closes & returns to Terminal
+  { t: 24.0, z: 1.0, cx: 0.5, cy: 0.5 } // Hold clean wide workspace for seamless loop
+]
 
 function resolveBinary(name) {
   const cmd = process.platform === 'win32' ? 'where.exe' : 'which'
@@ -50,7 +92,6 @@ function loadPlaywright() {
   if (process.env.PLAYWRIGHT_CORE_PATH) candidates.push(process.env.PLAYWRIGHT_CORE_PATH)
   candidates.push('playwright', 'playwright-core')
 
-  // Discover playwright-core via ms-playwright/.links if not installed in this repo
   const linksDirs = [
     process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'ms-playwright', '.links'),
     process.env.HOME && path.join(process.env.HOME, '.cache', 'ms-playwright', '.links')
@@ -89,26 +130,28 @@ function sleep(ms) {
 }
 
 const SYNTHETIC_FILES = {
-  'server.js': `import Fastify from 'fastify'\nimport { registerGatewayRoutes } from './routes.js'\n\nconst app = Fastify({ logger: true, trustProxy: true })\nregisterGatewayRoutes(app)\n\napp.get('/health', async () => ({ status: 'ok', region: 'eu-central-1' }))\n\nawait app.listen({ host: '0.0.0.0', port: Number(process.env.PORT || 8080) })\n`,
-  'nginx.conf': `worker_processes auto;\nerror_log /config/logs/app.log warn;\n\nevents {\n  worker_connections 2048;\n}\n\nhttp {\n  include       mime.types;\n  sendfile      on;\n  keepalive_timeout 30;\n  gzip          on;\n\n  upstream api_backend {\n    server 127.0.0.1:8080;\n    keepalive 32;\n  }\n\n  server {\n    listen 443 ssl http2;\n    server_name api.ferry-demo.internal;\n\n    location / {\n      proxy_pass http://api_backend;\n      proxy_set_header Host $host;\n    }\n  }\n}\n`,
+  'server.js': `import Fastify from 'fastify'\nimport { registerGatewayRoutes } from './routes/index.js'\n\nconst app = Fastify({ logger: true, trustProxy: true })\nregisterGatewayRoutes(app)\n\napp.get('/health', async () => ({ status: 'ok', region: 'eu-central-1' }))\n\nawait app.listen({ host: '0.0.0.0', port: Number(process.env.PORT || 8080) })\n`,
+  'nginx.conf': `worker_processes auto;\nerror_log /config/logs/app.log warn;\n\nevents {\n  worker_connections 2048;\n}\n\nhttp {\n  include       mime.types;\n  sendfile      on;\n  keepalive_timeout 30;\n  gzip          on;\n\n  upstream api_backend {\n    server 127.0.0.1:8080;\n    keepalive 32;\n  }\n\n  server {\n    listen 443 ssl http2;\n    server_name api.ferry-demo.internal;\n\n    location / {\n      proxy_pass http://api_backend;\n    }\n  }\n}\n`,
+  'docker-compose.yml': `services:\n  api-gateway:\n    image: ghcr.io/ferry-demo/api-gateway:2.8.0\n    ports:\n      - "8080:8080"\n    restart: unless-stopped\n`,
   '.env': `NODE_ENV=production\nPORT=8080\nLOG_LEVEL=info\nRATE_LIMIT_RPM=1800\nUPSTREAM_TIMEOUT_MS=4500\n`,
-  'package.json': JSON.stringify(
-    {
-      name: 'api-gateway',
-      version: '2.8.0',
-      type: 'module',
-      private: true,
-      scripts: { start: 'node server.js' },
-      dependencies: { fastify: '^5.2.0', pino: '^9.6.0' }
-    },
-    null,
-    2
-  ) + '\n'
+  'package.json':
+    JSON.stringify(
+      {
+        name: 'api-gateway',
+        version: '2.8.0',
+        type: 'module',
+        private: true,
+        scripts: { start: 'node server.js' },
+        dependencies: { fastify: '^5.2.0', pino: '^9.6.0' }
+      },
+      null,
+      2
+    ) + '\n'
 }
 
 function buildSyntheticBundle(targetBytes = 145_408) {
   const header = `/*! api-gateway bundle v2.8.0 | synthetic demo build */\n"use strict";\nexport const BUILD_ID="2.8.0-rc1";\n`
-  const chunk = `export function routeHandler_${Math.floor(1000)}(req,res){return{ok:true,ts:req.ts,path:req.url,region:"eu-central-1"};}\n`
+  const chunk = `export function routeHandler_1000(req,res){return{ok:true,ts:req.ts,path:req.url,region:"eu-central-1"};}\n`
   let out = header
   let i = 0
   while (Buffer.byteLength(out, 'utf8') < targetBytes) {
@@ -119,7 +162,10 @@ function buildSyntheticBundle(targetBytes = 145_408) {
 
 function seedLocalDemoFolder() {
   rmSync(demoLocalDir, { recursive: true, force: true })
-  mkdirSync(demoLocalDir, { recursive: true })
+  mkdirSync(path.join(demoLocalDir, 'middleware'), { recursive: true })
+  mkdirSync(path.join(demoLocalDir, 'routes'), { recursive: true })
+  writeFileSync(path.join(demoLocalDir, 'middleware', 'auth.js'), 'export const verifyJwt = () => true\n', 'utf8')
+  writeFileSync(path.join(demoLocalDir, 'routes', 'index.js'), 'export const registerGatewayRoutes = () => {}\n', 'utf8')
   writeFileSync(path.join(demoLocalDir, 'bundle.min.js'), buildSyntheticBundle(145_408), 'utf8')
   for (const [name, content] of Object.entries(SYNTHETIC_FILES)) {
     writeFileSync(path.join(demoLocalDir, name), content, 'utf8')
@@ -173,13 +219,15 @@ async function seedRemoteDemoState() {
   const script = [
     'set -e',
     'rm -rf /config/api-gateway',
-    'mkdir -p /config/api-gateway /config/logs',
+    'mkdir -p /config/api-gateway/middleware /config/api-gateway/routes /config/logs',
+    `echo '${b64('export const verifyJwt = () => true\n')}' | base64 -d > /config/api-gateway/middleware/auth.js`,
+    `echo '${b64('export const registerGatewayRoutes = () => {}\n')}' | base64 -d > /config/api-gateway/routes/index.js`,
     `echo '${b64(SYNTHETIC_FILES['server.js'])}' | base64 -d > /config/api-gateway/server.js`,
     `echo '${b64(SYNTHETIC_FILES['nginx.conf'])}' | base64 -d > /config/api-gateway/nginx.conf`,
+    `echo '${b64(SYNTHETIC_FILES['docker-compose.yml'])}' | base64 -d > /config/api-gateway/docker-compose.yml`,
     `echo '${b64(SYNTHETIC_FILES['.env'])}' | base64 -d > /config/api-gateway/.env`,
     `echo '${b64(SYNTHETIC_FILES['package.json'])}' | base64 -d > /config/api-gateway/package.json`,
-    `echo '${b64(logLines.join('\n') + '\n')}' | base64 -d > /config/logs/app.log`,
-    'ls -la /config/api-gateway'
+    `echo '${b64(logLines.join('\n') + '\n')}' | base64 -d > /config/logs/app.log`
   ].join('\n')
 
   await execSsh('127.0.0.1', 2299, 'ferrytest', 'ferrytest123', script)
@@ -205,7 +253,7 @@ function writeCleanSettings(profileDir, theme) {
       'ferry:ui:glassUiPromoDismissed': 'true',
       'ferry:ui:showLocalPane': 'true',
       'ferry:ui:shortenPath': 'true',
-      'ferry:ui:dockHeight': '320',
+      'ferry:ui:dockHeight': '330',
       'ferry:ui:monitorIntervalMs': '1000',
       'ferry:ui:companionQuiet': 'true',
       'ferry:ui:companionOnboarded': 'true',
@@ -277,23 +325,23 @@ async function injectDemoCursor(page) {
         position: fixed;
         top: 0;
         left: 0;
-        width: 24px;
-        height: 24px;
+        width: 26px;
+        height: 26px;
         pointer-events: none;
         z-index: 2147483647;
         transform: translate3d(-100px, -100px, 0);
         will-change: transform;
-        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.38));
+        filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42));
       }
       .ferry-demo-ripple {
         position: fixed;
-        width: 26px;
-        height: 26px;
-        margin-left: -13px;
-        margin-top: -13px;
+        width: 28px;
+        height: 28px;
+        margin-left: -14px;
+        margin-top: -14px;
         border-radius: 9999px;
-        border: 2px solid rgba(56, 189, 248, 0.9);
-        background: rgba(56, 189, 248, 0.18);
+        border: 2px solid rgba(56, 189, 248, 0.92);
+        background: rgba(56, 189, 248, 0.2);
         pointer-events: none;
         z-index: 2147483646;
         transform: scale(0.45);
@@ -301,7 +349,7 @@ async function injectDemoCursor(page) {
         transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 340ms ease-out;
       }
       .ferry-demo-ripple.is-expanding {
-        transform: scale(1.65);
+        transform: scale(1.7);
         opacity: 0;
       }
     `
@@ -309,7 +357,7 @@ async function injectDemoCursor(page) {
 
     const el = document.createElement('div')
     el.id = 'ferry-demo-cursor'
-    el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+    el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none">
       <path d="M4.5 2.8L18.4 13.1L12.1 14.2L15.1 20.3L12.7 21.4L9.8 15.3L5.2 19.2L4.5 2.8Z" fill="#ffffff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/>
     </svg>`
     document.body.appendChild(el)
@@ -337,17 +385,42 @@ async function injectDemoCursor(page) {
   })
 }
 
-async function glideTo(page, x, y, steps = 28) {
+async function dismissAllToasts(page) {
+  await page.evaluate(() => {
+    // Nuxt UI v4 / Reka UI ToastViewport renders inside ol[tabindex="-1"] or [role="region"] with close buttons
+    const selectors = [
+      '[role="region"][aria-label*="Notification"] button',
+      '[data-reka-toast-close]',
+      '[role="status"] button',
+      '[data-sonner-toast] button'
+    ]
+    for (const sel of selectors) {
+      document.querySelectorAll(sel).forEach((btn) => btn.click())
+    }
+  })
+  // Wait up to 4.5s for any fading toast text to disappear cleanly
+  const deadline = Date.now() + 4500
+  while (Date.now() < deadline) {
+    const hasToast = await page.evaluate(() => {
+      const txt = document.body.innerText
+      return txt.includes('Re-uploaded') || txt.includes('Upload complete') || txt.includes('Changes saved')
+    })
+    if (!hasToast) break
+    await sleep(200)
+  }
+}
+
+async function glideTo(page, x, y, steps = 26) {
   await page.mouse.move(x, y, { steps })
 }
 
-async function glideAndClick(page, locator, { steps = 28, doubleClick = false, offsetX = 0, offsetY = 0 } = {}) {
+async function glideAndClick(page, locator, { steps = 26, doubleClick = false, offsetX = 0, offsetY = 0 } = {}) {
   const box = await locator.boundingBox()
   if (!box) throw new Error('Target element has no bounding box')
   const x = Math.round(box.x + box.width / 2 + offsetX)
   const y = Math.round(box.y + box.height / 2 + offsetY)
   await glideTo(page, x, y, steps)
-  await sleep(90)
+  await sleep(70)
   if (doubleClick) {
     await page.mouse.dblclick(x, y)
   } else {
@@ -370,14 +443,31 @@ async function acceptHostKeyIfVisible(page) {
 }
 
 async function connectSiteFromManager(page, siteName) {
-  // Click the site card/row in SessionManagerView and connect
   const siteBtn = page.getByText(siteName, { exact: true }).first()
   await siteBtn.waitFor({ state: 'visible', timeout: 10_000 })
   await siteBtn.dblclick()
   await acceptHostKeyIfVisible(page)
-  // Wait for workspace file pane to be visible and connected
   await page.locator('[role="grid"]').first().waitFor({ state: 'visible', timeout: 15_000 })
-  await sleep(700)
+  await sleep(650)
+}
+
+/** Build a piecewise cosine-eased ffmpeg expression over time `t = on/60`. */
+function buildCameraExpr(keyframes, key, fps = 60) {
+  let expr = String(keyframes[keyframes.length - 1][key])
+  for (let i = keyframes.length - 2; i >= 0; i--) {
+    const a = keyframes[i]
+    const b = keyframes[i + 1]
+    const t0 = a.t.toFixed(4)
+    const dt = (b.t - a.t).toFixed(4)
+    const v0 = a[key]
+    const v1 = b[key]
+    const seg =
+      Math.abs(v1 - v0) < 1e-6
+        ? v0.toFixed(4)
+        : `(${v0.toFixed(4)}+(${(v1 - v0).toFixed(4)})*(0.5-0.5*cos(PI*(on/${fps}-${t0})/${dt})))`
+    expr = `if(lt(on/${fps},${b.t.toFixed(4)}),${seg},${expr})`
+  }
+  return expr
 }
 
 function encodeScreencastToMp4(frames, targetDurationSec, frameDir, outMp4) {
@@ -391,12 +481,24 @@ function encodeScreencastToMp4(frames, targetDurationSec, frameDir, outMp4) {
     concatLines.push(`file '${fname}'`)
     concatLines.push(`duration ${dur.toFixed(6)}`)
   }
-  // Repeat last frame so ffmpeg honors its duration
   if (frames.length > 0) {
     concatLines.push(`file 'frame_${String(frames.length - 1).padStart(5, '0')}.png'`)
   }
   const concatPath = path.join(frameDir, 'frames.ffconcat')
   writeFileSync(concatPath, concatLines.join('\n') + '\n', 'utf8')
+
+  // Build smooth 60fps zoom-in / zoom-out filtergraph operating on 2560x1440 retina frames
+  const zExpr = buildCameraExpr(CAMERA_KEYFRAMES, 'z', 60)
+  const cxExpr = buildCameraExpr(CAMERA_KEYFRAMES, 'cx', 60)
+  const cyExpr = buildCameraExpr(CAMERA_KEYFRAMES, 'cy', 60)
+  const xExpr = `max(0,min(iw-iw/zoom,(${cxExpr})*iw-iw/zoom/2))`
+  const yExpr = `max(0,min(ih-ih/zoom,(${cyExpr})*ih-ih/zoom/2))`
+  const filterGraph = [
+    `[0:v]fps=60,scale=${SRC_W}:${SRC_H}:flags=lanczos,`,
+    `zoompan=z='${zExpr}':x='${xExpr}':y='${yExpr}':d=1:s=${OUT_W}x${OUT_H}:fps=60[v]`
+  ].join('')
+  const filterScriptPath = path.join(frameDir, 'camera.filter')
+  writeFileSync(filterScriptPath, filterGraph, 'utf8')
 
   const encodeWithCrf = (crf, fps) => {
     const res = spawnSync(
@@ -409,10 +511,16 @@ function encodeScreencastToMp4(frames, targetDurationSec, frameDir, outMp4) {
         '0',
         '-i',
         concatPath,
+        '-sws_flags',
+        'lanczos',
+        '-filter_complex',
+        filterGraph,
+        '-map',
+        '[v]',
         '-t',
         targetDurationSec.toFixed(3),
-        '-vf',
-        `fps=${fps},scale=1600:900:flags=lanczos`,
+        '-r',
+        String(fps),
         '-c:v',
         'libx264',
         '-profile:v',
@@ -440,31 +548,47 @@ function encodeScreencastToMp4(frames, targetDurationSec, frameDir, outMp4) {
 
   let size = encodeWithCrf(20, 60)
   for (const [crf, fps] of [
-    [23, 60],
-    [25, 60],
-    [23, 30],
-    [26, 30]
+    [22, 60],
+    [24, 60],
+    [26, 60],
+    [23, 30]
   ]) {
     if (size <= MAX_VIDEO_BYTES) break
-    console.log(`[encode] ${path.basename(outMp4)} was ${(size / 1024 / 1024).toFixed(2)} MB, retrying crf=${crf} fps=${fps}...`)
+    console.log(
+      `[encode] ${path.basename(outMp4)} was ${(size / 1024 / 1024).toFixed(2)} MB, retrying crf=${crf} fps=${fps}...`
+    )
     size = encodeWithCrf(crf, fps)
   }
 
   const probe = spawnSync(
     FFPROBE,
-    ['-v', 'error', '-show_entries', 'format=duration,size:stream=width,height,r_frame_rate', '-of', 'json', outMp4],
+    ['-v', 'error', '-show_entries', 'format=duration,size:stream=width,height,r_frame_rate,nb_frames', '-of', 'json', outMp4],
     { encoding: 'utf8' }
   )
   const meta = probe.status === 0 ? JSON.parse(probe.stdout) : {}
   return { size, meta }
 }
 
-function pngBufferToWebp(pngBuf, outWebp, quality = 85) {
+/** Downsample 2560x1440 retina PNG buffer with Lanczos to crisp 1600x900 WebP. */
+function pngBufferToWebp(pngBuf, outWebp, quality = 86) {
   const tmpPng = outWebp + '.tmp.png'
   writeFileSync(tmpPng, pngBuf)
   const res = spawnSync(
     FFMPEG,
-    ['-y', '-i', tmpPng, '-c:v', 'libwebp', '-quality', String(quality), '-compression_level', '6', outWebp],
+    [
+      '-y',
+      '-i',
+      tmpPng,
+      '-vf',
+      `scale=${OUT_W}:${OUT_H}:flags=lanczos`,
+      '-c:v',
+      'libwebp',
+      '-quality',
+      String(quality),
+      '-compression_level',
+      '6',
+      outWebp
+    ],
     { encoding: 'utf8' }
   )
   rmSync(tmpPng, { force: true })
@@ -474,7 +598,7 @@ function pngBufferToWebp(pngBuf, outWebp, quality = 85) {
 }
 
 async function recordTheme(theme, port) {
-  console.log(`\n========== Recording Ferry v1.8.0 Hero Demo (${theme.toUpperCase()}) ==========`)
+  console.log(`\n========== Recording Ferry v1.8.0 Hero Demo (${theme.toUpperCase()} · 2x Retina + Camera) ==========`)
   seedLocalDemoFolder()
   await seedRemoteDemoState()
 
@@ -484,24 +608,22 @@ async function recordTheme(theme, port) {
   writeCleanSettings(profileDir, theme)
 
   const hostProc = await startTestHost(profile, port)
-  const browser = await chromium.launch({ headless: true })
+  // Disable WebGL in headless Chromium so xterm.js uses its crisp 2x DOM renderer (avoids 2x DPR canvas double-scaling)
+  const browser = await chromium.launch({ headless: true, args: ['--disable-webgl', '--disable-webgl2'] })
   const screenshotsDir = path.join(outDir, 'screenshots', theme)
   mkdirSync(screenshotsDir, { recursive: true })
 
   try {
     const context = await browser.newContext({
       viewport: VIEWPORT,
-      deviceScaleFactor: 1,
+      deviceScaleFactor: DEVICE_SCALE_FACTOR,
       colorScheme: theme
     })
     const page = await context.newPage()
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' })
-
-    // Wait for Neutralino/sidecar API ready
     await page.waitForFunction(() => typeof window.api?.invoke === 'function', null, { timeout: 15_000 })
     await sleep(600)
 
-    // Create 3 clean synthetic sites via real Ferry IPC
     const siteDefs = [
       {
         name: 'prod-api-01',
@@ -542,112 +664,96 @@ async function recordTheme(theme, port) {
       await page.evaluate((siteInput) => window.api.invoke('sites:create', siteInput), s)
     }
 
-    // Reload so SessionManagerView loads the 3 sites cleanly with theme & prefs applied
     await page.reload({ waitUntil: 'networkidle' })
     await page.waitForFunction(() => typeof window.api?.invoke === 'function', null, { timeout: 15_000 })
-    await sleep(800)
+    await sleep(750)
 
-    // Connect staging-web -> new tab -> connect dev-sandbox -> new tab -> connect prod-api-01
-    // Actually: connect prod-api-01 first, then open new tabs for staging-web & dev-sandbox, then switch back to prod-api-01
     await connectSiteFromManager(page, 'prod-api-01')
 
     const newTabBtn = page.getByRole('button', { name: /New tab|New connection/i }).first()
     await newTabBtn.click()
-    await sleep(400)
+    await sleep(350)
     await connectSiteFromManager(page, 'staging-web')
 
     await newTabBtn.click()
-    await sleep(400)
+    await sleep(350)
     await connectSiteFromManager(page, 'dev-sandbox')
 
     // Switch back to prod-api-01 tab
     await page.getByRole('tab', { name: /prod-api-01/i }).first().click()
-    await sleep(600)
+    await sleep(550)
 
-    // Pre-start live Log Tail on /config/logs/app.log so Scene 2 is already streaming immediately
+    // Pre-start live Log Tail on /config/logs/app.log so Scene 2 streams immediately
     const logTabBtn = page.getByRole('tab', { name: /Log Tail/i }).first()
     await logTabBtn.click()
-    await sleep(400)
+    await sleep(350)
 
-    // Start tailing /config/logs/app.log using the Log Tail quick path or via remote pane navigation?
-    // Even cleaner: navigate remote pane briefly or call tail:start via UI! Let's check if Log Tail has a file path input or if we can right-click /config/logs/app.log.
-    // Let's open Log Tail by navigating remote pane to /config/logs, right-clicking app.log -> "Tail this file live", then navigating remote pane back to /config/api-gateway!
-    const remoteBreadcrumbBtn = page.locator('[aria-label="Remote path"], [data-testid="remote-path"]').first()
-    // Alternatively, click the Go-to-path / editable path or double-click parent `..` -> `logs` -> `app.log`!
-    // Let's use the Remote pane's "Go up" button (`..` or `aria-label="Go up"`), double-click `logs`, right-click `app.log` -> "Tail this file live", then go back to `api-gateway`!
-    const remotePane = page.locator('[aria-label="Remote files"], section, div').filter({ hasText: 'nginx.conf' }).last()
-    const upButtons = page.getByRole('button', { name: /Up|Parent/i })
-    const remoteUpBtn = upButtons.last()
+    const remoteUpBtn = page.getByRole('button', { name: /Up|Parent/i }).last()
     await remoteUpBtn.click()
-    await sleep(500)
+    await sleep(450)
     await page.getByText('logs', { exact: true }).last().dblclick()
-    await sleep(600)
+    await sleep(500)
     await page.getByText('app.log', { exact: true }).last().click({ button: 'right' })
-    await sleep(300)
+    await sleep(250)
     await page.getByText('Tail this file live', { exact: true }).click()
-    await sleep(1200)
+    await sleep(1100)
 
-    // Navigate remote pane back to /config/api-gateway
     await remoteUpBtn.click()
     await sleep(400)
     await page.getByText('api-gateway', { exact: true }).last().dblclick()
-    await sleep(600)
+    await sleep(550)
 
-    // Warm up Monitor tab for 8 seconds so CPU history chart has real data points
+    // Warm up Monitor tab for 8 seconds with light container CPU activity so sparkline has real curve
     const monitorTabBtn = page.getByRole('tab', { name: /Monitor/i }).first()
     await monitorTabBtn.click()
     console.log(`[${theme}] Warming up Monitor tab (8s) for real CPU history points...`)
-    // Generate light synthetic CPU activity in the container so the CPU sparkline shows real movement
     void execSsh(
       '127.0.0.1',
       2299,
       'ferrytest',
       'ferrytest123',
-      'for i in 1 2 3 4 5 6; do head -c 2000000 /dev/urandom | sha256sum >/dev/null; sleep 0.6; done'
+      'for i in 1 2 3 4 5 6; do head -c 2400000 /dev/urandom | sha256sum >/dev/null; sleep 0.65; done'
     ).catch(() => {})
     await sleep(8000)
 
     // Switch to Terminal tab and prepare clean prompt
     const terminalTabBtn = page.getByRole('tab', { name: /Terminal/i }).first()
     await terminalTabBtn.click()
-    await sleep(1500)
+    await sleep(1300)
 
-    // Click inside terminal and cd to /config/api-gateway + clear so prompt is spotless
     const termArea = page.locator('.xterm').first()
     await termArea.waitFor({ state: 'visible', timeout: 10_000 })
     const termBox = await termArea.boundingBox()
-    await page.mouse.click(termBox.x + 120, termBox.y + 80)
-    await sleep(250)
+    await page.mouse.click(termBox.x + 120, termBox.y + 70)
+    await sleep(200)
     await page.keyboard.type('cd /config/api-gateway && clear', { delay: 15 })
     await page.keyboard.press('Enter')
-    await sleep(900)
+    await sleep(850)
 
-    // Dismiss any stray toast notifications before Frame 0
-    await page.evaluate(() => {
-      document.querySelectorAll('[role="status"], [data-sonner-toast]').forEach((el) => {
-        const closeBtn = el.querySelector('button')
-        if (closeBtn) closeBtn.click()
-      })
-    })
-    await sleep(400)
+    await dismissAllToasts(page)
+    await sleep(300)
 
-    // Capture spotless Frame 0 poster BEFORE injecting cursor
+    // Capture spotless supersampled Frame 0 poster BEFORE injecting cursor
     const posterBuf = await page.screenshot({ type: 'png' })
-    pngBufferToWebp(posterBuf, path.join(outDir, `hero-demo-${theme}-poster.webp`), 85)
-    pngBufferToWebp(posterBuf, path.join(screenshotsDir, 'files-terminal.webp'), 85)
+    pngBufferToWebp(posterBuf, path.join(outDir, `hero-demo-${theme}-poster.webp`), 86)
+    pngBufferToWebp(posterBuf, path.join(screenshotsDir, 'files-terminal.webp'), 86)
 
-    // Inject lightweight SVG pointer overlay & park it cleanly in neutral area
+    // Inject lightweight SVG pointer overlay & park cleanly
     await injectDemoCursor(page)
-    await page.mouse.move(760, 260, { steps: 1 })
+    await page.mouse.move(620, 210, { steps: 1 })
     await sleep(150)
 
-    // Start CDP 60fps-indexed screencast
+    // Start CDP screencast and lock wall clock to the EXACT first CDP frame (zero Dark/Light drift!)
     const cdp = await context.newCDPSession(page)
     const frames = []
     let t0 = null
+    let wallOriginMs = null
     cdp.on('Page.screencastFrame', async (ev) => {
       const ts = typeof ev.metadata?.timestamp === 'number' ? ev.metadata.timestamp : Date.now() / 1000
-      if (t0 === null) t0 = ts
+      if (t0 === null) {
+        t0 = ts
+        wallOriginMs = Date.now()
+      }
       frames.push({ ts: ts - t0, buf: Buffer.from(ev.data, 'base64') })
       try {
         await cdp.send('Page.screencastFrameAck', { sessionId: ev.sessionId })
@@ -657,15 +763,21 @@ async function recordTheme(theme, port) {
     })
     await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
 
-    const recStartMs = Date.now()
+    // Trigger Frame 0 immediately and wait for it to lock wallOriginMs
+    await page.mouse.move(621, 210, { steps: 1 })
+    while (wallOriginMs === null) {
+      await sleep(10)
+    }
+
+    const elapsedSec = () => (Date.now() - wallOriginMs) / 1000
     const waitUntil = async (targetSec) => {
-      const remaining = Math.round(targetSec * 1000 - (Date.now() - recStartMs))
+      const remaining = Math.round((targetSec - elapsedSec()) * 1000)
       if (remaining > 0) await sleep(remaining)
     }
     const mark = (label) => {
-      const elapsed = ((Date.now() - recStartMs) / 1000).toFixed(2)
-      console.log(`[${theme}] t=${elapsed}s — ${label}`)
-      return Number(elapsed)
+      const sec = Number(elapsedSec().toFixed(2))
+      console.log(`[${theme}] t=${sec.toFixed(2)}s — ${label}`)
+      return sec
     }
 
     const timestamps = {}
@@ -674,128 +786,123 @@ async function recordTheme(theme, port) {
     // SCENE 1 (0:00 – 0:06.5): Dual-Pane SFTP + Docked SSH Terminal
     // =========================================================================
     timestamps.scene1 = mark('Scene 1: Dual-Pane SFTP + Terminal')
-    await sleep(450)
+    await waitUntil(0.55)
 
-    // Glide to bundle.min.js in Local pane -> click -> press F5 to upload to Remote pane
     const localBundleRow = page.getByText('bundle.min.js', { exact: true }).first()
-    await glideAndClick(page, localBundleRow, { steps: 28 })
-    await sleep(200)
+    await glideAndClick(page, localBundleRow, { steps: 26 })
+    await sleep(160)
     await page.keyboard.press('F5')
-    // Wait for bundle.min.js to appear in Remote pane (2nd occurrence on page)
     await page.getByText('bundle.min.js', { exact: true }).nth(1).waitFor({ state: 'visible', timeout: 10_000 })
-    await sleep(650)
+    await waitUntil(3.15)
 
     // Glide to Terminal, click to focus, type real command & hit Enter
-    await glideTo(page, Math.round(termBox.x + 180), Math.round(termBox.y + 90), 26)
-    await sleep(80)
-    await page.mouse.click(Math.round(termBox.x + 180), Math.round(termBox.y + 90))
-    await sleep(160)
-    await page.keyboard.type('ls -lh && uptime', { delay: 45 })
+    await glideTo(page, Math.round(termBox.x + 170), Math.round(termBox.y + 80), 24)
+    await sleep(60)
+    await page.mouse.click(Math.round(termBox.x + 170), Math.round(termBox.y + 80))
+    await sleep(120)
+    await page.keyboard.type('ls -lh && uptime', { delay: 42 })
     await page.keyboard.press('Enter')
     await waitUntil(6.5)
 
     // =========================================================================
-    // SCENE 2 (0:06.5 – 0:12.5): Live Log Tail
+    // SCENE 2 (0:06.5 – 0:12.5): Live Log Tail + Errors Filter
     // =========================================================================
     timestamps.scene2 = mark('Scene 2: Live Log Tail')
-    await glideAndClick(page, logTabBtn, { steps: 26 })
-    // Let live emitter push 1–2 new lines naturally
-    await waitUntil(9.8)
+    await glideAndClick(page, logTabBtn, { steps: 22 })
+    await waitUntil(9.35)
 
-    // Glide to Errors filter button and click
     const errorsBtn = page.getByRole('button', { name: /Errors/i }).first()
-    await glideAndClick(page, errorsBtn, { steps: 26 })
+    await glideAndClick(page, errorsBtn, { steps: 24 })
     await waitUntil(12.5)
 
     // =========================================================================
-    // SCENE 3 (0:12.5 – 0:18.0): Zero-Agent Server Monitor
+    // SCENE 3 (0:12.5 – 0:18.0): Zero-Agent Server Monitor + RAM Sort
     // =========================================================================
     timestamps.scene3 = mark('Scene 3: Server Monitor')
-    await glideAndClick(page, monitorTabBtn, { steps: 26 })
-    // Wait for live delta tick so CPU% is populated and never "Sampling..."
-    await waitUntil(15.2)
+    await glideAndClick(page, monitorTabBtn, { steps: 22 })
+    await waitUntil(15.1)
 
-    // Glide to RAM sort header in ProcessTable and click to demonstrate live sorting
     const ramSortBtn = page.getByRole('button', { name: /^RAM$/i }).first()
-    await glideAndClick(page, ramSortBtn, { steps: 26 })
+    await glideAndClick(page, ramSortBtn, { steps: 24 })
     await waitUntil(18.0)
 
     // =========================================================================
-    // SCENE 4 (0:18.0 – 0:23.0): Built-in Multi-Tab Remote Editor
+    // SCENE 4 (0:18.0 – 0:24.0): Built-in Remote Editor + Clean Loop Return
     // =========================================================================
     timestamps.scene4 = mark('Scene 4: Built-in Remote Editor')
-    // Glide to nginx.conf in Remote pane (last occurrence = Remote pane) -> right-click -> Edit
     const remoteNginx = page.getByText('nginx.conf', { exact: true }).last()
     const nginxBox = await remoteNginx.boundingBox()
     if (!nginxBox) throw new Error('Remote nginx.conf row has no bounding box')
-    await glideTo(page, Math.round(nginxBox.x + 48), Math.round(nginxBox.y + nginxBox.height / 2), 24)
-    await sleep(60)
-    await page.mouse.click(Math.round(nginxBox.x + 48), Math.round(nginxBox.y + nginxBox.height / 2), { button: 'right' })
-    await sleep(180)
+    await glideTo(page, Math.round(nginxBox.x + 44), Math.round(nginxBox.y + nginxBox.height / 2), 22)
+    await sleep(50)
+    await page.mouse.click(Math.round(nginxBox.x + 44), Math.round(nginxBox.y + nginxBox.height / 2), { button: 'right' })
+    await sleep(160)
     const editMenuItem = page.getByRole('menuitem', { name: /^Edit$/i }).first()
     await editMenuItem.waitFor({ state: 'visible', timeout: 5_000 })
-    await glideAndClick(page, editMenuItem, { steps: 16 })
+    await glideAndClick(page, editMenuItem, { steps: 14 })
 
-    // Wait for CodeMirror editor content to load
     const cmContent = page.locator('.cm-content').first()
     await cmContent.waitFor({ state: 'visible', timeout: 10_000 })
     await page.locator('.cm-line', { hasText: 'keepalive_timeout' }).first().waitFor({ state: 'visible', timeout: 10_000 })
-    await sleep(300)
+    await waitUntil(19.35)
 
-    // Click the keepalive_timeout line, change `30;` -> `65;`, press Ctrl+S
+    // Click keepalive_timeout line -> change 30; to 65; -> Ctrl+S
     const keepaliveLine = page.locator('.cm-line', { hasText: 'keepalive_timeout' }).first()
-    await glideAndClick(page, keepaliveLine, { steps: 20, offsetX: 35 })
-    await sleep(120)
+    await glideAndClick(page, keepaliveLine, { steps: 16, offsetX: 30 })
+    await sleep(90)
     await page.keyboard.press('End')
-    await page.keyboard.press('ArrowLeft') // before `;`
+    await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('Backspace')
     await page.keyboard.press('Backspace')
-    await page.keyboard.type('65', { delay: 75 })
-    await sleep(180)
+    await page.keyboard.type('65', { delay: 65 })
+    await sleep(140)
 
-    // Press Ctrl+S -> watch Unsaved -> Syncing... -> Synced + Saved toast
     await page.keyboard.press('Control+s')
     await page.getByText('Synced', { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 })
-    await waitUntil(22.1)
+    await waitUntil(21.15)
 
-    // Close editor cleanly so final frame returns to workspace for smooth loop
+    // Close editor cleanly and switch back to Terminal so final frame matches Frame 0 for seamless loop
     const closeEditorBtn = page.getByRole('button', { name: /Close editor|Close/i }).first()
     if (await closeEditorBtn.isVisible().catch(() => false)) {
-      await glideAndClick(page, closeEditorBtn, { steps: 16 })
+      await glideAndClick(page, closeEditorBtn, { steps: 14 })
     } else {
       await page.keyboard.press('Escape')
     }
-    await waitUntil(23.5)
+    await cmContent.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
+    await waitUntil(22.0)
+    await glideAndClick(page, terminalTabBtn, { steps: 16 })
+    await waitUntil(TARGET_DURATION_SEC + 0.15)
 
     const endElapsed = mark('Recording complete')
     await cdp.send('Page.stopScreencast')
 
-    // Capture cursor-free, toast-free bonus v1.8.0 card screenshots for ferryssh.com
+    // Capture cursor-free, toast-free, supersampled 1600x900 bonus WebP screenshots
     await page.evaluate(() => {
       const c = document.getElementById('ferry-demo-cursor')
       if (c) c.style.display = 'none'
-      document.querySelectorAll('[role="status"], [data-sonner-toast], [data-dismiss]').forEach((el) => {
-        const btn = el.querySelector('button')
-        if (btn) btn.click()
-      })
     })
-    await sleep(450)
-    // Monitor card screenshot (already on Monitor tab, fully populated)
-    pngBufferToWebp(await page.screenshot({ type: 'png' }), path.join(screenshotsDir, 'monitor.webp'), 85)
-    // Log Tail card screenshot (reset filter to All so full color-coded stream + rail show)
+    await dismissAllToasts(page)
+
+    // 1. Monitor card screenshot (toast-free, real CPU% + sparkline)
+    await monitorTabBtn.click()
+    await sleep(1200)
+    pngBufferToWebp(await page.screenshot({ type: 'png' }), path.join(screenshotsDir, 'monitor.webp'), 86)
+
+    // 2. Log Tail card screenshot (All filter so full color-coded stream + LogRail show)
     await logTabBtn.click()
     await sleep(300)
     const allBtn = page.getByRole('button', { name: /^All$/i }).first()
     if (await allBtn.isVisible().catch(() => false)) await allBtn.click()
     await sleep(350)
-    pngBufferToWebp(await page.screenshot({ type: 'png' }), path.join(screenshotsDir, 'log-tail.webp'), 85)
-    // Code Editor card screenshot
+    pngBufferToWebp(await page.screenshot({ type: 'png' }), path.join(screenshotsDir, 'log-tail.webp'), 86)
+
+    // 3. Code Editor card screenshot (with visible EditorStatusBar!)
     await remoteNginx.click({ button: 'right' })
     await sleep(200)
     await page.getByRole('menuitem', { name: /^Edit$/i }).first().click()
     await cmContent.waitFor({ state: 'visible', timeout: 10_000 })
-    await sleep(400)
-    pngBufferToWebp(await page.screenshot({ type: 'png' }), path.join(screenshotsDir, 'code-editor.webp'), 85)
+    await sleep(450)
+    pngBufferToWebp(await page.screenshot({ type: 'png' }), path.join(screenshotsDir, 'code-editor.webp'), 86)
 
     const frameDir = path.join(runtimeDir, `frames-${theme}`)
     rmSync(frameDir, { recursive: true, force: true })
@@ -803,7 +910,7 @@ async function recordTheme(theme, port) {
     mkdirSync(outDir, { recursive: true })
 
     const outMp4 = path.join(outDir, `hero-demo-${theme}.mp4`)
-    const { size, meta } = encodeScreencastToMp4(frames, 23.5, frameDir, outMp4)
+    const { size, meta } = encodeScreencastToMp4(frames, TARGET_DURATION_SEC, frameDir, outMp4)
     rmSync(frameDir, { recursive: true, force: true })
 
     console.log(
