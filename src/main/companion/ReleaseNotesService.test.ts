@@ -133,4 +133,27 @@ describe('ReleaseNotesService', () => {
     expect(res.error).toContain('exceeded size limit')
     expect(cancelMock).toHaveBeenCalledTimes(1)
   })
+
+  it('deduplicates concurrent getReleases() calls via inFlight promise', async () => {
+    let resolveFetch!: (val: unknown) => void
+    const fetchImpl = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+    const svc = new ReleaseNotesService({ fetchImpl: fetchImpl as unknown as typeof fetch })
+    const p1 = svc.getReleases()
+    const p2 = svc.getReleases()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    resolveFetch({
+      ok: true,
+      json: async () => [
+        { tag_name: 'v1.6.0', name: 'Ferry v1.6.0', body: '- Concurrent dedup', draft: false, prerelease: false }
+      ]
+    })
+    const [r1, r2] = await Promise.all([p1, p2])
+    expect(r1).toEqual(r2)
+    expect(r1.releases).toHaveLength(1)
+  })
 })

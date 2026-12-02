@@ -45,6 +45,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   const buffers = new Map<string, string[]>()
   const flushHandles = new Map<string, ReturnType<typeof setTimeout>>()
   const openingPromises = new Map<string, Promise<void>>()
+  const restartingPromises = new Map<string, Promise<void>>()
   const closedIds = new Set<string>()
   const sessionCloseCounts = new Map<string, number>()
 
@@ -143,7 +144,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       buf = []
       buffers.set(evt.tailId, buf)
     }
-    buf.push(evt.line)
+    const incoming = evt.lines && evt.lines.length > 0 ? evt.lines : [evt.line]
+    buf.push(...incoming)
     markStreaming(evt.tailId)
     scheduleFlush(evt.tailId)
   })
@@ -169,6 +171,19 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       statusMap.value[evt.tailId] = 'error'
     } else {
       statusMap.value[evt.tailId] = 'ended'
+    }
+  })
+
+  onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+    openingCount.value = 0
+    for (const tab of tabs.value) {
+      const status = statusMap.value[tab.tailId]
+      if (status === 'connecting' || status === 'streaming') {
+        flushNow(tab.tailId)
+        endedMap.value[tab.tailId] = true
+        errorMap.value[tab.tailId] = 'Background service disconnected'
+        statusMap.value[tab.tailId] = 'error'
+      }
     }
   })
 
@@ -271,64 +286,87 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   }
 
   async function restart(tailId: string): Promise<void> {
+    const existingRestart = restartingPromises.get(tailId)
+    if (existingRestart) {
+      return existingRestart
+    }
     const tab = tabs.value.find((t) => t.tailId === tailId)
     if (!tab) return
 
-    const wasEnded = endedMap.value[tailId] === true
-    statusMap.value[tailId] = 'connecting'
-    endedMap.value[tailId] = false
-    errorMap.value[tailId] = undefined
+    const run = (async () => {
+      const wasEnded = endedMap.value[tailId] === true
+      statusMap.value[tailId] = 'connecting'
+      endedMap.value[tailId] = false
+      errorMap.value[tailId] = undefined
 
-    if (!wasEnded) {
-      markClosed(tailId)
+      if (!wasEnded) {
+        markClosed(tailId)
+        try {
+          await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
+        } catch {
+          // Stream may have already ended
+        }
+      }
+
+      const liveTab = tabs.value.find((t) => t.tailId === tailId)
+      if (!liveTab) {
+        return
+      }
+      statusMap.value[tailId] = 'connecting'
+      endedMap.value[tailId] = false
+      errorMap.value[tailId] = undefined
+
+      const closeCountAtStart = sessionCloseCounts.get(liveTab.sessionId) ?? 0
+      let result: TailStartResult
       try {
-        await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
-      } catch {
-        // Stream may have already ended
+        result = await invoke<TailStartResult>(INVOKE_CHANNELS.tailStart, {
+          sessionId: liveTab.sessionId,
+          remotePath: liveTab.remotePath
+        })
+      } catch (e) {
+        buffers.delete(tailId)
+        clearFlushTimer(tailId)
+        if (tabs.value.some((t) => t.tailId === tailId)) {
+          const msg = e instanceof Error ? e.message : String(e)
+          endedMap.value[tailId] = true
+          errorMap.value[tailId] = msg
+          statusMap.value[tailId] = 'error'
+        }
+        throw e
       }
-    }
 
-    if (!tabs.value.some((t) => t.tailId === tailId)) {
-      return
-    }
-    statusMap.value[tailId] = 'connecting'
-    endedMap.value[tailId] = false
-    errorMap.value[tailId] = undefined
-
-    let result: TailStartResult
-    try {
-      result = await invoke<TailStartResult>(INVOKE_CHANNELS.tailStart, {
-        sessionId: tab.sessionId,
-        remotePath: tab.remotePath
-      })
-    } catch (e) {
-      if (tabs.value.some((t) => t.tailId === tailId)) {
-        const msg = e instanceof Error ? e.message : String(e)
-        endedMap.value[tailId] = true
-        errorMap.value[tailId] = msg
-        statusMap.value[tailId] = 'error'
+      const currentIndex = tabs.value.findIndex((t) => t.tailId === tailId)
+      const currentTab = currentIndex >= 0 ? tabs.value[currentIndex] : null
+      if (
+        !currentTab ||
+        (sessionCloseCounts.get(currentTab.sessionId) ?? 0) !== closeCountAtStart
+      ) {
+        // Tab or session was closed while tailStart was in-flight; stop the new stream to avoid leaking it.
+        markClosed(result.tailId)
+        cleanupTailState(result.tailId)
+        await invoke<void>(INVOKE_CHANNELS.tailStop, result.tailId).catch(() => {})
+        return
       }
-      throw e
-    }
+      initTailState(result.tailId)
+      const nextTabs = [...tabs.value]
+      nextTabs[currentIndex] = {
+        tailId: result.tailId,
+        sessionId: currentTab.sessionId,
+        remotePath: currentTab.remotePath
+      }
+      tabs.value = nextTabs
+      if (activeTailId.value === tailId) {
+        activeTailId.value = result.tailId
+        unreadMap.value = { ...unreadMap.value, [result.tailId]: 0 }
+      }
+      markClosed(tailId)
+      cleanupTailState(tailId)
+    })().finally(() => {
+      restartingPromises.delete(tailId)
+    })
 
-    const currentIndex = tabs.value.findIndex((t) => t.tailId === tailId)
-    if (currentIndex === -1) {
-      // Tab was closed while tailStart was in-flight; stop the new stream to avoid leaking it.
-      markClosed(result.tailId)
-      cleanupTailState(result.tailId)
-      await invoke<void>(INVOKE_CHANNELS.tailStop, result.tailId).catch(() => {})
-      return
-    }
-    initTailState(result.tailId)
-    const nextTabs = [...tabs.value]
-    nextTabs[currentIndex] = { tailId: result.tailId, sessionId: tab.sessionId, remotePath: tab.remotePath }
-    tabs.value = nextTabs
-    if (activeTailId.value === tailId) {
-      activeTailId.value = result.tailId
-      unreadMap.value = { ...unreadMap.value, [result.tailId]: 0 }
-    }
-    markClosed(tailId)
-    cleanupTailState(tailId)
+    restartingPromises.set(tailId, run)
+    return run
   }
 
   function clear(tailId: string): void {

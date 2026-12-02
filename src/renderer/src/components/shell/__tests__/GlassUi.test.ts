@@ -102,6 +102,10 @@ vi.mock('../../../utils/windowBounds', () => ({
 }))
 
 const commonStubs = {
+  UAlert: {
+    props: ['title', 'description', 'actions', 'color', 'variant', 'icon'],
+    template: '<div role="alert"><span>{{ title }}</span><span>{{ description }}</span></div>'
+  },
   UApp: {
     props: ['tooltip', 'toaster', 'locale'],
     template:

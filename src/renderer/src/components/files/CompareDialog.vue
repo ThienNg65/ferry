@@ -183,7 +183,11 @@ async function copy(row: CompareRow, kind: 'upload' | 'download'): Promise<void>
       if (!(e instanceof IpcError && e.code === 'NOT_FOUND')) throw e
     }
     if (result.value !== scan || !props.open || props.sessionId !== sessionId) return
-    await checkAndQueueTransfers([{ ...intent, createParents: true }], { entries })
+    await checkAndQueueTransfers([{
+      ...intent,
+      createParents: true,
+      ...(upload ? {} : { selectedLocalDownloadRoot: request.localPath })
+    }], { entries })
   } catch (e) {
     if (result.value === scan) notify.error('Could not queue transfer', e instanceof Error ? e.message : String(e))
   } finally {

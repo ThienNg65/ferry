@@ -1,3 +1,4 @@
+import { posix as posixPath } from 'path'
 import { SessionManager } from '../ssh/SessionManager'
 import { SshError } from '../ssh/errors'
 import { shellEscape } from '../ssh/shellEscape'
@@ -11,9 +12,28 @@ function toolFor(kind: ArchiveKind): string {
   return kind === 'zip' ? 'unzip' : 'tar'
 }
 
+function validateExtractPath(rawPath: string, label: string, allowRoot: boolean): string {
+  if (!rawPath || typeof rawPath !== 'string' || rawPath.includes('\0')) {
+    throw new SshError('VALIDATION', `Invalid ${label}: path must be a non-empty POSIX path without NUL bytes`)
+  }
+  if (!rawPath.startsWith('/')) {
+    throw new SshError('VALIDATION', `Invalid ${label}: path must be absolute`)
+  }
+  if (rawPath.split('/').some((seg) => seg === '..')) {
+    throw new SshError('VALIDATION', `Invalid ${label}: path traversal ("..") is not allowed`)
+  }
+  const normalized = posixPath.normalize(rawPath)
+  if (!allowRoot && normalized === '/') {
+    throw new SshError('VALIDATION', `Invalid ${label}: refusing to extract directly into "/"`)
+  }
+  return normalized
+}
+
 export function buildExtractCommand(kind: ArchiveKind, archivePath: string, targetDir: string): string {
-  const archive = shellEscape(archivePath)
-  const target = shellEscape(targetDir)
+  const safeArchive = validateExtractPath(archivePath, 'archivePath', false)
+  const safeTarget = validateExtractPath(targetDir, 'targetDir', false)
+  const archive = shellEscape(safeArchive)
+  const target = shellEscape(safeTarget)
   const tool = toolFor(kind)
   const cmd =
     kind === 'zip'

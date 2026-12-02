@@ -1,5 +1,15 @@
 import { handle } from './envelope'
-import { optionalBoolean, requireArray, requireBoolean, requireEnum, requireNonEmptyString, requireObject, requireString } from './validation'
+import {
+  failValidation,
+  optionalBoolean,
+  requireArray,
+  requireBoolean,
+  requireEnum,
+  requireNonEmptyString,
+  requireObject,
+  requireString,
+  requireStringArray
+} from './validation'
 import {
   INVOKE_CHANNELS,
   type CompareRequest,
@@ -69,8 +79,32 @@ export function registerSyncHandlers(): void {
     const requestId = requireNonEmptyString(obj.requestId, 'requestId', channel)
     const opts = validateSyncOptions(obj.options, channel)
     const planObj = requireObject(obj.approvedPlan, channel)
-    const toTransfer = requireArray(planObj.toTransfer, 'approvedPlan.toTransfer', channel) as SyncPlan['toTransfer']
-    const toDelete = requireArray(planObj.toDelete, 'approvedPlan.toDelete', channel) as SyncPlan['toDelete']
+    const rawToTransfer = requireArray(planObj.toTransfer, 'approvedPlan.toTransfer', channel)
+    const toTransfer: SyncPlan['toTransfer'] = rawToTransfer.map((rawEntry) => {
+      const entry = requireObject(rawEntry, channel)
+      const relPath = requireNonEmptyString(entry.relPath, 'approvedPlan.toTransfer[].relPath', channel)
+      if (typeof entry.size !== 'number' || !Number.isFinite(entry.size) || entry.size < 0) {
+        failValidation(channel, `${channel} requires "approvedPlan.toTransfer[].size" to be a non-negative finite number`)
+      }
+      const action =
+        entry.action === undefined
+          ? undefined
+          : requireEnum(entry.action, ['new', 'overwrite'] as const, 'approvedPlan.toTransfer[].action', channel)
+      return {
+        relPath,
+        size: entry.size,
+        ...(action !== undefined ? { action } : {})
+      }
+    })
+    const toDelete = requireStringArray(planObj.toDelete, 'approvedPlan.toDelete', channel).map((p) =>
+      requireNonEmptyString(p, 'approvedPlan.toDelete[]', channel)
+    )
+    if (
+      planObj.totalBytes !== undefined &&
+      (typeof planObj.totalBytes !== 'number' || !Number.isFinite(planObj.totalBytes) || planObj.totalBytes < 0)
+    ) {
+      failValidation(channel, `${channel} requires "approvedPlan.totalBytes" to be a non-negative finite number`)
+    }
     const approvedPlan: SyncPlan = {
       toTransfer,
       toDelete,

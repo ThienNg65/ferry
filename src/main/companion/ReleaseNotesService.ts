@@ -90,6 +90,7 @@ export interface ReleaseNotesServiceDeps {
 export class ReleaseNotesService {
   private static instance: ReleaseNotesService | null = null
   private cached: { result: CompanionReleasesResult; expiresAt: number } | null = null
+  private inFlight: Promise<CompanionReleasesResult> | null = null
   private readonly fetchImpl: typeof fetch
   private readonly now: () => number
   private readonly apiUrl: string
@@ -126,6 +127,16 @@ export class ReleaseNotesService {
     if (!forceRefresh && this.cached && currentNow < this.cached.expiresAt) {
       return this.cached.result
     }
+    if (this.inFlight) {
+      return this.inFlight
+    }
+    this.inFlight = this.fetchReleases(currentNow).finally(() => {
+      this.inFlight = null
+    })
+    return this.inFlight
+  }
+
+  private async fetchReleases(currentNow: number): Promise<CompanionReleasesResult> {
 
     let parsedUrl: URL
     try {

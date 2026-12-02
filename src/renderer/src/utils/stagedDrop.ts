@@ -24,11 +24,11 @@ export function combineOsDropEntries(
 export async function moveAndCleanupStagedDrop(
   entryPath: string,
   stagedPaths: ReadonlySet<string>,
-  move: () => Promise<void>,
+  move: () => Promise<boolean | void>,
   cleanup: (path: string) => Promise<void>
 ): Promise<StagedDropMoveResult> {
-  await move()
-  if (!stagedPaths.has(entryPath)) {
+  const moved = await move()
+  if (moved === false || !stagedPaths.has(entryPath)) {
     return { cleanupError: null }
   }
 

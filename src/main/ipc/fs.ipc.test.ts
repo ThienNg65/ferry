@@ -82,9 +82,10 @@ describe('fs.ipc', () => {
     expect(LocalFs.rename).toHaveBeenCalledWith('/tmp/a', '/tmp/b')
   })
 
-  it('fs:local:delete forwards path and isDir as a boolean', async () => {
-    await invoke('fs:local:delete', '/tmp/a', 1)
+  it('fs:local:delete forwards path and strict boolean isDir', async () => {
+    await invoke('fs:local:delete', '/tmp/a', true)
     expect(LocalFs.remove).toHaveBeenCalledWith('/tmp/a', true)
+    expect(await invoke('fs:local:delete', '/tmp/a', 1)).toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
   it('fs:local:readFile forwards the path', async () => {
@@ -187,10 +188,10 @@ describe('fs.ipc', () => {
       })
     })
 
-    it('reports an error result when every path fails', async () => {
+    it('reports an SFTP error result when every path fails', async () => {
       vi.mocked(RemoteFs.removeRemote).mockRejectedValue(new Error('nope'))
       const result = await invoke('fs:remote:deleteMany', { sessionId: 'sess-1', paths: ['/root/a'] })
-      expect(result).toMatchObject({ ok: false })
+      expect(result).toMatchObject({ ok: false, code: 'SFTP' })
     })
   })
 
@@ -216,6 +217,12 @@ describe('fs.ipc', () => {
       })
       expect(await invoke('fs:local:stage-drop', { entries: 'not-array' })).toMatchObject({ ok: false, code: 'VALIDATION' })
       expect(await invoke('fs:local:stage-drop', { entries: [{ relativePath: '', isDir: false }] })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(
+        await invoke('fs:local:stage-drop', { entries: [{ relativePath: 'a.txt', isDir: false, data: 'not-bytes' }] })
+      ).toMatchObject({
         ok: false,
         code: 'VALIDATION'
       })
@@ -284,7 +291,7 @@ describe('fs.ipc', () => {
         failures: [{ path: '/tmp/missing.txt', error: 'ENOENT' }]
       })
       const errRes = await invoke('fs:local:copy', { sourcePaths: ['/tmp/missing.txt'], targetDir: '/tmp/dest' })
-      expect(errRes).toMatchObject({ ok: false })
+      expect(errRes).toMatchObject({ ok: false, code: 'LOCAL_FS', message: 'Could not copy: ENOENT' })
     })
 
     it('forwards remote copy through OperationRegistry and surfaces all-failed errors', async () => {
@@ -315,7 +322,21 @@ describe('fs.ipc', () => {
         sourcePaths: ['/srv/bad'],
         targetDir: '/srv/b'
       })
-      expect(errRes).toMatchObject({ ok: false })
+      expect(errRes).toMatchObject({ ok: false, code: 'SFTP', message: 'Could not copy: Permission denied' })
+
+      const { dispatchInvoke } = await import('../../sidecar/protocol')
+      vi.mocked(RemoteFs.copyRemote).mockResolvedValueOnce({
+        copied: [],
+        failures: [{ path: '/srv/bad', error: 'Permission denied' }]
+      })
+      const protocolRes = await dispatchInvoke('fs:remote:copy', [
+        { sessionId: 'sess-1', sourcePaths: ['/srv/bad'], targetDir: '/srv/b' }
+      ])
+      expect(protocolRes).toMatchObject({
+        ok: false,
+        code: 'SFTP',
+        message: 'Could not copy: Permission denied'
+      })
     })
   })
 })

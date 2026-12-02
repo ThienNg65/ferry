@@ -66,7 +66,7 @@
   "extensions": [
     {
       "id": "js.ferry.sidecar",
-      "command": "${NL_PATH}/extensions/js.ferry.sidecar/node ${NL_PATH}/extensions/js.ferry.sidecar/index.cjs --nl-mode",
+      "command": "\"${NL_PATH}/extensions/js.ferry.sidecar/node\" \"${NL_PATH}/extensions/js.ferry.sidecar/index.cjs\" --nl-mode",
       "commandWindows": "\"${NL_PATH}\\extensions\\js.ferry.sidecar\\node.exe\" \"${NL_PATH}\\extensions\\js.ferry.sidecar\\index.cjs\" --nl-mode"
     }
   ],

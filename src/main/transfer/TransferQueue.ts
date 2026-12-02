@@ -23,7 +23,9 @@ export interface TransferJob {
   kind: TransferKind
   localPath: string
   remotePath: string
-  /** Canonical root for a tree download; retained to guard resume and cleanup paths. */
+  /** Explicit download containment root selected by the caller (e.g. SyncService pull). */
+  selectedLocalDownloadRoot?: string
+  /** Canonical root for a download; retained to guard resume and cleanup paths. */
   localDownloadRoot?: string
   controller: AbortController
   /** True when this job moves a whole directory tree rather than a single file. */
@@ -39,6 +41,8 @@ export interface TransferJob {
   completedFiles?: Set<string>
   /** Per-file source stamps (`size:mtime`) for validating `.part` resume in tree transfers. */
   sourceStamps?: Map<string, string>
+  /** Set when cancel() is called on an active job so pause() unwind still ends in 'cancelled'. */
+  cancelRequested?: boolean
 }
 
 /**
@@ -103,12 +107,12 @@ export class RateLimiter {
 
   setLimitKBps(limitKBps: number | null): void {
     this.limitBytesPerSec = limitKBps && limitKBps > 0 ? limitKBps * 1024 : null
-    this.nextAvailableAt = Date.now()
+    this.nextAvailableAt = performance.now()
     this.schedule()
   }
 
   reset(): void {
-    this.nextAvailableAt = Date.now()
+    this.nextAvailableAt = performance.now()
   }
 
   /** Only granted requests reserve time; cancellation removes queued work immediately. */
@@ -119,9 +123,10 @@ export class RateLimiter {
     if (!this.limitBytesPerSec) {
       return Promise.resolve()
     }
-    // Start a new burst at wall time after an actual idle period; do not bank unlimited bandwidth.
-    if (this.pending.length === 0 && this.nextAvailableAt < Date.now()) {
-      this.nextAvailableAt = Date.now()
+    // Start a new burst at monotonic time after an actual idle period; do not bank unlimited bandwidth.
+    const now = performance.now()
+    if (this.pending.length === 0 && this.nextAvailableAt < now) {
+      this.nextAvailableAt = now
     }
     return new Promise<void>((resolve, reject) => {
       const entry = {
@@ -151,10 +156,10 @@ export class RateLimiter {
     }
     // Clamp once per scheduling pass, not once per grant. Preserving fractional
     // deadlines within the loop avoids losing sub-ms credit after late timers.
-    this.nextAvailableAt = Math.max(this.nextAvailableAt, Date.now() - MAX_BANDWIDTH_CATCH_UP_MS)
+    this.nextAvailableAt = Math.max(this.nextAvailableAt, performance.now() - MAX_BANDWIDTH_CATCH_UP_MS)
     while (this.pending.length > 0) {
       const limit = this.limitBytesPerSec
-      const now = Date.now()
+      const now = performance.now()
       const waitMs = limit ? Math.max(0, this.nextAvailableAt - now) : 0
       if (waitMs > 0) {
         this.timer = setTimeout(() => {
@@ -232,8 +237,15 @@ export class TransferQueue {
   }
 
   /** Queues a single-file transfer and returns its id immediately; work happens in the background. */
-  enqueue(sessionId: string, kind: TransferKind, localPath: string, remotePath: string, createParents?: boolean): string {
-    return this.push(sessionId, kind, localPath, remotePath, false, createParents)
+  enqueue(
+    sessionId: string,
+    kind: TransferKind,
+    localPath: string,
+    remotePath: string,
+    createParents?: boolean,
+    localDownloadRoot?: string
+  ): string {
+    return this.push(sessionId, kind, localPath, remotePath, false, createParents, localDownloadRoot)
   }
 
   /**
@@ -245,7 +257,15 @@ export class TransferQueue {
     return this.push(sessionId, kind, localPath, remotePath, true)
   }
 
-  private push(sessionId: string, kind: TransferKind, localPath: string, remotePath: string, isTree: boolean, createParents?: boolean): string {
+  private push(
+    sessionId: string,
+    kind: TransferKind,
+    localPath: string,
+    remotePath: string,
+    isTree: boolean,
+    createParents?: boolean,
+    localDownloadRoot?: string
+  ): string {
     const transferId = randomUUID()
     const job: TransferJob = {
       transferId,
@@ -254,6 +274,7 @@ export class TransferQueue {
       kind,
       localPath,
       remotePath,
+      selectedLocalDownloadRoot: kind === 'download' ? localDownloadRoot : undefined,
       controller: new AbortController(),
       isTree,
       createParents,
@@ -291,7 +312,8 @@ export class TransferQueue {
       resume: !restart,
       retryError: undefined,
       restartRequired: undefined,
-      reconnectRequired: undefined
+      reconnectRequired: undefined,
+      cancelRequested: undefined
     }
     if (restart) {
       this.cleanupStaging(job)
@@ -395,6 +417,7 @@ export class TransferQueue {
     }
     const activeJob = this.active.get(transferId)
     if (activeJob) {
+      activeJob.cancelRequested = true
       activeJob.controller.abort()
       return
     }
@@ -458,10 +481,22 @@ export class TransferQueue {
         this.broadcast({ transferId, kind, state: 'progress', bytesTransferred, totalBytes, bytesPerSec, etaMs, filesDone: 0, filesTotal: 1 })
       }
 
+      const localDownloadRoot = kind === 'download'
+        ? (job.localDownloadRoot ?? (job.selectedLocalDownloadRoot ? await prepareSafeLocalDownloadRoot(job.selectedLocalDownloadRoot) : undefined))
+        : undefined
+      if (localDownloadRoot) {
+        job.localDownloadRoot = localDownloadRoot
+      }
+
       if (job.createParents) {
         if (job.controller.signal.aborted) throw new SshError('CANCELLED', 'Transfer cancelled')
-        if (kind === 'upload') await shell.mkdirRecursive(path.posix.dirname(job.remotePath))
-        else await mkdirLocalRecursive(path.dirname(job.localPath))
+        if (kind === 'upload') {
+          await shell.mkdirRecursive(path.posix.dirname(job.remotePath))
+        } else if (localDownloadRoot) {
+          await ensureSafeLocalDownloadDirectory(localDownloadRoot, path.dirname(job.localPath))
+        } else {
+          await mkdirLocalRecursive(path.dirname(job.localPath))
+        }
       }
       job.staging ??= new Map()
       const remoteMtime =
@@ -477,6 +512,7 @@ export class TransferQueue {
         size: totalBytes,
         resume: job.resume === true,
         remoteMtime,
+        localDownloadRoot,
         staging: job.staging,
         onProgress: emitProgress
       })
@@ -742,7 +778,7 @@ export class TransferQueue {
 
   private handleRunFailure(job: TransferJob, error: unknown): void {
     const cancelled = (error instanceof SshError && error.code === 'CANCELLED') || job.controller.signal.aborted
-    const paused = cancelled && job.controller.signal.reason === PAUSE_REASON
+    const paused = cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON
     if (paused) this.paused.add(job.transferId)
     job.retryError = cancelled ? undefined : error instanceof Error ? error.message : String(error)
     job.restartRequired = (cancelled && !paused) || error instanceof TransferRestartRequired

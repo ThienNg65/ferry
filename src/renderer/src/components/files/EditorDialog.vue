@@ -494,7 +494,7 @@ watch(
 async function onSave(): Promise<void> {
   const tab = activeTab.value
   const buf = activeBuffer.value
-  if (!tab || !buf || buf.loading || buf.saving || buf.content === buf.savedContent) return
+  if (!tab || !buf || buf.loading || buf.saving || resolvingConflict.value || buf.content === buf.savedContent) return
 
   if (tab.kind === 'virtual' && tab.virtualId) {
     const nextText = buf.content
@@ -596,7 +596,7 @@ async function confirmDiscardTab(tab: EditorTabDescriptor, external: boolean): P
 async function onOpenExternal(): Promise<void> {
   const tab = activeTab.value
   const buf = activeBuffer.value
-  if (!tab || tab.kind === 'virtual' || (!tab.editId && !tab.localTempPath) || buf?.loading || buf?.saving) return
+  if (!tab || tab.kind === 'virtual' || (!tab.editId && !tab.localTempPath) || buf?.loading || buf?.saving || resolvingConflict.value) return
   if (isDirty.value && !(await confirmDiscardTab(tab, true))) return
   await openExternalForTab(tab)
 }
@@ -629,7 +629,7 @@ async function onUpdateOpen(nextOpen: boolean): Promise<void> {
 
 async function onReload(): Promise<void> {
   const tab = activeTab.value
-  if (!tab || tab.kind === 'virtual') return
+  if (!tab || tab.kind === 'virtual' || resolvingConflict.value) return
   if (isTabDirty(tab.key)) {
     const ok = await confirm({
       title: 'Reload from disk?',
@@ -647,15 +647,19 @@ async function onOverwriteServer(): Promise<void> {
   const buf = activeBuffer.value
   const editId = tab?.editId
   if (!editId || !buf || buf.loading || buf.saving || resolvingConflict.value) return
+  const token = buf.loadToken
   resolvingConflict.value = true
   try {
     if (isDirty.value && tab.localTempPath) {
       const submittedContent = buf.content
       await invoke<void>(INVOKE_CHANNELS.fsLocalWriteFile, { path: tab.localTempPath, content: submittedContent })
+      if (token !== buf.loadToken || activeTab.value?.key !== tab.key) return
       buf.savedContent = submittedContent
     }
     await invoke<void>(INVOKE_CHANNELS.editForceReupload, editId)
-    diffOpen.value = false
+    if (token === buf.loadToken && activeTab.value?.key === tab.key) {
+      diffOpen.value = false
+    }
   } catch (e) {
     notify.error('Overwrite failed', e instanceof Error ? e.message : String(e))
   } finally {
@@ -665,13 +669,17 @@ async function onOverwriteServer(): Promise<void> {
 
 async function onDiscardConflict(): Promise<void> {
   const tab = activeTab.value
+  const buf = activeBuffer.value
   const editId = tab?.editId
-  if (!editId || resolvingConflict.value) return
+  if (!editId || buf?.loading || buf?.saving || resolvingConflict.value) return
+  const token = buf?.loadToken
   resolvingConflict.value = true
   try {
     await editSessions.close(editId)
-    diffOpen.value = false
-    removeTabOnly(tab.key)
+    if (token === buf?.loadToken) {
+      diffOpen.value = false
+      removeTabOnly(tab.key)
+    }
   } catch (e) {
     notify.error('Could not discard edit', e instanceof Error ? e.message : String(e))
   } finally {

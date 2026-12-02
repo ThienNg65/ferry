@@ -18,6 +18,12 @@ function createFakeTransport(connectedExtensions: string[] = ['js.ferry.sidecar'
   const eventHandlers = new Map<string, Set<(detail: unknown) => void>>()
   const dispatched: Array<{ extensionId: string; event: string; data: unknown }> = []
 
+  const emit = (event: string, detail: unknown): void => {
+    for (const h of [...(eventHandlers.get(event) ?? [])]) {
+      h(detail)
+    }
+  }
+
   const transport: NeutralinoTransport = {
     init: vi.fn(),
     onEvent: (event, handler) => {
@@ -30,6 +36,12 @@ function createFakeTransport(connectedExtensions: string[] = ['js.ferry.sidecar'
       return () => set.delete(handler)
     },
     dispatchExtension: vi.fn(async (extensionId, event, data) => {
+      if (event === 'sidecar:hello') {
+        if (connectedExtensions.includes(extensionId)) {
+          queueMicrotask(() => emit('sidecar:ready', { extensionId }))
+        }
+        return
+      }
       dispatched.push({ extensionId, event, data })
     }),
     getExtensionStats: vi.fn(async () => ({
@@ -64,11 +76,7 @@ function createFakeTransport(connectedExtensions: string[] = ['js.ferry.sidecar'
   return {
     transport,
     dispatched,
-    emit: (event, detail) => {
-      for (const h of [...(eventHandlers.get(event) ?? [])]) {
-        h(detail)
-      }
-    }
+    emit
   }
 }
 
@@ -253,12 +261,18 @@ describe('neutralinoApi', () => {
     expect(dispatched).toHaveLength(1)
   })
 
-  it('rejects in-flight invoke calls on sidecar disconnect and waits for sidecar:ready again', async () => {
+  it('rejects in-flight invoke calls, emits sidecar:disconnected on disconnect, and emits sidecar:ready on reconnect', async () => {
     const { transport, emit, dispatched } = createFakeTransport()
     const api = createNeutralinoApi(transport)
+    const disconnectedEvents: unknown[] = []
+    const readyEvents: unknown[] = []
+    api.on(EVENT_CHANNELS.sidecarDisconnected, (p) => disconnectedEvents.push(p))
+    api.on(EVENT_CHANNELS.sidecarReady, (p) => readyEvents.push(p))
 
     const inFlight = api.invoke(INVOKE_CHANNELS.settingsGet)
     await vi.waitFor(() => expect(dispatched).toHaveLength(1))
+    expect(readyEvents).toEqual([{}])
+    readyEvents.length = 0
 
     ;(transport.getExtensionStats as ReturnType<typeof vi.fn>).mockResolvedValue({
       loaded: ['js.ferry.sidecar'],
@@ -266,16 +280,37 @@ describe('neutralinoApi', () => {
     })
     emit('extClientDisconnect', 'js.ferry.sidecar')
     await expect(inFlight).rejects.toThrow('Sidecar disconnected before replying')
+    expect(disconnectedEvents).toEqual([{ reason: 'Sidecar disconnected before replying' }])
 
     const nextCall = api.invoke(INVOKE_CHANNELS.settingsGet)
     await Promise.resolve()
     expect(dispatched).toHaveLength(1)
 
     emit('sidecar:ready', { extensionId: 'js.ferry.sidecar' })
+    expect(readyEvents).toEqual([{}])
     await vi.waitFor(() => expect(dispatched).toHaveLength(2))
     const call2 = dispatched[1].data as { id: string }
     emit('rpc_reply', { id: call2.id, result: ok({ theme: 'light' }) })
     expect(await nextCall).toEqual(ok({ theme: 'light' }))
+  })
+
+  it('emits sidecar:disconnected on serverOffline and unlocks closeWindowGracefully if exitApp rejects', async () => {
+    const { transport, emit } = createFakeTransport()
+    const api = createNeutralinoApi(transport)
+    const disconnectedEvents: unknown[] = []
+    api.on(EVENT_CHANNELS.sidecarDisconnected, (p) => disconnectedEvents.push(p))
+
+    emit('serverOffline', undefined)
+    expect(disconnectedEvents).toEqual([{ reason: 'Neutralino server went offline' }])
+
+    ;(transport.exitApp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('exit blocked'))
+    const firstClose = await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(firstClose).toMatchObject({ ok: false, message: 'exit blocked' })
+
+    // Second close attempt is not locked out and succeeds once exitApp resolves
+    const secondClose = await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(secondClose).toEqual(ok(undefined))
+    expect(transport.exitApp).toHaveBeenCalledTimes(2)
   })
 
   it('decodeB64Deep leaves normal objects untouched while decoding nested { __b64 }', () => {
@@ -347,5 +382,91 @@ describe('neutralinoApi', () => {
     const call = dispatched[0].data as { id: string }
     emit('rpc_reply', { id: call.id, result: ok({ bandwidthLimitKBps: null }) })
     await expect(p).resolves.toEqual(ok({ bandwidthLimitKBps: null }))
+  })
+
+  it('gates markReady strictly on sidecar:ready (extensionReady triggers sidecar:hello instead)', async () => {
+    const { transport, emit, dispatched } = createFakeTransport([])
+    const api = createNeutralinoApi(transport)
+    const readyEvents: unknown[] = []
+    api.on(EVENT_CHANNELS.sidecarReady, (p) => readyEvents.push(p))
+
+    emit('extensionReady', 'js.ferry.sidecar')
+    await Promise.resolve()
+    expect(readyEvents).toEqual([])
+    expect(transport.dispatchExtension).toHaveBeenCalledWith('js.ferry.sidecar', 'sidecar:hello', {})
+
+    const p = api.invoke(INVOKE_CHANNELS.settingsGet)
+    await Promise.resolve()
+    expect(dispatched).toHaveLength(0)
+
+    emit('sidecar:ready', { extensionId: 'js.ferry.sidecar' })
+    expect(readyEvents).toEqual([{}])
+    await vi.waitFor(() => expect(dispatched).toHaveLength(1))
+    const call = dispatched[0].data as { id: string }
+    emit('rpc_reply', { id: call.id, result: ok({ theme: 'dark' }) })
+    await expect(p).resolves.toEqual(ok({ theme: 'dark' }))
+  })
+
+  it('applies per-channel RPC timeout overrides (600s for sync:run, 360s for session:open)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { transport, emit, dispatched } = createFakeTransport([])
+      const api = createNeutralinoApi(transport)
+      emit('sidecar:ready', { extensionId: 'js.ferry.sidecar' })
+
+      const syncCall = api.invoke(INVOKE_CHANNELS.syncRun, {})
+      const sessionCall = api.invoke(INVOKE_CHANNELS.sessionOpen, {})
+      await vi.waitFor(() => expect(dispatched).toHaveLength(2))
+
+      // 120s default timeout should NOT reject either call.
+      await vi.advanceTimersByTimeAsync(120_000)
+
+      const sessionAssertion = expect(sessionCall).rejects.toThrow('Sidecar RPC timed out after 360000ms: session:open')
+      await vi.advanceTimersByTimeAsync(240_000)
+      await sessionAssertion
+
+      const syncAssertion = expect(syncCall).rejects.toThrow('Sidecar RPC timed out after 600000ms: sync:run')
+      await vi.advanceTimersByTimeAsync(240_000)
+      await syncAssertion
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('filters prototype keys and rejects/drops malformed base64 in decodeB64Deep, rpc_reply, and rpc_event', async () => {
+    const malicious = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"x":1},"prototype":{"y":2},"ok":1}')
+    const decoded = decodeB64Deep(malicious) as Record<string, unknown>
+    expect(Object.prototype.hasOwnProperty.call(decoded, '__proto__')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(decoded, 'constructor')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(decoded, 'prototype')).toBe(false)
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined()
+    expect(decoded.ok).toBe(1)
+
+    expect(() => decodeB64Deep({ __b64: '!!!not-valid-base64!!!' })).toThrow('Invalid base64 payload')
+
+    const { transport, emit, dispatched } = createFakeTransport()
+    const api = createNeutralinoApi(transport)
+    const p = api.invoke(INVOKE_CHANNELS.settingsGet)
+    await vi.waitFor(() => expect(dispatched).toHaveLength(1))
+    const call = dispatched[0].data as { id: string }
+
+    emit('rpc_reply', { id: call.id, result: { __b64: '!!!bad!!!' } })
+    await expect(p).rejects.toThrow('Invalid base64 payload')
+
+    const received: unknown[] = []
+    api.on(EVENT_CHANNELS.transferEvent, (payload) => received.push(payload))
+    emit('rpc_event', { channel: EVENT_CHANNELS.transferEvent, payload: { __b64: '!!!bad!!!' } })
+    expect(received).toEqual([])
+  })
+
+  it('quotes both ${NL_PATH} arguments in neutralino.config.json POSIX extension command', () => {
+    const configPath = join(process.cwd(), 'neutralino.config.json')
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      extensions: Array<{ id: string; command: string }>
+    }
+    const sidecarExt = config.extensions.find((e) => e.id === 'js.ferry.sidecar')
+    expect(sidecarExt?.command).toBe(
+      '"${NL_PATH}/extensions/js.ferry.sidecar/node" "${NL_PATH}/extensions/js.ferry.sidecar/index.cjs" --nl-mode'
+    )
   })
 })

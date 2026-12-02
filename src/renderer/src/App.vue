@@ -12,6 +12,7 @@ import { useEditSessionsStore } from './stores/editSessions.store'
 import { useTunnelsStore } from './stores/tunnels.store'
 import { useSettingsStore } from './stores/settings.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
+import { useMonitorStore } from './stores/monitor.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
 import { clampLocalPaneWidth, computeLocalPanePercent } from './utils/paneColumns'
 import { initWindowBoundsPersistence } from './utils/windowBounds'
@@ -143,6 +144,16 @@ ui.initGlassUi()
 ui.initAccentColor()
 const initialThemeSync = ui.initTheme()
 
+sessions.ensureSidecarLifecycleSubscription()
+
+function reloadWindow(): void {
+  window.location.reload()
+}
+
+function quitApp(): void {
+  void invoke<void>(INVOKE_CHANNELS.windowClose).catch(() => {})
+}
+
 // Defer non-essential tab restoration and IPC subscriptions until after initial paint frame
 if (typeof requestAnimationFrame === 'function') {
   requestAnimationFrame(() => {
@@ -151,6 +162,7 @@ if (typeof requestAnimationFrame === 'function') {
       useOperationsStore().ensureSubscription()
       useTransferQueueStore().ensureSubscription()
       useEditSessionsStore().ensureSubscription()
+      useMonitorStore().ensureSubscription()
       useTunnelsStore().ensureSubscription()
     }, 0)
   })
@@ -160,6 +172,7 @@ if (typeof requestAnimationFrame === 'function') {
     useOperationsStore().ensureSubscription()
     useTransferQueueStore().ensureSubscription()
     useEditSessionsStore().ensureSubscription()
+    useMonitorStore().ensureSubscription()
     useTunnelsStore().ensureSubscription()
   }, 0)
 }
@@ -324,7 +337,25 @@ function onTabShortcut(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
-  const settingsReady = settingsStore.fetch().catch(() => {})
+  const settingsReady = settingsStore.fetch().catch((err) => {
+    notify.prompt(
+      'Failed to load settings',
+      err instanceof Error ? err.message : String(err),
+      [
+        {
+          label: 'Retry',
+          onClick: () => {
+            void settingsStore.fetch(true).catch((retryErr) => {
+              notify.error(
+                'Failed to load settings',
+                retryErr instanceof Error ? retryErr.message : String(retryErr)
+              )
+            })
+          }
+        }
+      ]
+    )
+  })
   disposeWindowBounds = initWindowBoundsPersistence({
     beforeShow: Promise.all([initialThemeSync, settingsReady])
       .then(() => ui.initTheme())
@@ -483,6 +514,19 @@ watch(
       :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
     >
       <SiteTabBar />
+      <UAlert
+        v-if="sessions.sidecarDisconnectedReason"
+        color="error"
+        variant="soft"
+        icon="i-lucide-triangle-alert"
+        title="Background service disconnected"
+        :description="sessions.sidecarDisconnectedReason"
+        class="mx-2 mt-2 shrink-0"
+        :actions="[
+          { label: 'Reload Window', color: 'error', variant: 'solid', onClick: reloadWindow },
+          { label: 'Quit Ferry', color: 'neutral', variant: 'outline', onClick: quitApp }
+        ]"
+      />
       <div class="flex min-h-0 flex-1 overflow-hidden">
       <main class="relative min-h-0 min-w-0 flex-1">
         <!--

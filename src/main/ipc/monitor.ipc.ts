@@ -1,14 +1,27 @@
 import { handle } from './envelope'
-import { requireNonEmptyString, requireObject } from './validation'
+import { failValidation, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type MonitorStartRequest } from '../../shared/contract'
 import { MonitorManager } from '../monitor/MonitorManager'
 
 /** Registers the remote resource monitor's start/stop handlers. */
 export function registerMonitorHandlers(): void {
   handle<void>(INVOKE_CHANNELS.monitorStart, (req) => {
-    const request = requireObject(req, INVOKE_CHANNELS.monitorStart) as unknown as MonitorStartRequest
-    const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', INVOKE_CHANNELS.monitorStart)
-    MonitorManager.getInstance().start(sessionId, request.intervalMs)
+    const channel = INVOKE_CHANNELS.monitorStart
+    const request = requireObject(req, channel) as unknown as MonitorStartRequest
+    const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', channel)
+    let intervalMs: number | undefined
+    if (request.intervalMs !== undefined) {
+      if (
+        typeof request.intervalMs !== 'number' ||
+        !Number.isFinite(request.intervalMs) ||
+        request.intervalMs < 500 ||
+        request.intervalMs > 300_000
+      ) {
+        failValidation(channel, `${channel} requires "intervalMs" to be a finite number between 500 and 300000`)
+      }
+      intervalMs = request.intervalMs
+    }
+    MonitorManager.getInstance().start(sessionId, intervalMs)
   })
   handle<void>(INVOKE_CHANNELS.monitorStop, (sessionId) => {
     MonitorManager.getInstance().stop(requireNonEmptyString(sessionId, 'sessionId', INVOKE_CHANNELS.monitorStop))

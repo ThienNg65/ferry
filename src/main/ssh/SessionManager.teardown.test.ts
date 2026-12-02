@@ -81,4 +81,46 @@ describe('SessionManager close hooks', () => {
       restore()
     }
   })
+
+  it('prunes errored session from sessions map on handleUnexpectedClose while preserving siteIdForSession (P3-5)', async () => {
+    const { manager, internals, entry, restore } = await setup('unexpected-prune')
+    ;(entry as { siteId: string | null }).siteId = 'site-42'
+    try {
+      internals.handleUnexpectedClose('unexpected-prune', entry)
+      expect(internals.sessions.has('unexpected-prune')).toBe(false)
+      expect(manager.siteIdForSession('unexpected-prune')).toBe('site-42')
+    } finally {
+      restore()
+    }
+  })
+
+  it('schedules .unref() fallback client.destroy() on close() when close event never fires (P3-5)', async () => {
+    vi.useFakeTimers()
+    const { EventEmitter } = await import('node:events')
+    const { SessionManager } = await import('./SessionManager')
+    const manager = SessionManager.getInstance()
+    const sessions = (manager as unknown as { sessions: Map<string, unknown> }).sessions
+    const client = Object.assign(new EventEmitter(), {
+      end: vi.fn(),
+      destroy: vi.fn()
+    })
+    sessions.set('half-open', {
+      sessionId: 'half-open',
+      siteId: null,
+      status: 'connected',
+      client,
+      jumpClients: [],
+      abort: vi.fn()
+    })
+    try {
+      manager.close('half-open')
+      expect(client.end).toHaveBeenCalledOnce()
+      expect(client.destroy).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(client.destroy).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+      sessions.delete('half-open')
+    }
+  })
 })

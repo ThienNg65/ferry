@@ -169,4 +169,16 @@ describe('HistoryStore', () => {
     expect(store.pruneExpired(30, now)).toBe(1)
     expect(store.list().map((e) => e.label)).toEqual(['recent'])
   })
+
+  it('catches write throws in scheduleFlush() and flush() without crashing (P1-4)', () => {
+    const store = new HistoryStore()
+    const underlying = (store as unknown as { store: { set: (k: string, v: unknown) => void } }).store
+    vi.spyOn(underlying, 'set').mockImplementation(() => {
+      throw new Error('ENOSPC: no space left on device')
+    })
+
+    store.record(entry({ label: 'write-fails' }))
+    expect(() => vi.runAllTimers()).not.toThrow()
+    expect(() => store.flush()).not.toThrow()
+  })
 })

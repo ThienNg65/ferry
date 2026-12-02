@@ -12,9 +12,15 @@ export interface SseFrameState {
 
 /** Splits an incoming UTF-8 SSE chunk into complete `data:` payload strings, preserving partial lines across chunks. */
 export function consumeSseChunk(state: SseFrameState, chunk: string): string[] {
-  const combined = state.carry + chunk.replace(/\r\n/g, '\n')
-  const blocks = combined.split('\n\n')
-  state.carry = blocks.pop() ?? ''
+  let combined = state.carry + chunk
+  let trailingCr = ''
+  if (combined.endsWith('\r')) {
+    trailingCr = '\r'
+    combined = combined.slice(0, -1)
+  }
+  const normalized = combined.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  const blocks = normalized.split('\n\n')
+  state.carry = (blocks.pop() ?? '') + trailingCr
 
   const payloads: string[] = []
   for (const block of blocks) {

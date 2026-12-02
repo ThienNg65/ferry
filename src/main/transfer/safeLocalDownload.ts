@@ -152,6 +152,32 @@ export async function assertSafeLocalDownloadPath(root: string, target: string):
 }
 
 /**
+ * Validates every existing parent directory component between `root` and `target`'s parent,
+ * leaving the leaf `target` itself unchecked (e.g. so leaf symlinks can be unlinked safely).
+ */
+export async function assertSafeLocalDownloadParent(root: string, target: string): Promise<void> {
+  const relative = relativeTarget(root, target, false)
+  await verifyRoot(root)
+
+  const segments = relative.split(path.sep)
+  let current = root
+  for (let index = 0; index < segments.length - 1; index++) {
+    current = path.join(current, segments[index])
+    const info = await lstatOrMissing(current)
+    if (!info) {
+      throw unsafeComponent(current, MISSING_PARENT_MESSAGE)
+    }
+    if (info.isSymbolicLink()) {
+      throw unsafeComponent(current)
+    }
+    if (!info.isDirectory()) {
+      throw unsafeComponent(current, 'it is not a folder.')
+    }
+    await verifyRealPathInside(root, current)
+  }
+}
+
+/**
  * Rechecks the path after open and compares the file identity before any bytes
  * are written. This detects a parent swap that redirects the opened handle.
  */

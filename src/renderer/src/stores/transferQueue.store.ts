@@ -63,12 +63,14 @@ export interface TransferItemState {
 interface TransferQueueState {
   items: Map<string, TransferItemState>
   unsubscribe: (() => void) | null
+  unsubscribeSidecarDisconnected: (() => void) | null
 }
 
 export const useTransferQueueStore = defineStore('transferQueue', {
   state: (): TransferQueueState => ({
     items: new Map(),
-    unsubscribe: null
+    unsubscribe: null,
+    unsubscribeSidecarDisconnected: null
   }),
 
   getters: {
@@ -101,6 +103,24 @@ export const useTransferQueueStore = defineStore('transferQueue', {
 
   actions: {
     ensureSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          for (const item of this.items.values()) {
+            if (
+              item.state === 'queued' ||
+              item.state === 'started' ||
+              item.state === 'progress' ||
+              item.state === 'paused'
+            ) {
+              item.state = 'error'
+              item.bytesPerSec = 0
+              item.etaMs = 0
+              item.error = 'Background service disconnected'
+              item.reconnectRequired = true
+            }
+          }
+        })
+      }
       if (this.unsubscribe) {
         return
       }
@@ -156,7 +176,8 @@ export const useTransferQueueStore = defineStore('transferQueue', {
       localPath: string,
       remotePath: string,
       isDir = false,
-      createParents?: boolean
+      createParents?: boolean,
+      selectedLocalDownloadRoot?: string
     ): Promise<void> {
       this.ensureSubscription()
       const result = await invoke<TransferEnqueueResult>(INVOKE_CHANNELS.transferEnqueue, {
@@ -165,7 +186,8 @@ export const useTransferQueueStore = defineStore('transferQueue', {
         localPath,
         remotePath,
         isDir,
-        ...(createParents ? { createParents } : {})
+        ...(createParents ? { createParents } : {}),
+        ...(selectedLocalDownloadRoot ? { selectedLocalDownloadRoot } : {})
       })
       // Main-side push()/run() can broadcast 'queued'/'started' transfer
       // events synchronously before this invoke() resolves. Only seed the
@@ -200,19 +222,29 @@ export const useTransferQueueStore = defineStore('transferQueue', {
     },
 
     async cancel(transferId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.transferCancel, transferId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.transferCancel, transferId)
+      } catch (error) {
+        useNotify().error('Cancel transfer failed', error instanceof Error ? error.message : String(error))
+      }
     },
 
     async pause(transferId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.transferPause, transferId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.transferPause, transferId)
+      } catch (error) {
+        useNotify().error('Pause transfer failed', error instanceof Error ? error.message : String(error))
+      }
     },
 
     async retry(transferId: string, restart = false): Promise<void> {
       try {
         await invoke<void>(INVOKE_CHANNELS.transferRetry, transferId, restart)
       } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
         const item = this.items.get(transferId)
-        if (item) item.error = error instanceof Error ? error.message : String(error)
+        if (item) item.error = msg
+        useNotify().error('Retry transfer failed', msg)
       }
     },
 
