@@ -172,6 +172,29 @@ describe('sync and compare snapshots', () => {
     expect(wrapper.find('button[aria-label="Copy local to remote"]').exists()).toBe(false)
   })
 
+  it('keeps remote compare downloads contained within the selected local folder', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ relPath: 'nested/data.txt', status: 'remoteOnly', remoteSize: 4 }])
+      .mockResolvedValueOnce({ path: '/local/nested', entries: [] })
+      .mockResolvedValueOnce({ transferId: 't-download' })
+
+    wrapper = mount(CompareDialog, { props: dialogProps, global: { stubs } })
+    await flushPromises()
+    await wrapper.get('button[aria-label="Copy remote to local"]').trigger('click')
+    await flushPromises()
+
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.fsLocalList, '/local/nested')
+    expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.transferEnqueue, {
+      sessionId: 'server-a',
+      kind: 'download',
+      localPath: '/local/nested/data.txt',
+      remotePath: '/remote/nested/data.txt',
+      isDir: false,
+      createParents: true,
+      selectedLocalDownloadRoot: '/local'
+    })
+  })
+
   it('checks a nested destination and invalidates the overwrite prompt if the session changes', async () => {
     vi.mocked(invoke)
       .mockResolvedValueOnce([{ relPath: 'nested/data.txt', status: 'localOnly', localSize: 12 }])
