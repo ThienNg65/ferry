@@ -609,6 +609,56 @@ describe('RemoteFsService.copyRemote', () => {
     expect(shell.unlink).not.toHaveBeenCalled()
   })
 
+  it('removes a partial destination when the source fails after handle acquisition but before open', async () => {
+    const source = new PassThrough()
+    let handleAcquired = false
+    const sftp = {
+      createReadStream: vi.fn(() => {
+        queueMicrotask(() => {
+          handleAcquired = true
+          source.emit('error', new Error('source read failed before open'))
+        })
+        return source
+      }),
+      createWriteStream: vi.fn(() => {
+        const stream = new Writable({
+          write(_chunk, _encoding, callback) {
+            callback()
+          }
+        })
+        Object.defineProperty(stream, 'pending', {
+          get: () => !handleAcquired
+        })
+        stream.destroy = function (this: Writable) {
+          queueMicrotask(() => this.emit('close'))
+          return this
+        }
+        return stream
+      })
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => dirStat),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (p: string) => {
+        if (p === '/srv/src/file.txt') return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure: open failed')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const result = await copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest')
+
+    expect(result.copied).toEqual([])
+    expect(result.failures[0].error).toMatch(/source read failed before open/)
+    expect(shell.unlink).toHaveBeenCalledTimes(1)
+    expect(shell.unlink).toHaveBeenCalledWith('/srv/dest/file.txt')
+  })
+
   it('removes a partial stream destination only after its write handle opened', async () => {
     const sftp = {
       createReadStream: vi.fn(() => {
