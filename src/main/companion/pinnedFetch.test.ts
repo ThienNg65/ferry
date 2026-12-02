@@ -1,7 +1,38 @@
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { expect, it } from 'vitest'
 import { fetchWithPinnedDns } from './pinnedFetch'
+
+async function withRawTcpResponse(
+  rawResponse: string,
+  run: (port: number) => Promise<void>
+): Promise<void> {
+  const sockets = new Set<Socket>()
+  const server = createTcpServer((socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.once('data', () => {
+      socket.write(rawResponse)
+    })
+  })
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+
+  const address = server.address() as AddressInfo
+  try {
+    await run(address.port)
+  } finally {
+    for (const socket of sockets) {
+      socket.destroy()
+    }
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()))
+    })
+  }
+}
 
 it('connects to a vetted IP while preserving the configured hostname', async () => {
   let received: { host?: string; method?: string; body?: string } | undefined
@@ -54,5 +85,36 @@ it('connects to a vetted IP while preserving the configured hostname', async () 
 it('rejects an empty validated address set before opening a connection', async () => {
   await expect(fetchWithPinnedDns('https://example.com', { redirect: 'error' }, [])).rejects.toThrow(
     /no validated DNS addresses/
+  )
+})
+
+it('rejects out-of-range HTTP status codes cleanly inside onResponse', async () => {
+  await withRawTcpResponse('HTTP/1.1 600 Custom\r\nContent-Length: 0\r\n\r\n', async (port) => {
+    await expect(
+      fetchWithPinnedDns(
+        `http://ferry-public.test:${port}/v1/chat`,
+        { method: 'GET', redirect: 'error' },
+        [{ address: '127.0.0.1', family: 4 }]
+      )
+    ).rejects.toThrow(/invalid HTTP status 600/i)
+  })
+})
+
+it('rejects 101 protocol upgrade responses instead of hanging', async () => {
+  await withRawTcpResponse(
+    'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+    async (port) => {
+      await expect(
+        fetchWithPinnedDns(
+          `http://ferry-public.test:${port}/v1/chat`,
+          {
+            method: 'GET',
+            redirect: 'error',
+            headers: { connection: 'Upgrade', upgrade: 'websocket' }
+          },
+          [{ address: '127.0.0.1', family: 4 }]
+        )
+      ).rejects.toThrow(/protocol upgrade not allowed/i)
+    }
   )
 })
