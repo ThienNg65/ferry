@@ -78,6 +78,10 @@ export function openSafeConf<T extends Record<string, unknown>>(opts: SafeConfOp
   try {
     store = new Conf<T>({ cwd: opts.cwd, configName: opts.configName, defaults: confDefaults as T })
   } catch (err) {
+    if (!(err instanceof SyntaxError)) {
+      throw err
+    }
+
     let quarantinedPath: string | null = null
     if (existsSync(filePath)) {
       try {
