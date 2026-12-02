@@ -176,7 +176,8 @@ export const useTransferQueueStore = defineStore('transferQueue', {
       localPath: string,
       remotePath: string,
       isDir = false,
-      createParents?: boolean
+      createParents?: boolean,
+      selectedLocalDownloadRoot?: string
     ): Promise<void> {
       this.ensureSubscription()
       const result = await invoke<TransferEnqueueResult>(INVOKE_CHANNELS.transferEnqueue, {
@@ -185,7 +186,8 @@ export const useTransferQueueStore = defineStore('transferQueue', {
         localPath,
         remotePath,
         isDir,
-        ...(createParents ? { createParents } : {})
+        ...(createParents ? { createParents } : {}),
+        ...(selectedLocalDownloadRoot ? { selectedLocalDownloadRoot } : {})
       })
       // Main-side push()/run() can broadcast 'queued'/'started' transfer
       // events synchronously before this invoke() resolves. Only seed the
