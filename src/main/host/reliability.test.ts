@@ -80,6 +80,26 @@ describe('reliability hardening', () => {
     expect(existsSync(path.join(tmpDir, 'legacy.v0.bak.json'))).toBe(true)
   })
 
+  it('does not quarantine a store when reading it fails with a filesystem error', () => {
+    const sitesPath = path.join(tmpDir, 'sites.json')
+    mkdirSync(sitesPath)
+    const sentinelPath = path.join(sitesPath, 'preserve-me')
+    writeFileSync(sentinelPath, 'original data', 'utf8')
+
+    expect(() =>
+      openSafeConf<{ schemaVersion?: number; items: string[] }>({
+        cwd: tmpDir,
+        configName: 'sites',
+        defaults: { schemaVersion: 1, items: [] },
+        schemaVersion: 1
+      })
+    ).toThrow()
+
+    expect(existsSync(sitesPath)).toBe(true)
+    expect(existsSync(sentinelPath)).toBe(true)
+    expect(readdirSync(tmpDir).some((file) => /^sites\\.corrupt\\./.test(file))).toBe(false)
+  })
+
   it('logAppEvent and IPC envelope redact secrets and record failed channel metadata', async () => {
     logAppEvent('info', 'test.event', { password: 'secret-value', host: 'example.com' })
     handlers.clear()
