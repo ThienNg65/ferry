@@ -27,6 +27,7 @@ export interface TransferIntent {
   sourceSize: number | null
   sourceModifiedAt: string | null
   createParents?: boolean
+  selectedLocalDownloadRoot?: string
   staged?: boolean
 }
 
@@ -133,7 +134,15 @@ export function useTransferIntents() {
         }
       }
       for (const intent of intents) {
-        await transfers.enqueue(intent.sessionId, intent.direction, intent.localPath, intent.remotePath, intent.isDir, intent.createParents)
+        await transfers.enqueue(
+          intent.sessionId,
+          intent.direction,
+          intent.localPath,
+          intent.remotePath,
+          intent.isDir,
+          intent.createParents,
+          intent.selectedLocalDownloadRoot
+        )
         handedOff.add(intent)
       }
     } catch (e) {
