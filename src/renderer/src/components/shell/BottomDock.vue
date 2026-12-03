@@ -17,6 +17,7 @@ import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import TransferQueue from '../transfers/TransferQueue.vue'
 import LogTailViewer from '../logs/LogTailViewer.vue'
@@ -39,16 +40,26 @@ const companion = useCompanionStore()
 
 // Dock open/tab state is shared via useDockState so other components (e.g.
 // the TitleBar busy indicator) can open the dock on a specific tab.
-const { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize } = useDockState()
-const terminalActive = computed(() => !collapsed.value && tab.value === 'terminal')
-const tailActive = computed(() => !collapsed.value && tab.value === 'tail')
+const { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize, collapseDock } = useDockState()
+const { isCompact } = useViewportBreakpoint()
+const workbenchMode = computed(() => ui.showActivityRail && !isCompact.value)
+const dockVisible = computed(() =>
+  isCompact.value ? ui.compactSurface !== 'sites' && ui.compactSurface !== 'files' : !(workbenchMode.value && collapsed.value)
+)
+const terminalActive = computed(() =>
+  isCompact.value ? ui.compactSurface === 'terminal' : !collapsed.value && tab.value === 'terminal'
+)
+const tailActive = computed(() =>
+  isCompact.value ? ui.compactSurface === 'tail' : !collapsed.value && tab.value === 'tail'
+)
 const tailMounted = computed(() => tailStreams.tabs.length > 0 || (tailStreams.openingCount ?? 0) > 0 || tailActive.value)
 
-// The dock starts collapsed; a newly queued transfer opens it on Transfers.
+// Classic mode auto-opens Transfers when a transfer is queued while collapsed.
+// Workbench, Full View, and Compact (< 768px) notify via status bar / floating pill instead.
 watch(
   () => transfers.items.size,
   (size, prev) => {
-    if (size > prev && collapsed.value) {
+    if (size > prev && collapsed.value && !ui.showActivityRail && ui.toolPlacement !== 'full' && !isCompact.value) {
       openDock('transfers')
     }
   }
@@ -250,10 +261,14 @@ watch(isRight, () => {
 })
 
 function onDockKeydown(e: KeyboardEvent): void {
-  // Esc restores a maximized dock; the terminal keeps Esc for the shell.
+  // Esc restores a maximized dock (or collapses when toolPlacement === 'full'); the terminal keeps Esc for the shell.
   if (e.key !== 'Escape' || e.defaultPrevented || !isMaximized.value || tab.value === 'terminal') return
   if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
-  isMaximized.value = false
+  if (ui.toolPlacement === 'full') {
+    collapseDock()
+  } else {
+    isMaximized.value = false
+  }
 }
 
 const dockSizePx = computed(() => {
@@ -264,9 +279,17 @@ const dockSizePx = computed(() => {
   return isRight.value ? liveWidth.value : liveHeight.value
 })
 
-const dockShellStyle = computed(() =>
-  isRight.value ? { width: `${dockSizePx.value}px` } : { height: `${dockSizePx.value}px` }
-)
+const dockShellStyle = computed(() => {
+  if (isCompact.value) return {}
+  return isRight.value ? { width: `${dockSizePx.value}px` } : { height: `${dockSizePx.value}px` }
+})
+
+const activeTabMeta = computed(() => dockTabs.value.find((t) => t.id === tab.value) ?? dockTabs.value[0])
+
+function splitTo(placement: 'bottom' | 'right'): void {
+  ui.setToolPlacement(placement)
+  isMaximized.value = false
+}
 
 const compactRightTabs = computed(() => isRight.value && !isMaximized.value && liveWidth.value < 500)
 
@@ -319,16 +342,18 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
 <template>
   <div
     ref="dockEl"
-    class="ferry-dock-shell flex shrink-0 overflow-hidden border-default"
+    v-show="dockVisible"
+    class="ferry-dock-shell flex overflow-hidden border-default"
     :class="[
+      isCompact ? 'min-h-0 flex-1 flex-col border-t-0' : 'shrink-0',
       dragging || tab === 'terminal' ? '' : 'ferry-dock-expandable',
-      isRight ? 'flex-row border-l' : 'flex-col border-t'
+      !isCompact && (isRight ? 'flex-row border-l' : 'flex-col border-t')
     ]"
     :style="dockShellStyle"
     @keydown="onDockKeydown"
   >
     <div
-      v-if="!collapsed && !isMaximized"
+      v-if="!isCompact && !collapsed && !isMaximized"
       role="separator"
       :aria-orientation="isRight ? 'vertical' : 'horizontal'"
       aria-label="Resize dock"
@@ -346,7 +371,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     />
 
     <div
-      v-if="isRight && collapsed"
+      v-if="!isCompact && !workbenchMode && isRight && collapsed"
       class="ml-auto flex h-full w-9 shrink-0 flex-col items-center gap-1.5 py-1.5 select-none"
       :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
     >
@@ -399,8 +424,86 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
       </div>
     </div>
 
-    <div v-show="!(isRight && collapsed)" class="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <div v-show="isCompact || !(isRight && collapsed)" class="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <!-- Workbench focused 32px header -->
       <div
+        v-if="!isCompact && workbenchMode"
+        class="flex h-8 shrink-0 items-center justify-between gap-2 px-2.5 select-none"
+        :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
+      >
+        <div class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-highlighted">
+          <UIcon :name="activeTabMeta.icon" class="size-3.5 shrink-0 text-primary" />
+          <span class="truncate">{{ activeTabMeta.label }}</span>
+          <span
+            v-if="sessions.activeTab.hostLabel && (tab === 'terminal' || tab === 'tail' || tab === 'monitor' || tab === 'tunnels')"
+            class="hidden truncate font-mono text-2xs font-normal text-muted @[480px]:inline"
+          >
+            · {{ sessions.activeTab.hostLabel }}
+          </span>
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <UTooltip v-if="tab === 'terminal'" text="Find in terminal (Ctrl+Shift+F)">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-search"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Search terminal"
+              @click="openTerminalSearch"
+            />
+          </UTooltip>
+          <UTooltip text="Split Bottom">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-bottom"
+              :color="!isMaximized && ui.dockPosition === 'bottom' ? 'primary' : 'neutral'"
+              :variant="!isMaximized && ui.dockPosition === 'bottom' ? 'soft' : 'ghost'"
+              size="xs"
+              aria-label="Split Bottom"
+              @click="splitTo('bottom')"
+            />
+          </UTooltip>
+          <UTooltip text="Split Right">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-right"
+              :color="!isMaximized && ui.dockPosition === 'right' ? 'primary' : 'neutral'"
+              :variant="!isMaximized && ui.dockPosition === 'right' ? 'soft' : 'ghost'"
+              size="xs"
+              aria-label="Split Right"
+              @click="splitTo('right')"
+            />
+          </UTooltip>
+          <UTooltip :text="isMaximized ? 'Restore split (Esc)' : 'Full View'">
+            <UButton
+              class="ferry-pressable"
+              :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+              :color="isMaximized ? 'primary' : 'neutral'"
+              :variant="isMaximized ? 'soft' : 'ghost'"
+              size="xs"
+              :aria-label="isMaximized ? 'Restore split' : 'Full View'"
+              :aria-pressed="isMaximized"
+              @click="toggleMaximize"
+            />
+          </UTooltip>
+          <UTooltip text="Close panel">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Close panel"
+              @click="collapseDock"
+            />
+          </UTooltip>
+        </div>
+      </div>
+
+      <!-- Classic 7-tab dock strip -->
+      <div
+        v-else-if="!isCompact"
         class="flex min-h-9 items-center justify-between gap-1 px-2 py-1 select-none"
         :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
         @dblclick.self="collapsed = !collapsed"

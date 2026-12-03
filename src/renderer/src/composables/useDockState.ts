@@ -35,14 +35,15 @@ export function tailDockHeight(currentHeight: number, windowInnerHeight: number)
  */
 export function useDockState() {
   function openDock(target: DockTab): void {
+    const ui = useUiStore()
     collapsed.value = false
     tab.value = target
     if (target === 'terminal') {
       terminalEverShown.value = true
     }
-    if (target === 'tail') {
-      const ui = useUiStore()
-      if (ui.dockPosition === 'bottom') ui.setDockHeight(tailDockHeight(ui.dockHeight, window.innerHeight))
+    isMaximized.value = ui.toolPlacement === 'full'
+    if (target === 'tail' && ui.toolPlacement === 'bottom' && typeof window !== 'undefined') {
+      ui.setDockHeight(tailDockHeight(ui.dockHeight, window.innerHeight))
     }
   }
 
