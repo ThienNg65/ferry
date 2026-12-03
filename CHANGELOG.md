@@ -28,6 +28,25 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.8.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.0...ferry-v1.8.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* reliability, recovery & hardening remediation ([#294](https://github.com/ThienNg65/ferry/issues/294)) ([19887b6](https://github.com/ThienNg65/ferry/commit/19887b64a49f6231dfe790634cb8fccb1f136e2d))
+* **sidecar:** guard wsExtension exitProcess to fire at most once ([72a3db4](https://github.com/ThienNg65/ferry/commit/72a3db47a27fcb05942cadfa2d44d361ad6d38be))
+* **ui:** eliminate panel toggle/maximize lag, dock overlap, and 3-pane resizer jank ([#316](https://github.com/ThienNg65/ferry/issues/316)) ([59c6e09](https://github.com/ThienNg65/ferry/commit/59c6e09eb4c164fe4aae9bfdabca2cb20592a8b6))
+
+
+### Miscellaneous Chores
+
+* **scripts:** add deterministic v1.8.0 Dark & Light hero demo recorder ([#313](https://github.com/ThienNg65/ferry/issues/313)) ([61196b0](https://github.com/ThienNg65/ferry/commit/61196b0cf2337e04dce98caafc15f68d1d638b69))
+
+
+### Continuous Integration
+
+* filter macOS external-link check and parallelize verify ([#315](https://github.com/ThienNg65/ferry/issues/315)) ([1f88406](https://github.com/ThienNg65/ferry/commit/1f884064f1a3262bdf66820aaa2b8c2fea39b083))
+
 ## [1.8.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.7.1...ferry-v1.8.0) (2026-12-01)
 
 
