@@ -47,6 +47,18 @@ export interface IpcOk<T> {
   data: T
 }
 
+export interface HostKeyMismatchDetails {
+  host: string
+  port: number
+  expectedFingerprint?: string
+  presentedFingerprint?: string
+  expectedAlgorithm?: string
+  presentedAlgorithm?: string
+  expectedRecordedAt?: string
+  role?: 'jump' | 'target'
+  hopIndex?: number
+}
+
 /** Failed response wrapper. Carries a stable code plus a human message. */
 export interface IpcErr {
   ok: false
@@ -55,7 +67,7 @@ export interface IpcErr {
   /** Set only for `HOST_KEY_MISMATCH` — identifies exactly which hop/target mismatched, so a
    * user-confirmed retry can scope its trust override to that host:port alone instead of every
    * hop in the connection. */
-  hostKey?: { host: string; port: number }
+  hostKey?: HostKeyMismatchDetails
 }
 
 /** Discriminated union returned by every `invoke` channel. */
@@ -67,7 +79,7 @@ export function ok<T>(data: T): IpcOk<T> {
 }
 
 /** Convenience constructor for an error envelope. */
-export function err(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }): IpcErr {
+export function err(code: IpcErrorCode, message: string, hostKey?: HostKeyMismatchDetails): IpcErr {
   return { ok: false, code, message, hostKey }
 }
 
