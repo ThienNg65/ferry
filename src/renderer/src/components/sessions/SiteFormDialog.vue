@@ -808,12 +808,12 @@ async function save(andConnect = false): Promise<void> {
         </template>
 
         <div v-else class="flex flex-col gap-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex min-w-0 flex-1 items-center gap-1.5">
               <p class="text-xs text-muted">
                 Define Local (-L) or Remote (-R) SSH port-forwarding rules for this site.
               </p>
-              <HelpTooltip tooltip-id="siteTunnels" />
+              <HelpTooltip tooltip-id="siteTunnels" class="shrink-0" />
             </div>
             <UButton
               type="button"
@@ -821,6 +821,7 @@ async function save(andConnect = false): Promise<void> {
               variant="outline"
               size="xs"
               icon="i-lucide-plus"
+              class="shrink-0 whitespace-nowrap"
               @click="addTunnelRule"
             >
               Add tunnel

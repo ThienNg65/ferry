@@ -554,7 +554,7 @@ html.dark.ferry-glass {
   --ferry-glass-well-bg: rgba(11, 15, 25, 0.78);
 
   /* Tier 3: Floating Overlays */
-  --ferry-glass-overlay-bg: rgba(15, 23, 42, 0.95);
+  --ferry-glass-overlay-bg: rgba(15, 23, 42, 0.99);
   --ferry-glass-menu-bg: rgba(15, 23, 42, 0.95);
   --ferry-glass-menu-nested-bg: #111827;
   --ferry-glass-overlay-blur: blur(24px) saturate(180%);
@@ -752,6 +752,18 @@ html.ferry-glass .ferry-glass-card [role="combobox"],
 html.ferry-glass .ferry-glass-overlay [role="combobox"] {
   background-color: var(--ferry-surface-subtle);
   border-color: var(--ferry-glass-chrome-border);
+}
+
+html.dark.ferry-glass [role="radio"] [data-slot="indicator"]::after {
+  background-color: #ffffff;
+}
+
+html.dark.ferry-glass [role="switch"][data-state="unchecked"] {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
+  background-color: #f8fafc;
 }
 
 @media (prefers-reduced-transparency: reduce) {

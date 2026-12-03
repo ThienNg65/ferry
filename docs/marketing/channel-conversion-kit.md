@@ -80,7 +80,7 @@ Rendered outputs live in `docs/marketing/posters/out/` across 4 aspect ratios (`
 | **2** | `02-live-log-tail.png` | **Tail server logs live.** | Live `tail -F` filtering `ERROR` / `WARN` lines with overview rail. |
 | **3** | `03-server-monitor.png` | **Live server health. Zero agents.** | Per-core CPU, memory, disk, and top processes over SSH. |
 | **4** | `04-instant-migration.png` | **Switch from WinSCP in 30 seconds.** | 1-click import from WinSCP, PuTTY, and `~/.ssh/config`. |
-| **5** | `05-edit-and-sync.png` | **Edit remote configs. Preview every sync.** | CodeMirror remote editor + Sync dry-run diff inset. |
+| **5** | `05-edit-and-sync.png` | **Edit remote configs right in place.** | CodeMirror remote editor on `nginx.conf`. |
 | **6** | `06-local-first-vault.png` | **Local-first. Encrypted. Yours.** | Windows DPAPI vault, zero account, zero cloud lock-in. |
 
 ---

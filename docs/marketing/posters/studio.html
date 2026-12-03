@@ -3,35 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ferry Poster Studio - Obsidian Telemetry</title>
+  <title>Ferry Poster Studio</title>
   <style>
     @font-face {
-      font-family: 'Plus Jakarta Sans';
+      font-family: 'Noto Sans Variable';
       font-style: normal;
-      font-weight: 400 700;
+      font-weight: 100 900;
       font-display: block;
-      src: url('/fonts/PlusJakartaSans-Variable.woff2') format('woff2-variations');
-    }
-
-    @font-face {
-      font-family: 'JetBrains Mono';
-      font-style: normal;
-      font-weight: 400 700;
-      font-display: block;
-      src: url('/fonts/JetBrainsMono-Variable.woff2') format('woff2-variations');
+      src: url('/fonts/NotoSans-Variable.woff2') format('woff2-variations');
     }
 
     :root {
       --bg-obsidian: #070b14;
-      --accent: #0a84ff;
-      --accent-soft: #60a5fa;
       --text-primary: #f8fafc;
-      --text-secondary: #94a3b8;
-      --text-muted: #64748b;
       --rim-outer: rgba(255, 255, 255, 0.14);
       --rim-top: rgba(255, 255, 255, 0.24);
-      --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-      --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+      --font-sans: 'Noto Sans Variable', 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
     }
 
     * {
@@ -67,9 +54,9 @@
       height: 100vh;
       overflow: hidden;
       background:
-        radial-gradient(circle at 14% 12%, rgba(10, 132, 255, 0.22) 0%, transparent 46%),
-        radial-gradient(circle at 86% 20%, rgba(99, 102, 241, 0.14) 0%, transparent 48%),
-        radial-gradient(circle at 52% 96%, rgba(14, 165, 233, 0.11) 0%, transparent 50%),
+        radial-gradient(circle at 14% 12%, rgba(10, 132, 255, 0.20) 0%, transparent 46%),
+        radial-gradient(circle at 86% 22%, rgba(99, 102, 241, 0.12) 0%, transparent 48%),
+        radial-gradient(circle at 52% 96%, rgba(14, 165, 233, 0.10) 0%, transparent 50%),
         linear-gradient(165deg, #090e1a 0%, #060911 100%);
       display: flex;
       flex-direction: column;
@@ -82,22 +69,13 @@
       break-after: page;
     }
 
-    .telemetry-svg {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 1;
-    }
-
     .dot-matrix {
       position: absolute;
       inset: 0;
-      background-image: radial-gradient(rgba(148, 163, 184, 0.13) 1px, transparent 1px);
-      background-size: 28px 28px;
-      mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, rgba(0,0,0,0.42) 0%, transparent 78%);
-      -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, rgba(0,0,0,0.42) 0%, transparent 78%);
+      background-image: radial-gradient(rgba(148, 163, 184, 0.10) 1px, transparent 1px);
+      background-size: 32px 32px;
+      mask-image: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(0, 0, 0, 0.40) 0%, transparent 78%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(0, 0, 0, 0.40) 0%, transparent 78%);
       pointer-events: none;
       z-index: 1;
     }
@@ -112,141 +90,96 @@
       gap: var(--gap);
     }
 
-    /* Ratio layouts */
+    /* 16:9 Layouts */
     .ratio-16x9 {
       --pad-x: 56px;
       --pad-y: 44px;
-      --gap: 32px;
-      --h1-size: 46px;
-      --sub-size: 15.5px;
+      --gap: 36px;
+      --h1-size: 54px;
     }
 
     .ratio-16x9.layout-split-hero .canvas-inner {
-      grid-template-columns: 392px 1fr;
+      grid-template-columns: 420px 1fr;
       grid-template-rows: 1fr;
       align-items: center;
       padding-right: 48px;
+      --h1-size: 48px;
+      --gap: 32px;
     }
 
     .ratio-16x9.layout-top-stage .canvas-inner {
       grid-template-columns: 1fr;
       grid-template-rows: auto 1fr;
-      --gap: 24px;
-      --h1-size: 40px;
+      --gap: 28px;
+      --h1-size: 46px;
       padding-bottom: 0;
     }
 
+    /* 4:3 Layout */
     .ratio-4x3 {
-      --pad-x: 50px;
-      --pad-y: 40px;
-      --gap: 24px;
-      --h1-size: 40px;
-      --sub-size: 15px;
+      --pad-x: 52px;
+      --pad-y: 44px;
+      --gap: 30px;
+      --h1-size: 46px;
     }
 
     .ratio-4x3 .canvas-inner {
       grid-template-columns: 1fr;
       grid-template-rows: auto 1fr;
-      padding-bottom: 34px;
+      padding-bottom: 40px;
     }
 
+    /* 1:1 Layout */
     .ratio-1x1 {
-      --pad-x: 40px;
-      --pad-y: 34px;
-      --gap: 20px;
-      --h1-size: 35px;
-      --sub-size: 14px;
+      --pad-x: 42px;
+      --pad-y: 42px;
+      --gap: 28px;
+      --h1-size: 42px;
     }
 
     .ratio-1x1 .canvas-inner {
       grid-template-columns: 1fr;
-      grid-template-rows: auto 1fr auto;
-      padding-bottom: 30px;
+      grid-template-rows: auto 1fr;
+      padding-bottom: 40px;
     }
 
+    /* 3:4 Portrait Layout */
     .ratio-3x4 {
-      --pad-x: 42px;
-      --pad-y: 40px;
-      --gap: 22px;
-      --h1-size: 41px;
-      --sub-size: 14.5px;
+      --pad-x: 44px;
+      --pad-y: 56px;
+      --gap: 52px;
+      --h1-size: 50px;
     }
 
     .ratio-3x4 .canvas-inner {
       grid-template-columns: 1fr;
-      grid-template-rows: auto 1fr auto auto;
-      padding-bottom: 34px;
+      grid-template-rows: auto auto;
+      padding-bottom: 56px;
+      align-content: center;
     }
 
-    /* Typography & Header */
+    /* Headline */
     .copy-block {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      justify-content: center;
       min-width: 0;
     }
 
     .ratio-16x9.layout-top-stage .copy-block,
-    .ratio-4x3 .copy-block {
-      flex-direction: row;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 28px;
-    }
-
-    .ratio-16x9.layout-top-stage .copy-main,
-    .ratio-4x3 .copy-main {
-      max-width: 620px;
-    }
-
-    .ratio-16x9.layout-top-stage .copy-aside,
-    .ratio-4x3 .copy-aside {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 10px;
-      text-align: right;
-      max-width: 390px;
-    }
-
-    .brand-row {
-      display: flex;
+    .ratio-4x3 .copy-block,
+    .ratio-1x1 .copy-block,
+    .ratio-3x4 .copy-block {
       align-items: center;
-      gap: 10px;
-    }
-
-    .brand-icon {
-      width: 26px;
-      height: 26px;
-      border-radius: 6px;
-      filter: drop-shadow(0 6px 14px rgba(10, 132, 255, 0.35));
-    }
-
-    .brand-name {
-      font-size: 15px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--text-primary);
-    }
-
-    .sys-tag {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      font-weight: 500;
-      letter-spacing: 0.08em;
-      color: var(--accent-soft);
-      background: rgba(10, 132, 255, 0.10);
-      border: 1px solid rgba(96, 165, 250, 0.24);
-      padding: 4px 10px;
-      border-radius: 999px;
-      white-space: nowrap;
+      text-align: center;
     }
 
     h1.headline {
+      font-family: var(--font-sans);
       font-size: var(--h1-size);
       font-weight: 700;
-      line-height: 1.07;
-      letter-spacing: -0.032em;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
       color: var(--text-primary);
       white-space: pre-line;
       text-wrap: balance;
@@ -259,41 +192,7 @@
       color: transparent;
     }
 
-    .subline {
-      font-size: var(--sub-size);
-      line-height: 1.48;
-      color: var(--text-secondary);
-      max-width: 44ch;
-      font-weight: 400;
-    }
-
-    .spec-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-top: 2px;
-    }
-
-    .ratio-16x9.layout-top-stage .spec-strip,
-    .ratio-4x3 .spec-strip {
-      justify-content: flex-end;
-    }
-
-    .spec-chip {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 500;
-      letter-spacing: 0.06em;
-      color: #cbd5e1;
-      background: rgba(15, 23, 42, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-      padding: 4px 9px;
-      border-radius: 6px;
-      white-space: nowrap;
-    }
-
-    /* Stage & Smoked Glass Frame */
+    /* Framed Screenshot Stage */
     .stage-wrap {
       position: relative;
       min-width: 0;
@@ -305,27 +204,28 @@
       justify-content: center;
     }
 
+    .ratio-16x9.layout-top-stage .stage-wrap {
+      align-items: flex-end;
+    }
+
     .glass-window {
       position: relative;
       width: 100%;
       height: 100%;
-      border-radius: 13px;
+      border-radius: 14px;
       background: #090d16;
       border: 1px solid var(--rim-outer);
       box-shadow:
         inset 0 1px 0 0 var(--rim-top),
-        0 32px 72px -16px rgba(0, 0, 0, 0.78),
-        0 10px 26px -6px rgba(0, 0, 0, 0.55),
+        0 34px 80px -16px rgba(0, 0, 0, 0.80),
+        0 10px 28px -6px rgba(0, 0, 0, 0.55),
         0 0 0 1px rgba(10, 132, 255, 0.08);
       overflow: hidden;
-      display: flex;
-      flex-direction: column;
     }
 
-    /* Exact 16:9 stage on split-hero so zero UI pixels clip horizontally */
     .ratio-16x9.layout-split-hero .glass-window {
-      width: 744px;
-      height: 446px;
+      width: 728px;
+      height: 410px;
       flex-shrink: 0;
     }
 
@@ -335,47 +235,17 @@
       border-bottom: none;
     }
 
-    .window-chrome {
-      height: 27px;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 13px;
-      background: rgba(13, 18, 30, 0.94);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .chrome-left {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .chrome-left img {
-      width: 13px;
-      height: 13px;
-      border-radius: 3px;
-    }
-
-    .chrome-app {
-      font-size: 10.5px;
-      font-weight: 600;
-      color: #cbd5e1;
-      letter-spacing: -0.01em;
-    }
-
-    .chrome-title {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      letter-spacing: 0.07em;
-      color: var(--text-muted);
+    .ratio-4x3 .glass-window,
+    .ratio-1x1 .glass-window,
+    .ratio-3x4 .glass-window {
+      height: auto;
+      max-height: 100%;
     }
 
     .viewport-shot {
       position: relative;
-      flex: 1;
-      min-height: 0;
+      width: 100%;
+      height: 100%;
       overflow: hidden;
       background: #090d16;
     }
@@ -386,195 +256,34 @@
       image-rendering: -webkit-optimize-contrast;
     }
 
-    /* Mode 1: contain (exact 16:9 window fit, 0px clipping) */
+    /* Mode 1: contain (exact 16:9 fit, 0px clipping) */
+    .viewport-shot.crop-contain {
+      aspect-ratio: 16 / 9;
+    }
+
     .viewport-shot.crop-contain img {
       height: 100%;
       object-fit: cover;
       object-position: 50% 0%;
     }
 
-    /* Mode 2: width-fit (100% horizontal clarity, pan vertically to spotlight dock without empty bottom gap) */
+    /* Mode 2: width-fit (100% horizontal clarity, vertical pan for bottom dock) */
     .viewport-shot.crop-width-fit img {
       height: auto;
       margin-top: var(--shift-y, 0%);
     }
 
-    .ratio-1x1 .glass-window.hug-fit,
-    .ratio-3x4 .glass-window.hug-fit {
-      height: auto;
-      max-height: 100%;
+    /* Mode 3: modal-focus (clean centered framing for dialogs & home cards) */
+    .viewport-shot.crop-modal-focus {
+      aspect-ratio: 16 / 11;
     }
 
-    .ratio-1x1 .glass-window.hug-fit .viewport-shot,
-    .ratio-3x4 .glass-window.hug-fit .viewport-shot {
-      flex: 0 1 auto;
-    }
-
-    /* Mode 3: modal-focus (centered gentle zoom on central modal/cards) */
     .viewport-shot.crop-modal-focus img {
       height: 100%;
       object-fit: cover;
       object-position: 50% 50%;
-      transform: scale(var(--crop-scale, 1.25)) translateY(var(--shift-y, 0%));
+      transform: scale(var(--crop-scale, 1.04)) translateY(var(--shift-y, 0%));
       transform-origin: 50% 50%;
-    }
-
-    /* Secondary inset for 05-edit-and-sync on wide ratios */
-    .secondary-inset {
-      position: absolute;
-      right: 24px;
-      bottom: 20px;
-      width: 318px;
-      border-radius: 12px;
-      border: 1px solid rgba(255, 255, 255, 0.20);
-      background: rgba(9, 13, 22, 0.96);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.24),
-        0 24px 52px -10px rgba(0, 0, 0, 0.88);
-      overflow: hidden;
-      z-index: 4;
-    }
-
-    .secondary-inset-viewport {
-      position: relative;
-      width: 100%;
-      height: 224px;
-      overflow: hidden;
-      background: #0b1120;
-    }
-
-    .secondary-inset-viewport img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: 50% 48%;
-      transform: scale(1.76);
-      transform-origin: 50% 48%;
-    }
-
-    /* Dedicated Telemetry Strip (for 1:1 & 3:4 - zero overlap with UI!) */
-    .telemetry-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      background: rgba(12, 18, 32, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.13);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-      border-radius: 11px;
-      padding: 12px 16px;
-    }
-
-    .ratio-16x9 .telemetry-bar,
-    .ratio-4x3 .telemetry-bar {
-      display: none;
-    }
-
-    .telemetry-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .callout-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 999px;
-      background: var(--accent);
-      box-shadow: 0 0 10px var(--accent);
-      flex-shrink: 0;
-    }
-
-    .telemetry-kicker {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      color: var(--accent-soft);
-    }
-
-    .telemetry-metric {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text-primary);
-      letter-spacing: -0.015em;
-    }
-
-    .telemetry-detail {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-      text-align: right;
-    }
-
-    /* Subtle floating telemetry pill in 16:9 split-hero copy column */
-    .split-telemetry {
-      display: none;
-    }
-
-    .ratio-16x9.layout-split-hero .split-telemetry {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-top: 6px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      background: rgba(12, 18, 32, 0.74);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      width: fit-content;
-    }
-
-    /* Footer bar for 3x4 portrait mobile ad */
-    .portrait-footer {
-      display: none;
-    }
-
-    .ratio-3x4 .portrait-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding-top: 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .footer-meta {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-      letter-spacing: 0.03em;
-    }
-
-    .cta-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: linear-gradient(180deg, #2594ff 0%, #0a84ff 100%);
-      color: #ffffff;
-      font-size: 12.5px;
-      font-weight: 600;
-      padding: 8px 16px;
-      border-radius: 8px;
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.35),
-        0 8px 20px rgba(10, 132, 255, 0.35);
-    }
-
-    .corner-index {
-      position: absolute;
-      left: 56px;
-      bottom: 24px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      letter-spacing: 0.09em;
-      color: var(--text-muted);
-      z-index: 3;
-      display: none;
-    }
-
-    .ratio-16x9.layout-split-hero .corner-index {
-      display: flex;
-      align-items: center;
-      gap: 14px;
     }
   </style>
 </head>
@@ -605,102 +314,19 @@
       return html
     }
 
-    function renderTelemetrySvg(w, h) {
-      const m = 20
-      const cx = Math.round(w * 0.78)
-      const cy = Math.round(h * 0.42)
-      return `
-        <svg class="telemetry-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-          <rect x="${m}" y="${m}" width="${w - m * 2}" height="${h - m * 2}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
-          <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(w, h) * 0.42)}" fill="none" stroke="rgba(148,163,184,0.055)" stroke-width="1" stroke-dasharray="3 8" />
-          <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(w, h) * 0.62)}" fill="none" stroke="rgba(59,130,246,0.045)" stroke-width="1" />
-          <path d="M ${m - 5} ${m} H ${m + 9} M ${m} ${m - 5} V ${m + 9}" stroke="rgba(96,165,250,0.36)" stroke-width="1" />
-          <path d="M ${w - m - 9} ${m} H ${w - m + 5} M ${w - m} ${m - 5} V ${m + 9}" stroke="rgba(96,165,250,0.36)" stroke-width="1" />
-          <path d="M ${m - 5} ${h - m} H ${m + 9} M ${m} ${h - m - 9} V ${h - m + 5}" stroke="rgba(96,165,250,0.36)" stroke-width="1" />
-          <path d="M ${w - m - 9} ${h - m} H ${w - m + 5} M ${w - m} ${h - m - 9} V ${h - m + 5}" stroke="rgba(96,165,250,0.36)" stroke-width="1" />
-        </svg>
-      `
-    }
-
     function renderPoster(poster, ratio) {
       const crop = poster.crop[ratio.id] || { mode: 'contain', scale: 1, shiftY: 0 }
       const layoutClass = ratio.id === '16x9' ? `layout-${poster.layout16x9}` : 'layout-stacked'
-      const isHeaderRow = (ratio.id === '16x9' && poster.layout16x9 === 'top-stage') || ratio.id === '4x3'
-      const showSecondary = Boolean(poster.secondarySource) && (ratio.id === '16x9' || ratio.id === '4x3')
 
-      const specsHtml = poster.specs.map((s) => `<span class="spec-chip">${s}</span>`).join('')
-
-      const copyHtml = isHeaderRow
-        ? `
-          <div class="copy-block">
-            <div class="copy-main">
-              <div class="brand-row" style="margin-bottom: 10px;">
-                <img class="brand-icon" src="./ferry-glass.svg" alt="Ferry" />
-                <span class="brand-name">Ferry</span>
-                <span class="sys-tag">${poster.code}</span>
-              </div>
-              <h1 class="headline">${formatHeadline(poster)}</h1>
-            </div>
-            <div class="copy-aside">
-              <p class="subline">${poster.subline}</p>
-              <div class="spec-strip">${specsHtml}</div>
-            </div>
-          </div>
-        `
-        : `
-          <div class="copy-block">
-            <div class="brand-row">
-              <img class="brand-icon" src="./ferry-glass.svg" alt="Ferry" />
-              <span class="brand-name">Ferry</span>
-              <span class="sys-tag">${poster.code}</span>
-            </div>
-            <h1 class="headline">${formatHeadline(poster)}</h1>
-            <p class="subline">${poster.subline}</p>
-            <div class="spec-strip">${specsHtml}</div>
-            <div class="split-telemetry">
-              <span class="callout-dot"></span>
-              <div>
-                <div class="telemetry-kicker">${poster.callout.kicker}</div>
-                <div class="telemetry-metric">${poster.callout.metric}</div>
-              </div>
-              <div class="telemetry-detail" style="margin-left: 8px;">${poster.callout.detail}</div>
-            </div>
-          </div>
-        `
-
-      const secondaryHtml = showSecondary
-        ? `
-          <div class="secondary-inset">
-            <div class="window-chrome">
-              <div class="chrome-left">
-                <img src="./ferry-glass.svg" alt="" />
-                <span class="chrome-app">Sync Dry-Run</span>
-              </div>
-              <div class="chrome-title">4 FILES STAGED</div>
-            </div>
-            <div class="secondary-inset-viewport">
-              <img src="${poster.secondarySource}" alt="Sync preview" />
-            </div>
-          </div>
-        `
-        : ''
-
-      const hugClass = crop.mode === 'width-fit' ? 'hug-fit' : ''
       return `
         <section class="poster-page ratio-${ratio.id} ${layoutClass}">
-          ${renderTelemetrySvg(ratio.cssWidth, ratio.cssHeight)}
           <div class="dot-matrix"></div>
           <div class="canvas-inner">
-            ${copyHtml}
+            <div class="copy-block">
+              <h1 class="headline">${formatHeadline(poster)}</h1>
+            </div>
             <div class="stage-wrap">
-              <div class="glass-window ${hugClass}">
-                <div class="window-chrome">
-                  <div class="chrome-left">
-                    <img src="./ferry-glass.svg" alt="" />
-                    <span class="chrome-app">Ferry</span>
-                  </div>
-                  <div class="chrome-title">FERRYSSH.COM / WINDOWS 10 &amp; 11</div>
-                </div>
+              <div class="glass-window">
                 <div class="viewport-shot crop-${crop.mode}">
                   <img
                     src="${poster.source}"
@@ -709,26 +335,7 @@
                   />
                 </div>
               </div>
-              ${secondaryHtml}
             </div>
-            <div class="telemetry-bar">
-              <div class="telemetry-left">
-                <span class="callout-dot"></span>
-                <div>
-                  <div class="telemetry-kicker">${poster.callout.kicker}</div>
-                  <div class="telemetry-metric">${poster.callout.metric}</div>
-                </div>
-              </div>
-              <div class="telemetry-detail">${poster.callout.detail}</div>
-            </div>
-            <div class="portrait-footer">
-              <span class="footer-meta">ferryssh.com | Free &amp; Local-First</span>
-              <span class="cta-pill">Get on Microsoft Store</span>
-            </div>
-          </div>
-          <div class="corner-index">
-            <span>PLATE ${poster.index} / 06</span>
-            <span>FERRYSSH.COM</span>
           </div>
         </section>
       `
