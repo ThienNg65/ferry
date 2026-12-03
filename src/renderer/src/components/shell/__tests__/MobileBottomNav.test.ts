@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import MobileBottomNav from '../MobileBottomNav.vue'
 import SiteTabBar from '../SiteTabBar.vue'
 import { useUiStore } from '../../../stores/ui.store'
@@ -10,6 +10,8 @@ import { useTransferQueueStore } from '../../../stores/transferQueue.store'
 import { useDockState } from '../../../composables/useDockState'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@nuxt/ui/components/Switch.vue', () => ({ default: { template: '<input type="checkbox" />' } }))
+vi.mock('@nuxt/ui/components/Collapsible.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('../../../composables/useNotify', () => ({
   useNotify: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() })
 }))
@@ -25,6 +27,10 @@ describe('MobileBottomNav & SiteTabBar multi-mode', () => {
     setActivePinia(createPinia())
     const dock = useDockState()
     dock.collapsed.value = true
+  })
+
+  afterEach(async () => {
+    await flushPromises()
   })
 
   function mountMobileNav() {

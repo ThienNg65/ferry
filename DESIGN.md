@@ -80,6 +80,24 @@ Always load the specific sub-document that matches your task rather than guessin
 | `--ferry-skeleton-*` | Loading Skeleton Shimmer | None (Gradient Shimmer) | `0.11–0.22` / `0.18–0.34` | High-contrast `<USkeleton>` shimmer inside Tier 2A/2B/3 glass containers (`FilePreviewDialog`, `FileList`, `EditorDialog`). |
 | `ferry:ui:glassUi` | `localStorage` Key | — | Default on (only a stored `'false'` turns Glass off) | Persists `ui.glassUiEnabled` in `ui.store.ts`; the Settings switch is "Reduce transparency". |
 | `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Legacy | No longer read by the UI (the promo toast was removed). |
+| `ferry:ui:layoutPreset` | `localStorage` Key | — | `'workbench'` | Active layout preset (`'workbench'`, `'classic'`, or `'custom'`). |
+| `ferry:ui:showActivityRail` | `localStorage` Key | — | `'true'` | Shows left `ActivityRail` + `BottomStatusBar` + Workbench `BottomDock` header (`false` = Classic 7-tab dock). |
+| `ferry:ui:sitesSidebarEnabled` | `localStorage` Key | — | `'true'` | Hosts saved sites in `SitesSidebar` (`false` = full-page `SessionManagerView`). |
+| `ferry:ui:sitesSidebarPinned` | `localStorage` Key | — | `'false'` | Keeps `SitesSidebar` open after connecting on Desktop (`>= 1024px`). |
+| `ferry:ui:sitesSidebarWidth` | `localStorage` Key | — | `268` | Resizable `SitesSidebar` width clamped to `[220, 420]` px. |
+| `ferry:ui:toolPlacement` | `localStorage` Key | — | `'bottom'` (falls back to `dockPosition`) | Tool panel placement (`'bottom'`, `'right'`, or `'full'`). |
+| `ferry:ui:layoutPickerSeen` | `localStorage` Key | — | `'false'` | Gates one-time `LayoutPickerDialog` after `!needsLegalConsent`. |
+
+---
+
+## 5. Modern Workbench Shell & Responsive Breakpoints
+
+- **Unified Parameterized Shell (`App.vue`):** `ActivityRail` (`48px`), `SitesSidebar` (`SitesListPanel` + resizer), `<main>` (`ConnectWorkspacePanel` / `SessionManagerView` / persistent `FilePane` + `BottomDock`), `BottomStatusBar` (`28px`), and `MobileBottomNav` (`56px`) share one continuous DOM tree so live preset/toggle switches and breakpoint crossings never unmount `BottomDock` or `TerminalView` (`xterm.js`).
+- **Dual-Mode `BottomDock`:** In Workbench mode (`showActivityRail && !isCompact`), `BottomDock` collapses to `0px` (`v-show="!collapsed"`) and opens with a `32px` focused tool header (`Split Bottom` / `Split Right` / `Full View` / `Close`), while background drawers (`Transfers`, `Activity`, `Edits`) live in `BottomStatusBar`. In Classic mode (`!showActivityRail`), the 7-tab dock strip is preserved.
+- **3 Responsive Breakpoints (`useViewportBreakpoint.ts`, `minWidth: 380px`):**
+  - **Desktop (`>= 1024px`):** `ActivityRail` + collapsible/pinnable `SitesSidebar` + Dual-Pane (or Remote-only with `Show Local` button on Remote header) + `BottomDock` + `BottomStatusBar`.
+  - **Tablet (`768px–1023px`):** `SitesSidebar` opens as a dismissible slide-over drawer when connected so `FilePane`s are never crushed.
+  - **Compact (`< 768px`):** Unified `MobileBottomNav` (`Sites`, `Files`, `Terminal`, `Logs`, `More` sheet, `>= 44px` hit targets), `[Local | Remote]` single-pane switcher, full-height tool surface, floating `Transfers` pill, and bottom-centered `CompanionTrigger` notice banner.
 
 ### Motion & Interaction Tokens (`src/renderer/src/assets/main.css`)
 

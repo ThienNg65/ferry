@@ -7,6 +7,7 @@ import { LEGAL_POLICY_VERSION } from '@shared/contract'
 import App from '../../../App.vue'
 import SettingsDialog from '../SettingsDialog.vue'
 import CommandPalette from '../CommandPalette.vue'
+import '../../../components/files/FilePane.vue'
 import { useUiStore } from '../../../stores/ui.store'
 import { useSettingsStore } from '../../../stores/settings.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
@@ -75,6 +76,7 @@ describe('WorkbenchShellIntegration', () => {
 
   afterEach(async () => {
     await flushPromises()
+    await new Promise((r) => setTimeout(r, 50))
   })
 
   function mountApp() {
