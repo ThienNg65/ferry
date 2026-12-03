@@ -151,40 +151,32 @@ const modalOverlayClass = computed(() =>
             :class="
               selectedChoice === preset.id
                 ? 'border-primary bg-primary/8 ring-1 ring-primary/40'
-                : 'border-muted bg-default/40 hover:border-default hover:bg-muted/50'
+                : 'border-default/70 bg-default/80 hover:border-default hover:bg-muted/70'
             "
             @click="selectPreset(preset.id)"
             @keydown="onRadioKeydown($event, idx)"
           >
-            <!-- Crisp inline SVG wireframe -->
             <svg viewBox="0 0 120 76" class="h-18 w-full rounded border border-default bg-default" aria-hidden="true">
-              <!-- Top tab bar -->
               <rect x="0" y="0" width="120" height="10" fill="var(--ui-bg-muted)" />
               <rect x="4" y="3" width="22" height="4" rx="1" fill="var(--ui-primary)" opacity="0.9" />
               <rect x="29" y="3" width="18" height="4" rx="1" fill="var(--ui-border-accented)" />
 
               <template v-if="preset.id === 'workbench'">
-                <!-- Left Activity Rail -->
                 <rect x="0" y="10" width="10" height="58" fill="var(--ui-bg-muted)" />
                 <rect x="2" y="14" width="6" height="4" rx="1" fill="var(--ui-primary)" />
                 <rect x="2" y="21" width="6" height="4" rx="1" fill="var(--ui-border-accented)" />
                 <rect x="2" y="28" width="6" height="4" rx="1" fill="var(--ui-border-accented)" />
-                <!-- Sites sidebar -->
                 <rect x="11" y="11" width="24" height="56" fill="var(--ui-bg-muted)" opacity="0.7" />
                 <rect x="14" y="15" width="18" height="3" rx="1" fill="var(--ui-border-accented)" />
                 <rect x="14" y="21" width="15" height="3" rx="1" fill="var(--ui-border-accented)" />
-                <!-- Dual-pane files -->
                 <rect x="37" y="12" width="39" height="54" rx="1" fill="none" stroke="var(--ui-border-accented)" stroke-width="1" />
                 <rect x="78" y="12" width="40" height="54" rx="1" fill="none" stroke="var(--ui-border-accented)" stroke-width="1" />
-                <!-- Bottom status bar -->
                 <rect x="0" y="68" width="120" height="8" fill="var(--ui-bg-muted)" />
               </template>
 
               <template v-else-if="preset.id === 'classic'">
-                <!-- Dual-pane files -->
                 <rect x="3" y="12" width="56" height="38" rx="1" fill="none" stroke="var(--ui-border-accented)" stroke-width="1" />
                 <rect x="61" y="12" width="56" height="38" rx="1" fill="none" stroke="var(--ui-border-accented)" stroke-width="1" />
-                <!-- 7-tab BottomDock -->
                 <rect x="0" y="53" width="120" height="23" fill="var(--ui-bg-muted)" />
                 <rect x="4" y="56" width="14" height="3" rx="1" fill="var(--ui-primary)" />
                 <rect x="21" y="56" width="14" height="3" rx="1" fill="var(--ui-border-accented)" />
@@ -193,7 +185,6 @@ const modalOverlayClass = computed(() =>
               </template>
 
               <template v-else>
-                <!-- Custom schematic -->
                 <rect x="0" y="10" width="10" height="66" fill="var(--ui-bg-muted)" />
                 <rect x="12" y="12" width="66" height="62" rx="1" fill="none" stroke="var(--ui-border-accented)" stroke-width="1" />
                 <rect x="80" y="12" width="38" height="62" rx="1" fill="var(--ui-bg-muted)" opacity="0.75" />
@@ -216,11 +207,10 @@ const modalOverlayClass = computed(() =>
           </button>
         </div>
 
-        <!-- Inline 4 Quick Toggles when Custom is selected -->
         <div
           v-if="selectedChoice === 'custom'"
           data-custom-toggles
-          class="flex flex-col gap-3 rounded-lg border border-muted bg-muted/35 p-3.5 text-xs"
+          class="flex flex-col gap-3 rounded-lg border border-default/60 bg-muted/55 p-3.5 text-xs"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium text-highlighted">Activity rail</span>
@@ -228,7 +218,7 @@ const modalOverlayClass = computed(() =>
               <button
                 type="button"
                 :aria-pressed="ui.showActivityRail"
-                class="min-h-9 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
+                class="min-h-11 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
                 :class="ui.showActivityRail ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowActivityRail(true, true)"
               >
@@ -237,7 +227,7 @@ const modalOverlayClass = computed(() =>
               <button
                 type="button"
                 :aria-pressed="!ui.showActivityRail"
-                class="min-h-9 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
+                class="min-h-11 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
                 :class="!ui.showActivityRail ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowActivityRail(false, true)"
               >
@@ -254,7 +244,7 @@ const modalOverlayClass = computed(() =>
                 :key="m.value"
                 type="button"
                 :aria-pressed="ui.sitesSidebarMode === m.value"
-                class="min-h-9 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
+                class="min-h-11 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
                 :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setSitesSidebarMode(m.value, true)"
               >
@@ -270,7 +260,7 @@ const modalOverlayClass = computed(() =>
                 type="button"
                 data-custom-file-panes="dual"
                 :aria-pressed="ui.showLocalPane"
-                class="min-h-9 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
+                class="min-h-11 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
                 :class="ui.showLocalPane ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowLocalPane(true, true)"
               >
@@ -280,7 +270,7 @@ const modalOverlayClass = computed(() =>
                 type="button"
                 data-custom-file-panes="remote"
                 :aria-pressed="!ui.showLocalPane"
-                class="min-h-9 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
+                class="min-h-11 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
                 :class="!ui.showLocalPane ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowLocalPane(false, true)"
               >
@@ -298,7 +288,7 @@ const modalOverlayClass = computed(() =>
                 type="button"
                 :data-custom-tool-placement="p.value"
                 :aria-pressed="ui.toolPlacement === p.value"
-                class="min-h-9 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
+                class="min-h-11 cursor-pointer rounded px-2.5 py-1 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-0"
                 :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setToolPlacement(p.value, true)"
               >

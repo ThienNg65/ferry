@@ -86,7 +86,7 @@ function openUtility(action: () => void): void {
 
     <nav
       aria-label="Mobile navigation"
-      class="flex h-14 items-center justify-around gap-2 border-t px-1 select-none"
+      class="flex min-h-14 items-center justify-around gap-2 border-t px-1 pb-[env(safe-area-inset-bottom)] select-none"
       :class="
         ui.glassUiEnabled
           ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
@@ -110,8 +110,8 @@ function openUtility(action: () => void): void {
         aria-label="Files"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'files' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        :class="ui.compactSurface === 'files' ? 'text-primary' : 'text-muted hover:text-highlighted cursor-pointer'"
+        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        :class="ui.compactSurface === 'files' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('files')"
       >
         <UIcon name="i-lucide-folder-open" class="size-4.5" aria-hidden="true" />
@@ -123,8 +123,8 @@ function openUtility(action: () => void): void {
         aria-label="Terminal"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'terminal' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        :class="ui.compactSurface === 'terminal' ? 'text-primary' : 'text-muted hover:text-highlighted cursor-pointer'"
+        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        :class="ui.compactSurface === 'terminal' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('terminal', 'terminal')"
       >
         <UIcon name="i-lucide-terminal" class="size-4.5" aria-hidden="true" />
@@ -136,8 +136,8 @@ function openUtility(action: () => void): void {
         aria-label="Logs"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'tail' ? 'page' : undefined"
-        class="relative flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        :class="ui.compactSurface === 'tail' ? 'text-primary' : 'text-muted hover:text-highlighted cursor-pointer'"
+        class="relative flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        :class="ui.compactSurface === 'tail' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('tail', 'tail')"
       >
         <UIcon name="i-lucide-scroll-text" class="size-4.5" aria-hidden="true" />

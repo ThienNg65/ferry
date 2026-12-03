@@ -151,7 +151,7 @@ async function copyText(label: string, value: string): Promise<void> {
         @click="toggleSort('rssBytes')"
       >
         <span class="flex items-center gap-0.5">
-          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" />
+          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" aria-hidden="true" />
           <span>RAM</span>
         </span>
         <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right @[480px]:inline" aria-hidden="true">%</span>
@@ -164,7 +164,7 @@ async function copyText(label: string, value: string): Promise<void> {
         @click="toggleSort('cpuPct')"
       >
         <span class="flex items-center gap-0.5">
-          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" />
+          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" aria-hidden="true" />
           <span>CPU%</span>
         </span>
         <span class="hidden w-8 shrink-0 @[480px]:inline" aria-hidden="true" />
@@ -271,7 +271,7 @@ async function copyText(label: string, value: string): Promise<void> {
                   : `${sortedProcesses[virtualRow.index].cpuPct?.toFixed(1)}%`
               }}
             </span>
-            <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[480px]:block">
+            <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[620px]:block">
               <div
                 v-if="sortedProcesses[virtualRow.index].cpuPct !== null"
                 class="h-full w-full origin-left transform-gpu rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none"
