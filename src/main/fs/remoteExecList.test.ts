@@ -160,7 +160,7 @@ describe('remoteExecList', () => {
   })
 
   it('rejects traversal and separator-containing remote entry names', () => {
-    const entries = ['..', '.', '../escape', 'a/b', 'a\\\\b', 'bad\\0name', '']
+    const entries = ['..', '.', '../escape', 'a/b', 'a\\b', 'bad\0name', '']
       .map((name) => ({ name, path: '/trusted/elsewhere', isDir: false }))
     const raw = `FERRY_LIST_JSON:${JSON.stringify({ path: '/home/user', entries })}`
     expect(parseRemoteListOutput(raw)?.entries).toHaveLength(0)
