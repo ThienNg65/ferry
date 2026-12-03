@@ -402,7 +402,6 @@ defineExpose({
 </script>
 
 <template>
-  <!-- Sidebar variant: edge-to-edge column -->
   <div v-if="variant === 'sidebar'" class="flex h-full min-h-0 flex-col">
     <div
       class="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2"
@@ -417,7 +416,7 @@ defineExpose({
       <div class="flex shrink-0 items-center" :class="isCompact ? 'gap-1' : 'gap-0.5'">
         <UButton
           v-if="showQuickConnectAction"
-          icon="i-lucide-zap"
+          icon="i-lucide-plug"
           size="xs"
           variant="ghost"
           color="neutral"
@@ -502,15 +501,15 @@ defineExpose({
       </div>
       <div v-else-if="sites.sites.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 px-3 py-6 text-center">
         <div class="rounded-full bg-muted/60 p-2.5 ring-1 ring-default/15">
-          <UIcon name="i-lucide-server" class="size-4 text-muted" />
+          <UIcon name="i-lucide-server" class="size-4 text-muted" aria-hidden="true" />
         </div>
         <div class="space-y-1">
           <p class="text-sm font-medium text-default">No saved sites yet</p>
           <p class="text-xs text-muted">Save a server or import from WinSCP, PuTTY, or ~/.ssh/config.</p>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-1.5">
-          <UButton icon="i-lucide-plus" size="xs" @click="openCreateDialog">Add site</UButton>
-          <UButton icon="i-lucide-import" size="xs" color="neutral" variant="outline" @click="importOpen = true">Import</UButton>
+          <UButton icon="i-lucide-plus" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" @click="openCreateDialog">Add site</UButton>
+          <UButton icon="i-lucide-import" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="importOpen = true">Import</UButton>
         </div>
       </div>
       <template v-else>
@@ -532,13 +531,14 @@ defineExpose({
               color="neutral"
               variant="ghost"
               aria-label="Clear search"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
               @click="searchQuery = ''"
             />
           </template>
         </UInput>
         <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
           <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-          <UButton size="xs" color="neutral" variant="outline" @click="searchQuery = ''">Clear</UButton>
+          <UButton :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="searchQuery = ''">Clear</UButton>
         </div>
         <div
           v-if="selectMode"
@@ -552,6 +552,7 @@ defineExpose({
               size="xs"
               color="neutral"
               variant="ghost"
+              :class="isCompact ? 'min-h-11 px-3' : ''"
               @click="toggleSelectAllFiltered"
             />
           </div>
@@ -562,6 +563,7 @@ defineExpose({
               color="neutral"
               variant="soft"
               aria-label="Export SSH config"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
               :disabled="selectedSiteIds.size === 0"
               @click="openExportSshDialog(Array.from(selectedSiteIds))"
             />
@@ -571,6 +573,7 @@ defineExpose({
               color="error"
               variant="soft"
               aria-label="Delete selected"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
               :disabled="selectedSiteIds.size === 0"
               @click="openBulkDeleteConfirm"
             />
@@ -620,7 +623,6 @@ defineExpose({
     <ExportSshConfigDialog v-model:open="exportSshOpen" :initial-site-ids="exportSshInitialIds" />
   </div>
 
-  <!-- Card variant: Classic SessionManagerView -->
   <UCard
     v-else
     :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''"
@@ -674,7 +676,7 @@ defineExpose({
     </div>
     <div v-else-if="sites.sites.length === 0" class="flex flex-col items-center gap-3 py-7 text-center">
       <div class="rounded-full bg-muted/60 p-3 ring-1 ring-default/15">
-        <UIcon name="i-lucide-server" class="size-5 text-muted" />
+        <UIcon name="i-lucide-server" class="size-5 text-muted" aria-hidden="true" />
       </div>
       <div class="space-y-1">
         <p class="text-balance text-sm font-medium text-default">No saved sites yet</p>

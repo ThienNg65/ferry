@@ -204,11 +204,11 @@ interface UiState {
   sitesSidebarWidth: number
   toolPlacement: ToolPlacement
   layoutPickerSeen: boolean
-  /** Live open state of the Left Sites Sidebar when connected — per-launch, not persisted. */
+  /** Live open state of the Left Sites Sidebar when connected (per-launch, not persisted). */
   sitesSidebarOpen: boolean
-  /** Active full-screen surface in compact (< 768px) mode — per-launch, not persisted. */
+  /** Active full-screen surface in compact (< 768px) mode (per-launch, not persisted). */
   compactSurface: CompactSurface
-  /** Active file pane in compact (< 768px) mode — per-launch, not persisted. */
+  /** Active file pane in compact (< 768px) mode (per-launch, not persisted). */
   compactFileSide: 'local' | 'remote'
   /** Which file pane the user last interacted with — per-launch layout state, not persisted. */
   activePane: 'local' | 'remote'
