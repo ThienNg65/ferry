@@ -50,7 +50,7 @@ function updateBubblePosition(): void {
   if (props.placement === 'compact-banner') {
     const pillVisible = transfers.activeCount > 0 && ui.compactSurface !== 'transfers'
     bubbleStyle.value = {
-      bottom: pillVisible ? '112px' : '64px',
+      bottom: pillVisible ? 'calc(112px + env(safe-area-inset-bottom, 0px))' : 'calc(64px + env(safe-area-inset-bottom, 0px))',
       left: '50%',
       transform: 'translateX(-50%)',
       width: `${bubbleWidth}px`,

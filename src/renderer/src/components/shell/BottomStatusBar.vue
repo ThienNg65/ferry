@@ -87,20 +87,19 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         : 'border-muted bg-muted'
     "
   >
-    <!-- Left cluster: background drawers -->
     <div class="flex items-center gap-1">
       <button
         type="button"
         aria-label="Transfers"
         :disabled="!isConnected"
         :aria-pressed="isDrawerActive('transfers')"
-        class="inline-flex h-5 items-center gap-1.5 rounded px-1.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="
           isDrawerActive('transfers')
-            ? 'bg-primary/15 text-primary'
+            ? 'bg-primary/15 text-primary hover:bg-primary/20'
             : transfers.activeCount > 0
-              ? 'text-primary hover:bg-elevated/70 cursor-pointer'
-              : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'
+              ? 'text-primary hover:bg-elevated/70'
+              : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
         "
         @click="toggleDrawer('transfers')"
       >
@@ -116,18 +115,18 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         aria-label="Activity"
         :disabled="!isConnected"
         :aria-pressed="isDrawerActive('activity')"
-        class="inline-flex h-5 items-center gap-1.5 rounded px-1.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="
           isDrawerActive('activity')
-            ? 'bg-primary/15 text-primary'
-            : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'
+            ? 'bg-primary/15 text-primary hover:bg-primary/20'
+            : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
         "
         @click="toggleDrawer('activity')"
       >
         <UIcon name="i-lucide-list-checks" class="size-3" aria-hidden="true" />
         <span>Activity</span>
         <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
-          <span class="size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" aria-hidden="true" />
+          <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
           {{ operations.runningCount }}
         </span>
       </button>
@@ -137,11 +136,11 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         aria-label="Edits"
         :disabled="!isConnected"
         :aria-pressed="isDrawerActive('edits')"
-        class="inline-flex h-5 items-center gap-1.5 rounded px-1.5 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="
           isDrawerActive('edits')
-            ? 'bg-primary/15 text-primary'
-            : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'
+            ? 'bg-primary/15 text-primary hover:bg-primary/20'
+            : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
         "
         @click="toggleDrawer('edits')"
       >
@@ -153,12 +152,11 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
       </button>
     </div>
 
-    <!-- Right cluster: connection status + Quick Layout Switcher -->
     <div class="flex min-w-0 items-center gap-2">
       <span class="flex min-w-0 items-center gap-1.5 font-mono text-2xs text-muted">
         <span
           class="size-1.5 shrink-0 rounded-full"
-          :class="isConnected ? 'bg-success' : 'bg-inverted/30'"
+          :class="isConnected ? 'bg-success' : 'bg-inverted/50'"
           aria-hidden="true"
         />
         <span class="max-w-52 truncate">{{ hostStatusLabel }}</span>
@@ -210,7 +208,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   data-toggle-activity-rail
                   :aria-pressed="ui.showActivityRail"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="ui.showActivityRail ? 'bg-primary text-inverted' : 'bg-muted text-muted'"
+                  :class="ui.showActivityRail ? 'bg-primary text-inverted hover:opacity-90 active:opacity-80' : 'bg-muted text-default hover:bg-elevated active:opacity-80'"
                   @click="toggleActivityRailFromPopover"
                 >
                   {{ ui.showActivityRail ? 'On' : 'Off' }}
@@ -226,7 +224,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     type="button"
                     :aria-pressed="ui.sitesSidebarMode === m.value"
                     class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                    :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
+                    :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted active:opacity-80'"
                     @click="ui.setSitesSidebarMode(m.value, true)"
                   >
                     {{ m.label }}
@@ -241,7 +239,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   data-toggle-local-pane
                   :aria-pressed="ui.showLocalPane"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="ui.showLocalPane ? 'bg-primary text-inverted' : 'bg-muted text-default'"
+                  :class="ui.showLocalPane ? 'bg-primary text-inverted hover:opacity-90 active:opacity-80' : 'bg-muted text-default hover:bg-elevated active:opacity-80'"
                   @click="ui.setShowLocalPane(!ui.showLocalPane, true)"
                 >
                   {{ ui.showLocalPane ? 'Dual-pane' : 'Remote-only' }}
@@ -257,7 +255,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     type="button"
                     :aria-pressed="ui.toolPlacement === p.value"
                     class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                    :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
+                    :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted active:opacity-80'"
                     @click="ui.setToolPlacement(p.value, true)"
                   >
                     {{ p.label }}

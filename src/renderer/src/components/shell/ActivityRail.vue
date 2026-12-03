@@ -95,7 +95,6 @@ function onRailKeydown(event: KeyboardEvent): void {
     "
     @keydown="onRailKeydown"
   >
-    <!-- Primary surfaces -->
     <div class="flex flex-col items-center gap-1.5">
       <UTooltip text="Sites (Ctrl+B)" :content="{ side: 'right' }">
         <button
@@ -117,8 +116,8 @@ function onRailKeydown(event: KeyboardEvent): void {
           aria-label="Files"
           :disabled="!isConnected"
           :aria-pressed="filesActive"
-          class="relative flex size-9 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="filesActive ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'"
+          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="filesActive ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickFiles"
         >
           <span v-if="filesActive" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
@@ -132,8 +131,8 @@ function onRailKeydown(event: KeyboardEvent): void {
           aria-label="Terminal"
           :disabled="!isConnected"
           :aria-pressed="isToolActive('terminal')"
-          class="relative flex size-9 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="isToolActive('terminal') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'"
+          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="isToolActive('terminal') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickTool('terminal')"
         >
           <span v-if="isToolActive('terminal')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
@@ -147,8 +146,8 @@ function onRailKeydown(event: KeyboardEvent): void {
           aria-label="Log Tail"
           :disabled="!isConnected"
           :aria-pressed="isToolActive('tail')"
-          class="relative flex size-9 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="isToolActive('tail') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'"
+          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="isToolActive('tail') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickTool('tail')"
         >
           <span v-if="isToolActive('tail')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
@@ -168,8 +167,8 @@ function onRailKeydown(event: KeyboardEvent): void {
           aria-label="Monitor"
           :disabled="!isConnected"
           :aria-pressed="isToolActive('monitor')"
-          class="relative flex size-9 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="isToolActive('monitor') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'"
+          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="isToolActive('monitor') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickTool('monitor')"
         >
           <span v-if="isToolActive('monitor')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
@@ -183,8 +182,8 @@ function onRailKeydown(event: KeyboardEvent): void {
           aria-label="Tunnels"
           :disabled="!isConnected"
           :aria-pressed="isToolActive('tunnels')"
-          class="relative flex size-9 items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-          :class="isToolActive('tunnels') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted cursor-pointer'"
+          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="isToolActive('tunnels') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickTool('tunnels')"
         >
           <span v-if="isToolActive('tunnels')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
@@ -199,7 +198,6 @@ function onRailKeydown(event: KeyboardEvent): void {
       </UTooltip>
     </div>
 
-    <!-- App utilities -->
     <div class="flex flex-col items-center gap-1.5">
       <CompanionTrigger placement="rail" :show-notice="true" />
 

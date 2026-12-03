@@ -8,6 +8,7 @@ import {
   MIN_SITES_SIDEBAR_WIDTH,
   useUiStore
 } from '../../stores/ui.store'
+import { trapTabWithinElement } from '../../composables/useDialogFocusTrap'
 import SitesListPanel from './SitesListPanel.vue'
 
 const props = withDefaults(
@@ -31,6 +32,7 @@ const ui = useUiStore()
 const sessions = useSessionsStore()
 const listPanelRef = ref<InstanceType<typeof SitesListPanel> | null>(null)
 const overlayAsideRef = ref<HTMLElement | null>(null)
+let previouslyFocusedEl: HTMLElement | null = null
 const dragging = ref(false)
 const liveWidth = ref(ui.sitesSidebarWidth)
 
@@ -116,9 +118,23 @@ function handleTogglePin(): void {
   ui.setSitesSidebarMode(nextPinned ? 'pinned' : 'auto', ui.layoutPreset === 'custom')
 }
 
+function restorePreviousFocus(): void {
+  const target = previouslyFocusedEl
+  previouslyFocusedEl = null
+  if (target && target.isConnected) {
+    void nextTick(() => target.focus())
+  }
+}
+
 function handleCloseSidebar(): void {
   ui.setSitesSidebarOpen(false)
   emit('close')
+  restorePreviousFocus()
+}
+
+function onOverlayTabKeydown(event: KeyboardEvent): void {
+  if (!props.overlay) return
+  trapTabWithinElement(event, overlayAsideRef.value)
 }
 
 function onOverlayKeydown(event: KeyboardEvent): void {
@@ -135,10 +151,12 @@ watch(
   () => props.overlay,
   (isOverlay) => {
     if (isOverlay) {
+      previouslyFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
       window.addEventListener('keydown', onOverlayKeydown)
       void nextTick(() => overlayAsideRef.value?.focus())
     } else {
       window.removeEventListener('keydown', onOverlayKeydown)
+      restorePreviousFocus()
     }
   },
   { immediate: true }
@@ -180,13 +198,14 @@ defineExpose({
       aria-modal="true"
       aria-label="Saved sites"
       tabindex="-1"
-      class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r focus-visible:outline-none"
+      class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       :class="
         ui.glassUiEnabled
           ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
           : 'border-muted bg-default'
       "
       @keydown.esc.stop="handleCloseSidebar"
+      @keydown.tab="onOverlayTabKeydown"
     >
       <SitesListPanel
         ref="listPanelRef"
@@ -236,7 +255,7 @@ defineExpose({
       :aria-valuemax="MAX_SITES_SIDEBAR_WIDTH"
       :aria-valuenow="liveWidth"
       tabindex="0"
-      class="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize transition-colors hover:bg-primary/40 focus-visible:bg-primary focus-visible:outline-none"
+      class="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize transition-colors hover:bg-primary/40 focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-primary"
       :class="dragging ? 'bg-primary/50' : ''"
       @pointerdown="onResizePointerDown"
       @keydown="onResizeKeydown"
