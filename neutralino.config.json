@@ -46,7 +46,7 @@
       "title": "Ferry",
       "width": 1280,
       "height": 800,
-      "minWidth": 900,
+      "minWidth": 380,
       "minHeight": 600,
       "fullScreen": false,
       "alwaysOnTop": false,

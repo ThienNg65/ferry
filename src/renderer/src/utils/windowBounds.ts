@@ -5,7 +5,7 @@ import { invoke, onEvent } from '../api'
 import { isNeutralinoRuntime, registerBeforeWindowClose } from '../bridge/neutralinoApi'
 
 export const WINDOW_BOUNDS_STORAGE_KEY = 'ferry:windowBounds'
-export const MIN_WINDOW_WIDTH = 900
+export const MIN_WINDOW_WIDTH = 380
 export const MIN_WINDOW_HEIGHT = 600
 
 export interface WindowBounds {
