@@ -130,7 +130,7 @@ function onEdit(): void {
           color="warning"
           variant="soft"
           title="File truncated"
-          description="Only the first part of this file is shown — download it to see the rest."
+          description="Only the first part of this file is shown. Download it to see the rest."
         />
         <pre class="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{{ content }}</pre>
       </div>

@@ -77,7 +77,7 @@ const companionMenuItems = computed(() => [
 
       <UTooltip text="Format document (Shift+Alt+F)">
         <UButton
-          icon="i-lucide-wand-sparkles"
+          icon="i-lucide-align-left"
           size="xs"
           color="neutral"
           variant="ghost"

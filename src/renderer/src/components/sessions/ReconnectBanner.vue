@@ -48,7 +48,7 @@ async function onReconnectQuickConnect(): Promise<void> {
   >
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex min-w-0 items-center gap-3">
-        <UIcon name="i-lucide-plug-zap" class="size-5 shrink-0 text-primary" />
+        <UIcon name="i-lucide-plug-zap" class="size-5 shrink-0 text-primary" aria-hidden="true" />
         <div class="min-w-0">
           <div class="truncate text-sm font-medium text-highlighted">
             {{
