@@ -4,10 +4,16 @@ import { host } from '../host/host'
 import { openSafeConf } from '../host/storeHelpers'
 import type { KnownHostEntry } from '../../shared/contract'
 
+export interface KnownHostMetadata {
+  algorithm?: string
+  recordedAt?: string
+}
+
 type StoreSchema = {
   schemaVersion?: number
   /** `"host:port"` -> the OpenSSH-style `SHA256:...` fingerprint last trusted for it. */
   hosts: Record<string, string>
+  meta?: Record<string, KnownHostMetadata>
 }
 
 /** OpenSSH-style fingerprint (`SHA256:<base64, no padding>`) of a raw host public key blob. */
@@ -85,16 +91,38 @@ export class KnownHostsStore {
     return legacy?.[1]
   }
 
-  trust(host: string, port: number, fingerprint: string): void {
+  getMetadata(host: string, port: number): KnownHostMetadata | undefined {
+    const meta = this.store.get('meta')
+    if (!meta) return undefined
+    const normalized = this.key(host, port)
+    if (meta[normalized] !== undefined) {
+      return meta[normalized]
+    }
+    const legacy = Object.entries(meta).find(([k]) => k.toLowerCase() === normalized)
+    return legacy?.[1]
+  }
+
+  trust(host: string, port: number, fingerprint: string, algorithm?: string): void {
     const hosts = this.store.get('hosts')
+    const meta = { ...(this.store.get('meta') ?? {}) }
     const normalized = this.key(host, port)
     for (const k of Object.keys(hosts)) {
       if (k !== normalized && k.toLowerCase() === normalized) {
         delete hosts[k]
       }
     }
+    for (const k of Object.keys(meta)) {
+      if (k !== normalized && k.toLowerCase() === normalized) {
+        delete meta[k]
+      }
+    }
     hosts[normalized] = fingerprint
+    meta[normalized] = {
+      ...(algorithm ? { algorithm } : {}),
+      recordedAt: new Date().toISOString()
+    }
     this.store.set('hosts', hosts)
+    this.store.set('meta', meta)
   }
 
   /** Lists all stored host-key fingerprints sorted by `host:port`. */
@@ -114,9 +142,16 @@ export class KnownHostsStore {
     const hosts = this.store.get('hosts')
     delete hosts[hostPort]
     this.store.set('hosts', hosts)
+    const meta = this.store.get('meta')
+    if (meta && hostPort in meta) {
+      const nextMeta = { ...meta }
+      delete nextMeta[hostPort]
+      this.store.set('meta', nextMeta)
+    }
   }
 
   clear(): void {
     this.store.set('hosts', {})
+    this.store.set('meta', {})
   }
 }
