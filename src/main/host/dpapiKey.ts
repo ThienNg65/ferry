@@ -14,7 +14,12 @@ import {
   writeFileSync
 } from 'fs'
 import * as path from 'path'
-import { resolveWindowsPowerShellPath } from './windowsSystemBinary'
+
+function resolveWindowsPowerShellPath(env: NodeJS.ProcessEnv = process.env): string {
+  const rawRoot = env.SystemRoot?.trim() || env.SYSTEMROOT?.trim() || 'C:\\Windows'
+  const normalizedRoot = rawRoot.replace(/[\\/]+$/, '')
+  return path.win32.join(normalizedRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
 
 const DPAPI_PREFIX = Buffer.from('DPAPI')
 const DPAPI_TIMEOUT_MS = 15_000
