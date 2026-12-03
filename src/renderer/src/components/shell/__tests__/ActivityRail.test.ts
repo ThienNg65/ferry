@@ -99,6 +99,7 @@ describe('ActivityRail & CompanionTrigger placement', () => {
     companion.noticeReady = true
     companion.notice = {
       id: 'first-run',
+      kind: 'intro',
       title: 'Ferry Companion is ready',
       body: 'Ask questions about your active server.',
       ctaLabel: 'Open Companion'

@@ -60,12 +60,14 @@ const updateStore = useUpdateStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
 const ui = useUiStore()
-const { isCompact, isTablet } = useViewportBreakpoint()
+const { width: viewportWidth, isCompact, isTablet } = useViewportBreakpoint()
 const layoutPickerDialog = useLayoutPickerDialog()
 const selectedSiteId = ref<string | null>(null)
 const selectedSite = computed(() => sitesStore.sites.find((s) => s.id === selectedSiteId.value) ?? null)
 const compactShowConnect = ref(false)
 const sidebarRef = ref<InstanceType<typeof SitesSidebar> | null>(null)
+const compactSitesRef = ref<InstanceType<typeof SitesListPanel> | null>(null)
+const panesContainerRef = ref<HTMLElement | null>(null)
 const needsLegalConsent = computed(
   () =>
     settingsStore.loaded &&
@@ -87,7 +89,10 @@ watch(
 
 watch(
   () => [sessions.activeTabId, isConnected.value] as const,
-  ([, connected], prev) => {
+  ([tabId, connected], prev) => {
+    if (!prev || prev[0] !== tabId || (connected && !prev[1])) {
+      selectedSiteId.value = null
+    }
     if (connected) {
       ui.setSitesSidebarOpen(ui.sitesSidebarPinned)
       compactShowConnect.value = false
@@ -106,22 +111,16 @@ const connectionPhase = computed(() => {
   return messages[messages.length - 1] ?? 'Opening SSH connection…'
 })
 const isResizingPane = ref(false)
-const viewportWidth = ref(window.innerWidth)
 const effectiveLocalWidth = computed(() => clampLocalPaneWidth(ui.localPaneWidth, viewportWidth.value))
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
   ui.companionLayoutMode === 'split' && viewportWidth.value >= 1280 && !companion.forceOverlay ? 'split' : 'overlay'
 )
-const onWindowResize = (): void => {
-  viewportWidth.value = window.innerWidth
-}
-window.addEventListener('resize', onWindowResize)
 let disposeWindowBounds: (() => void) | null = null
 onUnmounted(() => {
   disposeWindowBounds?.()
   companion.disposeTimers()
   unsubscribeUpdateAvailable()
   unsubscribeUpdateDownloaded()
-  window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onCloseTabShortcut, true)
   window.removeEventListener('keydown', onTabShortcut)
   window.removeEventListener('mousemove', onPaneResizerMouseMove)
@@ -142,8 +141,8 @@ watch(
   { immediate: true }
 )
 const { isBusy } = useGlobalActivity()
-const { collapsed: dockCollapsed, tab: dockTab, isMaximized: dockMaximized, openDock } = useDockState()
-const isDockFullHeight = computed(() => !dockCollapsed.value && dockMaximized.value)
+const { collapsed: dockCollapsed, tab: dockTab, isMaximized: dockMaximized, openDock, collapseDock } = useDockState()
+const isDockFullHeight = computed(() => !isCompact.value && !dockCollapsed.value && dockMaximized.value)
 const toasterViewportClass = computed(() => 'top-12')
 const settingsDialog = useSettingsDialog()
 const historyDialog = useHistoryDialog()
@@ -186,14 +185,18 @@ function onPaneResizerMouseDown() {
 
 function onPaneResizerMouseMove(e: MouseEvent) {
   if (!isResizingPane.value) return
-  ui.setLocalPaneWidth(clampLocalPaneWidth((e.clientX / window.innerWidth) * 100, window.innerWidth))
+  const rect = panesContainerRef.value?.getBoundingClientRect()
+  const containerWidth = rect && rect.width > 0 ? rect.width : viewportWidth.value
+  const relativeX = rect ? e.clientX - rect.left : e.clientX
+  ui.setLocalPaneWidth(clampLocalPaneWidth((relativeX / containerWidth) * 100, containerWidth))
 }
 
 function onPaneResizerKeyDown(e: KeyboardEvent): void {
   const step = e.key === 'ArrowLeft' ? -2 : e.key === 'ArrowRight' ? 2 : 0
   if (!step) return
   e.preventDefault()
-  ui.setLocalPaneWidth(clampLocalPaneWidth(effectiveLocalWidth.value + step, window.innerWidth))
+  const containerWidth = panesContainerRef.value?.clientWidth || viewportWidth.value
+  ui.setLocalPaneWidth(clampLocalPaneWidth(effectiveLocalWidth.value + step, containerWidth))
   ui.saveLocalPaneWidth()
 }
 
@@ -291,7 +294,7 @@ function onTabShortcut(event: KeyboardEvent): void {
     }
     event.preventDefault()
     if (!dockCollapsed.value && dockTab.value === 'terminal') {
-      dockCollapsed.value = true
+      collapseDock()
       const pane = ui.activePane === 'local' && ui.showLocalPane ? 'local' : 'remote'
       document.querySelector<HTMLElement>(`[data-pane="${pane}"]`)?.focus()
     } else {
@@ -476,7 +479,7 @@ watch(
       :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
     >
       <SiteTabBar />
-      <div class="flex min-h-0 flex-1 overflow-hidden">
+      <div class="relative flex min-h-0 flex-1 overflow-hidden">
         <ActivityRail v-if="!isCompact && ui.showActivityRail" />
         <SitesSidebar
           v-if="!isCompact && showSitesSidebar"
@@ -523,17 +526,24 @@ watch(
             class="absolute inset-0 z-10 overflow-y-auto"
           >
             <template v-if="isCompact">
-              <div v-if="compactShowConnect || selectedSite" class="p-3">
+              <div v-show="compactShowConnect || selectedSite" class="p-3">
                 <ConnectWorkspacePanel
                   :selected-site="selectedSite"
+                  :duplicating-id="compactSitesRef?.duplicatingId ?? null"
                   :show-back-button="true"
                   @back-to-sites="compactShowConnect = false; selectedSiteId = null"
                   @close-details="selectedSiteId = null; compactShowConnect = false"
+                  @edit-site="(site) => compactSitesRef?.openEditDialog(site)"
+                  @duplicate-site="(site) => compactSitesRef?.onDuplicate(site)"
+                  @delete-site="(site) => compactSitesRef?.confirmDelete(site)"
+                  @connect-site="(site, opts) => compactSitesRef?.onConnectSite(site, opts)"
+                  @disconnect-site="(site) => compactSitesRef?.disconnectSite(site)"
                 />
               </div>
               <SitesListPanel
-                v-else
-                v-model:selected-site-id="selectedSiteId"
+                ref="compactSitesRef"
+                v-show="!(compactShowConnect || selectedSite)"
+                :selected-site-id="selectedSiteId"
                 variant="sidebar"
                 :show-quick-connect-action="true"
                 @update:selected-site-id="(id) => { selectedSiteId = id; if (id) compactShowConnect = true }"
@@ -588,6 +598,7 @@ watch(
           </div>
           <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
           <div
+            ref="panesContainerRef"
             v-show="!isCompact || ui.compactSurface === 'files'"
             :inert="isDockFullHeight"
             class="flex min-h-0 min-w-0 flex-1 relative"

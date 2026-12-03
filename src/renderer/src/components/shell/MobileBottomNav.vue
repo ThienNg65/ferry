@@ -40,9 +40,12 @@ const totalSpeedBytesPerSec = computed(() => {
 
 function selectSurface(surface: CompactSurface, dockTarget?: DockTab): void {
   moreOpen.value = false
-  ui.setCompactSurface(surface)
   if (dockTarget) {
+    ui.setCompactSurface(surface)
     dock.openDock(dockTarget)
+  } else {
+    dock.collapseDock()
+    ui.setCompactSurface(surface)
   }
 }
 
@@ -57,26 +60,27 @@ function openUtility(action: () => void): void {
 </script>
 
 <template>
-  <div class="relative shrink-0">
-    <!-- Floating live Transfers pill above MobileBottomNav -->
-    <button
-      v-if="transfers.activeCount > 0 && ui.compactSurface !== 'transfers'"
-      type="button"
-      data-compact-transfers-pill
-      class="fixed right-3 bottom-16 z-30 inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-md transition-colors cursor-pointer"
-      :class="
-        ui.glassUiEnabled
-          ? 'ferry-glass-overlay border-[var(--ferry-glass-chrome-border)] text-highlighted'
-          : 'border-muted bg-default text-highlighted'
-      "
-      @click="openTransfersPill"
-    >
-      <UIcon name="i-lucide-arrow-up-down" class="size-3.5 text-primary" />
-      <span class="font-mono tabular-nums">
-        {{ transfers.activeCount }}
-        <template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
-      </span>
-    </button>
+  <div class="relative flex shrink-0 flex-col">
+    <!-- Live Transfers pill in normal flex flow above <nav> -->
+    <div v-if="transfers.activeCount > 0 && ui.compactSurface !== 'transfers'" class="flex justify-end px-3 py-1.5">
+      <button
+        type="button"
+        data-compact-transfers-pill
+        class="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-md transition-colors cursor-pointer"
+        :class="
+          ui.glassUiEnabled
+            ? 'ferry-glass-overlay border-[var(--ferry-glass-chrome-border)] text-highlighted'
+            : 'border-muted bg-default text-highlighted'
+        "
+        @click="openTransfersPill"
+      >
+        <UIcon name="i-lucide-arrow-up-down" class="size-3.5 text-primary" />
+        <span class="font-mono tabular-nums">
+          {{ transfers.activeCount }}
+          <template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
+        </span>
+      </button>
+    </div>
 
     <nav
       aria-label="Mobile navigation"

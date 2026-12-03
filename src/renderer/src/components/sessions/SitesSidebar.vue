@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useSessionsStore } from '../../stores/sessions.store'
 import {
+  clampSitesSidebarWidth,
   DEFAULT_SITES_SIDEBAR_WIDTH,
   MAX_SITES_SIDEBAR_WIDTH,
   MIN_SITES_SIDEBAR_WIDTH,
@@ -29,34 +30,80 @@ const emit = defineEmits<{
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const listPanelRef = ref<InstanceType<typeof SitesListPanel> | null>(null)
+const overlayAsideRef = ref<HTMLElement | null>(null)
 const dragging = ref(false)
+const liveWidth = ref(ui.sitesSidebarWidth)
+
+watch(
+  () => ui.sitesSidebarWidth,
+  (w) => {
+    if (!dragging.value) liveWidth.value = w
+  }
+)
+
+let dragStartX = 0
+let dragStartWidth = 0
+let latestPointerX = 0
+let dragRaf: number | null = null
+
+function onResizeMove(e: PointerEvent): void {
+  if (!dragging.value) return
+  latestPointerX = e.clientX
+  if (dragRaf !== null) return
+  dragRaf = requestAnimationFrame(() => {
+    dragRaf = null
+    if (!dragging.value) return
+    liveWidth.value = clampSitesSidebarWidth(dragStartWidth + (latestPointerX - dragStartX))
+  })
+}
+
+function detachResizeListeners(): void {
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', onResizeEnd)
+  window.removeEventListener('pointercancel', onResizeEnd)
+}
+
+function restoreBodyDragStyles(): void {
+  document.body.style.userSelect = ''
+  document.body.style.cursor = ''
+}
+
+function onResizeEnd(): void {
+  if (!dragging.value) return
+  if (dragRaf !== null) {
+    cancelAnimationFrame(dragRaf)
+    dragRaf = null
+  }
+  dragging.value = false
+  detachResizeListeners()
+  restoreBodyDragStyles()
+  liveWidth.value = clampSitesSidebarWidth(dragStartWidth + (latestPointerX - dragStartX))
+  ui.setSitesSidebarWidth(liveWidth.value)
+}
 
 function onResizePointerDown(event: PointerEvent): void {
-  if (props.overlay) return
+  if (props.overlay || event.button !== 0) return
   event.preventDefault()
   dragging.value = true
-  const startX = event.clientX
-  const startWidth = ui.sitesSidebarWidth
-
-  const onMove = (e: PointerEvent) => {
-    ui.setSitesSidebarWidth(startWidth + (e.clientX - startX))
-  }
-  const onUp = () => {
-    dragging.value = false
-    window.removeEventListener('pointermove', onMove)
-    window.removeEventListener('pointerup', onUp)
-  }
-  window.addEventListener('pointermove', onMove)
-  window.addEventListener('pointerup', onUp)
+  dragStartX = event.clientX
+  latestPointerX = event.clientX
+  dragStartWidth = liveWidth.value
+  document.body.style.userSelect = 'none'
+  document.body.style.cursor = 'col-resize'
+  window.addEventListener('pointermove', onResizeMove)
+  window.addEventListener('pointerup', onResizeEnd)
+  window.addEventListener('pointercancel', onResizeEnd)
 }
 
 function onResizeKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowRight') {
     event.preventDefault()
     ui.setSitesSidebarWidth(ui.sitesSidebarWidth + 16)
+    liveWidth.value = ui.sitesSidebarWidth
   } else if (event.key === 'ArrowLeft') {
     event.preventDefault()
     ui.setSitesSidebarWidth(ui.sitesSidebarWidth - 16)
+    liveWidth.value = ui.sitesSidebarWidth
   }
 }
 
@@ -74,8 +121,40 @@ function handleCloseSidebar(): void {
   emit('close')
 }
 
+function onOverlayKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || !props.overlay) return
+  if (listPanelRef.value?.hasOpenModal()) return
+  const openDialogs = Array.from(document.querySelectorAll('[role="dialog"]:not([data-state="closed"])'))
+  if (openDialogs.some((el) => el !== overlayAsideRef.value && !overlayAsideRef.value?.contains(el))) return
+  event.preventDefault()
+  event.stopPropagation()
+  handleCloseSidebar()
+}
+
+watch(
+  () => props.overlay,
+  (isOverlay) => {
+    if (isOverlay) {
+      window.addEventListener('keydown', onOverlayKeydown)
+      void nextTick(() => overlayAsideRef.value?.focus())
+    } else {
+      window.removeEventListener('keydown', onOverlayKeydown)
+    }
+  },
+  { immediate: true }
+)
+
 onBeforeUnmount(() => {
-  dragging.value = false
+  if (dragRaf !== null) {
+    cancelAnimationFrame(dragRaf)
+    dragRaf = null
+  }
+  if (dragging.value) {
+    dragging.value = false
+    restoreBodyDragStyles()
+  }
+  detachResizeListeners()
+  window.removeEventListener('keydown', onOverlayKeydown)
 })
 
 defineExpose({
@@ -84,7 +163,11 @@ defineExpose({
 </script>
 
 <template>
-  <div v-if="overlay" class="fixed inset-0 z-30 flex">
+  <div
+    v-if="overlay"
+    class="absolute inset-0 z-30 flex"
+    :class="ui.showActivityRail ? 'left-12' : 'left-0'"
+  >
     <div
       data-sites-backdrop
       class="absolute inset-0 bg-black/35"
@@ -92,8 +175,12 @@ defineExpose({
       @click="handleCloseSidebar"
     />
     <aside
+      ref="overlayAsideRef"
+      role="dialog"
+      aria-modal="true"
       aria-label="Saved sites"
-      class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r"
+      tabindex="-1"
+      class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r focus-visible:outline-none"
       :class="
         ui.glassUiEnabled
           ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
@@ -126,7 +213,7 @@ defineExpose({
         ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
         : 'border-muted bg-default'
     "
-    :style="{ width: `${ui.sitesSidebarWidth}px` }"
+    :style="{ width: `${liveWidth}px` }"
   >
     <SitesListPanel
       ref="listPanelRef"
@@ -147,7 +234,7 @@ defineExpose({
       aria-label="Resize Sites sidebar"
       :aria-valuemin="MIN_SITES_SIDEBAR_WIDTH"
       :aria-valuemax="MAX_SITES_SIDEBAR_WIDTH"
-      :aria-valuenow="ui.sitesSidebarWidth"
+      :aria-valuenow="liveWidth"
       tabindex="0"
       class="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize transition-colors hover:bg-primary/40 focus-visible:bg-primary focus-visible:outline-none"
       :class="dragging ? 'bg-primary/50' : ''"

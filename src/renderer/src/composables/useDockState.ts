@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 import { clampDockHeight, useUiStore } from '../stores/ui.store'
+import { useViewportBreakpoint } from './useViewportBreakpoint'
 
 export type DockTab = 'transfers' | 'tail' | 'terminal' | 'activity' | 'monitor' | 'edits' | 'tunnels'
 
@@ -34,6 +35,8 @@ export function tailDockHeight(currentHeight: number, windowInnerHeight: number)
  * expand it on a specific tab.
  */
 export function useDockState() {
+  const { isCompact } = useViewportBreakpoint()
+
   function openDock(target: DockTab): void {
     const ui = useUiStore()
     collapsed.value = false
@@ -42,6 +45,9 @@ export function useDockState() {
       terminalEverShown.value = true
     }
     isMaximized.value = ui.toolPlacement === 'full'
+    if (isCompact.value) {
+      ui.setCompactSurface(target)
+    }
     if (target === 'tail' && ui.toolPlacement === 'bottom' && typeof window !== 'undefined') {
       ui.setDockHeight(tailDockHeight(ui.dockHeight, window.innerHeight))
     }
@@ -57,6 +63,12 @@ export function useDockState() {
   function collapseDock(): void {
     collapsed.value = true
     isMaximized.value = false
+    if (isCompact.value) {
+      const ui = useUiStore()
+      if (ui.compactSurface !== 'sites') {
+        ui.setCompactSurface('files')
+      }
+    }
   }
 
   const reloadCollapsed = (): void => {

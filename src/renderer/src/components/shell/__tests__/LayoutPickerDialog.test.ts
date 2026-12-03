@@ -100,4 +100,18 @@ describe('LayoutPickerDialog', () => {
     expect(ui.layoutPreset).toBe('workbench')
     expect(ui.layoutPickerSeen).toBe(true)
   })
+
+  it('captures initialSnapshot when mounted directly with open=true and restores it on Cancel', async () => {
+    const ui = useUiStore()
+    ui.setToolPlacement('right')
+
+    const w = mountDialog(true)
+    await w.get('[role="radio"][data-preset="classic"]').trigger('click')
+    expect(ui.layoutPreset).toBe('classic')
+    expect(ui.toolPlacement).toBe('bottom')
+
+    await w.get('button[data-cancel-layout]').trigger('click')
+    expect(ui.layoutPreset).toBe('workbench')
+    expect(ui.toolPlacement).toBe('right')
+  })
 })

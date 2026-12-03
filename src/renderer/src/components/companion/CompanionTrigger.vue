@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useUiStore } from '../../stores/ui.store'
+import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import CompanionAvatar from './CompanionAvatar.vue'
 
 const props = withDefaults(
@@ -16,6 +17,7 @@ const props = withDefaults(
 
 const companion = useCompanionStore()
 const ui = useUiStore()
+const transfers = useTransferQueueStore()
 
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const bubbleStyle = ref<Record<string, string>>({})
@@ -46,8 +48,9 @@ function updateBubblePosition(): void {
   const gap = 8
 
   if (props.placement === 'compact-banner') {
+    const pillVisible = transfers.activeCount > 0 && ui.compactSurface !== 'transfers'
     bubbleStyle.value = {
-      bottom: '64px',
+      bottom: pillVisible ? '112px' : '64px',
       left: '50%',
       transform: 'translateX(-50%)',
       width: `${bubbleWidth}px`,
@@ -112,7 +115,15 @@ function updateBubblePosition(): void {
 }
 
 watch(
-  [showBubble, () => ui.dockPosition, () => ui.dockHeight, () => ui.dockWidth, () => props.placement],
+  [
+    showBubble,
+    () => ui.dockPosition,
+    () => ui.dockHeight,
+    () => ui.dockWidth,
+    () => props.placement,
+    () => transfers.activeCount,
+    () => ui.compactSurface
+  ],
   ([visible]) => {
     if (visible) {
       void nextTick(updateBubblePosition)

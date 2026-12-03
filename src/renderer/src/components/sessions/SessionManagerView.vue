@@ -4,6 +4,7 @@ import { useSitesStore } from '../../stores/sites.store'
 import { useUiStore } from '../../stores/ui.store'
 import SitesListPanel from './SitesListPanel.vue'
 import ConnectWorkspacePanel from './ConnectWorkspacePanel.vue'
+import ReconnectBanner from './ReconnectBanner.vue'
 
 const sites = useSitesStore()
 const ui = useUiStore()
@@ -38,11 +39,15 @@ function onViewEsc(): void {
     @keydown.esc="onViewEsc"
   >
     <div class="my-auto flex w-full max-w-4xl flex-col gap-4">
+      <ReconnectBanner
+        @connect-site="(site) => sitesListRef?.onConnectSite(site)"
+        @edit-quick-connect="() => connectPanelRef?.editQuickConnectFromBanner()"
+      />
       <div
         class="grid grid-cols-1 gap-6"
         :class="noSites ? '@[860px]:grid-cols-[1fr_1.2fr]' : '@[860px]:grid-cols-[1.2fr_1fr] @[860px]:items-start'"
       >
-        <section aria-labelledby="sites-heading" :class="noSites ? '@[860px]:order-2' : ''">
+        <section aria-labelledby="sites-heading" :class="noSites ? '@[860px]:order-2 h-full' : ''">
           <SitesListPanel
             ref="sitesListRef"
             v-model:selected-site-id="selectedSiteId"
@@ -50,11 +55,13 @@ function onViewEsc(): void {
           />
         </section>
 
-        <div :class="noSites ? '@[860px]:order-1' : ''">
+        <div :class="noSites ? '@[860px]:order-1 h-full' : ''">
           <ConnectWorkspacePanel
             ref="connectPanelRef"
             :selected-site="selectedSite"
             :duplicating-id="sitesListRef?.duplicatingId ?? null"
+            :show-banner="false"
+            :equal-height="noSites"
             @close-details="closeSiteDetails"
             @edit-site="(site) => sitesListRef?.openEditDialog(site)"
             @duplicate-site="(site) => sitesListRef?.onDuplicate(site)"

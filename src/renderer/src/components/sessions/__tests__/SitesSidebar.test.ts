@@ -35,6 +35,7 @@ const sampleSite: Site = {
 
 describe('SitesSidebar', () => {
   beforeEach(() => {
+    localStorage.clear()
     setActivePinia(createPinia())
     const sites = useSitesStore()
     sites.sites = [sampleSite]
@@ -132,5 +133,42 @@ describe('SitesSidebar', () => {
 
     await w.get('aside').trigger('keydown', { key: 'Escape' })
     expect(w.emitted('close')).toHaveLength(2)
+  })
+
+  it('closes Tablet overlay on window Escape even when focus is outside aside', () => {
+    const w = mountSidebar({ isConnected: true, overlay: true })
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(w.emitted('close')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('pointer resize throttles via rAF, persists once on pointerup, and cleans up on pointercancel/unmount', () => {
+    const ui = useUiStore()
+    const setWidthSpy = vi.spyOn(ui, 'setSitesSidebarWidth')
+    const removeSpy = vi.spyOn(window, 'removeEventListener')
+    const rafMock = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0)
+      return 1
+    })
+
+    const w = mountSidebar({ isConnected: true })
+    const sep = w.get('[role="separator"]')
+
+    sep.element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 268, bubbles: true }))
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 300 }))
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 320 }))
+    expect(setWidthSpy).not.toHaveBeenCalled()
+
+    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 320 }))
+    expect(setWidthSpy).toHaveBeenCalledTimes(1)
+    expect(ui.sitesSidebarWidth).toBe(320)
+
+    sep.element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 320, bubbles: true }))
+    window.dispatchEvent(new PointerEvent('pointercancel'))
+    expect(removeSpy).toHaveBeenCalledWith('pointermove', expect.any(Function))
+    expect(removeSpy).toHaveBeenCalledWith('pointercancel', expect.any(Function))
+
+    rafMock.mockRestore()
+    w.unmount()
   })
 })

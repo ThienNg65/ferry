@@ -9,6 +9,7 @@ import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { ENVIRONMENT_LABEL } from '../../utils/environment'
 import SiteRow from './SiteRow.vue'
@@ -51,6 +52,7 @@ const sites = useSitesStore()
 const ui = useUiStore()
 const notify = useNotify()
 const confirm = useConfirm()
+const { isCompact } = useViewportBreakpoint()
 
 onMounted(() => {
   void sites.fetchSites()
@@ -421,6 +423,7 @@ defineExpose({
           color="neutral"
           aria-label="Quick Connect"
           title="Quick Connect (new tab)"
+          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
           @click="emit('quickConnect')"
         />
         <UButton
@@ -431,6 +434,7 @@ defineExpose({
           :color="selectMode ? 'primary' : 'neutral'"
           :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
           :title="selectMode ? 'Cancel selection' : 'Select sites'"
+          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
           @click="toggleSelectMode"
         />
         <UDropdownMenu :items="importExportMenuItems">
@@ -441,6 +445,7 @@ defineExpose({
             variant="ghost"
             color="neutral"
             title="Import / Export"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
           />
         </UDropdownMenu>
         <UButton
@@ -450,6 +455,7 @@ defineExpose({
           color="neutral"
           aria-label="Add site"
           title="Add site"
+          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
           @click="openCreateDialog"
         />
         <template v-if="showPinControls">
@@ -461,6 +467,7 @@ defineExpose({
             aria-label="Pin Sites sidebar"
             :aria-pressed="pinned"
             :title="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
             @click="emit('togglePin')"
           />
           <UButton
@@ -470,6 +477,7 @@ defineExpose({
             color="neutral"
             aria-label="Close Sites sidebar"
             title="Close Sites sidebar (Ctrl+B)"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
             @click="emit('closeSidebar')"
           />
         </template>

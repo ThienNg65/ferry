@@ -11,6 +11,8 @@ import '../../../components/files/FilePane.vue'
 import { useUiStore } from '../../../stores/ui.store'
 import { useSettingsStore } from '../../../stores/settings.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
+import { useSitesStore } from '../../../stores/sites.store'
+import { useDockState } from '../../../composables/useDockState'
 import { useLayoutPickerDialog } from '../../../composables/useLayoutPickerDialog'
 import { clearDirtyUiPrefs } from '../../../utils/uiPref'
 
@@ -57,7 +59,10 @@ describe('WorkbenchShellIntegration', () => {
     vi.stubGlobal('useToast', () => ({ add: vi.fn(), remove: vi.fn() }))
     ;(window as unknown as { api: unknown }).api = {
       invoke: vi.fn(async (channel: string) => {
-        if (channel === 'sites:list' || channel === 'edit:list' || channel === 'operations:list' || channel === 'transfer:list' || channel === 'tunnels:list') {
+        if (channel === 'sites:list') {
+          return { ok: true, data: [...useSitesStore().sites] }
+        }
+        if (channel === 'edit:list' || channel === 'operations:list' || channel === 'transfer:list' || channel === 'tunnels:list') {
           return { ok: true, data: [] }
         }
         if (channel === 'settings:get') {
@@ -238,5 +243,162 @@ describe('WorkbenchShellIntegration', () => {
     expect(text).toContain('Switch to Classic layout')
     expect(text).toContain('Toggle Sites sidebar')
     expect(text).toContain('Open Layout Picker')
+  })
+
+  it('Compact (< 768px) disconnected tapping a saved site opens ConnectWorkspacePanel and Connect calls connectToSite', async () => {
+    const ui = useUiStore()
+    const sites = useSitesStore()
+    const sessions = useSessionsStore()
+    ui.setLayoutPickerSeen(true)
+    const sampleSite = {
+      id: 's-compact',
+      name: 'Compact Host',
+      host: 'compact.example.com',
+      port: 22,
+      username: 'ubuntu',
+      authMethod: 'agent' as const,
+      hasPassword: false,
+      hasPassphrase: false,
+      createdAt: '',
+      updatedAt: ''
+    }
+    sites.sites = [sampleSite]
+    sites.loading = false
+    const connectSpy = vi.spyOn(sessions, 'connectToSite').mockResolvedValue()
+
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 480 })
+    window.dispatchEvent(new Event('resize'))
+
+    const w = mountApp()
+    await flushPromises()
+
+    await w.get('[data-site-row][data-site-id="s-compact"]').trigger('click')
+    await nextTick()
+
+    const connectBtn = w.findAll('button').find((b) => b.text().trim() === 'Connect')
+    expect(connectBtn).toBeDefined()
+    await connectBtn!.trigger('click')
+    expect(connectSpy).toHaveBeenCalledWith(sampleSite, undefined)
+    w.unmount()
+  })
+
+  it('Compact (< 768px) connected with toolPlacement=full keeps FilePane container non-inert when switching back to Files', async () => {
+    const ui = useUiStore()
+    const sessions = useSessionsStore()
+    const dock = useDockState()
+    ui.setLayoutPickerSeen(true)
+    ui.setToolPlacement('full', true)
+
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 480 })
+    window.dispatchEvent(new Event('resize'))
+
+    const w = mountApp()
+    sessions.tabs[0].status = 'connected'
+    await flushPromises()
+    await nextTick()
+
+    dock.openDock('terminal')
+    await nextTick()
+    expect(ui.compactSurface).toBe('terminal')
+
+    ui.setCompactSurface('files')
+    await nextTick()
+
+    const paneContainer = w.get('file-pane-stub').element.parentElement
+    expect(paneContainer?.hasAttribute('inert')).toBe(false)
+    w.unmount()
+  })
+
+  it('Compact (< 768px) connected syncs openDock(tail) and Ctrl+` with compactSurface', async () => {
+    const ui = useUiStore()
+    const sessions = useSessionsStore()
+    const dock = useDockState()
+    ui.setLayoutPickerSeen(true)
+
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 480 })
+    window.dispatchEvent(new Event('resize'))
+
+    const w = mountApp()
+    sessions.tabs[0].status = 'connected'
+    await flushPromises()
+    await nextTick()
+
+    dock.openDock('tail')
+    expect(ui.compactSurface).toBe('tail')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Backquote', ctrlKey: true, bubbles: true }))
+    await nextTick()
+    expect(ui.compactSurface).toBe('terminal')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Backquote', ctrlKey: true, bubbles: true }))
+    await nextTick()
+    expect(ui.compactSurface).toBe('files')
+    w.unmount()
+  })
+
+  it('Local/Remote drag resizer computes width relative to panesContainerRef offset by ActivityRail + SitesSidebar', async () => {
+    const ui = useUiStore()
+    const sessions = useSessionsStore()
+    ui.setLayoutPickerSeen(true)
+    ui.applyLayoutPreset('workbench')
+
+    const w = mountApp()
+    sessions.tabs[0].status = 'connected'
+    await flushPromises()
+    await nextTick()
+
+    const resizer = w.get('[role="separator"][aria-label="Resize panes"]')
+    const panesContainer = resizer.element.closest('.flex-1.relative') as HTMLElement
+    vi.spyOn(panesContainer, 'getBoundingClientRect').mockReturnValue({
+      left: 316,
+      right: 1116,
+      top: 40,
+      bottom: 840,
+      width: 800,
+      height: 800,
+      x: 316,
+      y: 40,
+      toJSON: () => ({})
+    })
+
+    await resizer.trigger('mousedown')
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 716 }))
+    window.dispatchEvent(new MouseEvent('mouseup'))
+
+    expect(ui.localPaneWidth).toBe(50)
+    w.unmount()
+  })
+
+  it('SettingsDialog changing Tool placement flips ui.layoutPreset to custom', async () => {
+    const ui = useUiStore()
+    ui.applyLayoutPreset('workbench')
+    expect(ui.layoutPreset).toBe('workbench')
+
+    const w = mount(SettingsDialog, {
+      props: { open: true },
+      global: {
+        stubs: {
+          UIcon: true,
+          UModal: { props: ['open'], template: '<div v-if="open"><slot name="body" /><slot name="footer" /></div>' },
+          UButton: { props: ['label'], template: '<button type="button">{{ label }}<slot /></button>' },
+          URadioGroup: {
+            props: ['modelValue', 'items'],
+            emits: ['update:modelValue'],
+            template:
+              '<div><button v-for="it in (items || [])" :key="it.value" type="button" :data-radio-val="it.value" @click="$emit(\'update:modelValue\', it.value)">{{ it.label }}</button></div>'
+          },
+          USwitch: { props: ['ariaLabel'], template: '<input type="checkbox" :aria-label="ariaLabel" />' },
+          UInput: { template: '<input />' },
+          UTooltip: { template: '<div><slot /></div>' },
+          UAlert: true,
+          PasswordInput: true,
+          EditorSettingsPanel: true
+        }
+      }
+    })
+
+    await w.get('button[data-radio-val="full"]').trigger('click')
+    expect(ui.toolPlacement).toBe('full')
+    expect(ui.layoutPreset).toBe('custom')
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import { useUiStore } from '../../stores/ui.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
@@ -33,7 +33,7 @@ function onClickSites(): void {
   if (!ui.sitesSidebarEnabled) {
     const disconnectedTab = sessions.tabs.find((t) => t.status !== 'connected' && !t.connecting)
     if (disconnectedTab) {
-      sessions.switchTab(disconnectedTab.tabId)
+      sessions.setActiveTab(disconnectedTab.tabId)
     } else {
       sessions.openNewTab()
     }
@@ -49,6 +49,10 @@ function onClickFiles(): void {
   if (dock.isMaximized.value) {
     dock.collapseDock()
   }
+  const pane = ui.activePane === 'local' && ui.showLocalPane ? 'local' : 'remote'
+  void nextTick(() => {
+    document.querySelector<HTMLElement>(`[data-pane="${pane}"]`)?.focus()
+  })
 }
 
 function onClickTool(tool: DockTab): void {

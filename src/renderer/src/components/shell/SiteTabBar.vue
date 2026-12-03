@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { Site, SiteInput, WindowStateEvent, WindowStateResult } from '@shared/contract'
 import { invoke, onEvent } from '../../api'
@@ -38,13 +39,36 @@ const { isBusy, label: activityLabel } = useGlobalActivity()
 const { openDock } = useDockState()
 const { isCompact } = useViewportBreakpoint()
 
-const compactTabMenuItems = computed(() =>
-  sessions.tabs.map((tab) => ({
+const compactTabMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const switchItems: DropdownMenuItem[] = sessions.tabs.map((tab) => ({
     label: tab.label ?? tab.hostLabel ?? 'New Tab',
     icon: tab.status === 'connected' ? 'i-lucide-circle-dot' : tab.status === 'error' ? 'i-lucide-circle-alert' : 'i-lucide-server',
     onSelect: () => sessions.setActiveTab(tab.tabId)
   }))
-)
+
+  const actionItems: DropdownMenuItem[] = []
+  if (sessions.status === 'connected') {
+    actionItems.push({
+      label: 'Disconnect',
+      icon: 'i-lucide-unplug',
+      onSelect: () => void sessions.disconnectTab(sessions.activeTabId)
+    })
+  }
+  if (canSaveActiveQuickConnect.value) {
+    actionItems.push({
+      label: 'Save as Site…',
+      icon: 'i-lucide-bookmark-plus',
+      onSelect: () => openSaveQuickSite()
+    })
+  }
+  actionItems.push({
+    label: 'Close Tab',
+    icon: 'i-lucide-x',
+    onSelect: () => void sessions.closeTab(sessions.activeTabId)
+  })
+
+  return [switchItems, actionItems]
+})
 
 const saveQuickOpen = ref(false)
 const saveQuickTabId = ref<string | null>(null)
@@ -212,7 +236,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         >
           <span
             class="size-2 shrink-0 rounded-full"
-            :class="sessions.activeTab.status === 'connected' ? 'bg-success' : sessions.activeTab.status === 'error' ? 'bg-error' : 'bg-muted-foreground/50'"
+            :class="sessions.activeTab.status === 'connected' ? 'bg-success' : sessions.activeTab.status === 'error' ? 'bg-error' : 'bg-inverted/30'"
           />
           <span class="min-w-0 flex-1 truncate">
             {{ sessions.activeTab.label ?? sessions.activeTab.hostLabel ?? 'New Tab' }}

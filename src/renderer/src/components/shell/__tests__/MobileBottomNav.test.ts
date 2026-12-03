@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import MobileBottomNav from '../MobileBottomNav.vue'
 import SiteTabBar from '../SiteTabBar.vue'
+import CompanionTrigger from '../../companion/CompanionTrigger.vue'
 import { useUiStore } from '../../../stores/ui.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
 import { useTransferQueueStore } from '../../../stores/transferQueue.store'
+import { useCompanionStore } from '../../../stores/companion.store'
 import { useDockState } from '../../../composables/useDockState'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
@@ -54,7 +57,11 @@ describe('MobileBottomNav & SiteTabBar multi-mode', () => {
         stubs: {
           UIcon: true,
           UTooltip: { template: '<div><slot /></div>' },
-          UDropdownMenu: { template: '<div><slot /></div>' },
+          UDropdownMenu: {
+            props: ['items'],
+            template:
+              '<div><slot /><div data-dropdown-items><span v-for="(grp, gi) in (Array.isArray(items?.[0]) ? items : [items || []])" :key="gi"><button v-for="(it, ii) in grp" :key="ii" type="button">{{ it.label }}</button></span></div></div>'
+          },
           UButton: {
             props: ['ariaLabel', 'label'],
             template: '<button type="button" :aria-label="ariaLabel"><slot />{{ label }}</button>'
@@ -146,5 +153,84 @@ describe('MobileBottomNav & SiteTabBar multi-mode', () => {
     window.dispatchEvent(new Event('resize'))
     await w.vm.$nextTick()
     expect(w.find('button[aria-label="Switch connection tab"]').exists()).toBe(true)
+  })
+
+  it('switching from Terminal to Files collapses the dock (collapsed=true, isMaximized=false)', async () => {
+    const ui = useUiStore()
+    const sessions = useSessionsStore()
+    const dock = useDockState()
+    sessions.tabs[0].status = 'connected'
+    ui.setToolPlacement('full', true)
+
+    const w = mountMobileNav()
+    await w.get('button[aria-label="Terminal"]').trigger('click')
+    expect(dock.collapsed.value).toBe(false)
+    expect(dock.isMaximized.value).toBe(true)
+
+    await w.get('button[aria-label="Files"]').trigger('click')
+    expect(dock.collapsed.value).toBe(true)
+    expect(dock.isMaximized.value).toBe(false)
+    expect(ui.compactSurface).toBe('files')
+  })
+
+  it('Compact SiteTabBar dropdown includes Disconnect and Close Tab actions when connected', async () => {
+    const sessions = useSessionsStore()
+    sessions.tabs[0].status = 'connected'
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 400 })
+    window.dispatchEvent(new Event('resize'))
+
+    const w = mountTabBar()
+    await w.vm.$nextTick()
+    const menuText = w.get('[data-dropdown-items]').text()
+    expect(menuText).toContain('Disconnect')
+    expect(menuText).toContain('Close Tab')
+  })
+
+  it('CompanionTrigger compact-banner offsets above 64px when active transfers are running', async () => {
+    const ui = useUiStore()
+    const sessions = useSessionsStore()
+    const companion = useCompanionStore()
+    const transfers = useTransferQueueStore()
+    ui.setCompactSurface('files')
+    companion.noticeReady = true
+    companion.notice = {
+      id: 'first-run',
+      kind: 'intro',
+      title: 'Ferry Companion is ready',
+      body: 'Ask questions about your server.',
+      ctaLabel: 'Open Companion'
+    }
+    transfers.items.set('t1', {
+      transferId: 't1',
+      sessionId: sessions.activeTabId,
+      kind: 'upload',
+      state: 'progress',
+      localPath: '/a',
+      remotePath: '/b',
+      isDir: false,
+      bytesTransferred: 50,
+      totalBytes: 100,
+      bytesPerSec: 1024,
+      etaMs: 1000,
+      filesDone: 0,
+      filesTotal: 1
+    })
+
+    const w = mount(CompanionTrigger, {
+      props: { placement: 'compact-banner', showNotice: true },
+      global: {
+        stubs: {
+          UIcon: true,
+          UTooltip: { template: '<div><slot /></div>' },
+          UButton: { template: '<button type="button"><slot /></button>' },
+          CompanionAvatar: true,
+          Teleport: { template: '<div><slot /></div>' }
+        }
+      }
+    })
+
+    await nextTick()
+    await flushPromises()
+    expect(w.get('[data-companion-notice]').attributes('style')).toContain('bottom: 112px')
   })
 })

@@ -32,7 +32,7 @@ const totalSpeedBytesPerSec = computed(() => {
 
 const hostStatusLabel = computed(() => {
   if (!isConnected.value) return 'Disconnected'
-  return sessions.activeTab?.label || 'Connected'
+  return sessions.activeTab?.hostLabel || sessions.activeTab?.label || 'Connected'
 })
 
 function isDrawerActive(target: DockTab): boolean {
@@ -147,7 +147,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
       <span class="flex min-w-0 items-center gap-1.5 font-mono text-2xs text-muted">
         <span
           class="size-1.5 shrink-0 rounded-full"
-          :class="isConnected ? 'bg-success' : 'bg-muted-foreground/40'"
+          :class="isConnected ? 'bg-success' : 'bg-inverted/30'"
         />
         <span class="max-w-52 truncate">{{ hostStatusLabel }}</span>
       </span>
@@ -170,7 +170,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-layout-preset="workbench"
-                  class="rounded px-2 py-1 text-2xs font-medium transition-colors cursor-pointer"
+                  :aria-pressed="ui.layoutPreset === 'workbench'"
+                  class="rounded px-2 py-1 text-2xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.layoutPreset === 'workbench' ? 'bg-primary text-white' : 'bg-muted text-default hover:bg-elevated'"
                   @click="ui.applyLayoutPreset('workbench')"
                 >
@@ -179,7 +180,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-layout-preset="classic"
-                  class="rounded px-2 py-1 text-2xs font-medium transition-colors cursor-pointer"
+                  :aria-pressed="ui.layoutPreset === 'classic'"
+                  class="rounded px-2 py-1 text-2xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.layoutPreset === 'classic' ? 'bg-primary text-white' : 'bg-muted text-default hover:bg-elevated'"
                   @click="ui.applyLayoutPreset('classic')"
                 >
@@ -194,7 +196,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-toggle-activity-rail
-                  class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer"
+                  :aria-pressed="ui.showActivityRail"
+                  class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showActivityRail ? 'bg-primary/15 text-primary' : 'bg-muted text-muted'"
                   @click="ui.setShowActivityRail(!ui.showActivityRail, true)"
                 >
@@ -209,7 +212,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     v-for="m in sitesModes"
                     :key="m.value"
                     type="button"
-                    class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer"
+                    :aria-pressed="ui.sitesSidebarMode === m.value"
+                    class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                     @click="ui.setSitesSidebarMode(m.value, true)"
                   >
@@ -223,7 +227,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-toggle-local-pane
-                  class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer"
+                  :aria-pressed="ui.showLocalPane"
+                  class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showLocalPane ? 'bg-primary/15 text-primary' : 'bg-muted text-default'"
                   @click="ui.setShowLocalPane(!ui.showLocalPane, true)"
                 >
@@ -238,7 +243,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     v-for="p in toolPlacements"
                     :key="p.value"
                     type="button"
-                    class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer"
+                    :aria-pressed="ui.toolPlacement === p.value"
+                    class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                     @click="ui.setToolPlacement(p.value, true)"
                   >
@@ -251,7 +257,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
             <button
               type="button"
               data-open-layout-picker
-              class="w-full rounded border border-muted px-2 py-1 text-center text-2xs font-medium text-default transition-colors hover:bg-muted cursor-pointer"
+              class="w-full rounded border border-muted px-2 py-1 text-center text-2xs font-medium text-default transition-colors hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
               @click="openFullPicker"
             >
               Open visual layout picker…

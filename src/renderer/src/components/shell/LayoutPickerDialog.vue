@@ -36,7 +36,8 @@ watch(
       initialSnapshot.value = ui.snapshotLayout()
       selectedChoice.value = ui.layoutPreset
     }
-  }
+  },
+  { immediate: true }
 )
 
 function selectPreset(preset: LayoutPreset): void {
@@ -120,9 +121,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
   { label: 'Full View', value: 'full' }
 ]
 
-const modalContentClass = computed(() =>
-  ui.glassUiEnabled ? 'ferry-glass-overlay max-w-2xl' : 'max-w-2xl'
-)
+const modalContentClass = 'max-w-2xl'
 const modalOverlayClass = computed(() =>
   ui.glassUiEnabled ? '' : 'bg-black/45 dark:bg-black/60'
 )
@@ -133,11 +132,12 @@ const modalOverlayClass = computed(() =>
     :open="open"
     title="Choose your Ferry layout"
     description="Ferry introduces a new Modern Workbench layout. Keep it, return to Classic, or customize your workspace. You can switch anytime in Settings or the status bar."
+    :content="{ onKeydown: (e: KeyboardEvent) => { if (e.key === 'Tab') onDialogTabKeydown(e) } }"
     :ui="{ content: modalContentClass, overlay: modalOverlayClass }"
     @update:open="onModalOpenChange"
   >
     <template #body>
-      <div class="flex flex-col gap-4" @keydown="onDialogTabKeydown">
+      <div class="flex flex-col gap-4">
         <div role="radiogroup" aria-label="Workspace layout presets" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <button
             v-for="(preset, idx) in presets"
@@ -227,7 +227,8 @@ const modalOverlayClass = computed(() =>
             <div class="flex items-center gap-1 rounded-md bg-muted p-0.5">
               <button
                 type="button"
-                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors"
+                :aria-pressed="ui.showActivityRail"
+                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
                 :class="ui.showActivityRail ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowActivityRail(true, true)"
               >
@@ -235,7 +236,8 @@ const modalOverlayClass = computed(() =>
               </button>
               <button
                 type="button"
-                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors"
+                :aria-pressed="!ui.showActivityRail"
+                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
                 :class="!ui.showActivityRail ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowActivityRail(false, true)"
               >
@@ -251,7 +253,8 @@ const modalOverlayClass = computed(() =>
                 v-for="m in sitesModes"
                 :key="m.value"
                 type="button"
-                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors"
+                :aria-pressed="ui.sitesSidebarMode === m.value"
+                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
                 :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setSitesSidebarMode(m.value, true)"
               >
@@ -266,7 +269,8 @@ const modalOverlayClass = computed(() =>
               <button
                 type="button"
                 data-custom-file-panes="dual"
-                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors"
+                :aria-pressed="ui.showLocalPane"
+                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
                 :class="ui.showLocalPane ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowLocalPane(true, true)"
               >
@@ -275,7 +279,8 @@ const modalOverlayClass = computed(() =>
               <button
                 type="button"
                 data-custom-file-panes="remote"
-                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors"
+                :aria-pressed="!ui.showLocalPane"
+                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
                 :class="!ui.showLocalPane ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setShowLocalPane(false, true)"
               >
@@ -292,7 +297,8 @@ const modalOverlayClass = computed(() =>
                 :key="p.value"
                 type="button"
                 :data-custom-tool-placement="p.value"
-                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors"
+                :aria-pressed="ui.toolPlacement === p.value"
+                class="cursor-pointer rounded px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
                 :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted'"
                 @click="ui.setToolPlacement(p.value, true)"
               >

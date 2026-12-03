@@ -898,6 +898,17 @@ async function saveNetwork(): Promise<void> {
                         @update:model-value="(v: string) => ui.setSitesSidebarMode(v as SitesSidebarMode, true)"
                       />
                     </div>
+                    <div class="flex items-center justify-between gap-2 sm:col-span-2">
+                      <span class="text-default">Tool placement</span>
+                      <URadioGroup
+                        :model-value="ui.toolPlacement"
+                        :items="toolPlacementOptions"
+                        orientation="horizontal"
+                        size="xs"
+                        :ui="{ fieldset: 'flex-wrap gap-y-1' }"
+                        @update:model-value="(v: string) => ui.setToolPlacement(v as ToolPlacement, true)"
+                      />
+                    </div>
                   </div>
                 </div>
               </SettingsRow>
@@ -991,15 +1002,6 @@ async function saveNetwork(): Promise<void> {
                   orientation="horizontal"
                   :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
                   @update:model-value="(v: string) => ui.setDensity(v as Density)"
-                />
-              </SettingsRow>
-              <SettingsRow label="Tool placement" description="Where Terminal, Log Tail, Transfers, and Monitor appear.">
-                <URadioGroup
-                  :model-value="ui.toolPlacement"
-                  :items="toolPlacementOptions"
-                  orientation="horizontal"
-                  :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                  @update:model-value="(v: string) => ui.setToolPlacement(v as ToolPlacement, ui.layoutPreset === 'custom')"
                 />
               </SettingsRow>
               <SettingsRow

@@ -10,6 +10,7 @@ import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import PasswordInput from '../shell/PasswordInput.vue'
 import SiteDetailsPanel from './SiteDetailsPanel.vue'
+import ReconnectBanner from './ReconnectBanner.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 
 const props = withDefaults(
@@ -18,11 +19,15 @@ const props = withDefaults(
     duplicatingId?: string | null
     showBackButton?: boolean
     showVersionFooter?: boolean
+    showBanner?: boolean
+    equalHeight?: boolean
   }>(),
   {
     duplicatingId: null,
     showBackButton: false,
-    showVersionFooter: true
+    showVersionFooter: true,
+    showBanner: true,
+    equalHeight: false
   }
 )
 
@@ -222,14 +227,6 @@ watch(
   }
 )
 
-async function onReconnectQuickConnect(): Promise<void> {
-  try {
-    await sessions.reconnectTab(sessions.activeTabId)
-  } catch {
-    // Surfaced via sessions.status/statusMessage.
-  }
-}
-
 async function onConnect(): Promise<void> {
   quickSubmitted.value = true
   if (!canQuickConnect.value || sessions.connecting) return
@@ -265,11 +262,11 @@ function focusHostInput(): void {
   void nextTick(() => quickHostInput.value?.inputRef?.focus())
 }
 
-defineExpose({ focusHostInput })
+defineExpose({ focusHostInput, editQuickConnectFromBanner })
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-4" :class="equalHeight ? 'h-full' : ''">
     <div v-if="showBackButton" class="flex items-center">
       <UButton
         icon="i-lucide-arrow-left"
@@ -282,84 +279,11 @@ defineExpose({ focusHostInput })
       />
     </div>
 
-    <UCard
-      v-if="activeTabSite || showQuickConnectBanner"
-      :class="ui.glassUiEnabled ? 'ferry-glass-card border-primary/40' : 'border-primary/40 bg-primary/5'"
-    >
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div class="flex min-w-0 items-center gap-3">
-          <UIcon name="i-lucide-plug-zap" class="size-5 shrink-0 text-primary" />
-          <div class="min-w-0">
-            <div class="truncate text-sm font-medium text-highlighted">
-              {{
-                sessions.status === 'error'
-                  ? sessions.activeTab.hadConnected
-                    ? 'Connection lost:'
-                    : 'Connection failed:'
-                  : sessions.status === 'disconnected'
-                    ? 'Disconnected:'
-                    : 'Tab site:'
-              }}
-              {{ activeTabSite ? activeTabSite.name : (sessions.activeTab.label || activeTabQuickConnect?.host) }}
-            </div>
-            <div class="break-words [overflow-wrap:anywhere] text-xs text-muted">
-              <template v-if="activeTabSite">
-                {{ activeTabSite.username }}@{{ activeTabSite.host }}:{{ activeTabSite.port }}
-              </template>
-              <template v-else-if="activeTabQuickConnect">
-                {{ activeTabQuickConnect.username }}@{{ activeTabQuickConnect.host }}:{{ activeTabQuickConnect.port }}
-              </template>
-              <span v-if="sessions.statusMessage" role="alert" class="text-error">: {{ sessions.statusMessage }}</span>
-            </div>
-          </div>
-        </div>
-        <div class="flex shrink-0 flex-wrap items-center gap-2">
-          <template v-if="activeTabSite">
-            <UButton
-              v-if="sessions.restoredSiteTabs.length > 1"
-              icon="i-lucide-plug-zap"
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :disabled="sessions.connecting"
-              @click="sessions.reconnectAll()"
-            >
-              Reconnect all ({{ sessions.restoredSiteTabs.length }})
-            </UButton>
-            <UButton
-              icon="i-lucide-play"
-              size="sm"
-              :loading="sessions.connecting"
-              :aria-busy="sessions.connecting || undefined"
-              @click="emit('connectSite', activeTabSite)"
-            >
-              {{ sessions.status === 'error' || sessions.status === 'disconnected' ? 'Reconnect' : 'Connect' }}
-            </UButton>
-          </template>
-          <template v-else>
-            <UButton
-              icon="i-lucide-pencil"
-              size="sm"
-              color="neutral"
-              variant="outline"
-              :disabled="sessions.connecting"
-              @click="editQuickConnectFromBanner"
-            >
-              Edit Quick Connect
-            </UButton>
-            <UButton
-              icon="i-lucide-play"
-              size="sm"
-              :loading="sessions.connecting"
-              :aria-busy="sessions.connecting || undefined"
-              @click="onReconnectQuickConnect"
-            >
-              Reconnect
-            </UButton>
-          </template>
-        </div>
-      </div>
-    </UCard>
+    <ReconnectBanner
+      v-if="showBanner"
+      @connect-site="(site) => emit('connectSite', site)"
+      @edit-quick-connect="editQuickConnectFromBanner"
+    />
 
     <Transition name="slide-up" mode="out-in">
       <section v-if="selectedSite" :key="selectedSite.id" aria-labelledby="connect-panel-heading">
@@ -380,8 +304,8 @@ defineExpose({ focusHostInput })
           @close="emit('closeDetails')"
         />
       </section>
-      <section v-else key="quick-connect" aria-labelledby="connect-panel-heading">
-        <UCard :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''">
+      <section v-else key="quick-connect" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
+        <UCard :class="[ui.glassUiEnabled ? 'ferry-glass-card' : '', equalHeight ? 'h-full' : '']">
           <template #header>
             <div class="flex items-center justify-between gap-2">
               <h2 id="connect-panel-heading" class="text-base font-medium text-highlighted">Quick Connect</h2>
