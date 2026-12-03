@@ -38,8 +38,16 @@ const UInputStub = defineComponent({
   template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
 })
 
+const UCheckboxStub = defineComponent({
+  name: 'UCheckbox',
+  props: { modelValue: Boolean, label: String },
+  emits: ['update:modelValue'],
+  template: '<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" /><span>{{ label }}</span></label>'
+})
+
 const stubs = {
   UModal: UModalStub,
+  UCheckbox: UCheckboxStub,
   UButton: UButtonStub,
   UInput: UInputStub,
   UBadge: { template: '<span><slot /></span>' },
@@ -116,5 +124,60 @@ describe('ConnectionModals (P3-4)', () => {
     await flushPromises()
     expect(store.pendingHostKeyPrompts).toEqual([])
     expect(store.pendingKeyboardPrompts).toEqual([])
+  })
+
+  it('renders side-by-side fingerprints, copy buttons, and requires explicit confirmation on host-key mismatch', async () => {
+    const store = useSessionsStore()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    })
+
+    store.activeTab.pendingHostKeyMismatch = {
+      message: 'Host key changed',
+      request: { siteId: 'site-1' },
+      label: 'Prod',
+      hostLabel: 'deploy@prod.example.com',
+      siteId: 'site-1',
+      hostKey: {
+        host: 'prod.example.com',
+        port: 22,
+        expectedFingerprint: 'SHA256:old-trusted',
+        presentedFingerprint: 'SHA256:new-incoming',
+        expectedAlgorithm: 'ssh-ed25519',
+        presentedAlgorithm: 'rsa-sha2-512',
+        expectedRecordedAt: '2026-11-01T00:00:00.000Z',
+        role: 'target'
+      }
+    }
+
+    const wrapper = mount(ConnectionModals, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Previous (Trusted)')
+    expect(wrapper.text()).toContain('Incoming (New)')
+    expect(wrapper.text()).toContain('SHA256:old-trusted')
+    expect(wrapper.text()).toContain('SHA256:new-incoming')
+    expect(wrapper.text()).toContain('ssh-ed25519')
+    expect(wrapper.text()).toContain('rsa-sha2-512')
+
+    const copyPrev = wrapper.find('button[aria-label="Copy previous fingerprint"]')
+    const copyNew = wrapper.find('button[aria-label="Copy incoming fingerprint"]')
+    await copyPrev.trigger('click')
+    await copyNew.trigger('click')
+    expect(writeText).toHaveBeenNthCalledWith(1, 'SHA256:old-trusted')
+    expect(writeText).toHaveBeenNthCalledWith(2, 'SHA256:new-incoming')
+
+    const replaceBtn = wrapper.findAll('button').find((b) => b.text().includes('Replace key & connect'))!
+    expect(replaceBtn.attributes('disabled')).toBeDefined()
+
+    const checkbox = wrapper.find('input[type="checkbox"]')
+    await checkbox.setValue(true)
+    expect(replaceBtn.attributes('disabled')).toBeUndefined()
+
+    const cancelBtn = wrapper.findAll('button').find((b) => b.text().trim() === 'Cancel')!
+    await cancelBtn.trigger('click')
+    expect(store.pendingHostKeyMismatch).toBeNull()
   })
 })

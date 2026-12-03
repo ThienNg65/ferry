@@ -88,4 +88,17 @@ describe('KnownHostsStore', () => {
     expect(store.get('prod.example.com', 22)).toBe('SHA256:prod')
     expect(store.list()).toEqual([{ hostPort: 'prod.example.com:22', fingerprint: 'SHA256:prod' }])
   })
+
+  it('records and clears optional algorithm and recordedAt metadata', () => {
+    const store = new KnownHostsStore()
+    store.trust('db.example.com', 22, 'SHA256:db', 'ssh-ed25519')
+
+    const meta = store.getMetadata('DB.EXAMPLE.COM', 22)
+    expect(meta?.algorithm).toBe('ssh-ed25519')
+    expect(meta?.recordedAt).toBeTruthy()
+    expect(store.list()).toEqual([{ hostPort: 'db.example.com:22', fingerprint: 'SHA256:db' }])
+
+    store.forgetKey('db.example.com:22')
+    expect(store.getMetadata('db.example.com', 22)).toBeUndefined()
+  })
 })

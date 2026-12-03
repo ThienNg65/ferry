@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import { useSessionsStore } from '../../stores/sessions.store'
 import PasswordInput from '../shell/PasswordInput.vue'
 
@@ -16,6 +17,51 @@ async function copyFingerprint(): Promise<void> {
   } catch {
     // Clipboard unavailable in headless environments.
   }
+}
+
+const mismatchConfirmed = ref(false)
+const copiedMismatchSide = ref<'expected' | 'presented' | null>(null)
+let copiedMismatchTimer: ReturnType<typeof setTimeout> | null = null
+
+const mismatchHostKey = computed(() => sessions.pendingHostKeyMismatch?.hostKey)
+const hasMismatchComparison = computed(() =>
+  Boolean(mismatchHostKey.value?.expectedFingerprint && mismatchHostKey.value?.presentedFingerprint)
+)
+
+watch(
+  () => sessions.pendingHostKeyMismatch,
+  () => {
+    mismatchConfirmed.value = false
+    copiedMismatchSide.value = null
+  },
+  { immediate: true }
+)
+
+onBeforeUnmount(() => {
+  if (copiedMismatchTimer) {
+    clearTimeout(copiedMismatchTimer)
+    copiedMismatchTimer = null
+  }
+})
+
+async function copyMismatchFingerprint(side: 'expected' | 'presented', value: string | undefined): Promise<void> {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copiedMismatchSide.value = side
+    if (copiedMismatchTimer) clearTimeout(copiedMismatchTimer)
+    copiedMismatchTimer = setTimeout(() => {
+      copiedMismatchSide.value = null
+    }, 1500)
+  } catch {
+    // Clipboard unavailable in headless environments.
+  }
+}
+
+function formatRecordedDate(iso: string | undefined): string | null {
+  if (!iso) return null
+  const parsed = new Date(iso)
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toLocaleDateString()
 }
 
 const hostKeySubmitting = ref(false)
@@ -97,23 +143,108 @@ async function onKeyboardCancel(): Promise<void> {
           icon="i-lucide-shield-alert"
           title="This could mean a man-in-the-middle attack"
         />
-        <p class="break-words [overflow-wrap:anywhere] text-sm text-default">{{ sessions.pendingHostKeyMismatch?.message }}</p>
+        <div v-if="mismatchHostKey" class="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <UBadge
+            v-if="mismatchHostKey.role === 'jump'"
+            color="warning"
+            variant="subtle"
+            size="xs"
+          >
+            Jump host{{ typeof mismatchHostKey.hopIndex === 'number' ? ` #${mismatchHostKey.hopIndex + 1}` : '' }}
+          </UBadge>
+          <UBadge
+            v-else-if="mismatchHostKey.role === 'target'"
+            color="neutral"
+            variant="outline"
+            size="xs"
+          >
+            Target host
+          </UBadge>
+          <span class="font-mono font-medium text-highlighted">
+            {{ mismatchHostKey.host }}:{{ mismatchHostKey.port }}
+          </span>
+        </div>
+        <div v-if="hasMismatchComparison" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div class="flex flex-col gap-1.5 rounded-md border border-default bg-muted/60 p-2.5">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-xs font-medium text-highlighted">Previous (Trusted)</span>
+              <UBadge
+                v-if="mismatchHostKey?.expectedAlgorithm"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                class="font-mono"
+              >
+                {{ mismatchHostKey.expectedAlgorithm }}
+              </UBadge>
+            </div>
+            <div class="flex items-start gap-1.5">
+              <code class="min-w-0 flex-1 break-all font-mono text-2xs text-default">{{ mismatchHostKey?.expectedFingerprint }}</code>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="copiedMismatchSide === 'expected' ? 'i-lucide-check' : 'i-lucide-copy'"
+                :aria-label="copiedMismatchSide === 'expected' ? 'Copied previous fingerprint' : 'Copy previous fingerprint'"
+                @click="copyMismatchFingerprint('expected', mismatchHostKey?.expectedFingerprint)"
+              />
+            </div>
+            <span v-if="formatRecordedDate(mismatchHostKey?.expectedRecordedAt)" class="text-3xs text-muted">
+              Trusted {{ formatRecordedDate(mismatchHostKey?.expectedRecordedAt) }}
+            </span>
+          </div>
+
+          <div class="flex flex-col gap-1.5 rounded-md border border-warning/50 bg-warning/5 p-2.5">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-xs font-medium text-highlighted">Incoming (New)</span>
+              <UBadge
+                v-if="mismatchHostKey?.presentedAlgorithm"
+                color="warning"
+                variant="subtle"
+                size="xs"
+                class="font-mono"
+              >
+                {{ mismatchHostKey.presentedAlgorithm }}
+              </UBadge>
+            </div>
+            <div class="flex items-start gap-1.5">
+              <code class="min-w-0 flex-1 break-all font-mono text-2xs text-highlighted">{{ mismatchHostKey?.presentedFingerprint }}</code>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :icon="copiedMismatchSide === 'presented' ? 'i-lucide-check' : 'i-lucide-copy'"
+                :aria-label="copiedMismatchSide === 'presented' ? 'Copied incoming fingerprint' : 'Copy incoming fingerprint'"
+                @click="copyMismatchFingerprint('presented', mismatchHostKey?.presentedFingerprint)"
+              />
+            </div>
+            <span class="text-3xs text-muted">
+              Verify with <code class="font-mono">ssh-keygen -lf</code> before trusting
+            </span>
+          </div>
+        </div>
+        <p v-else class="break-words [overflow-wrap:anywhere] text-sm text-default">{{ sessions.pendingHostKeyMismatch?.message }}</p>
         <p class="text-xs text-muted">
           Only continue if you're certain the change is legitimate, for example if the server was reinstalled or its key was
           deliberately rotated.
         </p>
+        <UCheckbox
+          v-model="mismatchConfirmed"
+          label="I verified the new fingerprint and want to replace the stored host key"
+        />
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" @click="sessions.dismissHostKeyMismatch(sessions.activeTabId)">
+      <UButton color="neutral" variant="outline" autofocus @click="sessions.dismissHostKeyMismatch(sessions.activeTabId)">
         Cancel
       </UButton>
       <UButton
         color="warning"
+        :disabled="!mismatchConfirmed || sessions.connecting"
         :loading="sessions.connecting"
         @click="sessions.acceptHostKeyAndRetry(sessions.activeTabId)"
       >
-        Trust new key &amp; connect
+        Replace key &amp; connect
       </UButton>
     </template>
   </UModal>

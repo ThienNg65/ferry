@@ -1,4 +1,4 @@
-import type { IpcErrorCode } from '../../shared/contract'
+import type { HostKeyMismatchDetails, IpcErrorCode } from '../../shared/contract'
 
 /**
  * Typed error for every failure originating in the SSH core.
@@ -13,7 +13,7 @@ export class SshError extends Error {
   /** True when the failure is likely temporary (network blip, channel reset). */
   public readonly transient: boolean
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
-  public readonly hostKey?: { host: string; port: number }
+  public readonly hostKey?: HostKeyMismatchDetails
 
   /**
    * @param code      - stable error code
@@ -21,7 +21,7 @@ export class SshError extends Error {
    * @param transient - whether a retry might succeed
    * @param hostKey   - for `HOST_KEY_MISMATCH`, the specific host:port that mismatched
    */
-  constructor(code: IpcErrorCode, message: string, transient = false, hostKey?: { host: string; port: number }) {
+  constructor(code: IpcErrorCode, message: string, transient = false, hostKey?: HostKeyMismatchDetails) {
     super(message)
     this.name = 'SshError'
     this.code = code
