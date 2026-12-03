@@ -11,6 +11,7 @@ import { useTransferQueueStore } from './stores/transferQueue.store'
 import { useEditSessionsStore } from './stores/editSessions.store'
 import { useTunnelsStore } from './stores/tunnels.store'
 import { useSettingsStore } from './stores/settings.store'
+import { useSitesStore } from './stores/sites.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
 import { clampLocalPaneWidth } from './utils/paneColumns'
@@ -20,12 +21,22 @@ import { useSettingsDialog } from './composables/useSettingsDialog'
 import { useHistoryDialog } from './composables/useHistoryDialog'
 import { useShortcutsDialog } from './composables/useShortcutsDialog'
 import { useEditorDialog } from './composables/useEditorDialog'
+import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
+import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
 import ShortcutsDialog from './components/shell/ShortcutsDialog.vue'
 import { useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
+import ActivityRail from './components/shell/ActivityRail.vue'
+import BottomStatusBar from './components/shell/BottomStatusBar.vue'
+import MobileBottomNav from './components/shell/MobileBottomNav.vue'
+import SitesSidebar from './components/sessions/SitesSidebar.vue'
+import SitesListPanel from './components/sessions/SitesListPanel.vue'
+import ConnectWorkspacePanel from './components/sessions/ConnectWorkspacePanel.vue'
+import LayoutPickerDialog from './components/shell/LayoutPickerDialog.vue'
+import CompanionTrigger from './components/companion/CompanionTrigger.vue'
 import ConnectionModals from './components/sessions/ConnectionModals.vue'
 
 const SessionManagerView = defineAsyncComponent(() => import('./components/sessions/SessionManagerView.vue'))
@@ -43,11 +54,18 @@ const FilePane = defineAsyncComponent(() => import('./components/files/FilePane.
 const BottomDock = defineAsyncComponent(() => import('./components/shell/BottomDock.vue'))
 
 const sessions = useSessionsStore()
+const sitesStore = useSitesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
 const ui = useUiStore()
+const { isCompact, isTablet } = useViewportBreakpoint()
+const layoutPickerDialog = useLayoutPickerDialog()
+const selectedSiteId = ref<string | null>(null)
+const selectedSite = computed(() => sitesStore.sites.find((s) => s.id === selectedSiteId.value) ?? null)
+const compactShowConnect = ref(false)
+const sidebarRef = ref<InstanceType<typeof SitesSidebar> | null>(null)
 const needsLegalConsent = computed(
   () =>
     settingsStore.loaded &&
@@ -55,6 +73,32 @@ const needsLegalConsent = computed(
 )
 const isConnected = computed(() => sessions.status === 'connected')
 const isConnecting = computed(() => sessions.connecting && sessions.status === 'connecting')
+const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!isConnected.value || ui.sitesSidebarOpen))
+
+watch(
+  [() => settingsStore.loaded, needsLegalConsent, () => ui.layoutPickerSeen],
+  ([loaded, consentNeeded, seen]) => {
+    if (loaded && !consentNeeded && !seen) {
+      layoutPickerDialog.open()
+    }
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [sessions.activeTabId, isConnected.value] as const,
+  ([, connected], prev) => {
+    if (connected) {
+      ui.setSitesSidebarOpen(ui.sitesSidebarPinned)
+      compactShowConnect.value = false
+      if (!prev || !prev[1]) {
+        ui.setCompactSurface('files')
+      }
+    } else {
+      ui.setCompactSurface('sites')
+    }
+  }
+)
 const connectionPhase = computed(() => {
   if (sessions.pendingHostKeyPrompt) return 'Waiting for host-key confirmation…'
   if (sessions.pendingKeyboardPrompt) return 'Waiting for authentication…'
@@ -208,6 +252,22 @@ function onTabShortcut(event: KeyboardEvent): void {
     return
   }
   if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+    return
+  }
+  if (!event.shiftKey && event.key.toLowerCase() === 'b') {
+    if (!ui.sitesSidebarEnabled || document.querySelector('[role="dialog"]:not([data-state="closed"])')) {
+      return
+    }
+    const target = event.target
+    const typing =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && (target.isContentEditable || target.closest('.xterm') !== null))
+    if (typing) {
+      return
+    }
+    event.preventDefault()
+    ui.toggleSitesSidebar()
     return
   }
   if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'Space') {
@@ -417,7 +477,16 @@ watch(
     >
       <SiteTabBar />
       <div class="flex min-h-0 flex-1 overflow-hidden">
-      <main class="relative min-h-0 min-w-0 flex-1">
+        <ActivityRail v-if="!isCompact && ui.showActivityRail" />
+        <SitesSidebar
+          v-if="!isCompact && showSitesSidebar"
+          ref="sidebarRef"
+          v-model:selected-site-id="selectedSiteId"
+          :is-connected="isConnected"
+          :overlay="isTablet && isConnected"
+          @close="ui.setSitesSidebarOpen(false)"
+        />
+        <main class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <!--
           The connected view is hoisted out of the Transition/v-if instead of toggling with
           v-if/v-else — BottomDock renders TerminalView, which owns long-lived xterm.js
@@ -448,27 +517,93 @@ watch(
           </div>
         </section>
         <Transition name="fade">
-          <SessionManagerView v-if="!isConnected && !isConnecting" key="picker" class="absolute inset-0 z-10" />
+          <div
+            v-if="!isConnected && !isConnecting"
+            key="picker"
+            class="absolute inset-0 z-10 overflow-y-auto"
+          >
+            <template v-if="isCompact">
+              <div v-if="compactShowConnect || selectedSite" class="p-3">
+                <ConnectWorkspacePanel
+                  :selected-site="selectedSite"
+                  :show-back-button="true"
+                  @back-to-sites="compactShowConnect = false; selectedSiteId = null"
+                  @close-details="selectedSiteId = null; compactShowConnect = false"
+                />
+              </div>
+              <SitesListPanel
+                v-else
+                v-model:selected-site-id="selectedSiteId"
+                variant="sidebar"
+                :show-quick-connect-action="true"
+                @update:selected-site-id="(id) => { selectedSiteId = id; if (id) compactShowConnect = true }"
+                @quick-connect="selectedSiteId = null; compactShowConnect = true"
+              />
+            </template>
+            <div v-else-if="ui.sitesSidebarEnabled" class="flex min-h-full items-start justify-center p-4 sm:p-6">
+              <div class="my-auto w-full max-w-xl">
+                <ConnectWorkspacePanel
+                  :selected-site="selectedSite"
+                  :duplicating-id="sidebarRef?.listPanelRef?.duplicatingId ?? null"
+                  @close-details="selectedSiteId = null"
+                  @edit-site="(site) => sidebarRef?.listPanelRef?.openEditDialog(site)"
+                  @duplicate-site="(site) => sidebarRef?.listPanelRef?.onDuplicate(site)"
+                  @delete-site="(site) => sidebarRef?.listPanelRef?.confirmDelete(site)"
+                  @connect-site="(site, opts) => sidebarRef?.listPanelRef?.onConnectSite(site, opts)"
+                  @disconnect-site="(site) => sidebarRef?.listPanelRef?.disconnectSite(site)"
+                />
+              </div>
+            </div>
+            <SessionManagerView v-else />
+          </div>
         </Transition>
         <div
           v-if="hasConnectedOnce"
           v-show="isConnected"
           class="flex h-full"
-          :class="ui.dockPosition === 'right' ? 'flex-row' : 'flex-col'"
+          :class="isCompact || ui.dockPosition !== 'right' ? 'flex-col' : 'flex-row'"
         >
+          <!-- Compact (< 768px) Local | Remote segmented bar -->
+          <div
+            v-if="isCompact && ui.compactSurface === 'files'"
+            class="flex shrink-0 items-center gap-1 border-b px-2 py-1"
+            :class="ui.glassUiEnabled ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]' : 'border-muted bg-muted'"
+          >
+            <button
+              type="button"
+              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors"
+              :class="ui.compactFileSide === 'local' ? 'bg-primary text-white' : 'text-muted hover:text-highlighted'"
+              @click="ui.setCompactFileSide('local')"
+            >
+              Local
+            </button>
+            <button
+              type="button"
+              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors"
+              :class="ui.compactFileSide === 'remote' ? 'bg-primary text-white' : 'text-muted hover:text-highlighted'"
+              @click="ui.setCompactFileSide('remote')"
+            >
+              Remote
+            </button>
+          </div>
           <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
-          <div :inert="isDockFullHeight" class="flex min-h-0 min-w-0 flex-1 relative">
-            <FilePane 
-              side="local" 
-              :style="ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : undefined"
+          <div
+            v-show="!isCompact || ui.compactSurface === 'files'"
+            :inert="isDockFullHeight"
+            class="flex min-h-0 min-w-0 flex-1 relative"
+          >
+            <FilePane
+              v-show="!isCompact || ui.compactFileSide === 'local'"
+              side="local"
+              :style="!isCompact && ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : isCompact ? { width: '100%' } : undefined"
               :class="isResizingPane ? '!transition-none' : ''"
             />
-            
-            <div 
-              v-if="ui.showLocalPane"
+
+            <div
+              v-if="!isCompact && ui.showLocalPane"
               class="relative w-0 z-50 shrink-0"
             >
-              <div 
+              <div
                 role="separator"
                 aria-orientation="vertical"
                 aria-label="Resize panes"
@@ -483,21 +618,40 @@ watch(
                 @dblclick="resetPaneWidth"
               />
             </div>
-            
-            <FilePane 
+
+            <FilePane
+              v-show="!isCompact || ui.compactFileSide === 'remote'"
               side="remote"
               class="flex-1"
             />
           </div>
           <BottomDock />
         </div>
+        <!-- Compact (< 768px) Sites surface when connected -->
+        <div
+          v-if="isCompact && isConnected && ui.compactSurface === 'sites'"
+          class="absolute inset-0 z-20 overflow-y-auto"
+          :class="ui.glassUiEnabled ? 'ferry-glass-well' : 'bg-default'"
+        >
+          <SitesListPanel
+            v-model:selected-site-id="selectedSiteId"
+            variant="sidebar"
+            :single-click-connect="true"
+            :show-quick-connect-action="true"
+            @quick-connect="sessions.openNewTab()"
+          />
+        </div>
       </main>
       <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'split'" mode="split" />
       </div>
+      <BottomStatusBar v-if="!isCompact && ui.showActivityRail" />
+      <MobileBottomNav v-if="isCompact" />
+      <CompanionTrigger v-if="isCompact" placement="compact-banner" :show-notice="true" />
     </div>
     <SettingsDialog v-model:open="settingsDialog.isOpen.value" />
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
+    <LayoutPickerDialog v-model:open="layoutPickerDialog.isOpen.value" :first-run="!ui.layoutPickerSeen" />
     <EditorDialog
       v-model:open="editorDialog.isOpen.value"
       :edit-id="null"

@@ -47,9 +47,11 @@ const savingQuickSite = ref(false)
 
 onMounted(() => {
   void settings.fetch()
-  void invoke<AppVersionResult>(INVOKE_CHANNELS.systemGetAppVersion).then((result) => {
-    version.value = result.version
-  })
+  void invoke<AppVersionResult>(INVOKE_CHANNELS.systemGetAppVersion)
+    .then((result) => {
+      version.value = result?.version ?? ''
+    })
+    .catch(() => {})
 })
 
 const form = reactive<QuickConnectInput>({

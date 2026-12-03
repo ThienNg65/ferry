@@ -27,7 +27,15 @@ import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
-import { DEFAULT_ACCENT_COLOR, useUiStore, type Density } from '../../stores/ui.store'
+import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import {
+  DEFAULT_ACCENT_COLOR,
+  useUiStore,
+  type Density,
+  type LayoutPreset,
+  type SitesSidebarMode,
+  type ToolPlacement
+} from '../../stores/ui.store'
 import { useEditorPrefsStore } from '../../stores/editorPrefs.store'
 import { useEditorDialog } from '../../composables/useEditorDialog'
 import { formatBytes, formatDateTime, formatSpeed } from '../../utils/format'
@@ -115,10 +123,33 @@ const themeOptions = [
   { label: 'Light', value: 'light' },
   { label: 'Dark', value: 'dark' }
 ]
-const dockPositionOptions: { label: string; value: 'bottom' | 'right' }[] = [
-  { label: 'Bottom', value: 'bottom' },
-  { label: 'Right', value: 'right' }
+const layoutPresetOptions: { label: string; value: LayoutPreset }[] = [
+  { label: 'Modern Workbench', value: 'workbench' },
+  { label: 'Classic', value: 'classic' },
+  { label: 'Custom', value: 'custom' }
 ]
+const sitesSidebarModeOptions: { label: string; value: SitesSidebarMode }[] = [
+  { label: 'Off (Page)', value: 'page' },
+  { label: 'Auto-collapse', value: 'auto' },
+  { label: 'Pinned', value: 'pinned' }
+]
+const toolPlacementOptions: { label: string; value: ToolPlacement }[] = [
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Right', value: 'right' },
+  { label: 'Full View', value: 'full' }
+]
+const layoutPicker = useLayoutPickerDialog()
+function onLayoutPresetChange(preset: string): void {
+  if (preset === 'workbench' || preset === 'classic') {
+    ui.applyLayoutPreset(preset)
+  } else if (preset === 'custom') {
+    ui.setShowActivityRail(ui.showActivityRail, true)
+  }
+}
+function openVisualLayoutPicker(): void {
+  emit('update:open', false)
+  layoutPicker.open()
+}
 const proxyTypeOptions: { label: string; value: ProxyType }[] = [
   { label: 'SOCKS5', value: 'socks5' },
   { label: 'HTTP CONNECT', value: 'http' }
@@ -814,6 +845,63 @@ async function saveNetwork(): Promise<void> {
             >
               <h2 class="text-base font-semibold text-highlighted">Appearance</h2>
               <SettingsRow
+                label="Workspace layout"
+                description="Switch between Modern Workbench, Classic, or customize individual regions."
+                stacked
+              >
+                <div class="flex flex-col gap-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <URadioGroup
+                      :model-value="ui.layoutPreset"
+                      :items="layoutPresetOptions"
+                      orientation="horizontal"
+                      :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
+                      @update:model-value="(v: string) => onLayoutPresetChange(v)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-layout-panel-left"
+                      @click="openVisualLayoutPicker"
+                    >
+                      Open visual layout picker…
+                    </UButton>
+                  </div>
+                  <div class="grid grid-cols-1 gap-2 rounded-md border border-muted bg-muted/25 p-2.5 text-xs sm:grid-cols-2">
+                    <label class="flex items-center justify-between gap-2">
+                      <span class="text-default">Left Activity Rail</span>
+                      <USwitch
+                        :model-value="ui.showActivityRail"
+                        aria-label="Left Activity Rail"
+                        size="xs"
+                        @update:model-value="(v: boolean) => ui.setShowActivityRail(v, true)"
+                      />
+                    </label>
+                    <label class="flex items-center justify-between gap-2">
+                      <span class="text-default">Dual-Pane Files</span>
+                      <USwitch
+                        :model-value="ui.showLocalPane"
+                        aria-label="Dual-Pane Files"
+                        size="xs"
+                        @update:model-value="(v: boolean) => ui.setShowLocalPane(v, true)"
+                      />
+                    </label>
+                    <div class="flex items-center justify-between gap-2 sm:col-span-2">
+                      <span class="text-default">Sites Sidebar</span>
+                      <URadioGroup
+                        :model-value="ui.sitesSidebarMode"
+                        :items="sitesSidebarModeOptions"
+                        orientation="horizontal"
+                        size="xs"
+                        :ui="{ fieldset: 'flex-wrap gap-y-1' }"
+                        @update:model-value="(v: string) => ui.setSitesSidebarMode(v as SitesSidebarMode, true)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </SettingsRow>
+              <SettingsRow
                 label="Reduce transparency"
                 description="Opaque surfaces and the system font. Same colours and layout."
               >
@@ -905,13 +993,13 @@ async function saveNetwork(): Promise<void> {
                   @update:model-value="(v: string) => ui.setDensity(v as Density)"
                 />
               </SettingsRow>
-              <SettingsRow label="Dock position" description="Where Transfers, Log Tail, Terminal, and Monitor appear.">
+              <SettingsRow label="Tool placement" description="Where Terminal, Log Tail, Transfers, and Monitor appear.">
                 <URadioGroup
-                  :model-value="ui.dockPosition"
-                  :items="dockPositionOptions"
+                  :model-value="ui.toolPlacement"
+                  :items="toolPlacementOptions"
                   orientation="horizontal"
                   :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                  @update:model-value="(v: string) => { if (v !== ui.dockPosition) ui.toggleDockPosition() }"
+                  @update:model-value="(v: string) => ui.setToolPlacement(v as ToolPlacement, ui.layoutPreset === 'custom')"
                 />
               </SettingsRow>
               <SettingsRow
@@ -972,6 +1060,7 @@ async function saveNetwork(): Promise<void> {
                 />
               </SettingsRow>
               <SettingsRow
+                v-if="!ui.showActivityRail"
                 label="Show Companion in bottom/right dock"
                 description="Also show the companion avatar in the connected dock (the top-bar icon remains available)."
               >

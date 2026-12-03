@@ -608,7 +608,7 @@ function openFullNotes(url?: string): void {
                     @update:model-value="companion.setQuietMode(Boolean($event))"
                   />
                 </label>
-                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                <label v-if="!ui.showActivityRail" class="flex items-center justify-between gap-2 cursor-pointer">
                   <div>
                     <p class="font-medium text-default">Show in dock</p>
                     <p class="text-2xs text-muted">Keep a companion icon in the dock</p>
