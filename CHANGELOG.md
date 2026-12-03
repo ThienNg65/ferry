@@ -28,6 +28,25 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.9.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.1...ferry-v1.9.0) (2026-12-03)
+
+
+### Features
+
+* **ui:** add Modern Workbench layout, Noto Sans fonts, and koffi Win32 titlebar sync ([#339](https://github.com/ThienNg65/ferry/issues/339)) ([e878848](https://github.com/ThienNg65/ferry/commit/e878848798e23bd7c238a07e216f0c57e6923696))
+
+
+### Bug Fixes
+
+* **ssh:** prevent fish shell injection and add Zip-Slip pre-flight checks ([#336](https://github.com/ThienNg65/ferry/issues/336)) ([d8c9571](https://github.com/ThienNg65/ferry/commit/d8c9571267fdca7f036c78aaef9a266afdc9b540))
+* **vault:** preserve port-forwarding tunnels and write vaults atomically ([#334](https://github.com/ThienNg65/ferry/issues/334)) ([9a720b9](https://github.com/ThienNg65/ferry/commit/9a720b96d7619de3cfb2c4a06750f79d2f7d7238))
+* **windows:** use absolute System32 paths for PowerShell and reg ([#335](https://github.com/ThienNg65/ferry/issues/335)) ([6be19ac](https://github.com/ThienNg65/ferry/commit/6be19ac350e3502b7a66fe24d182f5ee91c14047))
+
+
+### Miscellaneous Chores
+
+* **ui,marketing:** simplify posters to Noto Sans and polish dark glass controls ([36862bb](https://github.com/ThienNg65/ferry/commit/36862bb1472822ed6ec15537a69e19032ff78967))
+
 ## [1.8.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.0...ferry-v1.8.1) (2026-12-02)
 
 
