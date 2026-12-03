@@ -14,6 +14,7 @@ import {
   writeFileSync
 } from 'fs'
 import * as path from 'path'
+import { resolveWindowsPowerShellPath } from './windowsSystemBinary'
 
 const DPAPI_PREFIX = Buffer.from('DPAPI')
 const DPAPI_TIMEOUT_MS = 15_000
@@ -26,7 +27,7 @@ interface StoredMasterKey {
 
 function dpapiProtect(raw: Buffer): Buffer {
   const out = execFileSync(
-    'powershell.exe',
+    resolveWindowsPowerShellPath(),
     [
       '-NoProfile',
       '-NonInteractive',
@@ -40,7 +41,7 @@ function dpapiProtect(raw: Buffer): Buffer {
 
 function dpapiUnprotect(blob: Buffer): Buffer {
   const out = execFileSync(
-    'powershell.exe',
+    resolveWindowsPowerShellPath(),
     [
       '-NoProfile',
       '-NonInteractive',

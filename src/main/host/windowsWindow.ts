@@ -1,6 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import type { DisplayBounds, NativeDisplayInfo } from '../../shared/contract'
+import { resolveWindowsPowerShellPath } from './windowsSystemBinary'
 
 const execFileAsync = promisify(execFile)
 
@@ -63,7 +64,7 @@ export async function getNativeDisplays(platform: NodeJS.Platform = process.plat
   ].join('; ')
   try {
     const { stdout } = await execFileAsync(
-      'powershell.exe',
+      resolveWindowsPowerShellPath(),
       ['-NoProfile', '-NonInteractive', '-Command', script],
       { encoding: 'utf8', windowsHide: true, timeout: 3000 }
     )
@@ -123,7 +124,7 @@ async function runThemeSyncOnce(req: PendingThemeSync, hostPid: number): Promise
   const script = `Add-Type -TypeDefinition @'\n${DWM_THEME_CS}\n'@; [FerryDwm]::ApplyDark(${hostPid}, ${darkFlag}, ${captionArg})`
   try {
     await execFileAsync(
-      'powershell.exe',
+      resolveWindowsPowerShellPath(),
       ['-NoProfile', '-NonInteractive', '-Command', script],
       { encoding: 'utf8', windowsHide: true, timeout: 3000 }
     )

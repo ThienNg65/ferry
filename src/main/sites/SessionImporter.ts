@@ -3,6 +3,7 @@ import { readFile } from 'fs/promises'
 import * as os from 'os'
 import * as path from 'path'
 import { promisify } from 'util'
+import { resolveWindowsRegPath } from '../host/windowsSystemBinary'
 import { isStoreManaged } from '../host/distribution'
 import { runConcurrent } from '../util/concurrency'
 import type { ImportedSessionCandidate, JumpHostConfig } from '../../shared/contract'
@@ -51,7 +52,7 @@ const WINSCP_ROOT = 'HKCU\\Software\\Martin Prikryl\\WinSCP 2\\Sessions'
 /** Runs `reg query "<key>"` (no shell involved — `execFile` passes `key` as a single argv element). Returns null if the key doesn't exist or `reg` itself is unavailable, treated as "nothing found" rather than an error. */
 async function regQuery(key: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync('reg', ['query', key], {
+    const { stdout } = await execFileAsync(resolveWindowsRegPath(), ['query', key], {
       windowsHide: true,
       timeout: 5_000,
       maxBuffer: 2 * 1024 * 1024

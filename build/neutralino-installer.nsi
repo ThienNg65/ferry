@@ -99,7 +99,10 @@ SetCompressor /SOLID lzma
 
 !macro CleanupInstdirProcesses PROC_FILTER WAIT_BEFORE_FORCE
   System::Call 'kernel32::SetEnvironmentVariable(t "FERRY_INSTDIR", t "$INSTDIR")'
-  nsExec::Exec "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"function norm([string]$$p) { try { return (Get-Item -LiteralPath $$p -Force -ErrorAction Stop).FullName.TrimEnd('\') } catch { return [IO.Path]::GetFullPath($$p).TrimEnd('\') } }; $$dir = (norm $$env:FERRY_INSTDIR) + '\'; $$max = if (${WAIT_BEFORE_FORCE} -eq 1) { 25 } else { 1 }; for ($$i = 0; $$i -lt $$max; $$i++) { $$procs = Get-CimInstance Win32_Process -Filter '${PROC_FILTER}' | Where-Object { $$_.ExecutablePath -and (norm $$_.ExecutablePath).StartsWith($$dir, [StringComparison]::OrdinalIgnoreCase) }; if (-not $$procs) { break }; if (${WAIT_BEFORE_FORCE} -eq 0 -or $$i -ge 15) { $$procs | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue } }; if (${WAIT_BEFORE_FORCE} -eq 1) { Start-Sleep -Milliseconds 200 } }$\""
+  StrCpy $R9 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  IfFileExists "$R9" +2 0
+    StrCpy $R9 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  nsExec::Exec "$\"$R9$\" -NoProfile -NonInteractive -WindowStyle Hidden -Command $\"function norm([string]$$p) { try { return (Get-Item -LiteralPath $$p -Force -ErrorAction Stop).FullName.TrimEnd('\') } catch { return [IO.Path]::GetFullPath($$p).TrimEnd('\') } }; $$dir = (norm $$env:FERRY_INSTDIR) + '\'; $$max = if (${WAIT_BEFORE_FORCE} -eq 1) { 25 } else { 1 }; for ($$i = 0; $$i -lt $$max; $$i++) { $$procs = Get-CimInstance Win32_Process -Filter '${PROC_FILTER}' | Where-Object { $$_.ExecutablePath -and (norm $$_.ExecutablePath).StartsWith($$dir, [StringComparison]::OrdinalIgnoreCase) }; if (-not $$procs) { break }; if (${WAIT_BEFORE_FORCE} -eq 0 -or $$i -ge 15) { $$procs | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue } }; if (${WAIT_BEFORE_FORCE} -eq 1) { Start-Sleep -Milliseconds 200 } }$\""
   Pop $0
 !macroend
 
