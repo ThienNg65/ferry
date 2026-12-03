@@ -1418,26 +1418,33 @@ export interface CompanionStructuredOutput {
 function normalizeCommandForRiskCheck(command: string): string {
   let out = ''
   let i = 0
-  let commandPosition = true
+  let commandConsumed = false
+  let token = ''
+  const wrappers = new Set(['sudo', 'env', 'xargs', '-exec', '-execdir'])
+  const finishToken = () => {
+    if (token && !wrappers.has(token)) commandConsumed = true
+    token = ''
+  }
   const len = command.length
 
   while (i < len) {
     const ch = command[i]
     if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+      finishToken()
       out += ch
-      commandPosition = true
+      commandConsumed = false
       i += 1
       continue
     }
     if (/\s/.test(ch)) {
+      finishToken()
       out += ch
-      commandPosition = true
       i += 1
       continue
     }
     if (ch === "'" || ch === '"') {
       const quote = ch
-      const preserve = commandPosition
+      const preserve = !commandConsumed
       i += 1
       while (i < len && command[i] !== quote) {
         if (quote === '"' && command[i] === '$' && command[i + 1] === '(') {
@@ -1451,16 +1458,22 @@ function normalizeCommandForRiskCheck(command: string): string {
             i += 1
           }
           out += '$(' + normalizeCommandForRiskCheck(substitution) + ')'
+          token += '$()'
           continue
         }
         if (quote === '"' && command[i] === '\\' && i + 1 < len) {
           const escaped = command[i + 1]
-          if (preserve && /[A-Za-z0-9_/-]/.test(escaped)) out += escaped
-          else if (preserve) out += '\\' + escaped
+          if (preserve && /[A-Za-z0-9_/-]/.test(escaped)) {
+            out += escaped
+            token += escaped
+          } else if (preserve) out += '\\' + escaped
           i += 2
           continue
         }
-        if (preserve) out += command[i]
+        if (preserve) {
+          out += command[i]
+          token += command[i]
+        }
         i += 1
       }
       if (i < len) i += 1
@@ -1468,12 +1481,15 @@ function normalizeCommandForRiskCheck(command: string): string {
     }
     if (ch === '\\' && i + 1 < len && /[A-Za-z0-9_/-]/.test(command[i + 1])) {
       out += command[i + 1]
+      token += command[i + 1]
       i += 2
       continue
     }
     out += ch
+    token += ch
     i += 1
   }
+  finishToken()
   return out
 }
 
