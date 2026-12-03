@@ -1,5 +1,6 @@
-import type { JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput } from '../../shared/contract'
+import type { JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
 import { SshError } from '../ssh/errors'
+import { validateTunnelRules } from '../ssh/PortForwardingManager'
 
 const AUTH_METHODS = ['password', 'privateKey', 'agent']
 const HOP_AUTH_METHODS = ['password', 'privateKey']
@@ -63,6 +64,36 @@ function parseProxy(raw: unknown): ProxyConfig {
   }
 }
 
+function parseTunnels(raw: unknown): TunnelRule[] | undefined {
+  if (raw === undefined) {
+    return undefined
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error('"tunnels" must be an array')
+  }
+  const rules: TunnelRule[] = raw.map((item, index) => {
+    if (!isObject(item)) {
+      throw new Error(`Tunnel ${index + 1} is not an object`)
+    }
+    const autoStart = item.autoStart === undefined ? undefined : Boolean(item.autoStart)
+    return {
+      id: str(item.id, 'tunnels.id') ?? '',
+      name: str(item.name, 'tunnels.name'),
+      type: oneOf<'local' | 'remote'>(item.type, ['local', 'remote'], 'tunnels.type'),
+      bindHost: str(item.bindHost, 'tunnels.bindHost'),
+      bindPort: port(item.bindPort, 'tunnels.bindPort'),
+      targetHost: str(item.targetHost, 'tunnels.targetHost', true) as string,
+      targetPort: port(item.targetPort, 'tunnels.targetPort'),
+      ...(autoStart !== undefined ? { autoStart } : {})
+    }
+  })
+  const validated = validateTunnelRules(rules)
+  if (!validated.ok) {
+    throw new Error(validated.error.message)
+  }
+  return validated.data
+}
+
 function parseSite(raw: unknown, _index: number): SiteInput {
   if (!isObject(raw)) {
     throw new Error('not an object')
@@ -82,6 +113,7 @@ function parseSite(raw: unknown, _index: number): SiteInput {
     remoteInitialPath: str(raw.remoteInitialPath, 'remoteInitialPath'),
     localInitialPath: str(raw.localInitialPath, 'localInitialPath'),
     jumpHosts: raw.jumpHosts ? (raw.jumpHosts as unknown[]).map(parseHop) : undefined,
+    tunnels: parseTunnels(raw.tunnels),
     proxyMode,
     proxy: proxyMode === 'custom' ? parseProxy(raw.proxy) : undefined,
     group: str(raw.group, 'group'),
