@@ -22,6 +22,7 @@ import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL, ENVIRONMENT_TAB_BORDER } from '../.
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import FerryLogo from './FerryLogo.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
+import FeatureTooltip from './FeatureTooltip.vue'
 
 const SiteFormDialog = defineAsyncComponent(() => import('../sessions/SiteFormDialog.vue'))
 
@@ -444,7 +445,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         </button>
       </UTooltip>
       <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
-      <UTooltip text="Command palette (Ctrl+K)">
+      <FeatureTooltip tooltip-id="commandPalette">
         <button
           type="button"
           aria-label="Open command palette"
@@ -456,7 +457,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <span class="hidden sm:inline">Search</span>
           <kbd class="rounded bg-muted px-1 py-0.5 font-mono text-2xs text-muted">Ctrl+K</kbd>
         </button>
-      </UTooltip>
+      </FeatureTooltip>
       <CompanionTrigger
         v-if="!ui.showActivityRail"
         placement="header"

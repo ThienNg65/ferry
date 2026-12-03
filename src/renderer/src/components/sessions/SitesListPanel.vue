@@ -13,6 +13,7 @@ import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { ENVIRONMENT_LABEL } from '../../utils/environment'
 import SiteRow from './SiteRow.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 const SiteFormDialog = defineAsyncComponent(() => import('./SiteFormDialog.vue'))
 const ImportSessionsDialog = defineAsyncComponent(() => import('./ImportSessionsDialog.vue'))
 const ExportSshConfigDialog = defineAsyncComponent(() => import('./ExportSshConfigDialog.vue'))
@@ -437,15 +438,16 @@ defineExpose({
           @click="toggleSelectMode"
         />
         <UDropdownMenu :items="importExportMenuItems">
-          <UButton
-            aria-label="Import or export sites"
-            icon="i-lucide-folder-down"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            title="Import / Export"
-            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          />
+          <FeatureTooltip tooltip-id="sitesImportExport">
+            <UButton
+              aria-label="Import or export sites"
+              icon="i-lucide-folder-down"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            />
+          </FeatureTooltip>
         </UDropdownMenu>
         <UButton
           icon="i-lucide-plus"
@@ -641,16 +643,18 @@ defineExpose({
             @click="toggleSelectMode"
           />
           <UDropdownMenu :items="importExportMenuItems">
-            <UButton
-              aria-label="Import or export sites"
-              icon="i-lucide-folder-down"
-              trailing-icon="i-lucide-chevron-down"
-              size="sm"
-              variant="ghost"
-              color="neutral"
-            >
-              <span class="sr-only sm:not-sr-only">Import / Export</span>
-            </UButton>
+            <FeatureTooltip tooltip-id="sitesImportExport">
+              <UButton
+                aria-label="Import or export sites"
+                icon="i-lucide-folder-down"
+                trailing-icon="i-lucide-chevron-down"
+                size="sm"
+                variant="ghost"
+                color="neutral"
+              >
+                <span class="sr-only sm:not-sr-only">Import / Export</span>
+              </UButton>
+            </FeatureTooltip>
           </UDropdownMenu>
           <UButton v-if="sites.sites.length > 0" icon="i-lucide-plus" size="sm" @click="openCreateDialog">
             Add site

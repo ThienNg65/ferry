@@ -32,6 +32,7 @@ import { useDockState } from '../../composables/useDockState'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { archiveBaseName, isArchive, isTextPreviewable } from '../../utils/fileTypes'
 import { formatBytes } from '../../utils/format'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import {
   combineOsDropEntries,
   moveAndCleanupStagedDrop,
@@ -1301,9 +1302,9 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
           ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
         ]"
       >
-        <UTooltip
+        <FeatureTooltip
           v-if="side === 'remote' && !ui.showLocalPane && ui.showActivityRail && !isCompact"
-          text="Show Local pane"
+          tooltip-id="showLocalPane"
         >
           <UButton
             icon="i-lucide-panel-left-open"
@@ -1313,7 +1314,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             aria-label="Show Local pane"
             @click="ui.toggleLocalPane()"
           />
-        </UTooltip>
+        </FeatureTooltip>
         <div
           class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
           :class="[

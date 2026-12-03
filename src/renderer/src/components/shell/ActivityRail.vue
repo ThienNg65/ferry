@@ -8,6 +8,7 @@ import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
+import FeatureTooltip from './FeatureTooltip.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -96,7 +97,7 @@ function onRailKeydown(event: KeyboardEvent): void {
     @keydown="onRailKeydown"
   >
     <div class="flex flex-col items-center gap-1.5">
-      <UTooltip text="Sites (Ctrl+B)" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railSites" side="right">
         <button
           type="button"
           aria-label="Sites"
@@ -108,9 +109,9 @@ function onRailKeydown(event: KeyboardEvent): void {
           <span v-if="sitesActive" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
           <UIcon name="i-lucide-server" class="size-4.5" aria-hidden="true" />
         </button>
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Files" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railFiles" side="right">
         <button
           type="button"
           aria-label="Files"
@@ -123,9 +124,9 @@ function onRailKeydown(event: KeyboardEvent): void {
           <span v-if="filesActive" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
           <UIcon name="i-lucide-folder-open" class="size-4.5" aria-hidden="true" />
         </button>
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Terminal (Ctrl+`)" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railTerminal" side="right">
         <button
           type="button"
           aria-label="Terminal"
@@ -138,9 +139,9 @@ function onRailKeydown(event: KeyboardEvent): void {
           <span v-if="isToolActive('terminal')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
           <UIcon name="i-lucide-terminal" class="size-4.5" aria-hidden="true" />
         </button>
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Log Tail" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railLogTail" side="right">
         <button
           type="button"
           aria-label="Log Tail"
@@ -159,9 +160,9 @@ function onRailKeydown(event: KeyboardEvent): void {
             {{ tailStreams.tabs.length }}
           </span>
         </button>
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Monitor" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railMonitor" side="right">
         <button
           type="button"
           aria-label="Monitor"
@@ -174,9 +175,9 @@ function onRailKeydown(event: KeyboardEvent): void {
           <span v-if="isToolActive('monitor')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
           <UIcon name="i-lucide-activity" class="size-4.5" aria-hidden="true" />
         </button>
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Tunnels" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railTunnels" side="right">
         <button
           type="button"
           aria-label="Tunnels"
@@ -195,13 +196,13 @@ function onRailKeydown(event: KeyboardEvent): void {
             {{ tunnels.activeCount }}
           </span>
         </button>
-      </UTooltip>
+      </FeatureTooltip>
     </div>
 
     <div class="flex flex-col items-center gap-1.5">
       <CompanionTrigger placement="rail" :show-notice="true" />
 
-      <UTooltip text="History" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railHistory" side="right">
         <button
           type="button"
           aria-label="History"
@@ -210,9 +211,9 @@ function onRailKeydown(event: KeyboardEvent): void {
         >
           <UIcon name="i-lucide-history" class="size-4.5" aria-hidden="true" />
         </button>
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Settings" :content="{ side: 'right' }">
+      <FeatureTooltip tooltip-id="railSettings" side="right">
         <button
           type="button"
           aria-label="Settings"
@@ -221,7 +222,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         >
           <UIcon name="i-lucide-settings" class="size-4.5" aria-hidden="true" />
         </button>
-      </UTooltip>
+      </FeatureTooltip>
     </div>
   </nav>
 </template>

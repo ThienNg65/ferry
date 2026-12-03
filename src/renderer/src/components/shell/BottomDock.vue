@@ -28,6 +28,7 @@ import MonitorPanel from '../monitor/MonitorPanel.vue'
 import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
 import TunnelsPanel from '../tunnels/TunnelsPanel.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
+import FeatureTooltip from './FeatureTooltip.vue'
 
 const tailStreams = useTailStreamsStore()
 const sessions = useSessionsStore()
@@ -78,13 +79,13 @@ const COLLAPSED_SIZE = 36
 const isRight = computed(() => ui.dockPosition === 'right')
 
 const dockTabs = computed(() => [
-  { id: 'transfers' as const, label: 'Transfers', icon: 'i-lucide-arrow-up-down', tooltip: 'File transfers', badge: transfers.activeCount },
-  { id: 'activity' as const, label: 'Activity', icon: 'i-lucide-list-checks', tooltip: 'Background operations', badge: operations.runningCount },
-  { id: 'tail' as const, label: 'Log Tail', icon: 'i-lucide-scroll-text', tooltip: 'Live remote log tail', badge: tailStreams.tabs.length },
-  { id: 'terminal' as const, label: 'Terminal', icon: 'i-lucide-terminal', tooltip: 'Terminal (Ctrl+`)', badge: 0 },
-  { id: 'monitor' as const, label: 'Monitor', icon: 'i-lucide-activity', tooltip: 'Remote resource monitor', badge: 0 },
-  { id: 'edits' as const, label: 'Edits', icon: 'i-lucide-file-pen', tooltip: 'External file edits', badge: editSessions.activeCount },
-  { id: 'tunnels' as const, label: 'Tunnels', icon: 'i-lucide-network', tooltip: 'SSH port forwarding tunnels', badge: tunnels.activeCount }
+  { id: 'transfers' as const, label: 'Transfers', icon: 'i-lucide-arrow-up-down', tooltipId: 'dockTransfers' as const, badge: transfers.activeCount },
+  { id: 'activity' as const, label: 'Activity', icon: 'i-lucide-list-checks', tooltipId: 'dockActivity' as const, badge: operations.runningCount },
+  { id: 'tail' as const, label: 'Log Tail', icon: 'i-lucide-scroll-text', tooltipId: 'railLogTail' as const, badge: tailStreams.tabs.length },
+  { id: 'terminal' as const, label: 'Terminal', icon: 'i-lucide-terminal', tooltipId: 'railTerminal' as const, badge: 0 },
+  { id: 'monitor' as const, label: 'Monitor', icon: 'i-lucide-activity', tooltipId: 'railMonitor' as const, badge: 0 },
+  { id: 'edits' as const, label: 'Edits', icon: 'i-lucide-file-pen', tooltipId: 'dockEdits' as const, badge: editSessions.activeCount },
+  { id: 'tunnels' as const, label: 'Tunnels', icon: 'i-lucide-network', tooltipId: 'railTunnels' as const, badge: tunnels.activeCount }
 ])
 
 const dockSlideX = ref(0)
@@ -413,7 +414,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
         class="flex flex-col items-center gap-1.5"
         @keydown="onTablistKeydown($event, false, true)"
       >
-        <UTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :text="panel.tooltip" :content="{ side: 'left' }">
+        <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId" side="left">
           <UChip :text="panel.badge" :show="panel.badge > 0" size="lg" color="primary">
             <UButton
               :icon="panel.icon"
@@ -427,7 +428,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               @click="openDock(panel.id)"
             />
           </UChip>
-        </UTooltip>
+        </FeatureTooltip>
       </div>
       <div v-if="companion.showInDock" class="mt-auto pt-1">
         <CompanionTrigger placement="dock-right-rail" :show-notice="sessions.status === 'connected'" />
@@ -524,7 +525,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
           @keydown="onTablistKeydown($event)"
           @wheel="onTabStripWheel"
         >
-          <UTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :text="panel.tooltip">
+          <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId">
             <button
               type="button"
               class="ferry-dock-tab inline-flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
@@ -555,7 +556,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
                 {{ panel.badge }}
               </span>
             </button>
-          </UTooltip>
+          </FeatureTooltip>
         </div>
         <span class="mx-0.5 h-3.5 w-px shrink-0 border-l border-muted/70" aria-hidden="true" />
         <div class="flex shrink-0 items-center gap-0.5">

@@ -8,6 +8,8 @@ import { useEditSessionsStore } from '../../stores/editSessions.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { formatSpeed } from '../../utils/format'
+import FeatureTooltip from './FeatureTooltip.vue'
+import HelpTooltip from './HelpTooltip.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -88,68 +90,74 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
     "
   >
     <div class="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label="Transfers"
-        :disabled="!isConnected"
-        :aria-pressed="isDrawerActive('transfers')"
-        class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        :class="
-          isDrawerActive('transfers')
-            ? 'bg-primary/15 text-primary hover:bg-primary/20'
-            : transfers.activeCount > 0
-              ? 'text-primary hover:bg-elevated/70'
+      <FeatureTooltip tooltip-id="dockTransfers">
+        <button
+          type="button"
+          aria-label="Transfers"
+          :disabled="!isConnected"
+          :aria-pressed="isDrawerActive('transfers')"
+          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="
+            isDrawerActive('transfers')
+              ? 'bg-primary/15 text-primary hover:bg-primary/20'
+              : transfers.activeCount > 0
+                ? 'text-primary hover:bg-elevated/70'
+                : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
+          "
+          @click="toggleDrawer('transfers')"
+        >
+          <UIcon name="i-lucide-arrow-up-down" class="size-3" aria-hidden="true" />
+          <span>Transfers</span>
+          <span v-if="transfers.activeCount > 0" class="font-mono tabular-nums">
+            {{ transfers.activeCount }}<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
+          </span>
+        </button>
+      </FeatureTooltip>
+
+      <FeatureTooltip tooltip-id="dockActivity">
+        <button
+          type="button"
+          aria-label="Activity"
+          :disabled="!isConnected"
+          :aria-pressed="isDrawerActive('activity')"
+          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="
+            isDrawerActive('activity')
+              ? 'bg-primary/15 text-primary hover:bg-primary/20'
               : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
-        "
-        @click="toggleDrawer('transfers')"
-      >
-        <UIcon name="i-lucide-arrow-up-down" class="size-3" aria-hidden="true" />
-        <span>Transfers</span>
-        <span v-if="transfers.activeCount > 0" class="font-mono tabular-nums">
-          {{ transfers.activeCount }}<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
-        </span>
-      </button>
+          "
+          @click="toggleDrawer('activity')"
+        >
+          <UIcon name="i-lucide-list-checks" class="size-3" aria-hidden="true" />
+          <span>Activity</span>
+          <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
+            <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+            {{ operations.runningCount }}
+          </span>
+        </button>
+      </FeatureTooltip>
 
-      <button
-        type="button"
-        aria-label="Activity"
-        :disabled="!isConnected"
-        :aria-pressed="isDrawerActive('activity')"
-        class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        :class="
-          isDrawerActive('activity')
-            ? 'bg-primary/15 text-primary hover:bg-primary/20'
-            : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
-        "
-        @click="toggleDrawer('activity')"
-      >
-        <UIcon name="i-lucide-list-checks" class="size-3" aria-hidden="true" />
-        <span>Activity</span>
-        <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
-          <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-          {{ operations.runningCount }}
-        </span>
-      </button>
-
-      <button
-        type="button"
-        aria-label="Edits"
-        :disabled="!isConnected"
-        :aria-pressed="isDrawerActive('edits')"
-        class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        :class="
-          isDrawerActive('edits')
-            ? 'bg-primary/15 text-primary hover:bg-primary/20'
-            : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
-        "
-        @click="toggleDrawer('edits')"
-      >
-        <UIcon name="i-lucide-file-pen" class="size-3" aria-hidden="true" />
-        <span>Edits</span>
-        <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
-          {{ editSessions.activeCount }}
-        </span>
-      </button>
+      <FeatureTooltip tooltip-id="dockEdits">
+        <button
+          type="button"
+          aria-label="Edits"
+          :disabled="!isConnected"
+          :aria-pressed="isDrawerActive('edits')"
+          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          :class="
+            isDrawerActive('edits')
+              ? 'bg-primary/15 text-primary hover:bg-primary/20'
+              : 'text-muted hover:bg-elevated/70 hover:text-highlighted'
+          "
+          @click="toggleDrawer('edits')"
+        >
+          <UIcon name="i-lucide-file-pen" class="size-3" aria-hidden="true" />
+          <span>Edits</span>
+          <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
+            {{ editSessions.activeCount }}
+          </span>
+        </button>
+      </FeatureTooltip>
     </div>
 
     <div class="flex min-w-0 items-center gap-2">
@@ -163,14 +171,16 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
       </span>
 
       <UPopover v-model:open="popoverOpen" :content="{ side: 'top', align: 'end' }">
-        <button
-          type="button"
-          aria-label="Quick layout switcher"
-          class="inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
-        >
-          <UIcon name="i-lucide-layout-panel-left" class="size-3" aria-hidden="true" />
-          <span class="capitalize">{{ ui.layoutPreset }}</span>
-        </button>
+        <FeatureTooltip tooltip-id="statusQuickLayout">
+          <button
+            type="button"
+            aria-label="Quick layout switcher"
+            class="inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <UIcon name="i-lucide-layout-panel-left" class="size-3" aria-hidden="true" />
+            <span class="capitalize">{{ ui.layoutPreset }}</span>
+          </button>
+        </FeatureTooltip>
 
         <template #content>
           <div class="flex w-72 flex-col gap-3 p-3 text-xs">
@@ -216,7 +226,10 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <span class="text-default">Sites sidebar</span>
+                <span class="inline-flex items-center gap-1 text-default">
+                  <span>Sites sidebar</span>
+                  <HelpTooltip tooltip-id="layoutSitesSidebarMode" />
+                </span>
                 <div class="flex items-center gap-0.5 rounded bg-muted p-0.5">
                   <button
                     v-for="m in sitesModes"
@@ -247,7 +260,10 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <span class="text-default">Tool placement</span>
+                <span class="inline-flex items-center gap-1 text-default">
+                  <span>Tool placement</span>
+                  <HelpTooltip tooltip-id="layoutToolPlacement" />
+                </span>
                 <div class="flex items-center gap-0.5 rounded bg-muted p-0.5">
                   <button
                     v-for="p in toolPlacements"

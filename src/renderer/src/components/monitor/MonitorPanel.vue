@@ -13,6 +13,8 @@ import {
   type MonitorTone
 } from '../../utils/monitorHelpers'
 import ProcessTable from './ProcessTable.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const monitor = useMonitorStore()
 const companion = useCompanionStore()
@@ -232,14 +234,14 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
 
         <template v-if="monitor.latest">
           <span class="hidden h-3 w-px bg-default/40 sm:inline-block" />
-          <UTooltip text="System load average (1m / 5m / 15m) compared against CPU core count">
+          <FeatureTooltip tooltip-id="monitorLoadAvg">
             <div class="hidden items-center gap-1.5 text-2xs sm:flex">
               <span class="text-muted">Load</span>
               <span class="font-mono font-medium tabular-nums" :class="toneTextClass(currentLoadTone)">
                 {{ monitor.latest.loadAvg.map((n) => n.toFixed(2)).join(' / ') }}
               </span>
             </div>
-          </UTooltip>
+          </FeatureTooltip>
           <span class="hidden h-3 w-px bg-default/40 md:inline-block" />
           <div class="hidden items-center gap-1 text-2xs md:flex">
             <UIcon name="i-lucide-clock" class="size-3 text-muted" />
@@ -250,9 +252,9 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
       </div>
 
       <div class="flex items-center gap-1">
-        <UTooltip
+        <FeatureTooltip
           v-if="monitor.latest && hasActiveTailForSession"
-          text="Correlate Monitor spike with recent Live Log Tail errors"
+          tooltip-id="monitorCorrelate"
         >
           <UButton
             label="Correlate Spike + Logs"
@@ -263,8 +265,8 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             data-correlate-spike-logs
             @click="companion.correlateSpikeAndLogs(monitor.latest)"
           />
-        </UTooltip>
-        <UTooltip v-if="monitor.latest" text="Triage CPU, RAM, disk, and top processes with Ferry Companion">
+        </FeatureTooltip>
+        <FeatureTooltip v-if="monitor.latest" tooltip-id="monitorDiagnose">
           <UButton
             label="Diagnose Spike"
             icon="i-lucide-sparkles"
@@ -273,7 +275,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             size="xs"
             @click="companion.diagnoseMonitorSpike(monitor.latest)"
           />
-        </UTooltip>
+        </FeatureTooltip>
         <UTooltip text="Polling interval">
           <USelect
             v-model="selectedInterval"
@@ -465,6 +467,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-memory-stick" class="size-3.5 text-muted" />
               <span class="text-xs font-semibold text-default">Memory</span>
+              <HelpTooltip tooltip-id="monitorMemory" />
             </div>
             <div class="flex items-baseline gap-1.5">
               <span class="text-2xs text-muted tabular-nums">

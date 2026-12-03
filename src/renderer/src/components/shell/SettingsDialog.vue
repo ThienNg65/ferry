@@ -17,6 +17,7 @@ import { invoke } from '../../api'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
+import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
 import { useSettingsStore } from '../../stores/settings.store'
@@ -849,6 +850,12 @@ async function saveNetwork(): Promise<void> {
                 description="Switch between Modern Workbench and Classic, or adjust individual panels."
                 stacked
               >
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Workspace layout</span>
+                    <HelpTooltip tooltip-id="settingsLayout" />
+                  </span>
+                </template>
                 <div class="flex flex-col gap-3">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <URadioGroup
@@ -1093,7 +1100,10 @@ async function saveNetwork(): Promise<void> {
                 />
               </SettingsRow>
               <div class="mt-3 rounded-lg border border-default/80 bg-muted/20 p-3">
-                <p class="text-xs font-semibold text-highlighted">AI provider</p>
+                <div class="flex items-center gap-1">
+                  <p class="text-xs font-semibold text-highlighted">AI provider</p>
+                  <HelpTooltip tooltip-id="settingsAiProvider" />
+                </div>
                   <p class="mt-1 text-2xs text-muted">
                     Bring your own Google AI Studio Gemini key, or use Ferry Pro for a managed proxy. Prompts are redacted locally before transit.
                   </p>
@@ -1331,6 +1341,12 @@ async function saveNetwork(): Promise<void> {
                 label="Encrypted Vault (.ferryvault)"
                 description="Passphrase-encrypted portable backup including saved passwords, passphrases, and custom snippets."
               >
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Encrypted Vault (.ferryvault)</span>
+                    <HelpTooltip tooltip-id="settingsVault" />
+                  </span>
+                </template>
                 <div class="flex flex-wrap gap-2">
                   <UButton size="xs" variant="outline" color="primary" icon="i-lucide-lock" @click="openVaultAction('export')">
                     Export Vault

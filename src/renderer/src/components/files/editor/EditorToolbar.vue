@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { CompanionEditorMode } from '../../../stores/companion.store'
+import FeatureTooltip from '../../shell/FeatureTooltip.vue'
 
 const props = defineProps<{
   wordWrap: boolean
@@ -88,15 +89,17 @@ const companionMenuItems = computed(() => [
       </UTooltip>
 
       <UDropdownMenu :items="transformMenuItems">
-        <UButton
-          icon="i-lucide-braces"
-          trailing-icon="i-lucide-chevron-down"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          label="Tools"
-          aria-label="Text transforms and macros"
-        />
+        <FeatureTooltip tooltip-id="editorToolsMenu">
+          <UButton
+            icon="i-lucide-braces"
+            trailing-icon="i-lucide-chevron-down"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Tools"
+            aria-label="Text transforms and macros"
+          />
+        </FeatureTooltip>
       </UDropdownMenu>
 
       <UTooltip text="Toggle word wrap">
@@ -126,15 +129,17 @@ const companionMenuItems = computed(() => [
       </UTooltip>
 
       <UDropdownMenu v-if="canAskCompanion" :items="companionMenuItems">
-        <UButton
-          icon="i-lucide-sparkles"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          label="Ask AI"
-          :ui="{ leadingIcon: 'text-primary' }"
-          aria-label="Ask Ferry Companion"
-        />
+        <FeatureTooltip tooltip-id="editorAskAi">
+          <UButton
+            icon="i-lucide-sparkles"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            label="Ask AI"
+            :ui="{ leadingIcon: 'text-primary' }"
+            aria-label="Ask Ferry Companion"
+          />
+        </FeatureTooltip>
       </UDropdownMenu>
     </div>
   </div>

@@ -16,6 +16,7 @@ import {
 } from '../../utils/terminalAppearance'
 import { isFontInstalled } from '../../utils/fontInstalled'
 import SettingsRow from './SettingsRow.vue'
+import HelpTooltip from './HelpTooltip.vue'
 
 const ui = useUiStore()
 const terminalStreams = useTerminalStreamsStore()
@@ -171,6 +172,12 @@ function onLineHeight(value: number | null | undefined): void {
         />
       </SettingsRow>
       <SettingsRow label="Scrollback (lines)" for-id="terminal-scrollback">
+        <template #label>
+          <span class="inline-flex items-center gap-1">
+            <span>Scrollback (lines)</span>
+            <HelpTooltip tooltip-id="settingsScrollback" />
+          </span>
+        </template>
         <USelect
           id="terminal-scrollback"
           :model-value="ui.terminalScrollback"
@@ -184,6 +191,12 @@ function onLineHeight(value: number | null | undefined): void {
         description="Show typed characters immediately on slow SSH servers; pauses automatically in password prompts and full-screen apps."
         for-id="terminal-predictive-echo"
       >
+        <template #label>
+          <span class="inline-flex items-center gap-1">
+            <span>Predictive local echo</span>
+            <HelpTooltip tooltip-id="settingsPredictiveEcho" />
+          </span>
+        </template>
         <USwitch
           id="terminal-predictive-echo"
           :model-value="ui.terminalPredictiveEcho"

@@ -11,6 +11,7 @@ import { useNotify } from '../../composables/useNotify'
 import PasswordInput from '../shell/PasswordInput.vue'
 import SiteDetailsPanel from './SiteDetailsPanel.vue'
 import ReconnectBanner from './ReconnectBanner.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 
 const props = withDefaults(
@@ -308,7 +309,10 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
         <UCard :class="[ui.glassUiEnabled ? 'ferry-glass-card' : '', equalHeight ? 'h-full' : '']">
           <template #header>
             <div class="flex items-center justify-between gap-2">
-              <h2 id="connect-panel-heading" class="text-base font-medium text-highlighted">Quick Connect</h2>
+              <div class="flex items-center gap-1.5">
+                <h2 id="connect-panel-heading" class="text-base font-medium text-highlighted">Quick Connect</h2>
+                <HelpTooltip tooltip-id="quickConnect" />
+              </div>
               <UDropdownMenu
                 v-if="sessions.recentQuickConnects.length > 0"
                 :items="recentQuickMenuItems"
@@ -357,6 +361,12 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
               />
             </UFormField>
             <UFormField label="Authentication">
+              <template #label>
+                <span class="inline-flex items-center gap-1">
+                  <span>Authentication</span>
+                  <HelpTooltip tooltip-id="siteAuthMethod" />
+                </span>
+              </template>
               <URadioGroup
                 v-model="form.authMethod"
                 :items="quickAuthOptions"

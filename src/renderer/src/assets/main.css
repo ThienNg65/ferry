@@ -788,3 +788,21 @@ html.ferry-glass .ferry-glass-overlay [role="combobox"] {
     background-color: var(--ferry-glass-overlay-bg);
   }
 }
+
+.ferry-toggletip-trigger {
+  position: relative;
+}
+
+@media (pointer: coarse) {
+  .ferry-toggletip-trigger::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
