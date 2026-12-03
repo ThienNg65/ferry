@@ -208,8 +208,8 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 : monitor.paused
                   ? 'bg-warning'
                   : monitor.latest
-                    ? 'bg-success animate-pulse'
-                    : 'bg-primary animate-pulse'
+                    ? 'bg-success'
+                    : 'bg-primary'
             "
           />
           <span class="font-medium text-default">
@@ -338,7 +338,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
       class="flex flex-1 flex-col items-center justify-center gap-2 px-3 py-6 text-center select-none"
     >
       <div class="rounded-full bg-muted/60 p-3 ring-1 ring-default/20">
-        <UIcon name="i-lucide-activity" class="size-6 text-primary animate-pulse" />
+        <UIcon name="i-lucide-activity" class="size-6 text-primary" aria-hidden="true" />
       </div>
       <p class="text-xs font-semibold text-default">Gathering resource samples…</p>
       <p class="text-2xs text-muted">Reading CPU, memory, disk, and active processes from the remote host.</p>
