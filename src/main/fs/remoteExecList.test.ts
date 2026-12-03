@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { shellOctalEscape } from '../ssh/shellEscape'
 import { buildRemoteListCommand, parseRemoteListOutput } from './remoteExecList'
 
 describe('remoteExecList', () => {
@@ -11,8 +12,6 @@ describe('remoteExecList', () => {
     () => {
       const dir = mkdtempSync(join(tmpdir(), 'ferry-list-'))
       try {
-        // Replace scandir in this Python subprocess only. One successful row
-        // precedes the error to catch accidental publication of partial JSON.
         writeFileSync(join(dir, 'sitecustomize.py'), [
           'import os',
           'from contextlib import nullcontext',
@@ -38,7 +37,8 @@ describe('remoteExecList', () => {
 
   it('generates a command targeting the requested path', () => {
     const cmd = buildRemoteListCommand('/var/log')
-    expect(cmd).toContain("'/var/log'")
+    expect(cmd).toContain(shellOctalEscape('/var/log'))
+    expect(cmd.startsWith("/bin/sh -c '")).toBe(true)
   })
 
   it('parses valid JSON output with files, directories, and symlinks', () => {

@@ -1,24 +1,16 @@
 import { spawnSync } from 'child_process'
+import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import * as path from 'path'
 import { describe, expect, it } from 'vitest'
+import { shellOctalEscape } from '../ssh/shellEscape'
 import { buildExtractCommand } from './UnzipService'
 
-/** Whether a POSIX shell is available to actually execute a built command against, for the injection tests below. */
 function hasShell(): boolean {
   return spawnSync('sh', ['-c', 'true']).status === 0
 }
 
 describe('buildExtractCommand', () => {
-  /**
-   * Runs `command` through a real shell and asserts the `$(echo INJECTED)`
-   * payload was never substituted/executed. Whether the built command reaches
-   * the real `unzip`/`tar` invocation or short-circuits at the "tool missing"
-   * sentinel depends on whether that tool happens to be installed on the
-   * machine running this test — either way, the payload must survive as inert
-   * literal text. If it was executed, the literal `$(echo INJECTED)` text
-   * would be replaced by its bare output (`INJECTED`) before ever reaching
-   * this point, so stripping the literal-safe form and checking nothing is
-   * left catches an injection regardless of which branch actually ran.
-   */
   function assertPayloadNotExecuted(command: string): void {
     const result = spawnSync('sh', ['-c', command], { encoding: 'utf8' })
     const output = (result.stdout + result.stderr).replaceAll('$(echo INJECTED)', '')
@@ -47,8 +39,54 @@ describe('buildExtractCommand', () => {
     expect(() => buildExtractCommand('tar', '-evil.tar', '/tmp/out')).toThrow(/absolute/i)
     expect(() => buildExtractCommand('tar', 'host:evil.tar', '/tmp/out')).toThrow(/absolute/i)
     const cmd = buildExtractCommand('tar', '/tmp/-evil:archive.tar', '/tmp/-target')
-    expect(cmd).toContain('/tmp/-evil:archive.tar')
+    expect(cmd).toContain(shellOctalEscape('/tmp/-evil:archive.tar'))
     expect(cmd).toContain('mkdir -p -- ')
-    expect(cmd).toContain('/tmp/-target')
+    expect(cmd).toContain(shellOctalEscape('/tmp/-target'))
+  })
+
+  it.runIf(hasShell())('blocks tar archives containing symlink entries before extraction', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ferry-unzip-test-'))
+    try {
+      const srcDir = path.join(dir, 'src')
+      const outDir = path.join(dir, 'out')
+      const archive = path.join(dir, 'evil.tar')
+      spawnSync('mkdir', ['-p', srcDir, outDir])
+      writeFileSync(path.join(srcDir, 'ok.txt'), 'ok')
+      symlinkSync('/etc/passwd', path.join(srcDir, 'escape-link'))
+      const tarCreate = spawnSync('tar', ['-cf', archive, '-C', srcDir, 'ok.txt', 'escape-link'])
+      if (tarCreate.status !== 0) return
+
+      const cmd = buildExtractCommand('tar', archive, outDir)
+      const res = spawnSync('sh', ['-c', cmd], { encoding: 'utf8' })
+      expect(res.status).toBe(126)
+      expect(res.stderr).toContain('__EXTRACT_UNSAFE_ARCHIVE__')
+      expect(existsSync(path.join(outDir, 'ok.txt'))).toBe(false)
+      expect(existsSync(path.join(outDir, 'escape-link'))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(hasShell())('blocks tar archives containing hardlink entries before extraction', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ferry-unzip-hardlink-'))
+    try {
+      const srcDir = path.join(dir, 'src')
+      const outDir = path.join(dir, 'out')
+      const archive = path.join(dir, 'hardlink.tar')
+      spawnSync('mkdir', ['-p', srcDir, outDir])
+      writeFileSync(path.join(srcDir, 'orig.txt'), 'secret')
+      linkSync(path.join(srcDir, 'orig.txt'), path.join(srcDir, 'alias.txt'))
+      const tarCreate = spawnSync('tar', ['-cf', archive, '-C', srcDir, 'orig.txt', 'alias.txt'])
+      if (tarCreate.status !== 0) return
+
+      const cmd = buildExtractCommand('tar', archive, outDir)
+      const res = spawnSync('sh', ['-c', cmd], { encoding: 'utf8' })
+      expect(res.status).toBe(126)
+      expect(res.stderr).toContain('__EXTRACT_UNSAFE_ARCHIVE__')
+      expect(existsSync(path.join(outDir, 'orig.txt'))).toBe(false)
+      expect(existsSync(path.join(outDir, 'alias.txt'))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
