@@ -76,7 +76,7 @@ export function parseRemoteListOutput(stdout: string): FileListResult | null {
 
     const entries: FileEntry[] = []
     for (const item of parsed.entries) {
-      if (!item || typeof item.name !== 'string' || !item.name || item.name === '.' || item.name === '..' || /[/\\\\\0]/.test(item.name)) continue
+      if (!item || typeof item.name !== 'string' || !item.name || item.name === '.' || item.name === '..' || item.name.includes('/') || item.name.includes('\\') || item.name.includes('\0')) continue
       const mtimeMs = typeof item.mtimeMs === 'number' && item.mtimeMs > 0 ? item.mtimeMs : 0
       entries.push({
         name: item.name,
