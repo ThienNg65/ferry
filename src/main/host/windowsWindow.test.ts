@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { getNativeDisplays, isValidColorRef, parseDisplaysOutput, syncWindowsWindowTheme } from './windowsWindow'
+import {
+  getNativeDisplays,
+  isValidColorRef,
+  parseDisplaysOutput,
+  resolveHostPidFromProcessTable,
+  syncWindowsWindowTheme,
+  type ProcessEntry
+} from './windowsWindow'
 
 describe('windowsWindow', () => {
   it('parses single and multi-monitor JSON output from PowerShell', () => {
@@ -54,5 +61,34 @@ describe('windowsWindow', () => {
   it('is a safe no-op on non-Windows platforms', async () => {
     expect(await getNativeDisplays('linux')).toEqual([])
     await expect(syncWindowsWindowTheme('dark', 1234, 'linux', 0x262626)).resolves.toBeUndefined()
+  })
+
+  it('resolves the Neutralino host PID past cmd.exe wrapper processes', () => {
+    const table = new Map<number, ProcessEntry>([
+      [100, { ppid: 1, exe: 'explorer.exe' }],
+      [200, { ppid: 100, exe: 'ferry-win_x64.exe' }],
+      [300, { ppid: 200, exe: 'cmd.exe' }],
+      [400, { ppid: 300, exe: 'node.exe' }]
+    ])
+    expect(resolveHostPidFromProcessTable(300, table)).toBe(200)
+    expect(resolveHostPidFromProcessTable(200, table)).toBe(200)
+
+    const cycle = new Map<number, ProcessEntry>([
+      [10, { ppid: 20, exe: 'cmd.exe' }],
+      [20, { ppid: 10, exe: 'conhost.exe' }]
+    ])
+    expect(resolveHostPidFromProcessTable(10, cycle)).toBe(10)
+    expect(resolveHostPidFromProcessTable(999, table)).toBe(999)
+  })
+
+  describe.runIf(process.platform === 'win32')('Win32 koffi integration', () => {
+    it('enumerates active displays with valid bounds and scaleFactor', async () => {
+      const displays = await getNativeDisplays('win32')
+      expect(displays.length).toBeGreaterThanOrEqual(1)
+      expect(displays[0].bounds.width).toBeGreaterThan(0)
+      expect(displays[0].bounds.height).toBeGreaterThan(0)
+      expect(displays[0].workArea.width).toBeGreaterThan(0)
+      expect(displays[0].scaleFactor).toBeGreaterThan(0)
+    })
   })
 })

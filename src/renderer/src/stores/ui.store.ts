@@ -359,6 +359,10 @@ function loadTerminalScheme(): string {
 
 function loadTerminalFont(): string {
   const stored = readStored(TERM_FONT_KEY)
+  if (stored === 'jetbrains-mono') {
+    writeStored(TERM_FONT_KEY, 'noto-sans-mono')
+    return 'noto-sans-mono'
+  }
   return stored && isFontId(stored) ? stored : DEFAULT_FONT_ID
 }
 

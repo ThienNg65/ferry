@@ -3,24 +3,24 @@
 
 /* Local Variable Font Declarations (Zero external network requests) */
 @font-face {
-  font-family: 'Plus Jakarta Sans Variable';
+  font-family: 'Noto Sans Variable';
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url('./fonts/PlusJakartaSans-Variable.woff2') format('woff2-variations');
+  src: url('./fonts/NotoSans-Variable.woff2') format('woff2-variations');
 }
 
 @font-face {
-  font-family: 'JetBrains Mono Variable';
+  font-family: 'Noto Sans Mono Variable';
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url('./fonts/JetBrainsMono-Variable.woff2') format('woff2-variations');
+  src: url('./fonts/NotoSansMono-Variable.woff2') format('woff2-variations');
 }
 
 @theme {
-  --font-sans: -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  --font-sans: 'Noto Sans Variable', 'Noto Sans', -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Noto Sans Mono Variable', 'Noto Sans Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1rem;
   --text-2xs: 0.6875rem;
@@ -452,9 +452,6 @@ html.ferry-glass .ferry-dock-tab[aria-selected='true'] {
    ============================================================================ */
 
 html.ferry-glass {
-  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono Variable', 'JetBrains Mono', 'SF Mono', Consolas, monospace;
-
   --ferry-canvas-base: #f4f6fb;
   /* 100% opaque (alpha === 255) so ui.store.ts resolveCaptionColorRef() syncs Win11 DWM caption bar */
   --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 6%, #f4f6fb);
@@ -566,22 +563,17 @@ html.dark.ferry-glass {
   --ferry-surface-subtle: rgba(15, 23, 42, 0.48);
 }
 
-html.ferry-glass body {
+body {
   font-family: var(--font-sans);
-  font-feature-settings: "ss01";
+}
+
+html.ferry-glass body {
   background-color: var(--ferry-canvas-base);
 }
 
-html.ferry-glass .font-mono,
-html.ferry-glass code,
-html.ferry-glass pre,
-html.ferry-glass kbd {
-  font-feature-settings: normal;
-}
-
 /* Enforce tabular numerals on all file metadata, transfer counters, and monitor tables */
-html.ferry-glass .tabular-nums,
-html.ferry-glass [data-numeric='true'] {
+.tabular-nums,
+[data-numeric='true'] {
   font-variant-numeric: tabular-nums;
 }
 

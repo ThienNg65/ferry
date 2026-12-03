@@ -145,6 +145,12 @@ describe('ui store layout state', () => {
     expect(ui.terminalLineHeight).toBe(1.5)
   })
 
+  it('migrates legacy jetbrains-mono terminalFont preference to noto-sans-mono', async () => {
+    const { ui, data } = await freshStore({ 'ferry:ui:terminalFont': 'jetbrains-mono' })
+    expect(ui.terminalFont).toBe('noto-sans-mono')
+    expect(data.get('ferry:ui:terminalFont')).toBe('noto-sans-mono')
+  })
+
   it('keeps spaces typed into the custom font name', async () => {
     const { ui } = await freshStore()
     ui.setTerminalFont('custom')

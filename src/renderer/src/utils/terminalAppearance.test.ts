@@ -10,6 +10,7 @@ import {
   clampFontSize,
   clampLineHeight,
   isBundledFont,
+  isFontId,
   resolveTheme,
   sanitizeFontName,
   type AppTheme
@@ -80,9 +81,10 @@ describe('buildFontFamily', () => {
     expect(buildFontFamily('fira-code', '')).toBe("'Fira Code', monospace")
   })
 
-  it('uses the bundled variable font stack for jetbrains-mono and marks it bundled', () => {
-    expect(buildFontFamily('jetbrains-mono', '')).toBe("'JetBrains Mono Variable', 'JetBrains Mono', monospace")
-    expect(isBundledFont('jetbrains-mono')).toBe(true)
+  it('uses the bundled variable font stack for noto-sans-mono and marks it bundled', () => {
+    expect(buildFontFamily('noto-sans-mono', '')).toBe("'Noto Sans Mono Variable', 'Noto Sans Mono', monospace")
+    expect(isBundledFont('noto-sans-mono')).toBe(true)
+    expect(isFontId('jetbrains-mono')).toBe(false)
     expect(isBundledFont('fira-code')).toBe(false)
     expect(isBundledFont('custom')).toBe(false)
   })

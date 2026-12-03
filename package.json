@@ -53,6 +53,7 @@
     "archiver": "^8.0.0",
     "codemirror": "^6.0.2",
     "conf": "^10.2.0",
+    "koffi": "^3.4.0",
     "socks": "^2.8.9",
     "ssh2": "^1.16.0",
     "vue-codemirror": "^6.1.1",
