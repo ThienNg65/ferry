@@ -233,6 +233,6 @@ describe('MobileBottomNav & SiteTabBar multi-mode', () => {
 
     await nextTick()
     await flushPromises()
-    expect(w.get('[data-companion-notice]').attributes('style')).toContain('bottom: 112px')
+    expect(w.get('[data-companion-notice]').attributes('style')).toContain('bottom: calc(112px + env(safe-area-inset-bottom, 0px))')
   })
 })

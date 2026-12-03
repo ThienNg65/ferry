@@ -132,7 +132,7 @@ describe('ActivityRail & CompanionTrigger placement', () => {
 
     await nextTick()
     const notice = w.get('[data-companion-notice]')
-    expect(notice.attributes('style')).toContain('bottom: 64px')
+    expect(notice.attributes('style')).toContain('bottom: calc(64px + env(safe-area-inset-bottom, 0px))')
     expect(notice.attributes('style')).toContain('translateX(-50%)')
   })
 })
