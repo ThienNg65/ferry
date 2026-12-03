@@ -30,7 +30,9 @@ const keychain = process.env.FERRY_MAS_KEYCHAIN || ''
 const adHoc = identity === '-'
 const outDir = resolve(root, argValue('--out', 'dist/macos'))
 const skipBuild = args.includes('--skip-build')
-const enableDevHooks = args.includes('--dev-hooks')
+const devHooksRequested = args.includes('--dev-hooks')
+const noDevHooks = args.includes('--no-dev-hooks')
+const enableDevHooks = adHoc && !profilePath && !noDevHooks
 
 // Official standalone Node (statically bundled deps). Homebrew's dynamic build crashes in the sandbox.
 const NODE_VERSION = '24.22.3'
@@ -83,7 +85,7 @@ function buildIcns(dest) {
 if (process.platform !== 'darwin') throw new Error('pack-macos must run on macOS')
 if (profilePath && !existsSync(profilePath)) throw new Error(`FERRY_MAS_PROFILE not found: ${profilePath}`)
 if (profilePath && adHoc) throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
-if (enableDevHooks && !adHoc) throw new Error('--dev-hooks is forbidden for signed release builds')
+if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks is forbidden for signed release builds')
 
 if (!skipBuild) {
   run('npm', ['run', 'build'])
