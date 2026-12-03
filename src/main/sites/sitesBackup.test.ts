@@ -94,4 +94,21 @@ describe('parseSitesBackup tunnels preservation', () => {
     })
     expect(() => parseSitesBackup(json)).toThrow(/tunnels\.bindPort/)
   })
+
+  it('rejects non-boolean tunnels.autoStart values instead of coercing them', () => {
+    const json = JSON.stringify({
+      schemaVersion: 1,
+      sites: [
+        {
+          name: 'Coerced Tunnel',
+          host: 'bastion.example.com',
+          port: 22,
+          username: 'ops',
+          authMethod: 'agent',
+          tunnels: [{ id: 't1', type: 'local', bindPort: 15432, targetHost: '127.0.0.1', targetPort: 5432, autoStart: 'false' }]
+        }
+      ]
+    })
+    expect(() => parseSitesBackup(json)).toThrow(/tunnels\.autoStart/)
+  })
 })

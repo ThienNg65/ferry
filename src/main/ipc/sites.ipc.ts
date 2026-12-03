@@ -28,18 +28,17 @@ async function writeFileAtomically(filePath: string, content: string): Promise<v
   const base = path.basename(filePath)
   const tmpPath = path.join(dir, `.${base}.${process.pid}.${randomUUID()}.tmp`)
   const handle = await open(tmpPath, 'wx', 0o600)
+  let closed = false
   try {
     await handle.writeFile(content, 'utf8')
     await handle.sync()
-  } catch (err) {
-    await handle.close().catch(() => {})
-    await unlink(tmpPath).catch(() => {})
-    throw err
-  }
-  await handle.close()
-  try {
+    closed = true
+    await handle.close()
     await rename(tmpPath, filePath)
   } catch (err) {
+    if (!closed) {
+      await handle.close().catch(() => {})
+    }
     await unlink(tmpPath).catch(() => {})
     throw err
   }

@@ -75,7 +75,13 @@ function parseTunnels(raw: unknown): TunnelRule[] | undefined {
     if (!isObject(item)) {
       throw new Error(`Tunnel ${index + 1} is not an object`)
     }
-    const autoStart = item.autoStart === undefined ? undefined : Boolean(item.autoStart)
+    let autoStart: boolean | undefined
+    if (item.autoStart !== undefined) {
+      if (typeof item.autoStart !== 'boolean') {
+        throw new Error('"tunnels.autoStart" must be a boolean')
+      }
+      autoStart = item.autoStart
+    }
     return {
       id: str(item.id, 'tunnels.id') ?? '',
       name: str(item.name, 'tunnels.name'),
