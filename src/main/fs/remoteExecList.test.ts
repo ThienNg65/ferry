@@ -80,7 +80,7 @@ describe('remoteExecList', () => {
         }
       ]
     })
-    const result = parseRemoteListOutput(sampleOutput)
+    const result = parseRemoteListOutput(`FERRY_LIST_JSON:${sampleOutput}`)
     expect(result).not.toBeNull()
     expect(result?.path).toBe('/var/log')
     expect(result?.entries).toHaveLength(3)
@@ -109,7 +109,7 @@ describe('remoteExecList', () => {
         }
       ]
     })
-    const result = parseRemoteListOutput(sampleOutput)
+    const result = parseRemoteListOutput(`FERRY_LIST_JSON:${sampleOutput}`)
     expect(result?.entries[0].symlinkBroken).toBe(true)
     expect(result?.entries[0].isDir).toBe(false)
   })
@@ -138,7 +138,7 @@ describe('remoteExecList', () => {
         }
       ]
     })
-    const result = parseRemoteListOutput(sampleOutput)
+    const result = parseRemoteListOutput(`FERRY_LIST_JSON:${sampleOutput}`)
     expect(result?.entries[0].modifiedAt).toBe(new Date(1700000000000).toISOString())
     expect(result?.entries[1].modifiedAt).toBeNull()
   })
@@ -146,7 +146,7 @@ describe('remoteExecList', () => {
   it('returns null on invalid or non-JSON output', () => {
     expect(parseRemoteListOutput('sh: python3: command not found')).toBeNull()
     expect(parseRemoteListOutput('')).toBeNull()
-    expect(parseRemoteListOutput('{ invalid json')).toBeNull()
+    expect(parseRemoteListOutput('FERRY_LIST_JSON:{ invalid json')).toBeNull()
   })
 
   it('tolerates MOTD banners and shell greetings surrounding JSON output', () => {
@@ -158,5 +158,17 @@ Last login: Mon Nov 10 04:00:00 2026 from 10.0.0.1
     expect(result).not.toBeNull()
     expect(result?.path).toBe('/home/user')
     expect(result?.entries).toHaveLength(1)
+    expect(result?.entries[0].path).toBe('/home/user/file.txt')
+  })
+
+  it('rejects traversal and separator-containing remote entry names', () => {
+    const entries = ['..', '.', '../escape', 'a/b', 'a\\\\b', 'bad\\0name', '']
+      .map((name) => ({ name, path: '/trusted/elsewhere', isDir: false }))
+    const raw = `FERRY_LIST_JSON:${JSON.stringify({ path: '/home/user', entries })}`
+    expect(parseRemoteListOutput(raw)?.entries).toHaveLength(0)
+  })
+
+  it('requires the dedicated framing sentinel instead of greedy brace extraction', () => {
+    expect(parseRemoteListOutput('MOTD {not json}\\n{"path":"/tmp","entries":[]}')).toBeNull()
   })
 })
