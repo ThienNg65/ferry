@@ -25,24 +25,24 @@ import { useEditorDialog } from './composables/useEditorDialog'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
 import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
-import ShortcutsDialog from './components/shell/ShortcutsDialog.vue'
 import { useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
 import ActivityRail from './components/shell/ActivityRail.vue'
 import BottomStatusBar from './components/shell/BottomStatusBar.vue'
-import MobileBottomNav from './components/shell/MobileBottomNav.vue'
 import SitesSidebar from './components/sessions/SitesSidebar.vue'
 import SitesListPanel from './components/sessions/SitesListPanel.vue'
 import ConnectWorkspacePanel from './components/sessions/ConnectWorkspacePanel.vue'
-import LayoutPickerDialog from './components/shell/LayoutPickerDialog.vue'
 import CompanionTrigger from './components/companion/CompanionTrigger.vue'
-import ConnectionModals from './components/sessions/ConnectionModals.vue'
 
 const SessionManagerView = defineAsyncComponent(() => import('./components/sessions/SessionManagerView.vue'))
+const ConnectionModals = defineAsyncComponent(() => import('./components/sessions/ConnectionModals.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('./components/shell/SettingsDialog.vue'))
 const HistoryDialog = defineAsyncComponent(() => import('./components/history/HistoryDialog.vue'))
+const ShortcutsDialog = defineAsyncComponent(() => import('./components/shell/ShortcutsDialog.vue'))
+const LayoutPickerDialog = defineAsyncComponent(() => import('./components/shell/LayoutPickerDialog.vue'))
+const MobileBottomNav = defineAsyncComponent(() => import('./components/shell/MobileBottomNav.vue'))
 const CommandPalette = defineAsyncComponent(() => import('./components/shell/CommandPalette.vue'))
 const LegalConsentDialog = defineAsyncComponent(() => import('./components/shell/LegalConsentDialog.vue'))
 const CompanionPanel = defineAsyncComponent(() => import('./components/companion/CompanionPanel.vue'))

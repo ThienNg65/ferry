@@ -655,14 +655,24 @@ async function toggleAutoCheck(value: boolean): Promise<void> {
   }
 }
 
+async function loadLicensesText(): Promise<string> {
+  if (licensesText.value) return licensesText.value
+  const { default: url } = await import('../../../../../THIRD_PARTY_LICENSES.txt?url')
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Failed to load licenses (${response.status})`)
+  }
+  licensesText.value = await response.text()
+  return licensesText.value
+}
+
 async function toggleLegalDoc(doc: 'privacy' | 'terms' | 'licenses'): Promise<void> {
   if (legalDoc.value === doc) {
     legalDoc.value = null
     return
   }
-  if (doc === 'licenses' && !licensesText.value) {
-    const mod = await import('../../../../../THIRD_PARTY_LICENSES.txt?raw')
-    licensesText.value = mod.default
+  if (doc === 'licenses') {
+    await loadLicensesText()
   }
   legalDoc.value = doc
 }
@@ -672,10 +682,7 @@ async function onLegalLinkClick(event: MouseEvent): Promise<void> {
   if (!anchor) return
   event.preventDefault()
   if (anchor.dataset.legalDoc === 'licenses') {
-    if (!licensesText.value) {
-      const mod = await import('../../../../../THIRD_PARTY_LICENSES.txt?raw')
-      licensesText.value = mod.default
-    }
+    await loadLicensesText()
     legalDoc.value = 'licenses'
     return
   }
