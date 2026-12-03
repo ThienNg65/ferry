@@ -1418,59 +1418,55 @@ export interface CompanionStructuredOutput {
 function normalizeCommandForRiskCheck(command: string): string {
   let out = ''
   let i = 0
+  let commandPosition = true
   const len = command.length
+
   while (i < len) {
     const ch = command[i]
-    if (ch === "'") {
-      // Single-quoted literal: preserve quotes as empty literal
-      out += "''"
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') {
+      out += ch
+      commandPosition = true
       i += 1
-      while (i < len && command[i] !== "'") i += 1
-      if (i < len) i += 1
       continue
     }
-    if (ch === '"') {
-      // Double-quoted string: strip inert text, keep $(...) and `...` command substitutions
-      out += '"'
+    if (/\s/.test(ch)) {
+      out += ch
+      commandPosition = true
       i += 1
-      while (i < len && command[i] !== '"') {
-        if (command[i] === '\\' && i + 1 < len) {
-          i += 2
-          continue
-        }
-        if (command[i] === '$' && command[i + 1] === '(') {
+      continue
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch
+      const preserve = commandPosition
+      i += 1
+      while (i < len && command[i] !== quote) {
+        if (quote === '"' && command[i] === '$' && command[i + 1] === '(') {
           let depth = 1
-          out += '$('
+          let substitution = ''
           i += 2
           while (i < len && depth > 0) {
             if (command[i] === '(') depth += 1
             else if (command[i] === ')') depth -= 1
-            out += command[i]
+            if (depth > 0) substitution += command[i]
             i += 1
           }
+          out += '$(' + normalizeCommandForRiskCheck(substitution) + ')'
           continue
         }
-        if (command[i] === '`') {
-          out += '`'
-          i += 1
-          while (i < len && command[i] !== '`') {
-            out += command[i]
-            i += 1
-          }
-          if (i < len) {
-            out += '`'
-            i += 1
-          }
+        if (quote === '"' && command[i] === '\\' && i + 1 < len) {
+          const escaped = command[i + 1]
+          if (preserve && /[A-Za-z0-9_/-]/.test(escaped)) out += escaped
+          else if (preserve) out += '\\' + escaped
+          i += 2
           continue
         }
+        if (preserve) out += command[i]
         i += 1
       }
-      out += '"'
       if (i < len) i += 1
       continue
     }
     if (ch === '\\' && i + 1 < len && /[A-Za-z0-9_/-]/.test(command[i + 1])) {
-      // Unescape backslash-obfuscated tokens like `r\m -rf /`
       out += command[i + 1]
       i += 2
       continue
