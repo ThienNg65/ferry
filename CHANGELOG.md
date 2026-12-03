@@ -28,6 +28,13 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.9.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.0...ferry-v1.9.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **unzip:** skip POSIX shell tests on Windows runners ([#341](https://github.com/ThienNg65/ferry/issues/341)) ([19ecb2b](https://github.com/ThienNg65/ferry/commit/19ecb2b31a389f780ec075192fb2cde512b446db))
+
 ## [1.9.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.1...ferry-v1.9.0) (2026-12-03)
 
 
