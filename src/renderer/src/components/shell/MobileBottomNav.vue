@@ -61,26 +61,28 @@ function openUtility(action: () => void): void {
 
 <template>
   <div class="relative flex shrink-0 flex-col">
-    <!-- Live Transfers pill in normal flex flow above <nav> -->
-    <div v-if="transfers.activeCount > 0 && ui.compactSurface !== 'transfers'" class="flex justify-end px-3 py-1.5">
-      <button
-        type="button"
-        data-compact-transfers-pill
-        class="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-md transition-colors cursor-pointer"
-        :class="
-          ui.glassUiEnabled
-            ? 'ferry-glass-overlay border-[var(--ferry-glass-chrome-border)] text-highlighted'
-            : 'border-muted bg-default text-highlighted'
-        "
-        @click="openTransfersPill"
-      >
-        <UIcon name="i-lucide-arrow-up-down" class="size-3.5 text-primary" />
-        <span class="font-mono tabular-nums">
-          {{ transfers.activeCount }}
-          <template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
+    <!-- Live Transfers bar in normal flex flow above <nav> (edge-to-edge Tier 1 chrome, >= 44px touch target) -->
+    <button
+      v-if="transfers.activeCount > 0 && ui.compactSurface !== 'transfers'"
+      type="button"
+      data-compact-transfers-pill
+      :aria-label="`View ${transfers.activeCount} active ${transfers.activeCount === 1 ? 'transfer' : 'transfers'}`"
+      class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 border-t px-3 text-xs font-medium text-highlighted transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      :class="
+        ui.glassUiEnabled
+          ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
+          : 'border-muted bg-muted'
+      "
+      @click="openTransfersPill"
+    >
+      <span class="flex min-w-0 items-center gap-2">
+        <UIcon name="i-lucide-arrow-up-down" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <span class="truncate font-mono tabular-nums">
+          {{ transfers.activeCount }} active<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
         </span>
-      </button>
-    </div>
+      </span>
+      <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
+    </button>
 
     <nav
       aria-label="Mobile navigation"
@@ -95,11 +97,11 @@ function openUtility(action: () => void): void {
         type="button"
         aria-label="Sites"
         :aria-current="ui.compactSurface === 'sites' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
         :class="ui.compactSurface === 'sites' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('sites')"
       >
-        <UIcon name="i-lucide-server" class="size-4.5" />
+        <UIcon name="i-lucide-server" class="size-4.5" aria-hidden="true" />
         <span>Sites</span>
       </button>
 
@@ -108,11 +110,11 @@ function openUtility(action: () => void): void {
         aria-label="Files"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'files' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'files' ? 'text-primary' : 'text-muted hover:text-highlighted cursor-pointer'"
         @click="selectSurface('files')"
       >
-        <UIcon name="i-lucide-folder-open" class="size-4.5" />
+        <UIcon name="i-lucide-folder-open" class="size-4.5" aria-hidden="true" />
         <span>Files</span>
       </button>
 
@@ -121,11 +123,11 @@ function openUtility(action: () => void): void {
         aria-label="Terminal"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'terminal' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'terminal' ? 'text-primary' : 'text-muted hover:text-highlighted cursor-pointer'"
         @click="selectSurface('terminal', 'terminal')"
       >
-        <UIcon name="i-lucide-terminal" class="size-4.5" />
+        <UIcon name="i-lucide-terminal" class="size-4.5" aria-hidden="true" />
         <span>Terminal</span>
       </button>
 
@@ -134,15 +136,15 @@ function openUtility(action: () => void): void {
         aria-label="Logs"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'tail' ? 'page' : undefined"
-        class="relative flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="relative flex min-h-11 min-w-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'tail' ? 'text-primary' : 'text-muted hover:text-highlighted cursor-pointer'"
         @click="selectSurface('tail', 'tail')"
       >
-        <UIcon name="i-lucide-scroll-text" class="size-4.5" />
+        <UIcon name="i-lucide-scroll-text" class="size-4.5" aria-hidden="true" />
         <span>Logs</span>
         <span
           v-if="tailStreams.tabs.length > 0"
-          class="absolute top-1 right-2 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold tabular-nums text-white"
+          class="absolute top-1 right-2 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs font-semibold tabular-nums text-inverted"
         >
           {{ tailStreams.tabs.length }}
         </span>
@@ -153,30 +155,30 @@ function openUtility(action: () => void): void {
           type="button"
           aria-label="More"
           :aria-expanded="moreOpen"
-          class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium text-muted transition-colors hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium text-muted transition-colors hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
         >
-          <UIcon name="i-lucide-ellipsis" class="size-4.5" />
+          <UIcon name="i-lucide-ellipsis" class="size-4.5" aria-hidden="true" />
           <span>More</span>
         </button>
 
         <template #content>
-          <div class="grid w-64 grid-cols-2 gap-1.5 p-2 text-xs">
+          <div class="grid w-64 grid-cols-2 gap-2 p-2 text-xs">
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted disabled:opacity-40 cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('monitor', 'monitor')"
             >
-              <UIcon name="i-lucide-activity" class="size-4 text-muted" />
+              <UIcon name="i-lucide-activity" class="size-4 text-muted" aria-hidden="true" />
               <span>Monitor</span>
             </button>
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted disabled:opacity-40 cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('tunnels', 'tunnels')"
             >
-              <UIcon name="i-lucide-network" class="size-4 text-muted" />
+              <UIcon name="i-lucide-network" class="size-4 text-muted" aria-hidden="true" />
               <span>Tunnels</span>
               <span v-if="tunnels.activeCount > 0" class="ml-auto font-mono text-2xs tabular-nums text-success">
                 {{ tunnels.activeCount }}
@@ -185,10 +187,10 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted disabled:opacity-40 cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('transfers', 'transfers')"
             >
-              <UIcon name="i-lucide-arrow-up-down" class="size-4 text-muted" />
+              <UIcon name="i-lucide-arrow-up-down" class="size-4 text-muted" aria-hidden="true" />
               <span>Transfers</span>
               <span v-if="transfers.activeCount > 0" class="ml-auto font-mono text-2xs tabular-nums text-primary">
                 {{ transfers.activeCount }}
@@ -197,10 +199,10 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted disabled:opacity-40 cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('activity', 'activity')"
             >
-              <UIcon name="i-lucide-list-checks" class="size-4 text-muted" />
+              <UIcon name="i-lucide-list-checks" class="size-4 text-muted" aria-hidden="true" />
               <span>Activity</span>
               <span v-if="operations.runningCount > 0" class="ml-auto font-mono text-2xs tabular-nums text-primary">
                 {{ operations.runningCount }}
@@ -209,10 +211,10 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted disabled:opacity-40 cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('edits', 'edits')"
             >
-              <UIcon name="i-lucide-file-pen" class="size-4 text-muted" />
+              <UIcon name="i-lucide-file-pen" class="size-4 text-muted" aria-hidden="true" />
               <span>Edits</span>
               <span v-if="editSessions.activeCount > 0" class="ml-auto font-mono text-2xs tabular-nums text-primary">
                 {{ editSessions.activeCount }}
@@ -220,34 +222,34 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => companion.togglePanel())"
             >
-              <UIcon name="i-lucide-sparkles" class="size-4 text-muted" />
+              <UIcon name="i-lucide-ship" class="size-4 text-muted" aria-hidden="true" />
               <span>Companion</span>
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => historyDialog.open())"
             >
-              <UIcon name="i-lucide-history" class="size-4 text-muted" />
+              <UIcon name="i-lucide-history" class="size-4 text-muted" aria-hidden="true" />
               <span>History</span>
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => settingsDialog.open())"
             >
-              <UIcon name="i-lucide-settings" class="size-4 text-muted" />
+              <UIcon name="i-lucide-settings" class="size-4 text-muted" aria-hidden="true" />
               <span>Settings</span>
             </button>
             <button
               type="button"
-              class="col-span-2 flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted cursor-pointer"
+              class="col-span-2 flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => layoutPicker.open())"
             >
-              <UIcon name="i-lucide-layout-panel-left" class="size-4 text-muted" />
+              <UIcon name="i-lucide-layout-panel-left" class="size-4 text-muted" aria-hidden="true" />
               <span>Layout</span>
             </button>
           </div>

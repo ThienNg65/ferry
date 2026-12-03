@@ -475,7 +475,7 @@ watch(
   >
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
-      class="relative z-10 flex h-screen flex-col text-default"
+      class="relative z-10 flex h-full flex-col text-default"
       :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
     >
       <SiteTabBar />
@@ -576,21 +576,25 @@ watch(
           <!-- Compact (< 768px) Local | Remote segmented bar -->
           <div
             v-if="isCompact && ui.compactSurface === 'files'"
-            class="flex shrink-0 items-center gap-1 border-b px-2 py-1"
+            role="group"
+            aria-label="Active file pane"
+            class="flex shrink-0 items-center gap-2 border-b px-2 py-1"
             :class="ui.glassUiEnabled ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]' : 'border-muted bg-muted'"
           >
             <button
               type="button"
-              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors"
-              :class="ui.compactFileSide === 'local' ? 'bg-primary text-white' : 'text-muted hover:text-highlighted'"
+              :aria-pressed="ui.compactFileSide === 'local'"
+              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+              :class="ui.compactFileSide === 'local' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
               @click="ui.setCompactFileSide('local')"
             >
               Local
             </button>
             <button
               type="button"
-              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors"
-              :class="ui.compactFileSide === 'remote' ? 'bg-primary text-white' : 'text-muted hover:text-highlighted'"
+              :aria-pressed="ui.compactFileSide === 'remote'"
+              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+              :class="ui.compactFileSide === 'remote' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
               @click="ui.setCompactFileSide('remote')"
             >
               Remote

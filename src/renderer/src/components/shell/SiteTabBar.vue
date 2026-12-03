@@ -237,6 +237,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <span
             class="size-2 shrink-0 rounded-full"
             :class="sessions.activeTab.status === 'connected' ? 'bg-success' : sessions.activeTab.status === 'error' ? 'bg-error' : 'bg-inverted/30'"
+            aria-hidden="true"
           />
           <span class="min-w-0 flex-1 truncate">
             {{ sessions.activeTab.label ?? sessions.activeTab.hostLabel ?? 'New Tab' }}
@@ -244,7 +245,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <span v-if="sessions.tabs.length > 1" class="shrink-0 font-mono text-2xs tabular-nums text-muted">
             {{ sessions.tabs.length }}
           </span>
-          <UIcon name="i-lucide-chevron-down" class="size-3.5 shrink-0 text-muted" />
+          <UIcon name="i-lucide-chevron-down" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
         </button>
       </UDropdownMenu>
       <UButton

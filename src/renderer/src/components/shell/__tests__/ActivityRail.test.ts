@@ -66,6 +66,18 @@ describe('ActivityRail & CompanionTrigger placement', () => {
     expect(ui.sitesSidebarOpen).toBe(true)
   })
 
+  it('focuses the Sites sidebar search input when disconnected and sitesSidebarEnabled is true', async () => {
+    const searchInput = document.createElement('input')
+    searchInput.setAttribute('aria-label', 'Search saved sites')
+    document.body.appendChild(searchInput)
+    const focusSpy = vi.spyOn(searchInput, 'focus')
+
+    const w = mountRail()
+    await w.get('button[aria-label="Sites"]').trigger('click')
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+    searchInput.remove()
+  })
+
   it('switches to or opens a disconnected tab when sitesSidebarEnabled is false (Page mode)', async () => {
     const ui = useUiStore()
     const sessions = useSessionsStore()

@@ -41,7 +41,13 @@ function onClickSites(): void {
   }
   if (isConnected.value) {
     ui.toggleSitesSidebar()
+    return
   }
+  const target =
+    document.querySelector<HTMLElement>('[aria-label="Search saved sites"]') ??
+    document.querySelector<HTMLElement>('[data-site-row]') ??
+    document.querySelector<HTMLElement>('[aria-label="Add site"]')
+  target?.focus()
 }
 
 function onClickFiles(): void {
@@ -101,7 +107,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           @click="onClickSites"
         >
           <span v-if="sitesActive" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
-          <UIcon name="i-lucide-server" class="size-4.5" />
+          <UIcon name="i-lucide-server" class="size-4.5" aria-hidden="true" />
         </button>
       </UTooltip>
 
@@ -116,7 +122,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           @click="onClickFiles"
         >
           <span v-if="filesActive" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
-          <UIcon name="i-lucide-folder-open" class="size-4.5" />
+          <UIcon name="i-lucide-folder-open" class="size-4.5" aria-hidden="true" />
         </button>
       </UTooltip>
 
@@ -131,7 +137,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           @click="onClickTool('terminal')"
         >
           <span v-if="isToolActive('terminal')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
-          <UIcon name="i-lucide-terminal" class="size-4.5" />
+          <UIcon name="i-lucide-terminal" class="size-4.5" aria-hidden="true" />
         </button>
       </UTooltip>
 
@@ -146,10 +152,10 @@ function onRailKeydown(event: KeyboardEvent): void {
           @click="onClickTool('tail')"
         >
           <span v-if="isToolActive('tail')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
-          <UIcon name="i-lucide-scroll-text" class="size-4.5" />
+          <UIcon name="i-lucide-scroll-text" class="size-4.5" aria-hidden="true" />
           <span
             v-if="tailStreams.tabs.length > 0"
-            class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold tabular-nums text-white"
+            class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs font-semibold tabular-nums text-inverted"
           >
             {{ tailStreams.tabs.length }}
           </span>
@@ -167,7 +173,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           @click="onClickTool('monitor')"
         >
           <span v-if="isToolActive('monitor')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
-          <UIcon name="i-lucide-activity" class="size-4.5" />
+          <UIcon name="i-lucide-activity" class="size-4.5" aria-hidden="true" />
         </button>
       </UTooltip>
 
@@ -182,10 +188,10 @@ function onRailKeydown(event: KeyboardEvent): void {
           @click="onClickTool('tunnels')"
         >
           <span v-if="isToolActive('tunnels')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
-          <UIcon name="i-lucide-network" class="size-4.5" />
+          <UIcon name="i-lucide-network" class="size-4.5" aria-hidden="true" />
           <span
             v-if="tunnels.activeCount > 0"
-            class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-success px-1 text-[10px] font-semibold tabular-nums text-white"
+            class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-success px-1 text-3xs font-semibold tabular-nums text-inverted"
           >
             {{ tunnels.activeCount }}
           </span>
@@ -204,7 +210,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           class="flex size-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           @click="historyDialog.open()"
         >
-          <UIcon name="i-lucide-history" class="size-4.5" />
+          <UIcon name="i-lucide-history" class="size-4.5" aria-hidden="true" />
         </button>
       </UTooltip>
 
@@ -215,7 +221,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           class="flex size-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           @click="settingsDialog.open()"
         >
-          <UIcon name="i-lucide-settings" class="size-4.5" />
+          <UIcon name="i-lucide-settings" class="size-4.5" aria-hidden="true" />
         </button>
       </UTooltip>
     </div>

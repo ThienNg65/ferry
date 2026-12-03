@@ -846,7 +846,7 @@ async function saveNetwork(): Promise<void> {
               <h2 class="text-base font-semibold text-highlighted">Appearance</h2>
               <SettingsRow
                 label="Workspace layout"
-                description="Switch between Modern Workbench, Classic, or customize individual regions."
+                description="Switch between Modern Workbench and Classic, or adjust individual panels."
                 stacked
               >
                 <div class="flex flex-col gap-3">
@@ -869,26 +869,26 @@ async function saveNetwork(): Promise<void> {
                     </UButton>
                   </div>
                   <div class="grid grid-cols-1 gap-2 rounded-md border border-muted bg-muted/25 p-2.5 text-xs sm:grid-cols-2">
-                    <label class="flex items-center justify-between gap-2">
-                      <span class="text-default">Left Activity Rail</span>
+                    <label class="flex cursor-pointer items-center justify-between gap-2">
+                      <span class="text-default">Activity rail</span>
                       <USwitch
                         :model-value="ui.showActivityRail"
-                        aria-label="Left Activity Rail"
+                        aria-label="Activity rail"
                         size="xs"
                         @update:model-value="(v: boolean) => ui.setShowActivityRail(v, true)"
                       />
                     </label>
-                    <label class="flex items-center justify-between gap-2">
-                      <span class="text-default">Dual-Pane Files</span>
+                    <label class="flex cursor-pointer items-center justify-between gap-2">
+                      <span class="text-default">Dual-pane files</span>
                       <USwitch
                         :model-value="ui.showLocalPane"
-                        aria-label="Dual-Pane Files"
+                        aria-label="Dual-pane files"
                         size="xs"
                         @update:model-value="(v: boolean) => ui.setShowLocalPane(v, true)"
                       />
                     </label>
                     <div class="flex items-center justify-between gap-2 sm:col-span-2">
-                      <span class="text-default">Sites Sidebar</span>
+                      <span class="text-default">Sites sidebar</span>
                       <URadioGroup
                         :model-value="ui.sitesSidebarMode"
                         :items="sitesSidebarModeOptions"

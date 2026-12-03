@@ -126,6 +126,8 @@ describe('MobileBottomNav & SiteTabBar multi-mode', () => {
 
     const w = mountMobileNav()
     const pill = w.get('button[data-compact-transfers-pill]')
+    expect(pill.classes()).toContain('min-h-11')
+    expect(pill.attributes('aria-label')).toContain('1 active transfer')
     await pill.trigger('click')
     expect(ui.compactSurface).toBe('transfers')
   })

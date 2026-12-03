@@ -53,6 +53,17 @@ function openFullPicker(): void {
   layoutPicker.open()
 }
 
+function selectClassicPreset(): void {
+  popoverOpen.value = false
+  ui.applyLayoutPreset('classic')
+}
+
+function toggleActivityRailFromPopover(): void {
+  const next = !ui.showActivityRail
+  if (!next) popoverOpen.value = false
+  ui.setShowActivityRail(next, true)
+}
+
 const sitesModes: { label: string; value: SitesSidebarMode }[] = [
   { label: 'Page', value: 'page' },
   { label: 'Auto', value: 'auto' },
@@ -93,7 +104,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         "
         @click="toggleDrawer('transfers')"
       >
-        <UIcon name="i-lucide-arrow-up-down" class="size-3" />
+        <UIcon name="i-lucide-arrow-up-down" class="size-3" aria-hidden="true" />
         <span>Transfers</span>
         <span v-if="transfers.activeCount > 0" class="font-mono tabular-nums">
           {{ transfers.activeCount }}<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
@@ -113,10 +124,10 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         "
         @click="toggleDrawer('activity')"
       >
-        <UIcon name="i-lucide-list-checks" class="size-3" />
+        <UIcon name="i-lucide-list-checks" class="size-3" aria-hidden="true" />
         <span>Activity</span>
         <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
-          <span class="size-1.5 animate-pulse rounded-full bg-primary" />
+          <span class="size-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none" aria-hidden="true" />
           {{ operations.runningCount }}
         </span>
       </button>
@@ -134,7 +145,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         "
         @click="toggleDrawer('edits')"
       >
-        <UIcon name="i-lucide-file-pen" class="size-3" />
+        <UIcon name="i-lucide-file-pen" class="size-3" aria-hidden="true" />
         <span>Edits</span>
         <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
           {{ editSessions.activeCount }}
@@ -148,6 +159,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         <span
           class="size-1.5 shrink-0 rounded-full"
           :class="isConnected ? 'bg-success' : 'bg-inverted/30'"
+          aria-hidden="true"
         />
         <span class="max-w-52 truncate">{{ hostStatusLabel }}</span>
       </span>
@@ -158,7 +170,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Quick layout switcher"
           class="inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
         >
-          <UIcon name="i-lucide-layout-panel-left" class="size-3" />
+          <UIcon name="i-lucide-layout-panel-left" class="size-3" aria-hidden="true" />
           <span class="capitalize">{{ ui.layoutPreset }}</span>
         </button>
 
@@ -172,7 +184,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   data-layout-preset="workbench"
                   :aria-pressed="ui.layoutPreset === 'workbench'"
                   class="rounded px-2 py-1 text-2xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="ui.layoutPreset === 'workbench' ? 'bg-primary text-white' : 'bg-muted text-default hover:bg-elevated'"
+                  :class="ui.layoutPreset === 'workbench' ? 'bg-primary text-inverted' : 'bg-muted text-default hover:bg-elevated'"
                   @click="ui.applyLayoutPreset('workbench')"
                 >
                   Workbench
@@ -182,8 +194,8 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   data-layout-preset="classic"
                   :aria-pressed="ui.layoutPreset === 'classic'"
                   class="rounded px-2 py-1 text-2xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="ui.layoutPreset === 'classic' ? 'bg-primary text-white' : 'bg-muted text-default hover:bg-elevated'"
-                  @click="ui.applyLayoutPreset('classic')"
+                  :class="ui.layoutPreset === 'classic' ? 'bg-primary text-inverted' : 'bg-muted text-default hover:bg-elevated'"
+                  @click="selectClassicPreset"
                 >
                   Classic
                 </button>
@@ -192,21 +204,21 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
 
             <div class="flex flex-col gap-2 border-t border-muted pt-2.5">
               <div class="flex items-center justify-between">
-                <span class="text-default">Activity Rail</span>
+                <span class="text-default">Activity rail</span>
                 <button
                   type="button"
                   data-toggle-activity-rail
                   :aria-pressed="ui.showActivityRail"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showActivityRail ? 'bg-primary/15 text-primary' : 'bg-muted text-muted'"
-                  @click="ui.setShowActivityRail(!ui.showActivityRail, true)"
+                  @click="toggleActivityRailFromPopover"
                 >
                   {{ ui.showActivityRail ? 'On' : 'Off' }}
                 </button>
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <span class="text-default">Sites Sidebar</span>
+                <span class="text-default">Sites sidebar</span>
                 <div class="flex items-center gap-0.5 rounded bg-muted p-0.5">
                   <button
                     v-for="m in sitesModes"
@@ -223,7 +235,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
               </div>
 
               <div class="flex items-center justify-between">
-                <span class="text-default">File Panes</span>
+                <span class="text-default">File panes</span>
                 <button
                   type="button"
                   data-toggle-local-pane
@@ -232,12 +244,12 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   :class="ui.showLocalPane ? 'bg-primary/15 text-primary' : 'bg-muted text-default'"
                   @click="ui.setShowLocalPane(!ui.showLocalPane, true)"
                 >
-                  {{ ui.showLocalPane ? 'Dual-Pane' : 'Remote-only' }}
+                  {{ ui.showLocalPane ? 'Dual-pane' : 'Remote-only' }}
                 </button>
               </div>
 
               <div class="flex items-center justify-between gap-2">
-                <span class="text-default">Tool Placement</span>
+                <span class="text-default">Tool placement</span>
                 <div class="flex items-center gap-0.5 rounded bg-muted p-0.5">
                   <button
                     v-for="p in toolPlacements"

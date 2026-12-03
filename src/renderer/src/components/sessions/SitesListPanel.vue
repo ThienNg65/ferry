@@ -409,12 +409,12 @@ defineExpose({
       :class="ui.glassUiEnabled ? 'border-[var(--ferry-glass-chrome-border)]' : 'border-muted'"
     >
       <div class="flex min-w-0 items-center gap-1.5">
-        <h2 id="sites-heading" class="truncate text-xs font-semibold uppercase tracking-wide text-muted">Sites</h2>
+        <h2 id="sites-heading" class="truncate text-xs font-semibold text-highlighted">Sites</h2>
         <span v-if="sites.sites.length > 0" class="font-mono text-2xs tabular-nums text-muted">
           {{ sites.sites.length }}
         </span>
       </div>
-      <div class="flex shrink-0 items-center gap-0.5">
+      <div class="flex shrink-0 items-center" :class="isCompact ? 'gap-1' : 'gap-0.5'">
         <UButton
           v-if="showQuickConnectAction"
           icon="i-lucide-zap"
