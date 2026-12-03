@@ -34,15 +34,21 @@ export function buildExtractCommand(kind: ArchiveKind, archivePath: string, targ
   const safeTarget = validateExtractPath(targetDir, 'targetDir', false)
   const tool = toolFor(kind)
 
+  const tarListFlag = kind === 'tar' ? 'tf' : kind === 'targz' ? 'tzf' : 'tjf'
+  const tarVerboseFlag = kind === 'tar' ? 'tvf' : kind === 'targz' ? 'tzvf' : 'tjvf'
   const preflight =
     kind === 'zip'
       ? [
-          'unzip -Z1 "$archive" | while IFS= read -r entry; do case "$entry" in /*|..|../*|*/..|*/../*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?',
-          'unzip -Zl "$archive" | while IFS= read -r line; do case "$line" in l*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?'
+          'entries=$(unzip -Z1 "$archive") || exit $?',
+          'printf "%s\\n" "$entries" | while IFS= read -r entry; do case "$entry" in /*|..|../*|*/..|*/../*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?',
+          'details=$(unzip -Zl "$archive") || exit $?',
+          'printf "%s\\n" "$details" | while IFS= read -r line; do case "$line" in l*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?'
         ].join('; ')
       : [
-          `tar -${kind === 'tar' ? 'tf' : kind === 'targz' ? 'tzf' : 'tjf'} "$archive" | while IFS= read -r entry; do case "$entry" in /*|..|../*|*/..|*/../*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?`,
-          `tar -${kind === 'tar' ? 'tvf' : kind === 'targz' ? 'tzvf' : 'tjvf'} "$archive" | while IFS= read -r line; do case "$line" in l*|h*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?`
+          `entries=$(tar -${tarListFlag} "$archive") || exit $?`,
+          'printf "%s\\n" "$entries" | while IFS= read -r entry; do case "$entry" in /*|..|../*|*/..|*/../*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?',
+          `details=$(tar -${tarVerboseFlag} "$archive") || exit $?`,
+          'printf "%s\\n" "$details" | while IFS= read -r line; do case "$line" in l*|h*|*" link to "*|*" -> "*) echo __EXTRACT_UNSAFE_ARCHIVE__ >&2; exit 126 ;; esac; done || exit $?'
         ].join('; ')
 
   const extractCmd =

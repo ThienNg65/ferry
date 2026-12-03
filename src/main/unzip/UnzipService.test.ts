@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process'
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'fs'
+import { existsSync, linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import * as path from 'path'
 import { describe, expect, it } from 'vitest'
@@ -62,6 +62,29 @@ describe('buildExtractCommand', () => {
       expect(res.stderr).toContain('__EXTRACT_UNSAFE_ARCHIVE__')
       expect(existsSync(path.join(outDir, 'ok.txt'))).toBe(false)
       expect(existsSync(path.join(outDir, 'escape-link'))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(hasShell())('blocks tar archives containing hardlink entries before extraction', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ferry-unzip-hardlink-'))
+    try {
+      const srcDir = path.join(dir, 'src')
+      const outDir = path.join(dir, 'out')
+      const archive = path.join(dir, 'hardlink.tar')
+      spawnSync('mkdir', ['-p', srcDir, outDir])
+      writeFileSync(path.join(srcDir, 'orig.txt'), 'secret')
+      linkSync(path.join(srcDir, 'orig.txt'), path.join(srcDir, 'alias.txt'))
+      const tarCreate = spawnSync('tar', ['-cf', archive, '-C', srcDir, 'orig.txt', 'alias.txt'])
+      if (tarCreate.status !== 0) return
+
+      const cmd = buildExtractCommand('tar', archive, outDir)
+      const res = spawnSync('sh', ['-c', cmd], { encoding: 'utf8' })
+      expect(res.status).toBe(126)
+      expect(res.stderr).toContain('__EXTRACT_UNSAFE_ARCHIVE__')
+      expect(existsSync(path.join(outDir, 'orig.txt'))).toBe(false)
+      expect(existsSync(path.join(outDir, 'alias.txt'))).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
