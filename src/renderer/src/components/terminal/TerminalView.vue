@@ -72,7 +72,8 @@ watch(
     if (props.active && sessionId) {
       void nextTick(() => fitAndResize(sessionId))
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch(

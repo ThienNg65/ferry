@@ -12,6 +12,8 @@ import { useNotify } from '../../composables/useNotify'
 import { evaluateSyncPreFlight } from '../../utils/companionGuardrails'
 import { formatBytes } from '../../utils/format'
 import FileDiffModal from './FileDiffModal.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -297,25 +299,37 @@ function close(): void {
           <UInput v-model="remotePath" class="w-full" :disabled="Boolean(run)" />
         </UFormField>
         <UFormField label="Direction">
+          <template #label>
+            <span class="inline-flex items-center gap-1">
+              <span>Direction</span>
+              <HelpTooltip tooltip-id="syncDirection" />
+            </span>
+          </template>
           <URadioGroup v-model="direction" :items="directionOptions" :disabled="Boolean(run)" />
         </UFormField>
-        <UCheckbox
-          v-model="deleteExtras"
-          label="Mirror top-level destination extras"
-          description="Delete extra items at the destination root, including their contents. Keep extra files inside shared folders."
-          :disabled="Boolean(run)"
-        />
+        <div class="flex items-start gap-2">
+          <UCheckbox
+            v-model="deleteExtras"
+            label="Mirror top-level destination extras"
+            description="Delete extra items at the destination root, including their contents. Keep extra files inside shared folders."
+            :disabled="Boolean(run)"
+            class="flex-1"
+          />
+          <HelpTooltip tooltip-id="syncMirrorExtras" class="mt-0.5" />
+        </div>
 
-        <UButton
-          color="neutral"
-          variant="outline"
-          :loading="previewing"
-          :disabled="!canPreview || Boolean(run)"
-          class="self-start"
-          @click="preview"
-        >
-          Preview
-        </UButton>
+        <FeatureTooltip tooltip-id="syncPreview">
+          <UButton
+            color="neutral"
+            variant="outline"
+            :loading="previewing"
+            :disabled="!canPreview || Boolean(run)"
+            class="self-start"
+            @click="preview"
+          >
+            Preview
+          </UButton>
+        </FeatureTooltip>
 
         <p v-if="status" role="status" aria-live="polite" class="text-sm">{{ status }}</p>
         <div v-if="error" role="alert" class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-error/10 p-3 text-sm text-error">

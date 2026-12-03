@@ -3,24 +3,24 @@
 
 /* Local Variable Font Declarations (Zero external network requests) */
 @font-face {
-  font-family: 'Plus Jakarta Sans Variable';
+  font-family: 'Noto Sans Variable';
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url('./fonts/PlusJakartaSans-Variable.woff2') format('woff2-variations');
+  src: url('./fonts/NotoSans-Variable.woff2') format('woff2-variations');
 }
 
 @font-face {
-  font-family: 'JetBrains Mono Variable';
+  font-family: 'Noto Sans Mono Variable';
   font-style: normal;
-  font-weight: 400 700;
+  font-weight: 100 900;
   font-display: swap;
-  src: url('./fonts/JetBrainsMono-Variable.woff2') format('woff2-variations');
+  src: url('./fonts/NotoSansMono-Variable.woff2') format('woff2-variations');
 }
 
 @theme {
-  --font-sans: -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  --font-sans: 'Noto Sans Variable', 'Noto Sans', -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Noto Sans Mono Variable', 'Noto Sans Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace;
   --text-meta: 0.75rem;
   --text-meta--line-height: 1rem;
   --text-2xs: 0.6875rem;
@@ -310,6 +310,27 @@ body,
   pointer-events: none;
 }
 
+@layer base {
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  [role='switch']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+}
+
 /* Modality-clean focus: hide pointer click focus rings while preserving keyboard :focus-visible */
 :focus:not(:focus-visible) {
   outline: none;
@@ -445,9 +466,6 @@ html.ferry-glass .ferry-dock-tab[aria-selected='true'] {
    ============================================================================ */
 
 html.ferry-glass {
-  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono Variable', 'JetBrains Mono', 'SF Mono', Consolas, monospace;
-
   --ferry-canvas-base: #f4f6fb;
   /* 100% opaque (alpha === 255) so ui.store.ts resolveCaptionColorRef() syncs Win11 DWM caption bar */
   --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 6%, #f4f6fb);
@@ -499,6 +517,7 @@ html.ferry-glass {
   --ui-bg-elevated: var(--ferry-glass-card-bg);
   --ui-border: var(--ferry-glass-chrome-border);
   --ui-border-muted: var(--ferry-glass-chrome-border);
+  --ui-border-accented: rgba(15, 23, 42, 0.24);
   --ferry-surface-bar: var(--ferry-glass-chrome-bg);
   --ferry-surface-subtle: rgba(255, 255, 255, 0.72);
 }
@@ -535,7 +554,7 @@ html.dark.ferry-glass {
   --ferry-glass-well-bg: rgba(11, 15, 25, 0.78);
 
   /* Tier 3: Floating Overlays */
-  --ferry-glass-overlay-bg: rgba(15, 23, 42, 0.82);
+  --ferry-glass-overlay-bg: rgba(15, 23, 42, 0.95);
   --ferry-glass-menu-bg: rgba(15, 23, 42, 0.95);
   --ferry-glass-menu-nested-bg: #111827;
   --ferry-glass-overlay-blur: blur(24px) saturate(180%);
@@ -555,26 +574,22 @@ html.dark.ferry-glass {
   --ui-bg-elevated: var(--ferry-glass-card-bg);
   --ui-border: var(--ferry-glass-chrome-border);
   --ui-border-muted: var(--ferry-glass-chrome-border);
+  --ui-border-accented: rgba(255, 255, 255, 0.28);
   --ferry-surface-bar: var(--ferry-glass-chrome-bg);
   --ferry-surface-subtle: rgba(15, 23, 42, 0.48);
 }
 
-html.ferry-glass body {
+body {
   font-family: var(--font-sans);
-  font-feature-settings: "ss01";
+}
+
+html.ferry-glass body {
   background-color: var(--ferry-canvas-base);
 }
 
-html.ferry-glass .font-mono,
-html.ferry-glass code,
-html.ferry-glass pre,
-html.ferry-glass kbd {
-  font-feature-settings: normal;
-}
-
 /* Enforce tabular numerals on all file metadata, transfer counters, and monitor tables */
-html.ferry-glass .tabular-nums,
-html.ferry-glass [data-numeric='true'] {
+.tabular-nums,
+[data-numeric='true'] {
   font-variant-numeric: tabular-nums;
 }
 
@@ -771,5 +786,23 @@ html.ferry-glass .ferry-glass-overlay [role="combobox"] {
   html.ferry-glass [data-companion-panel],
   html.dark.ferry-glass [data-companion-panel] {
     background-color: var(--ferry-glass-overlay-bg);
+  }
+}
+
+.ferry-toggletip-trigger {
+  position: relative;
+}
+
+@media (pointer: coarse) {
+  .ferry-toggletip-trigger::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
   }
 }

@@ -7,6 +7,7 @@ import { useUpdateStore } from '../../stores/update.store'
 // Not yet in the auto-generated global components.d.ts — deep-import instead
 // of relying on <UCheckbox> (see ChmodDialog.vue/FileRow.vue for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -174,7 +175,10 @@ async function importSelected(): Promise<void> {
         </div>
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
-            <span role="status" aria-live="polite">{{ selected.size }} of {{ selectableCount }} ready to import</span>
+            <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
+              <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
+              <HelpTooltip tooltip-id="importSessionsInfo" />
+            </span>
             <UButton
               :label="allSelected ? 'Deselect all' : 'Select all'"
               size="xs"

@@ -16,6 +16,7 @@ import PasswordInput from '../shell/PasswordInput.vue'
 import { shouldExpandAdvanced } from '../../utils/advancedSiteOptions'
 import JumpHostHopEditor, { type JumpHopForm } from './JumpHostHopEditor.vue'
 import GenerateKeyDialog from './GenerateKeyDialog.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -585,6 +586,12 @@ async function save(andConnect = false): Promise<void> {
           </UFormField>
         </div>
         <UFormField label="Environment" hint="Optional. Colors the tab">
+          <template #label>
+            <span class="inline-flex items-center gap-1">
+              <span>Environment</span>
+              <HelpTooltip tooltip-id="siteEnvironment" />
+            </span>
+          </template>
           <USelect v-model="environment" :items="ENVIRONMENT_OPTIONS" class="w-full" />
         </UFormField>
         <div class="flex flex-col gap-3 sm:flex-row">
@@ -619,6 +626,12 @@ async function save(andConnect = false): Promise<void> {
           />
         </UFormField>
         <UFormField label="Authentication">
+          <template #label>
+            <span class="inline-flex items-center gap-1">
+              <span>Authentication</span>
+              <HelpTooltip tooltip-id="siteAuthMethod" />
+            </span>
+          </template>
           <URadioGroup
             v-model="form.authMethod"
             :items="authOptions"
@@ -704,7 +717,10 @@ async function save(andConnect = false): Promise<void> {
             <div class="flex flex-col gap-3 pt-3">
               <div class="flex items-center justify-between rounded-md border border-default px-3 py-2">
                 <div>
-                  <div class="text-sm font-medium text-highlighted">Connect through a jump host</div>
+                  <div class="flex items-center gap-1 text-sm font-medium text-highlighted">
+                    <span>Connect through a jump host</span>
+                    <HelpTooltip tooltip-id="siteJumpHost" />
+                  </div>
                   <div class="text-xs text-muted">Tunnels the connection through one or more bastion hosts first.</div>
                 </div>
                 <USwitch v-model="useJumpHost" aria-label="Connect through a jump host" />
@@ -730,6 +746,12 @@ async function save(andConnect = false): Promise<void> {
               </template>
 
               <UFormField label="Proxy">
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Proxy</span>
+                    <HelpTooltip tooltip-id="siteProxy" />
+                  </span>
+                </template>
                 <URadioGroup
                   v-model="proxyMode"
                   :items="proxyModeOptions"
@@ -786,10 +808,13 @@ async function save(andConnect = false): Promise<void> {
         </template>
 
         <div v-else class="flex flex-col gap-3">
-          <div class="flex items-center justify-between">
-            <p class="text-xs text-muted">
-              Define Local (-L) or Remote (-R) SSH port-forwarding rules for this site.
-            </p>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1">
+              <p class="text-xs text-muted">
+                Define Local (-L) or Remote (-R) SSH port-forwarding rules for this site.
+              </p>
+              <HelpTooltip tooltip-id="siteTunnels" />
+            </div>
             <UButton
               type="button"
               color="neutral"
@@ -843,6 +868,12 @@ async function save(andConnect = false): Promise<void> {
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="flex gap-2">
                 <UFormField label="Bind host" class="flex-1">
+                  <template #label>
+                    <span class="inline-flex items-center gap-1">
+                      <span>Bind host</span>
+                      <HelpTooltip tooltip-id="tunnelBindHost" />
+                    </span>
+                  </template>
                   <UInput v-model="rule.bindHost" placeholder="127.0.0.1" size="sm" class="w-full" />
                 </UFormField>
                 <UFormField
@@ -861,6 +892,12 @@ async function save(andConnect = false): Promise<void> {
                   :error="showValidation && !rule.targetHost.trim() ? 'Required' : undefined"
                   class="flex-1"
                 >
+                  <template #label>
+                    <span class="inline-flex items-center gap-1">
+                      <span>Target host</span>
+                      <HelpTooltip tooltip-id="tunnelTargetHost" />
+                    </span>
+                  </template>
                   <UInput v-model="rule.targetHost" placeholder="127.0.0.1" size="sm" class="w-full" />
                 </UFormField>
                 <UFormField
@@ -878,6 +915,7 @@ async function save(andConnect = false): Promise<void> {
               <div class="flex items-center gap-2">
                 <USwitch v-model="rule.autoStart" :aria-label="`Auto-start ${rule.name || 'tunnel'}`" />
                 <span class="text-xs text-muted">Auto-start when connected</span>
+                <HelpTooltip tooltip-id="tunnelAutoStart" />
               </div>
               <span
                 v-if="isExposedHost(rule.bindHost)"

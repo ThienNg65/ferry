@@ -1,3 +1,4 @@
+import { StreamLanguage } from '@codemirror/language'
 import type { Extension } from '@codemirror/state'
 
 export interface EditorLanguageEntry {
@@ -7,7 +8,7 @@ export interface EditorLanguageEntry {
 }
 
 async function legacy(loader: () => Promise<{ [key: string]: unknown }>, exportName: string): Promise<Extension> {
-  const [{ StreamLanguage }, mod] = await Promise.all([import('@codemirror/language'), loader()])
+  const mod = await loader()
   const parser = mod[exportName]
   return StreamLanguage.define(parser as Parameters<typeof StreamLanguage.define>[0])
 }

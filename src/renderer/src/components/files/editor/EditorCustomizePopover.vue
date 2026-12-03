@@ -10,6 +10,7 @@ import {
   TAB_SIZE_OPTIONS
 } from '../../../utils/editorConfig'
 import { CUSTOM_FONT_ID, FONT_PRESETS, SCHEME_OPTIONS } from '../../../utils/terminalAppearance'
+import HelpTooltip from '../../shell/HelpTooltip.vue'
 
 const emit = defineEmits<{
   setSizePreset: [preset: 'medium' | 'large' | 'fullscreen']
@@ -179,7 +180,10 @@ function openCodeTab(id: EditorVirtualId): void {
             />
           </div>
           <div class="flex items-center justify-between">
-            <span>Live Lint Checks</span>
+            <span class="inline-flex items-center gap-1">
+              <span>Live Lint Checks</span>
+              <HelpTooltip tooltip-id="editorLintOnType" />
+            </span>
             <USwitch
               size="xs"
               :model-value="prefs.config.lintOnType"
@@ -195,7 +199,10 @@ function openCodeTab(id: EditorVirtualId): void {
             />
           </div>
           <div class="flex items-center justify-between">
-            <span>Vim Keymap</span>
+            <span class="inline-flex items-center gap-1">
+              <span>Vim Keymap</span>
+              <HelpTooltip tooltip-id="editorVimKeymap" />
+            </span>
             <USwitch
               size="xs"
               :model-value="prefs.config.keymap === 'vim'"
@@ -203,7 +210,10 @@ function openCodeTab(id: EditorVirtualId): void {
             />
           </div>
           <div class="flex items-center justify-between">
-            <span>Allow User JS Macros</span>
+            <span class="inline-flex items-center gap-1">
+              <span>Allow User JS Macros</span>
+              <HelpTooltip tooltip-id="editorUserMacros" />
+            </span>
             <USwitch
               size="xs"
               :model-value="prefs.config.enableUserMacros"
@@ -215,7 +225,10 @@ function openCodeTab(id: EditorVirtualId): void {
         <USeparator />
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-2xs font-medium uppercase tracking-wide text-muted">Customize in Code</span>
+          <div class="flex items-center gap-1">
+            <span class="text-2xs font-medium uppercase tracking-wide text-muted">Customize in Code</span>
+            <HelpTooltip tooltip-id="editorCustomizeCode" />
+          </div>
           <div class="grid grid-cols-2 gap-1.5">
             <UButton size="xs" color="neutral" variant="soft" icon="i-lucide-braces" @click="openCodeTab('config')">
               config.json

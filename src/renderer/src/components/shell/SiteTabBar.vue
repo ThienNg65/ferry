@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { Site, SiteInput, WindowStateEvent, WindowStateResult } from '@shared/contract'
 import { invoke, onEvent } from '../../api'
@@ -10,6 +11,7 @@ import { useGlobalActivity } from '../../composables/useGlobalActivity'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useNotify } from '../../composables/useNotify'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore, type SessionTab } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
@@ -20,6 +22,7 @@ import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL, ENVIRONMENT_TAB_BORDER } from '../.
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import FerryLogo from './FerryLogo.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
+import FeatureTooltip from './FeatureTooltip.vue'
 
 const SiteFormDialog = defineAsyncComponent(() => import('../sessions/SiteFormDialog.vue'))
 
@@ -35,6 +38,38 @@ const commandPalette = useCommandPalette()
 const notify = useNotify()
 const { isBusy, label: activityLabel } = useGlobalActivity()
 const { openDock } = useDockState()
+const { isCompact } = useViewportBreakpoint()
+
+const compactTabMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const switchItems: DropdownMenuItem[] = sessions.tabs.map((tab) => ({
+    label: tab.label ?? tab.hostLabel ?? 'New Tab',
+    icon: tab.status === 'connected' ? 'i-lucide-circle-dot' : tab.status === 'error' ? 'i-lucide-circle-alert' : 'i-lucide-server',
+    onSelect: () => sessions.setActiveTab(tab.tabId)
+  }))
+
+  const actionItems: DropdownMenuItem[] = []
+  if (sessions.status === 'connected') {
+    actionItems.push({
+      label: 'Disconnect',
+      icon: 'i-lucide-unplug',
+      onSelect: () => void sessions.disconnectTab(sessions.activeTabId)
+    })
+  }
+  if (canSaveActiveQuickConnect.value) {
+    actionItems.push({
+      label: 'Save as site…',
+      icon: 'i-lucide-bookmark-plus',
+      onSelect: () => openSaveQuickSite()
+    })
+  }
+  actionItems.push({
+    label: 'Close tab',
+    icon: 'i-lucide-x',
+    onSelect: () => void sessions.closeTab(sessions.activeTabId)
+  })
+
+  return [switchItems, actionItems]
+})
 
 const saveQuickOpen = ref(false)
 const saveQuickTabId = ref<string | null>(null)
@@ -191,8 +226,61 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         : 'bg-muted items-end px-2 pt-0.5 shadow-[inset_0_-1px_0_var(--ui-border-muted)]'
     "
   >
-    <FerryLogo v-if="!ui.glassUiEnabled || isFullScreen" :size="20" class="self-center ml-0.5 mr-0.5 shrink-0" decorative />
-    <div class="flex min-w-0 flex-1 items-center gap-1">
+    <FerryLogo v-if="!isCompact && (!ui.glassUiEnabled || isFullScreen)" :size="20" class="self-center ml-0.5 mr-0.5 shrink-0" decorative />
+    <!-- Compact (< 768px) session switcher -->
+    <div v-if="isCompact" class="flex min-w-0 flex-1 items-center gap-1.5">
+      <UDropdownMenu :items="compactTabMenuItems">
+        <button
+          type="button"
+          aria-label="Switch connection tab"
+          class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-highlighted hover:bg-elevated/70 focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="sessions.activeTab.status === 'connected' ? 'bg-success' : sessions.activeTab.status === 'error' ? 'bg-error' : 'bg-inverted/50'"
+            aria-hidden="true"
+          />
+          <span class="min-w-0 flex-1 truncate">
+            {{ sessions.activeTab.label ?? sessions.activeTab.hostLabel ?? 'New Tab' }}
+          </span>
+          <span v-if="sessions.tabs.length > 1" class="shrink-0 font-mono text-2xs tabular-nums text-muted">
+            {{ sessions.tabs.length }}
+          </span>
+          <UIcon name="i-lucide-chevron-down" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+        </button>
+      </UDropdownMenu>
+      <UButton
+        icon="i-lucide-plus"
+        class="min-h-11 min-w-11 shrink-0 justify-center"
+        size="sm"
+        variant="ghost"
+        color="neutral"
+        aria-label="New tab"
+        @click="sessions.openNewTab()"
+      />
+      <UButton
+        icon="i-lucide-search"
+        class="min-h-11 min-w-11 shrink-0 justify-center"
+        size="sm"
+        variant="ghost"
+        color="neutral"
+        aria-label="Open command palette"
+        @click="commandPalette.open()"
+      />
+    </div>
+    <div v-else class="flex min-w-0 flex-1 items-center gap-1">
+      <UTooltip v-if="!ui.showActivityRail && ui.sitesSidebarEnabled" text="Toggle Sites sidebar (Ctrl+B)">
+        <UButton
+          icon="i-lucide-panel-left"
+          class="ferry-pressable shrink-0"
+          :class="ui.glassUiEnabled ? '' : 'mb-0.5'"
+          size="xs"
+          :variant="ui.sitesSidebarOpen ? 'soft' : 'ghost'"
+          :color="ui.sitesSidebarOpen ? 'primary' : 'neutral'"
+          aria-label="Toggle Sites sidebar"
+          @click="ui.toggleSitesSidebar()"
+        />
+      </UTooltip>
       <nav
         class="ferry-scroll-fade-x scrollbar-none flex min-w-0 flex-initial touch-pan-x gap-1 overflow-x-auto"
         :class="ui.glassUiEnabled ? 'items-center' : 'items-end pb-px'"
@@ -282,12 +370,13 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                   type="button"
                   :aria-label="`Close ${tab.label ?? tab.hostLabel ?? 'New Tab'}`"
                   :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                  class="mr-0.5 flex size-6 shrink-0 items-center justify-center rounded transition-opacity hover:bg-default focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="
+                  class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+                  :class="[
+                    ui.glassUiEnabled ? 'hover:bg-black/10 dark:hover:bg-white/15' : 'hover:bg-default',
                     tab.tabId === sessions.activeTabId
                       ? 'opacity-70 hover:opacity-100'
                       : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                  "
+                  ]"
                   @click="onCloseTab($event, tab.tabId)"
                 >
                   <UIcon name="i-lucide-x" class="size-3.5" />
@@ -312,7 +401,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
       </UTooltip>
     </div>
 
-    <div class="flex shrink-0 items-center gap-1" :class="ui.glassUiEnabled ? '' : 'pb-0.5'">
+    <div v-if="!isCompact" class="flex shrink-0 items-center gap-1" :class="ui.glassUiEnabled ? '' : 'pb-0.5'">
       <UTooltip v-if="isBusy" :text="activityLabel">
         <button
           v-if="sessions.status === 'connected'"
@@ -321,7 +410,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           class="flex size-6 cursor-pointer items-center justify-center rounded-md hover:bg-accented focus-visible:outline-2 focus-visible:outline-primary"
           @click="showActivity"
         >
-          <span class="size-2 rounded-full bg-primary animate-pulse" />
+          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
         </button>
         <div
           v-else
@@ -329,7 +418,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           :aria-label="activityLabel"
           class="flex size-6 items-center justify-center rounded-md"
         >
-          <span class="size-2 rounded-full bg-primary animate-pulse" />
+          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
         </div>
       </UTooltip>
       <UTooltip
@@ -356,7 +445,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         </button>
       </UTooltip>
       <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
-      <UTooltip text="Command palette (Ctrl+K)">
+      <FeatureTooltip tooltip-id="commandPalette">
         <button
           type="button"
           aria-label="Open command palette"
@@ -368,12 +457,13 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <span class="hidden sm:inline">Search</span>
           <kbd class="rounded bg-muted px-1 py-0.5 font-mono text-2xs text-muted">Ctrl+K</kbd>
         </button>
-      </UTooltip>
+      </FeatureTooltip>
       <CompanionTrigger
+        v-if="!ui.showActivityRail"
         placement="header"
         :show-notice="sessions.status !== 'connected' || !companion.showInDock"
       />
-      <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
+      <span v-if="!ui.showActivityRail" role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
       <UTooltip v-if="canSaveActiveQuickConnect" text="Save as site">
         <UButton
           class="ferry-pressable"
@@ -385,7 +475,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           @click="openSaveQuickSite()"
         />
       </UTooltip>
-      <UTooltip text="Transfer History">
+      <UTooltip v-if="!ui.showActivityRail" text="Transfer History">
         <UButton
           class="ferry-pressable"
           size="xs"
@@ -396,7 +486,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           @click="historyDialog.open()"
         />
       </UTooltip>
-      <UTooltip text="Settings">
+      <UTooltip v-if="!ui.showActivityRail" text="Settings">
         <UButton
           class="ferry-pressable"
           size="xs"

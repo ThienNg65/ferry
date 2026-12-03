@@ -1,18 +1,15 @@
 FERRY THIRD-PARTY LICENSES & ASSET NOTICES
 ==========================================
 
-Generated for Ferry v1.7.0 (MIT License).
+Generated for Ferry v1.8.0 (MIT License).
 
 1. ASSET & FONT LICENSES
 ------------------------
 - Screenshots in public/ and application icons in resources/ are project-owned assets.
-- Bundled variable fonts in src/renderer/src/assets/fonts/ (PlusJakartaSans-Variable.woff2, JetBrainsMono-Variable.woff2) are distributed offline under the SIL Open Font License 1.1 (OFL-1.1); OS system fonts (Cascadia Code, Segoe UI Variable, SF Pro, Consolas) serve as local fallbacks with zero external font requests.
+- Bundled variable fonts in src/renderer/src/assets/fonts/ (NotoSans-Variable.woff2, NotoSansMono-Variable.woff2) are distributed offline under the SIL Open Font License 1.1 (OFL-1.1); OS system fonts (Cascadia Code, Segoe UI Variable, SF Pro, Consolas) serve as local fallbacks with zero external font requests.
 
---- Plus Jakarta Sans Variable (SIL OFL-1.1) ---
-Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
-
---- JetBrains Mono Variable (SIL OFL-1.1) ---
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+--- Noto Sans Variable & Noto Sans Mono Variable (SIL OFL-1.1) ---
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------
@@ -107,7 +104,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 3. DEPENDENCY LICENSE SUMMARY (package-lock.json)
 -------------------------------------------------
-- MIT: 565
+- MIT: 586
 - ISC: 35
 - Apache-2.0: 20
 - BSD-3-Clause: 4
@@ -139,7 +136,7 @@ Weak-copyleft / Copyleft packages in lockfile:
   - lightningcss-win32-arm64-msvc: MPL-2.0 (dev/build-only)
   - lightningcss-win32-x64-msvc: MPL-2.0 (dev/build-only)
 
-4. BUNDLED RUNTIME & UI PACKAGE NOTICES (386 packages)
+4. BUNDLED RUNTIME & UI PACKAGE NOTICES (387 packages)
 -------------------------------------------------------------------
 
 --- @alloc/quick-lru@5.2.0 (MIT) ---
@@ -8904,6 +8901,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--- koffi@3.4.0 (MIT) ---
+Author: Niels Martignène
+Repository: https://github.com/Koromix/koffi
+
+MIT License
+
+Copyright (C) 2026  Niels Martignène <niels.martignene@protonmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the “Software”), to deal in
+the Software without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
 
 --- lazystream@1.0.1 (MIT) ---
 Author: Jonas Pommerening

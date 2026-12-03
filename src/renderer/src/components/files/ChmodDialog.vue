@@ -6,6 +6,7 @@ import { formatMode, parseMode, toTechnical } from '../../utils/permissions'
 // auto-generated global components.d.ts — deep-import instead of relying on
 // <UCheckbox>/<USwitch> (see FileRow.vue's ContextMenu for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -68,7 +69,10 @@ function submit(): void {
   >
     <template #body>
       <div class="flex flex-col gap-4">
-        <p class="truncate text-sm text-default">{{ entry?.name }}</p>
+        <div class="flex items-center justify-between gap-2">
+          <p class="truncate text-sm text-default">{{ entry?.name }}</p>
+          <HelpTooltip tooltip-id="chmodMatrix" />
+        </div>
         <table class="w-full text-sm">
           <thead>
             <tr class="text-xs text-muted">
@@ -105,18 +109,27 @@ function submit(): void {
         </div>
         <div class="flex gap-3">
           <UFormField label="Owner" hint="Optional" class="flex-1">
+            <template #label>
+              <span class="inline-flex items-center gap-1">
+                <span>Owner</span>
+                <HelpTooltip tooltip-id="chmodOwnerGroup" />
+              </span>
+            </template>
             <UInput v-model="ownerName" placeholder="e.g. deploy" class="w-full" />
           </UFormField>
           <UFormField label="Group" hint="Optional" class="flex-1">
             <UInput v-model="groupName" placeholder="e.g. www-data" class="w-full" />
           </UFormField>
         </div>
-        <UCheckbox
-          v-if="entry?.isDir"
-          v-model="recursive"
-          label="Apply recursively"
-          description="Sets this exact mode on every file and folder inside."
-        />
+        <div v-if="entry?.isDir" class="flex items-start gap-2">
+          <UCheckbox
+            v-model="recursive"
+            label="Apply recursively"
+            description="Sets this exact mode on every file and folder inside."
+            class="flex-1"
+          />
+          <HelpTooltip tooltip-id="chmodRecursive" class="mt-0.5" />
+        </div>
       </div>
     </template>
     <template #footer>

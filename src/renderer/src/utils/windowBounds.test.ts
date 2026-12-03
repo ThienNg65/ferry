@@ -49,7 +49,7 @@ describe('windowBounds', () => {
 
   it('clamps dimensions to minimums and recovers off-screen coordinates', () => {
     const clamped = clampWindowBounds(
-      { x: 4000, y: -50, width: 400, height: 300, isMaximized: false },
+      { x: 4000, y: -50, width: 280, height: 300, isMaximized: false },
       { availLeft: 0, availTop: 0, availWidth: 1920, availHeight: 1032 }
     )
     expect(clamped.width).toBe(MIN_WINDOW_WIDTH)
@@ -58,9 +58,17 @@ describe('windowBounds', () => {
     expect(clamped.y).toBe(0)
   })
 
+  it('allows narrow desktop widths down to 380px and clamps narrower values to 380px', () => {
+    expect(MIN_WINDOW_WIDTH).toBe(380)
+    const narrow = clampWindowBounds({ x: 0, y: 0, width: 420, height: 700, isMaximized: false })
+    expect(narrow.width).toBe(420)
+    const tooNarrow = clampWindowBounds({ x: 0, y: 0, width: 280, height: 700, isMaximized: false })
+    expect(tooNarrow.width).toBe(380)
+  })
+
   it('scales minimum dimensions for high-DPI displays without exceeding screen bounds', () => {
     const highDpiClamped = clampWindowBounds(
-      { x: 2000, y: 100, width: 1000, height: 700, isMaximized: false },
+      { x: 2000, y: 100, width: 500, height: 700, isMaximized: false },
       { availLeft: 1920, availTop: 0, availWidth: 3840, availHeight: 2080 },
       2
     )

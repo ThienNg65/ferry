@@ -36,6 +36,9 @@ assertExists(join(protoDir, 'ferry-win_x64.exe'), 'Neutralino binary')
 assertExists(join(protoDir, 'resources.neu'), 'Neutralino resources')
 assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'node.exe'), 'Bundled Node runtime')
 assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'Bundled sidecar CJS')
+if (process.platform === 'win32') {
+  assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'koffi', 'win32_x64', 'koffi.node'), 'Bundled Win32 FFI addon')
+}
 assertExists(zipPath, 'Portable ZIP archive')
 if (process.platform === 'win32' && process.env.FERRY_REQUIRE_NSIS === '1') {
   assertExists(installerPath, 'Required Ferry NSIS installer')

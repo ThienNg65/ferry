@@ -49,6 +49,7 @@ import LogRail from './LogRail.vue'
 import { tailControls } from '../../composables/useTailControls'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { KEYWORD_CLASSES, buildKeywordRegex } from '../../utils/keywordHighlight'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const MAX_REGEX_LINE_LENGTH = 16_384
 const MAX_MATCHES_PER_LINE = 200
@@ -841,7 +842,7 @@ watchEffect(() => {
           </button>
         </div>
 
-        <UTooltip v-if="pinnedCount > 0" text="Show pinned lines only">
+        <FeatureTooltip v-if="pinnedCount > 0" tooltip-id="logPinnedOnly">
           <button
             type="button"
             aria-label="Show pinned lines only"
@@ -857,7 +858,7 @@ watchEffect(() => {
             <UIcon name="i-lucide-bookmark" class="size-3" />
             <span class="font-bold tabular-nums">{{ pinnedCount }}</span>
           </button>
-        </UTooltip>
+        </FeatureTooltip>
       </div>
     </LogSearchBar>
 

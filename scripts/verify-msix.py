@@ -108,6 +108,7 @@ def verify_package(package, version):
             "resources.neu",
             "extensions/js.ferry.sidecar/index.cjs",
             "extensions/js.ferry.sidecar/node.exe",
+            "extensions/js.ferry.sidecar/koffi/win32_x64/koffi.node",
         }
         for label, (path, size) in logos.items():
             require(path, f"Missing manifest path for {label}")

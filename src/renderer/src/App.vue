@@ -11,6 +11,7 @@ import { useTransferQueueStore } from './stores/transferQueue.store'
 import { useEditSessionsStore } from './stores/editSessions.store'
 import { useTunnelsStore } from './stores/tunnels.store'
 import { useSettingsStore } from './stores/settings.store'
+import { useSitesStore } from './stores/sites.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
 import { useMonitorStore } from './stores/monitor.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
@@ -21,17 +22,27 @@ import { useSettingsDialog } from './composables/useSettingsDialog'
 import { useHistoryDialog } from './composables/useHistoryDialog'
 import { useShortcutsDialog } from './composables/useShortcutsDialog'
 import { useEditorDialog } from './composables/useEditorDialog'
+import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
+import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
-import ShortcutsDialog from './components/shell/ShortcutsDialog.vue'
 import { useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
-import ConnectionModals from './components/sessions/ConnectionModals.vue'
+import ActivityRail from './components/shell/ActivityRail.vue'
+import BottomStatusBar from './components/shell/BottomStatusBar.vue'
+import SitesSidebar from './components/sessions/SitesSidebar.vue'
+import SitesListPanel from './components/sessions/SitesListPanel.vue'
+import ConnectWorkspacePanel from './components/sessions/ConnectWorkspacePanel.vue'
+import CompanionTrigger from './components/companion/CompanionTrigger.vue'
 
 const SessionManagerView = defineAsyncComponent(() => import('./components/sessions/SessionManagerView.vue'))
+const ConnectionModals = defineAsyncComponent(() => import('./components/sessions/ConnectionModals.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('./components/shell/SettingsDialog.vue'))
 const HistoryDialog = defineAsyncComponent(() => import('./components/history/HistoryDialog.vue'))
+const ShortcutsDialog = defineAsyncComponent(() => import('./components/shell/ShortcutsDialog.vue'))
+const LayoutPickerDialog = defineAsyncComponent(() => import('./components/shell/LayoutPickerDialog.vue'))
+const MobileBottomNav = defineAsyncComponent(() => import('./components/shell/MobileBottomNav.vue'))
 const CommandPalette = defineAsyncComponent(() => import('./components/shell/CommandPalette.vue'))
 const LegalConsentDialog = defineAsyncComponent(() => import('./components/shell/LegalConsentDialog.vue'))
 const CompanionPanel = defineAsyncComponent(() => import('./components/companion/CompanionPanel.vue'))
@@ -44,11 +55,20 @@ const FilePane = defineAsyncComponent(() => import('./components/files/FilePane.
 const BottomDock = defineAsyncComponent(() => import('./components/shell/BottomDock.vue'))
 
 const sessions = useSessionsStore()
+const sitesStore = useSitesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
 const ui = useUiStore()
+const { width: viewportWidth, isCompact, isTablet } = useViewportBreakpoint()
+const layoutPickerDialog = useLayoutPickerDialog()
+const selectedSiteId = ref<string | null>(null)
+const selectedSite = computed(() => sitesStore.sites.find((s) => s.id === selectedSiteId.value) ?? null)
+const compactShowConnect = ref(false)
+const sidebarRef = ref<InstanceType<typeof SitesSidebar> | null>(null)
+const compactSitesRef = ref<InstanceType<typeof SitesListPanel> | null>(null)
+const panesContainerRef = ref<HTMLElement | null>(null)
 const needsLegalConsent = computed(
   () =>
     settingsStore.loaded &&
@@ -56,6 +76,35 @@ const needsLegalConsent = computed(
 )
 const isConnected = computed(() => sessions.status === 'connected')
 const isConnecting = computed(() => sessions.connecting && sessions.status === 'connecting')
+const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!isConnected.value || ui.sitesSidebarOpen))
+
+watch(
+  [() => settingsStore.loaded, needsLegalConsent, () => ui.layoutPickerSeen],
+  ([loaded, consentNeeded, seen]) => {
+    if (loaded && !consentNeeded && !seen) {
+      layoutPickerDialog.open()
+    }
+  },
+  { immediate: true }
+)
+
+watch(
+  () => [sessions.activeTabId, isConnected.value] as const,
+  ([tabId, connected], prev) => {
+    if (!prev || prev[0] !== tabId || (connected && !prev[1])) {
+      selectedSiteId.value = null
+    }
+    if (connected) {
+      ui.setSitesSidebarOpen(ui.sitesSidebarPinned)
+      compactShowConnect.value = false
+      if (!prev || !prev[1]) {
+        ui.setCompactSurface('files')
+      }
+    } else {
+      ui.setCompactSurface('sites')
+    }
+  }
+)
 const connectionPhase = computed(() => {
   if (sessions.pendingHostKeyPrompt) return 'Waiting for host-key confirmation…'
   if (sessions.pendingKeyboardPrompt) return 'Waiting for authentication…'
@@ -63,7 +112,6 @@ const connectionPhase = computed(() => {
   return messages[messages.length - 1] ?? 'Opening SSH connection…'
 })
 const isResizingPane = ref(false)
-const panesContainerRef = ref<HTMLElement | null>(null)
 const panesContainerWidth = ref(0)
 let panesContainerObserver: ResizeObserver | null = null
 watch(
@@ -86,7 +134,6 @@ watch(
   { flush: 'post' }
 )
 const liveLocalWidth = ref<number | null>(null)
-const viewportWidth = ref(window.innerWidth)
 const effectiveLocalWidth = computed(() => {
   const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
   return clampLocalPaneWidth(liveLocalWidth.value ?? ui.localPaneWidth, containerWidth)
@@ -94,17 +141,12 @@ const effectiveLocalWidth = computed(() => {
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
   ui.companionLayoutMode === 'split' && viewportWidth.value >= 1280 && !companion.forceOverlay ? 'split' : 'overlay'
 )
-const onWindowResize = (): void => {
-  viewportWidth.value = window.innerWidth
-}
-window.addEventListener('resize', onWindowResize)
 let disposeWindowBounds: (() => void) | null = null
 onUnmounted(() => {
   disposeWindowBounds?.()
   companion.disposeTimers()
   unsubscribeUpdateAvailable()
   unsubscribeUpdateDownloaded()
-  window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('keydown', onCloseTabShortcut, true)
   window.removeEventListener('keydown', onTabShortcut)
   panesContainerObserver?.disconnect()
@@ -131,8 +173,8 @@ watch(
   { immediate: true }
 )
 const { isBusy } = useGlobalActivity()
-const { collapsed: dockCollapsed, tab: dockTab, isMaximized: dockMaximized, openDock } = useDockState()
-const isDockFullHeight = computed(() => !dockCollapsed.value && dockMaximized.value)
+const { collapsed: dockCollapsed, tab: dockTab, isMaximized: dockMaximized, openDock, collapseDock } = useDockState()
+const isDockFullHeight = computed(() => !isCompact.value && !dockCollapsed.value && dockMaximized.value)
 const toasterViewportClass = computed(() => 'top-12')
 const settingsDialog = useSettingsDialog()
 const historyDialog = useHistoryDialog()
@@ -220,7 +262,7 @@ function onPaneResizerKeyDown(e: KeyboardEvent): void {
   const step = e.key === 'ArrowLeft' ? -2 : e.key === 'ArrowRight' ? 2 : 0
   if (!step) return
   e.preventDefault()
-  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : window.innerWidth
+  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
   ui.setLocalPaneWidth(clampLocalPaneWidth(effectiveLocalWidth.value + step, containerWidth))
   ui.saveLocalPaneWidth()
 }
@@ -290,6 +332,22 @@ function onTabShortcut(event: KeyboardEvent): void {
   if (!(event.ctrlKey || event.metaKey) || event.altKey) {
     return
   }
+  if (!event.shiftKey && event.key.toLowerCase() === 'b') {
+    if (!ui.sitesSidebarEnabled || document.querySelector('[role="dialog"]:not([data-state="closed"])')) {
+      return
+    }
+    const target = event.target
+    const typing =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLElement && (target.isContentEditable || target.closest('.xterm') !== null))
+    if (typing) {
+      return
+    }
+    event.preventDefault()
+    ui.toggleSitesSidebar()
+    return
+  }
   if (event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === 'Space') {
     const target = event.target
     const typing =
@@ -311,7 +369,7 @@ function onTabShortcut(event: KeyboardEvent): void {
     }
     event.preventDefault()
     if (!dockCollapsed.value && dockTab.value === 'terminal') {
-      dockCollapsed.value = true
+      collapseDock()
       const pane = ui.activePane === 'local' && ui.showLocalPane ? 'local' : 'remote'
       document.querySelector<HTMLElement>(`[data-pane="${pane}"]`)?.focus()
     } else {
@@ -510,7 +568,7 @@ watch(
   >
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
-      class="relative z-10 flex h-screen flex-col text-default"
+      class="relative z-10 flex h-full flex-col text-default"
       :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
     >
       <SiteTabBar />
@@ -527,8 +585,17 @@ watch(
           { label: 'Quit Ferry', color: 'neutral', variant: 'outline', onClick: quitApp }
         ]"
       />
-      <div class="flex min-h-0 flex-1 overflow-hidden">
-      <main class="relative min-h-0 min-w-0 flex-1">
+      <div class="relative flex min-h-0 flex-1 overflow-hidden">
+        <ActivityRail v-if="!isCompact && ui.showActivityRail" />
+        <SitesSidebar
+          v-if="!isCompact && showSitesSidebar"
+          ref="sidebarRef"
+          v-model:selected-site-id="selectedSiteId"
+          :is-connected="isConnected"
+          :overlay="isTablet && isConnected"
+          @close="ui.setSitesSidebarOpen(false)"
+        />
+        <main class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <!--
           The connected view is hoisted out of the Transition/v-if instead of toggling with
           v-if/v-else — BottomDock renders TerminalView, which owns long-lived xterm.js
@@ -559,25 +626,105 @@ watch(
           </div>
         </section>
         <Transition name="fade">
-          <SessionManagerView v-if="!isConnected && !isConnecting" key="picker" class="absolute inset-0 z-10" />
+          <div
+            v-if="!isConnected && !isConnecting"
+            key="picker"
+            class="absolute inset-0 z-10 overflow-y-auto"
+          >
+            <template v-if="isCompact">
+              <div v-show="compactShowConnect || selectedSite" class="p-3">
+                <ConnectWorkspacePanel
+                  :selected-site="selectedSite"
+                  :duplicating-id="compactSitesRef?.duplicatingId ?? null"
+                  :show-back-button="true"
+                  @back-to-sites="compactShowConnect = false; selectedSiteId = null"
+                  @close-details="selectedSiteId = null; compactShowConnect = false"
+                  @edit-site="(site) => compactSitesRef?.openEditDialog(site)"
+                  @duplicate-site="(site) => compactSitesRef?.onDuplicate(site)"
+                  @delete-site="(site) => compactSitesRef?.confirmDelete(site)"
+                  @connect-site="(site, opts) => compactSitesRef?.onConnectSite(site, opts)"
+                  @disconnect-site="(site) => compactSitesRef?.disconnectSite(site)"
+                />
+              </div>
+              <SitesListPanel
+                ref="compactSitesRef"
+                v-show="!(compactShowConnect || selectedSite)"
+                :selected-site-id="selectedSiteId"
+                variant="sidebar"
+                :show-quick-connect-action="true"
+                @update:selected-site-id="(id) => { selectedSiteId = id; if (id) compactShowConnect = true }"
+                @quick-connect="selectedSiteId = null; compactShowConnect = true"
+              />
+            </template>
+            <div v-else-if="ui.sitesSidebarEnabled" class="flex min-h-full items-start justify-center p-4 sm:p-6">
+              <div class="my-auto w-full max-w-xl">
+                <ConnectWorkspacePanel
+                  :selected-site="selectedSite"
+                  :duplicating-id="sidebarRef?.listPanelRef?.duplicatingId ?? null"
+                  @close-details="selectedSiteId = null"
+                  @edit-site="(site) => sidebarRef?.listPanelRef?.openEditDialog(site)"
+                  @duplicate-site="(site) => sidebarRef?.listPanelRef?.onDuplicate(site)"
+                  @delete-site="(site) => sidebarRef?.listPanelRef?.confirmDelete(site)"
+                  @connect-site="(site, opts) => sidebarRef?.listPanelRef?.onConnectSite(site, opts)"
+                  @disconnect-site="(site) => sidebarRef?.listPanelRef?.disconnectSite(site)"
+                />
+              </div>
+            </div>
+            <SessionManagerView v-else />
+          </div>
         </Transition>
         <div
           v-if="hasConnectedOnce"
           v-show="isConnected"
           class="flex h-full"
-          :class="ui.dockPosition === 'right' ? 'flex-row' : 'flex-col'"
+          :class="isCompact || ui.dockPosition !== 'right' ? 'flex-col' : 'flex-row'"
         >
-          <div ref="panesContainerRef" :inert="isDockFullHeight" class="flex min-h-0 min-w-0 flex-1 relative overflow-hidden">
-            <FilePane 
-              side="local" 
-              :style="ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : undefined"
+          <!-- Compact (< 768px) Local | Remote segmented bar -->
+          <div
+            v-if="isCompact && ui.compactSurface === 'files'"
+            role="group"
+            aria-label="Active file pane"
+            class="flex shrink-0 items-center gap-2 border-b px-2 py-1"
+            :class="ui.glassUiEnabled ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]' : 'border-muted bg-muted'"
+          >
+            <button
+              type="button"
+              :aria-pressed="ui.compactFileSide === 'local'"
+              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+              :class="ui.compactFileSide === 'local' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
+              @click="ui.setCompactFileSide('local')"
+            >
+              Local
+            </button>
+            <button
+              type="button"
+              :aria-pressed="ui.compactFileSide === 'remote'"
+              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+              :class="ui.compactFileSide === 'remote' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
+              @click="ui.setCompactFileSide('remote')"
+            >
+              Remote
+            </button>
+          </div>
+          <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
+          <div
+            ref="panesContainerRef"
+            v-show="!isCompact || ui.compactSurface === 'files'"
+            :inert="isDockFullHeight"
+            class="flex min-h-0 min-w-0 flex-1 relative overflow-hidden"
+          >
+            <FilePane
+              v-show="!isCompact || ui.compactFileSide === 'local'"
+              side="local"
+              :style="!isCompact && ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : isCompact ? { width: '100%' } : undefined"
+              :class="isResizingPane ? '!transition-none' : ''"
             />
-            
-            <div 
-              v-if="ui.showLocalPane"
+
+            <div
+              v-if="!isCompact && ui.showLocalPane"
               class="relative w-0 z-50 shrink-0"
             >
-              <div 
+              <div
                 role="separator"
                 aria-orientation="vertical"
                 aria-label="Resize panes"
@@ -592,21 +739,40 @@ watch(
                 @dblclick="resetPaneWidth"
               />
             </div>
-            
-            <FilePane 
+
+            <FilePane
+              v-show="!isCompact || ui.compactFileSide === 'remote'"
               side="remote"
               class="flex-1"
             />
           </div>
           <BottomDock />
         </div>
+        <!-- Compact (< 768px) Sites surface when connected -->
+        <div
+          v-if="isCompact && isConnected && ui.compactSurface === 'sites'"
+          class="absolute inset-0 z-20 overflow-y-auto"
+          :class="ui.glassUiEnabled ? 'ferry-glass-well' : 'bg-default'"
+        >
+          <SitesListPanel
+            v-model:selected-site-id="selectedSiteId"
+            variant="sidebar"
+            :single-click-connect="true"
+            :show-quick-connect-action="true"
+            @quick-connect="sessions.openNewTab()"
+          />
+        </div>
       </main>
       <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'split'" mode="split" />
       </div>
+      <BottomStatusBar v-if="!isCompact && ui.showActivityRail" />
+      <MobileBottomNav v-if="isCompact" />
+      <CompanionTrigger v-if="isCompact" placement="compact-banner" :show-notice="true" />
     </div>
     <SettingsDialog v-model:open="settingsDialog.isOpen.value" />
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
+    <LayoutPickerDialog v-model:open="layoutPickerDialog.isOpen.value" :first-run="!ui.layoutPickerSeen" />
     <EditorDialog
       v-model:open="editorDialog.isOpen.value"
       :edit-id="null"

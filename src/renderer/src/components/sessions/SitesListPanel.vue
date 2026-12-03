@@ -1,0 +1,803 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref } from 'vue'
+import { INVOKE_CHANNELS } from '@shared/contract'
+import type { Site } from '@shared/contract'
+import { invoke } from '../../api'
+import { useSessionsStore } from '../../stores/sessions.store'
+import { useSitesStore } from '../../stores/sites.store'
+import { useUiStore } from '../../stores/ui.store'
+import { useNotify } from '../../composables/useNotify'
+import { useConfirm } from '../../composables/useConfirm'
+import { useDebouncedRef } from '../../composables/useDebouncedRef'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
+import { onTablistKeydown } from '../../utils/tablistKeys'
+import { ENVIRONMENT_LABEL } from '../../utils/environment'
+import SiteRow from './SiteRow.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
+const SiteFormDialog = defineAsyncComponent(() => import('./SiteFormDialog.vue'))
+const ImportSessionsDialog = defineAsyncComponent(() => import('./ImportSessionsDialog.vue'))
+const ExportSshConfigDialog = defineAsyncComponent(() => import('./ExportSshConfigDialog.vue'))
+import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
+import type { DropdownMenuItem } from '@nuxt/ui/components/DropdownMenu.vue'
+
+const props = withDefaults(
+  defineProps<{
+    variant?: 'sidebar' | 'card'
+    selectedSiteId?: string | null
+    singleClickConnect?: boolean
+    showQuickConnectAction?: boolean
+    pinned?: boolean
+    showPinControls?: boolean
+  }>(),
+  {
+    variant: 'card',
+    selectedSiteId: null,
+    singleClickConnect: false,
+    showQuickConnectAction: false,
+    pinned: false,
+    showPinControls: false
+  }
+)
+
+const emit = defineEmits<{
+  'update:selectedSiteId': [id: string | null]
+  connect: [site: Site, options?: { newTabIfBusy?: boolean; forceNewTab?: boolean }]
+  disconnect: [site: Site]
+  quickConnect: []
+  togglePin: []
+  closeSidebar: []
+}>()
+
+const sessions = useSessionsStore()
+const sites = useSitesStore()
+const ui = useUiStore()
+const notify = useNotify()
+const confirm = useConfirm()
+const { isCompact } = useViewportBreakpoint()
+
+onMounted(() => {
+  void sites.fetchSites()
+})
+
+const noSites = computed(() => !sites.loading && sites.sites.length === 0)
+const activeTabSiteId = computed(() => sessions.activeTab?.siteId ?? null)
+
+function siteIcon(site: Site): string {
+  if (site.jumpHosts && site.jumpHosts.length > 0) return 'i-lucide-waypoints'
+  if (site.authMethod === 'privateKey') return 'i-lucide-key-round'
+  if (site.authMethod === 'agent') return 'i-lucide-shield-check'
+  return 'i-lucide-server'
+}
+
+function isSiteOpenInTab(siteId: string): boolean {
+  return sessions.tabs.some((t) => t.siteId === siteId && t.status === 'connected')
+}
+
+function isSiteConnecting(siteId: string): boolean {
+  return sessions.tabs.some((t) => t.siteId === siteId && t.connecting)
+}
+
+async function onConnectSite(site: Site, options?: { newTabIfBusy?: boolean; forceNewTab?: boolean }): Promise<void> {
+  emit('connect', site, options)
+  if (sessions.connecting) return
+  try {
+    await sessions.connectToSite(site, options)
+  } catch {
+    // Surfaced via sessions.status/statusMessage.
+  }
+}
+
+async function disconnectSite(site: Site): Promise<void> {
+  emit('disconnect', site)
+  const openTabs = sessions.tabs.filter((t) => t.siteId === site.id && (t.status === 'connected' || t.connecting))
+  for (const tab of openTabs) {
+    await sessions.disconnectTab(tab.tabId)
+  }
+}
+
+const formOpen = ref(false)
+const editingSite = ref<Site | null>(null)
+const importOpen = ref(false)
+const exportSshOpen = ref(false)
+const exportSshInitialIds = ref<string[] | undefined>(undefined)
+const duplicatingId = ref<string | null>(null)
+
+function openCreateDialog(): void {
+  editingSite.value = null
+  formOpen.value = true
+}
+
+function openEditDialog(site: Site): void {
+  editingSite.value = site
+  formOpen.value = true
+}
+
+function openExportSshDialog(siteIds?: string[]): void {
+  exportSshInitialIds.value = siteIds && siteIds.length > 0 ? [...siteIds] : undefined
+  exportSshOpen.value = true
+}
+
+function focusSiteRow(siteId: string | null): void {
+  void nextTick(() => {
+    const row = siteId ? document.querySelector<HTMLElement>(`[data-site-row][data-site-id="${siteId}"]`) : null
+    if (row) {
+      row.focus()
+    } else {
+      document.querySelector<HTMLElement>('[data-site-row]')?.focus()
+    }
+  })
+}
+
+async function copySiteAddress(site: Site): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(`${site.username}@${site.host}`)
+    notify.success('Copied', `${site.username}@${site.host}`)
+  } catch (e) {
+    notify.error('Could not copy address', e instanceof Error ? e.message : String(e))
+  }
+}
+
+async function onDuplicate(site: Site): Promise<void> {
+  if (duplicatingId.value === site.id) return
+  duplicatingId.value = site.id
+  try {
+    await sites.duplicateSite(site.id)
+  } finally {
+    duplicatingId.value = null
+  }
+}
+
+async function confirmDelete(site: Site): Promise<void> {
+  const hasOpenTab = sessions.tabs.some((t) => t.siteId === site.id && (t.status === 'connected' || t.connecting))
+  const deleted = await confirm({
+    title: 'Delete site',
+    body: hasOpenTab
+      ? `Delete ${site.name}? Its active connection tab will be unlinked from this site. This cannot be undone.`
+      : `Delete ${site.name}? This cannot be undone.`,
+    confirmLabel: 'Delete',
+    confirmColor: 'error',
+    destructive: true,
+    action: async () => {
+      await sites.deleteSite(site.id)
+      await sessions.unlinkDeletedSites([site.id])
+    }
+  })
+  if (deleted) {
+    if (props.selectedSiteId === site.id) {
+      emit('update:selectedSiteId', null)
+      focusSiteRow(null)
+    } else {
+      focusSiteRow(props.selectedSiteId ?? null)
+    }
+  }
+}
+
+function siteMenuItems(site: Site): ContextMenuItem[] {
+  const connected = isSiteOpenInTab(site.id)
+  const connecting = isSiteConnecting(site.id)
+  const items: ContextMenuItem[] = [
+    {
+      label: connected || connecting ? 'Switch to tab' : 'Connect',
+      icon: 'i-lucide-play',
+      disabled: sessions.connecting && !connected && !connecting,
+      onSelect: () => void onConnectSite(site)
+    }
+  ]
+  if (connected || connecting) {
+    items.push({
+      label: 'Open in new tab',
+      icon: 'i-lucide-plus-square',
+      disabled: sessions.connecting,
+      onSelect: () => void onConnectSite(site, { forceNewTab: true })
+    })
+    items.push({
+      label: 'Disconnect',
+      icon: 'i-lucide-unplug',
+      onSelect: () => void disconnectSite(site)
+    })
+  }
+  items.push(
+    {
+      label: 'Copy user@host',
+      icon: 'i-lucide-clipboard-copy',
+      onSelect: () => void copySiteAddress(site)
+    },
+    { type: 'separator' },
+    {
+      label: 'Duplicate',
+      icon: 'i-lucide-copy',
+      disabled: duplicatingId.value === site.id,
+      onSelect: () => void onDuplicate(site)
+    },
+    { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openEditDialog(site) },
+    { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error', onSelect: () => void confirmDelete(site) }
+  )
+  return items
+}
+
+const importExportMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Import from WinSCP / PuTTY / SSH…',
+      icon: 'i-lucide-import',
+      onSelect: () => {
+        importOpen.value = true
+      }
+    },
+    {
+      label: 'Import sites backup (.json)…',
+      icon: 'i-lucide-upload',
+      onSelect: () => void onImportSitesJson()
+    }
+  ],
+  [
+    {
+      label: 'Export sites backup (.json)',
+      icon: 'i-lucide-download',
+      disabled: sites.sites.length === 0,
+      onSelect: () => void onExportSites()
+    },
+    {
+      label: 'Export as OpenSSH config…',
+      icon: 'i-lucide-file-code-2',
+      disabled: sites.sites.length === 0,
+      onSelect: () => openExportSshDialog()
+    }
+  ]
+])
+
+const selectMode = ref(false)
+const selectedIds = reactive(new Set<string>())
+const selectedSiteIds = selectedIds
+
+async function onExportSites(): Promise<void> {
+  if (sites.sites.length === 0) return
+  try {
+    const jsonStr = await invoke<string>(INVOKE_CHANNELS.sitesExport)
+    const blob = new Blob([jsonStr], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'ferry-sites-backup.json'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    notify.success('Sites exported', 'Saved to ferry-sites-backup.json')
+  } catch (e) {
+    notify.error('Export failed', e instanceof Error ? e.message : String(e))
+  }
+}
+
+async function onImportSitesJson(): Promise<void> {
+  try {
+    const result = await invoke<{ imported: number; skipped: number } | null>(INVOKE_CHANNELS.sitesImportJson)
+    if (!result) return
+    await sites.fetchSites()
+    notify.success('Sites imported', `${result.imported} added, ${result.skipped} already saved`)
+  } catch (e) {
+    notify.error('Import failed', e instanceof Error ? e.message : String(e))
+  }
+}
+
+function toggleSelectMode(): void {
+  selectMode.value = !selectMode.value
+  emit('update:selectedSiteId', null)
+  selectedIds.clear()
+}
+
+function toggleSelected(id: string, checked: boolean | 'indeterminate'): void {
+  if (checked === true) selectedIds.add(id)
+  else selectedIds.delete(id)
+}
+
+const searchQuery = ref('')
+const { debounced: debouncedSearch } = useDebouncedRef(searchQuery, 120)
+
+const filteredSites = computed(() => {
+  const q = debouncedSearch.value.trim().toLowerCase()
+  if (!q) return sites.sites
+  return sites.sites.filter(
+    (s) =>
+      s.name.toLowerCase().includes(q) ||
+      s.host.toLowerCase().includes(q) ||
+      s.username.toLowerCase().includes(q) ||
+      (s.group ?? '').toLowerCase().includes(q) ||
+      (s.environment ? ENVIRONMENT_LABEL[s.environment].toLowerCase().includes(q) || s.environment.toLowerCase().includes(q) : false)
+  )
+})
+
+const selectedSites = computed(() => sites.sites.filter((s) => selectedIds.has(s.id)))
+const allFilteredSelected = computed(
+  () => filteredSites.value.length > 0 && filteredSites.value.every((s) => selectedIds.has(s.id))
+)
+
+function toggleSelectAllFiltered(): void {
+  if (allFilteredSelected.value) {
+    for (const s of filteredSites.value) selectedIds.delete(s.id)
+  } else {
+    for (const s of filteredSites.value) selectedIds.add(s.id)
+  }
+}
+
+async function openBulkDeleteConfirm(): Promise<void> {
+  if (selectedIds.size === 0) return
+  const targets = selectedSites.value
+  const hasActive = targets.some((s) =>
+    sessions.tabs.some((t) => t.siteId === s.id && (t.status === 'connected' || t.connecting))
+  )
+  const confirmed = await confirm({
+    title: 'Delete selected sites',
+    body: `${
+      targets.length === 1 ? 'Delete this 1 site?' : `Delete these ${targets.length} sites?`
+    }${hasActive ? ' Active connections will be unlinked.' : ''} This cannot be undone.`,
+    items: targets.map((s) => `${s.name} (${s.username}@${s.host}:${s.port})`),
+    confirmLabel: `Delete ${targets.length}`,
+    confirmColor: 'error',
+    destructive: true,
+    action: async () => {
+      const ids = Array.from(selectedIds)
+      try {
+        await sites.deleteSites(ids)
+        await sessions.unlinkDeletedSites(ids)
+        selectedIds.clear()
+        selectMode.value = false
+      } catch (e) {
+        await sites.fetchSites()
+        const deletedIds: string[] = []
+        for (const id of Array.from(selectedIds)) {
+          if (!sites.sites.some((s) => s.id === id)) {
+            selectedIds.delete(id)
+            deletedIds.push(id)
+          }
+        }
+        await sessions.unlinkDeletedSites(deletedIds)
+        throw e
+      }
+    }
+  })
+  if (confirmed) focusSiteRow(null)
+}
+
+interface SiteGroupSection {
+  name: string | null
+  sites: Site[]
+}
+
+const groupedSites = computed<SiteGroupSection[]>(() => {
+  if (!filteredSites.value.some((s) => s.group)) {
+    return [{ name: null, sites: filteredSites.value }]
+  }
+  const byGroup = new Map<string, Site[]>()
+  const ungrouped: Site[] = []
+  for (const site of filteredSites.value) {
+    if (site.group) {
+      const list = byGroup.get(site.group) ?? []
+      list.push(site)
+      byGroup.set(site.group, list)
+    } else {
+      ungrouped.push(site)
+    }
+  }
+  const sections = Array.from(byGroup.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, list]) => ({ name, sites: list }))
+  if (ungrouped.length > 0) sections.push({ name: 'Ungrouped', sites: ungrouped })
+  return sections
+})
+
+function hasOpenModal(): boolean {
+  return formOpen.value || importOpen.value || exportSshOpen.value
+}
+
+defineExpose({
+  openEditDialog,
+  onDuplicate,
+  confirmDelete,
+  disconnectSite,
+  onConnectSite,
+  focusSiteRow,
+  hasOpenModal,
+  duplicatingId
+})
+</script>
+
+<template>
+  <div v-if="variant === 'sidebar'" class="flex h-full min-h-0 flex-col">
+    <div
+      class="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2"
+      :class="ui.glassUiEnabled ? 'border-[var(--ferry-glass-chrome-border)]' : 'border-muted'"
+    >
+      <div class="flex min-w-0 items-center gap-1.5">
+        <h2 id="sites-heading" class="truncate text-xs font-semibold text-highlighted">Sites</h2>
+        <span v-if="sites.sites.length > 0" class="font-mono text-2xs tabular-nums text-muted">
+          {{ sites.sites.length }}
+        </span>
+      </div>
+      <div class="flex shrink-0 items-center" :class="isCompact ? 'gap-1' : 'gap-0.5'">
+        <UButton
+          v-if="showQuickConnectAction"
+          icon="i-lucide-plug"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Quick Connect"
+          title="Quick Connect (new tab)"
+          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+          @click="emit('quickConnect')"
+        />
+        <UButton
+          v-if="sites.sites.length > 0"
+          :icon="selectMode ? 'i-lucide-x' : 'i-lucide-check-square'"
+          size="xs"
+          variant="ghost"
+          :color="selectMode ? 'primary' : 'neutral'"
+          :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
+          :title="selectMode ? 'Cancel selection' : 'Select sites'"
+          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+          @click="toggleSelectMode"
+        />
+        <UDropdownMenu :items="importExportMenuItems">
+          <FeatureTooltip tooltip-id="sitesImportExport">
+            <UButton
+              aria-label="Import or export sites"
+              icon="i-lucide-folder-down"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            />
+          </FeatureTooltip>
+        </UDropdownMenu>
+        <UButton
+          icon="i-lucide-plus"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          aria-label="Add site"
+          title="Add site"
+          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+          @click="openCreateDialog"
+        />
+        <template v-if="showPinControls">
+          <UButton
+            icon="i-lucide-pin"
+            size="xs"
+            :variant="pinned ? 'soft' : 'ghost'"
+            :color="pinned ? 'primary' : 'neutral'"
+            aria-label="Pin Sites sidebar"
+            :aria-pressed="pinned"
+            :title="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            @click="emit('togglePin')"
+          />
+          <UButton
+            icon="i-lucide-panel-left-close"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Close Sites sidebar"
+            title="Close Sites sidebar (Ctrl+B)"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            @click="emit('closeSidebar')"
+          />
+        </template>
+      </div>
+    </div>
+
+    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
+      <div v-if="sites.loading" role="status" aria-label="Loading sites" class="flex flex-col gap-2 py-2">
+        <div v-for="i in 4" :key="i" class="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+          <USkeleton class="size-4 shrink-0 rounded-xs" />
+          <div class="flex flex-1 flex-col gap-1.5">
+            <USkeleton class="h-3.5 w-32" />
+            <USkeleton class="h-2.5 w-40" />
+          </div>
+        </div>
+      </div>
+      <div v-else-if="sites.error && sites.sites.length === 0" class="flex flex-col gap-3 p-2">
+        <UAlert role="alert" color="error" variant="soft" title="Could not load saved sites" :description="sites.error" />
+        <div class="flex justify-end">
+          <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" @click="sites.fetchSites()">Retry</UButton>
+        </div>
+      </div>
+      <div v-else-if="sites.sites.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 px-3 py-6 text-center">
+        <div class="rounded-full bg-muted/60 p-2.5 ring-1 ring-default/15">
+          <UIcon name="i-lucide-server" class="size-4 text-muted" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <p class="text-sm font-medium text-default">No saved sites yet</p>
+          <p class="text-xs text-muted">Save a server or import from WinSCP, PuTTY, or ~/.ssh/config.</p>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <UButton icon="i-lucide-plus" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" @click="openCreateDialog">Add site</UButton>
+          <UButton icon="i-lucide-import" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="importOpen = true">Import</UButton>
+        </div>
+      </div>
+      <template v-else>
+        <UInput
+          v-model="searchQuery"
+          icon="i-lucide-search"
+          placeholder="Filter sites…"
+          aria-label="Search saved sites"
+          size="xs"
+          class="mb-2 w-full shrink-0"
+          :ui="{ trailing: 'pe-1' }"
+          @keydown.esc.stop="searchQuery = ''"
+        >
+          <template v-if="searchQuery.length > 0" #trailing>
+            <UButton
+              type="button"
+              icon="i-lucide-x"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              aria-label="Clear search"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              @click="searchQuery = ''"
+            />
+          </template>
+        </UInput>
+        <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
+          <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
+          <UButton :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="searchQuery = ''">Clear</UButton>
+        </div>
+        <div
+          v-if="selectMode"
+          class="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs text-default"
+        >
+          <div class="flex items-center gap-1.5">
+            <span role="status" aria-live="polite">{{ selectedSiteIds.size }} selected</span>
+            <UButton
+              v-if="filteredSites.length > 0"
+              :label="allFilteredSelected ? 'None' : 'All'"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :class="isCompact ? 'min-h-11 px-3' : ''"
+              @click="toggleSelectAllFiltered"
+            />
+          </div>
+          <div class="flex items-center gap-1">
+            <UButton
+              icon="i-lucide-file-code-2"
+              size="xs"
+              color="neutral"
+              variant="soft"
+              aria-label="Export SSH config"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              :disabled="selectedSiteIds.size === 0"
+              @click="openExportSshDialog(Array.from(selectedSiteIds))"
+            />
+            <UButton
+              icon="i-lucide-trash-2"
+              size="xs"
+              color="error"
+              variant="soft"
+              aria-label="Delete selected"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              :disabled="selectedSiteIds.size === 0"
+              @click="openBulkDeleteConfirm"
+            />
+          </div>
+        </div>
+        <div
+          class="flex flex-col gap-1"
+          @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
+        >
+          <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
+            <h3 v-if="section.name" class="mt-2 px-2 text-2xs font-medium text-muted first:mt-0">
+              {{ section.name }}
+            </h3>
+            <ul class="flex flex-col gap-0.5">
+              <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
+                <SiteRow
+                  :site="site"
+                  :icon="siteIcon(site)"
+                  :selected="selectedSiteId === site.id"
+                  :select-mode="selectMode"
+                  :checked="selectedIds.has(site.id)"
+                  :connected="isSiteOpenInTab(site.id)"
+                  :connecting="isSiteConnecting(site.id)"
+                  :active="activeTabSiteId === site.id"
+                  :busy="duplicatingId === site.id"
+                  :menu-items="siteMenuItems(site)"
+                  :single-click-connect="singleClickConnect"
+                  @select="emit('update:selectedSiteId', site.id)"
+                  @connect="onConnectSite(site)"
+                  @connect-new-tab="onConnectSite(site, { newTabIfBusy: true })"
+                  @toggle="(v) => toggleSelected(site.id, v)"
+                  @delete="confirmDelete(site)"
+                />
+              </ContextMenu>
+            </ul>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <SiteFormDialog
+      v-model:open="formOpen"
+      :site="editingSite"
+      @saved-and-connect="(site) => void onConnectSite(site)"
+    />
+    <ImportSessionsDialog v-model:open="importOpen" />
+    <ExportSshConfigDialog v-model:open="exportSshOpen" :initial-site-ids="exportSshInitialIds" />
+  </div>
+
+  <UCard
+    v-else
+    :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''"
+    :ui="noSites ? { root: 'h-full flex flex-col', body: 'flex flex-1 flex-col justify-center' } : undefined"
+  >
+    <template #header>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h1 id="sites-heading" class="text-lg font-semibold text-highlighted">Sites</h1>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <UButton
+            v-if="sites.sites.length > 0"
+            :label="selectMode ? 'Cancel' : 'Select'"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            @click="toggleSelectMode"
+          />
+          <UDropdownMenu :items="importExportMenuItems">
+            <FeatureTooltip tooltip-id="sitesImportExport">
+              <UButton
+                aria-label="Import or export sites"
+                icon="i-lucide-folder-down"
+                trailing-icon="i-lucide-chevron-down"
+                size="sm"
+                variant="ghost"
+                color="neutral"
+              >
+                <span class="sr-only sm:not-sr-only">Import / Export</span>
+              </UButton>
+            </FeatureTooltip>
+          </UDropdownMenu>
+          <UButton v-if="sites.sites.length > 0" icon="i-lucide-plus" size="sm" @click="openCreateDialog">
+            Add site
+          </UButton>
+        </div>
+      </div>
+    </template>
+
+    <div v-if="sites.loading" role="status" aria-label="Loading sites" class="flex flex-col gap-2 py-2">
+      <div v-for="i in 4" :key="i" class="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+        <USkeleton class="size-4 shrink-0 rounded-xs" />
+        <div class="flex flex-1 flex-col gap-1.5">
+          <USkeleton class="h-3.5 w-36" />
+          <USkeleton class="h-2.5 w-48" />
+        </div>
+      </div>
+    </div>
+    <div v-else-if="sites.error && sites.sites.length === 0" class="flex flex-col gap-3 py-2">
+      <UAlert role="alert" color="error" variant="soft" title="Could not load saved sites" :description="sites.error" />
+      <div class="flex justify-end">
+        <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" @click="sites.fetchSites()">Retry</UButton>
+      </div>
+    </div>
+    <div v-else-if="sites.sites.length === 0" class="flex flex-col items-center gap-3 py-7 text-center">
+      <div class="rounded-full bg-muted/60 p-3 ring-1 ring-default/15">
+        <UIcon name="i-lucide-server" class="size-5 text-muted" aria-hidden="true" />
+      </div>
+      <div class="space-y-1">
+        <p class="text-balance text-sm font-medium text-default">No saved sites yet</p>
+        <p class="text-pretty max-w-xs text-xs text-muted">
+          Save a server for one-click access, import existing sessions from WinSCP, PuTTY, or ~/.ssh/config, or use Quick Connect.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+        <UButton icon="i-lucide-plus" size="sm" @click="openCreateDialog">Add site</UButton>
+        <UButton icon="i-lucide-import" size="sm" color="neutral" variant="outline" @click="importOpen = true">
+          Import sessions
+        </UButton>
+      </div>
+    </div>
+    <template v-else>
+      <UInput
+        v-model="searchQuery"
+        icon="i-lucide-search"
+        placeholder="Search sites by name, host, user, or group…"
+        aria-label="Search saved sites"
+        size="sm"
+        class="mb-2.5 w-full"
+        :ui="{ trailing: 'pe-1' }"
+        @keydown.esc.stop="searchQuery = ''"
+      >
+        <template v-if="searchQuery.length > 0" #trailing>
+          <UButton
+            type="button"
+            icon="i-lucide-x"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Clear search"
+            @click="searchQuery = ''"
+          />
+        </template>
+      </UInput>
+      <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
+        <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
+        <UButton size="xs" color="neutral" variant="outline" @click="searchQuery = ''">Clear search</UButton>
+      </div>
+      <div
+        v-if="selectMode"
+        class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-2.5 py-1.5 text-xs text-default"
+      >
+        <div class="flex items-center gap-2">
+          <span role="status" aria-live="polite">{{ selectedSiteIds.size }} selected</span>
+          <UButton
+            v-if="filteredSites.length > 0"
+            :label="allFilteredSelected ? 'Deselect all' : 'Select all'"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            @click="toggleSelectAllFiltered"
+          />
+        </div>
+        <div class="flex items-center gap-1.5">
+          <UButton
+            label="Export SSH config"
+            icon="i-lucide-file-code-2"
+            size="xs"
+            color="neutral"
+            variant="soft"
+            :disabled="selectedSiteIds.size === 0"
+            @click="openExportSshDialog(Array.from(selectedSiteIds))"
+          />
+          <UButton
+            label="Delete selected"
+            icon="i-lucide-trash-2"
+            size="xs"
+            color="error"
+            variant="soft"
+            :disabled="selectedSiteIds.size === 0"
+            @click="openBulkDeleteConfirm"
+          />
+        </div>
+      </div>
+      <div
+        class="flex flex-col gap-1 pr-0.5 @[860px]:max-h-[58vh] @[860px]:overflow-y-auto"
+        @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
+      >
+        <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
+          <h2 v-if="section.name" class="mt-2 px-2 text-xs font-medium text-muted first:mt-0">
+            {{ section.name }}
+          </h2>
+          <ul class="flex flex-col gap-1">
+            <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
+              <SiteRow
+                :site="site"
+                :icon="siteIcon(site)"
+                :selected="selectedSiteId === site.id"
+                :select-mode="selectMode"
+                :checked="selectedIds.has(site.id)"
+                :connected="isSiteOpenInTab(site.id)"
+                :connecting="isSiteConnecting(site.id)"
+                :active="activeTabSiteId === site.id"
+                :busy="duplicatingId === site.id"
+                :menu-items="siteMenuItems(site)"
+                :single-click-connect="singleClickConnect"
+                @select="emit('update:selectedSiteId', site.id)"
+                @connect="onConnectSite(site)"
+                @connect-new-tab="onConnectSite(site, { newTabIfBusy: true })"
+                @toggle="(v) => toggleSelected(site.id, v)"
+                @delete="confirmDelete(site)"
+              />
+            </ContextMenu>
+          </ul>
+        </div>
+      </div>
+    </template>
+
+    <SiteFormDialog
+      v-model:open="formOpen"
+      :site="editingSite"
+      @saved-and-connect="(site) => void onConnectSite(site)"
+    />
+    <ImportSessionsDialog v-model:open="importOpen" />
+    <ExportSshConfigDialog v-model:open="exportSshOpen" :initial-site-ids="exportSshInitialIds" />
+  </UCard>
+</template>
