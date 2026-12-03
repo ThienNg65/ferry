@@ -914,7 +914,7 @@ async function saveNetwork(): Promise<void> {
               </SettingsRow>
               <SettingsRow
                 label="Reduce transparency"
-                description="Opaque surfaces and the system font. Same colours and layout."
+                description="Opaque surfaces with the same Noto font, colours, and layout."
               >
                 <USwitch
                   :model-value="!ui.glassUiEnabled"
