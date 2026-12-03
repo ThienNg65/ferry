@@ -84,14 +84,16 @@ describe('sessions.store host-key mismatch flow', () => {
       new api.IpcError('HOST_KEY_MISMATCH', 'Host key changed', mismatchDetails)
     )
 
-    await store.connectQuick({
-      name: 'Prod',
-      host: 'prod.example.com',
-      port: 22,
-      username: 'deploy',
-      authMethod: 'password',
-      password: 'secret'
-    })
+    await expect(
+      store.connect({
+        name: 'Prod',
+        host: 'prod.example.com',
+        port: 22,
+        username: 'deploy',
+        authMethod: 'password',
+        password: 'secret'
+      })
+    ).rejects.toThrow('Host key changed')
 
     expect(store.pendingHostKeyMismatch?.hostKey).toEqual(mismatchDetails)
 
@@ -101,14 +103,16 @@ describe('sessions.store host-key mismatch flow', () => {
     vi.mocked(api.invoke).mockRejectedValueOnce(
       new api.IpcError('HOST_KEY_MISMATCH', 'Host key changed', mismatchDetails)
     )
-    await store.connectQuick({
-      name: 'Prod',
-      host: 'prod.example.com',
-      port: 22,
-      username: 'deploy',
-      authMethod: 'password',
-      password: 'secret'
-    })
+    await expect(
+      store.connect({
+        name: 'Prod',
+        host: 'prod.example.com',
+        port: 22,
+        username: 'deploy',
+        authMethod: 'password',
+        password: 'secret'
+      })
+    ).rejects.toThrow('Host key changed')
     expect(store.pendingHostKeyMismatch?.hostKey?.presentedFingerprint).toBe('SHA256:new-incoming')
 
     vi.mocked(api.invoke).mockResolvedValueOnce({ sessionId: store.activeTab.sessionId, status: 'connected' })

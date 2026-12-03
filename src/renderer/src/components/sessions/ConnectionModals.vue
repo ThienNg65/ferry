@@ -143,6 +143,27 @@ async function onKeyboardCancel(): Promise<void> {
           icon="i-lucide-shield-alert"
           title="This could mean a man-in-the-middle attack"
         />
+        <div v-if="mismatchHostKey" class="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <UBadge
+            v-if="mismatchHostKey.role === 'jump'"
+            color="warning"
+            variant="subtle"
+            size="xs"
+          >
+            Jump host{{ typeof mismatchHostKey.hopIndex === 'number' ? ` #${mismatchHostKey.hopIndex + 1}` : '' }}
+          </UBadge>
+          <UBadge
+            v-else-if="mismatchHostKey.role === 'target'"
+            color="neutral"
+            variant="outline"
+            size="xs"
+          >
+            Target host
+          </UBadge>
+          <span class="font-mono font-medium text-highlighted">
+            {{ mismatchHostKey.host }}:{{ mismatchHostKey.port }}
+          </span>
+        </div>
         <div v-if="hasMismatchComparison" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div class="flex flex-col gap-1.5 rounded-md border border-default bg-muted/60 p-2.5">
             <div class="flex items-center justify-between gap-1.5">
