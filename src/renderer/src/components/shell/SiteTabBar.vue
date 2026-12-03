@@ -56,13 +56,13 @@ const compactTabMenuItems = computed<DropdownMenuItem[][]>(() => {
   }
   if (canSaveActiveQuickConnect.value) {
     actionItems.push({
-      label: 'Save as Site…',
+      label: 'Save as site…',
       icon: 'i-lucide-bookmark-plus',
       onSelect: () => openSaveQuickSite()
     })
   }
   actionItems.push({
-    label: 'Close Tab',
+    label: 'Close tab',
     icon: 'i-lucide-x',
     onSelect: () => void sessions.closeTab(sessions.activeTabId)
   })
@@ -236,7 +236,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         >
           <span
             class="size-2 shrink-0 rounded-full"
-            :class="sessions.activeTab.status === 'connected' ? 'bg-success' : sessions.activeTab.status === 'error' ? 'bg-error' : 'bg-inverted/30'"
+            :class="sessions.activeTab.status === 'connected' ? 'bg-success' : sessions.activeTab.status === 'error' ? 'bg-error' : 'bg-inverted/50'"
             aria-hidden="true"
           />
           <span class="min-w-0 flex-1 truncate">
@@ -408,7 +408,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           class="flex size-6 cursor-pointer items-center justify-center rounded-md hover:bg-accented focus-visible:outline-2 focus-visible:outline-primary"
           @click="showActivity"
         >
-          <span class="size-2 rounded-full bg-primary animate-pulse" />
+          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
         </button>
         <div
           v-else
@@ -416,7 +416,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           :aria-label="activityLabel"
           class="flex size-6 items-center justify-center rounded-md"
         >
-          <span class="size-2 rounded-full bg-primary animate-pulse" />
+          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
         </div>
       </UTooltip>
       <UTooltip

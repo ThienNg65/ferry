@@ -2,7 +2,6 @@ import { existsSync } from 'fs'
 import { createRequire } from 'module'
 import * as path from 'path'
 import type { DisplayBounds, NativeDisplayInfo } from '../../shared/contract'
-import { resolveWindowsPowerShellPath } from './windowsSystemBinary'
 
 export interface ProcessEntry {
   ppid: number
@@ -40,7 +39,6 @@ export function isValidColorRef(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffff
 }
 
-// Keep exported for backwards compatibility with any callers/tests that import it.
 function isDisplayBounds(v: unknown): v is DisplayBounds {
   if (!v || typeof v !== 'object') return false
   const r = v as Record<string, unknown>

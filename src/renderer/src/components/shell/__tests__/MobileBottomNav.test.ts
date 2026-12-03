@@ -185,7 +185,7 @@ describe('MobileBottomNav & SiteTabBar multi-mode', () => {
     await w.vm.$nextTick()
     const menuText = w.get('[data-dropdown-items]').text()
     expect(menuText).toContain('Disconnect')
-    expect(menuText).toContain('Close Tab')
+    expect(menuText).toContain('Close tab')
   })
 
   it('CompanionTrigger compact-banner offsets above 64px when active transfers are running', async () => {
