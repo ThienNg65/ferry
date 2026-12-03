@@ -369,12 +369,13 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                   type="button"
                   :aria-label="`Close ${tab.label ?? tab.hostLabel ?? 'New Tab'}`"
                   :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                  class="mr-0.5 flex size-6 shrink-0 items-center justify-center rounded transition-opacity hover:bg-default focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="
+                  class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+                  :class="[
+                    ui.glassUiEnabled ? 'hover:bg-black/10 dark:hover:bg-white/15' : 'hover:bg-default',
                     tab.tabId === sessions.activeTabId
                       ? 'opacity-70 hover:opacity-100'
                       : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-                  "
+                  ]"
                   @click="onCloseTab($event, tab.tabId)"
                 >
                   <UIcon name="i-lucide-x" class="size-3.5" />

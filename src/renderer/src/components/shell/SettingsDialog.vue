@@ -805,7 +805,7 @@ async function saveNetwork(): Promise<void> {
     :open="open"
     title="Settings"
     :content="{ onKeydown: (e: KeyboardEvent) => { if (e.key === 'Tab') onDialogTabKeydown(e) } }"
-    :ui="{ overlay: ui.glassUiEnabled ? '' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
+    :ui="{ overlay: ui.glassUiEnabled ? 'bg-black/25 dark:bg-black/45' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
     @update:open="(v: boolean) => { if (!v) close() }"
   >
     <template #body>
@@ -826,7 +826,7 @@ async function saveNetwork(): Promise<void> {
             :aria-selected="activeTab === tab.id"
             :aria-controls="`settings-panel-${tab.id}`"
             :tabindex="activeTab === tab.id ? 0 : -1"
-            class="flex items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+            class="flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
             :class="activeTab === tab.id ? 'bg-primary/15 font-semibold text-primary' : 'text-muted hover:bg-muted/70 hover:text-default'"
             @click="activeTab = tab.id"
           >
@@ -843,7 +843,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-appearance"
             >
-              <h2 class="text-base font-semibold text-highlighted">Appearance</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Appearance</h2>
               <SettingsRow
                 label="Workspace layout"
                 description="Switch between Modern Workbench and Classic, or adjust individual panels."
@@ -868,8 +868,8 @@ async function saveNetwork(): Promise<void> {
                       Open visual layout picker…
                     </UButton>
                   </div>
-                  <div class="grid grid-cols-1 gap-2 rounded-md border border-muted bg-muted/25 p-2.5 text-xs sm:grid-cols-2">
-                    <label class="flex cursor-pointer items-center justify-between gap-2">
+                  <div class="divide-y divide-muted/60 rounded-xl border border-muted/80 bg-muted/20 px-3.5 text-xs">
+                    <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
                       <span class="text-default">Activity rail</span>
                       <USwitch
                         :model-value="ui.showActivityRail"
@@ -878,7 +878,7 @@ async function saveNetwork(): Promise<void> {
                         @update:model-value="(v: boolean) => ui.setShowActivityRail(v, true)"
                       />
                     </label>
-                    <label class="flex cursor-pointer items-center justify-between gap-2">
+                    <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
                       <span class="text-default">Dual-pane files</span>
                       <USwitch
                         :model-value="ui.showLocalPane"
@@ -887,7 +887,7 @@ async function saveNetwork(): Promise<void> {
                         @update:model-value="(v: boolean) => ui.setShowLocalPane(v, true)"
                       />
                     </label>
-                    <div class="flex items-center justify-between gap-2 sm:col-span-2">
+                    <div class="flex items-center justify-between gap-3 py-2.5">
                       <span class="text-default">Sites sidebar</span>
                       <URadioGroup
                         :model-value="ui.sitesSidebarMode"
@@ -898,7 +898,7 @@ async function saveNetwork(): Promise<void> {
                         @update:model-value="(v: string) => ui.setSitesSidebarMode(v as SitesSidebarMode, true)"
                       />
                     </div>
-                    <div class="flex items-center justify-between gap-2 sm:col-span-2">
+                    <div class="flex items-center justify-between gap-3 py-2.5">
                       <span class="text-default">Tool placement</span>
                       <URadioGroup
                         :model-value="ui.toolPlacement"
@@ -1047,7 +1047,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-companion"
             >
-              <h2 class="text-base font-semibold text-highlighted">Companion &amp; AI</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Companion &amp; AI</h2>
               <p class="mt-0.5 mb-2 text-xs text-muted">
                 Optional workspace guide, release highlights, and guided issue reporting (Ctrl+Space).
               </p>
@@ -1199,7 +1199,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-network"
             >
-              <h2 class="text-base font-semibold text-highlighted">Network</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Network</h2>
               <SettingsRow label="Unlimited bandwidth" description="Turn off to cap all transfers combined.">
                 <USwitch v-model="unlimited" aria-label="Unlimited bandwidth" />
               </SettingsRow>
@@ -1280,7 +1280,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-privacy"
             >
-              <h2 class="text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
               <SettingsRow
                 label="Maintainer & Contact"
                 description="ThienNg65 · github.com/ThienNg65/ferry (MIT License). Zero telemetry, cookies, or AI training."
@@ -1418,7 +1418,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-updates"
             >
-              <h2 class="text-base font-semibold text-highlighted">Updates & About</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Updates & About</h2>
               <SettingsRow label="Ferry" description="Lightweight SFTP client.">
                 <span class="text-sm text-toned">{{ update.currentVersion ? `v${update.currentVersion}` : '' }}</span>
               </SettingsRow>

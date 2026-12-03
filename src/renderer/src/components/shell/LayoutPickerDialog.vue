@@ -123,7 +123,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
 
 const modalContentClass = 'max-w-2xl'
 const modalOverlayClass = computed(() =>
-  ui.glassUiEnabled ? '' : 'bg-black/45 dark:bg-black/60'
+  ui.glassUiEnabled ? 'bg-black/25 dark:bg-black/45' : 'bg-black/45 dark:bg-black/60'
 )
 </script>
 
