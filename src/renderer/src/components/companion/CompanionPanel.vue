@@ -544,8 +544,8 @@ function openFullNotes(url?: string): void {
       aria-label="Ferry Companion"
       :class="[
         isSplitMode
-          ? 'relative z-20 flex h-full w-[380px] shrink-0 flex-col border-l border-default focus:outline-none'
-          : 'pointer-events-auto fixed top-9 right-0 bottom-0 z-[60] flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col border-l border-default shadow-xl focus:outline-none',
+          ? 'relative z-20 flex h-full w-[380px] shrink-0 flex-col border-l border-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
+          : 'pointer-events-auto fixed top-9 right-0 bottom-0 z-[60] flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col border-l border-default shadow-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
         ui.glassUiEnabled
           ? 'ferry-glass-overlay rounded-l-[var(--ferry-radius-overlay)] rounded-r-none border-r-0 border-b-0'
           : 'bg-default'
@@ -1008,7 +1008,7 @@ function openFullNotes(url?: string): void {
               type="text"
               aria-label="Search snippets"
               placeholder="Filter local snippets…"
-              class="min-w-0 flex-1 rounded-md border border-default bg-default/70 px-2.5 py-1 text-xs text-default placeholder:text-muted focus:border-primary focus:outline-none"
+              class="min-w-0 flex-1 rounded-md border border-default bg-default/70 px-2.5 py-1 text-xs text-default placeholder:text-muted focus:border-primary focus-visible:outline-2 focus-visible:outline-primary"
             />
             <UButton
               size="xs"
