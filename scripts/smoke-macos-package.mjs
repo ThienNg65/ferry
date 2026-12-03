@@ -59,6 +59,11 @@ const parentEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', app])
 for (const key of ['app-sandbox', 'network.client', 'files.user-selected.read-write', 'files.bookmarks.app-scope']) {
   check(`app entitlement ${key}`, parentEnt.includes(`com.apple.security.${key}`))
 }
+if (skipLaunch) {
+  const binStrings = sh('strings', [exe])
+  check('release binary omits FERRY_SELFTEST_JS', !binStrings.includes('FERRY_SELFTEST_JS'))
+  check('release binary omits FERRY_OUT', !binStrings.includes('FERRY_OUT'))
+}
 check('app has no network.server', !parentEnt.includes('network.server'))
 const childEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', nodeBin])
 check('node inherits the sandbox', childEnt.includes('app-sandbox') && childEnt.includes('inherit'))

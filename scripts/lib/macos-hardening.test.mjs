@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const read = (rel) => readFileSync(join(root, rel), 'utf8')
+
+describe('macOS release hardening', () => {
+  it('gates dev and self-test hooks behind FERRY_ENABLE_DEV_HOOKS', () => {
+    const appDelegate = read('macos/Sources/Ferry/AppDelegate.swift')
+    const resources = read('macos/Sources/Ferry/Resources.swift')
+    const keychain = read('macos/Sources/Ferry/Keychain.swift')
+
+    expect(appDelegate).toContain('#if FERRY_ENABLE_DEV_HOOKS')
+    expect(resources).toContain('#if FERRY_ENABLE_DEV_HOOKS')
+    expect(keychain).toContain('#if FERRY_ENABLE_DEV_HOOKS')
+  })
+
+  it('enforces main-frame ferry://app origin on WKScriptMessage and attaches navigation delegate', () => {
+    const bridge = read('macos/Sources/Ferry/Bridge.swift')
+    const appDelegate = read('macos/Sources/Ferry/AppDelegate.swift')
+
+    expect(bridge).toContain('message.frameInfo.isMainFrame')
+    expect(bridge).toContain('message.frameInfo.securityOrigin.protocol == "ferry"')
+    expect(bridge).toContain('message.frameInfo.securityOrigin.host == "app"')
+    expect(appDelegate).toContain('webView.navigationDelegate = self')
+    expect(appDelegate).toContain('webView.uiDelegate = self')
+  })
+
+  it('forbids --dev-hooks on signed release builds in pack-macos.mjs', () => {
+    const packScript = read('scripts/pack-macos.mjs')
+    expect(packScript).toContain('--dev-hooks is forbidden for signed release builds')
+    expect(packScript).toContain('-DFERRY_ENABLE_DEV_HOOKS')
+  })
+})
