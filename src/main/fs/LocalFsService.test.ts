@@ -671,3 +671,41 @@ describe('LocalFsService.list default directory', () => {
     expect(res.path).toBe(os.homedir())
   })
 })
+
+
+describe('LocalFsService filesystem safety', () => {
+  it.runIf(process.platform !== 'win32')('unlinks a trailing-slash directory symlink without deleting its target', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-symlink-remove-'))
+    const target = path.join(root, 'target')
+    const link = path.join(root, 'link')
+    mkdirSync(target)
+    writeFileSync(path.join(target, 'keep.txt'), 'keep')
+    try {
+      const { symlinkSync } = await import('fs')
+      symlinkSync(target, link, 'dir')
+      await remove(link + '/', true)
+      expect(existsSync(link)).toBe(false)
+      expect(readFileSync(path.join(target, 'keep.txt'), 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('rejects copying a directory into a symlink to its own descendant', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-symlink-copy-'))
+    const source = path.join(root, 'source')
+    const nested = path.join(source, 'nested')
+    const alias = path.join(root, 'alias')
+    mkdirSync(nested, { recursive: true })
+    try {
+      const { symlinkSync } = await import('fs')
+      symlinkSync(nested, alias, 'dir')
+      const result = await copyLocal([source], alias)
+      expect(result.copied).toHaveLength(0)
+      expect(result.failures).toHaveLength(1)
+      expect(result.failures[0].error).toMatch(/Cannot copy a folder into itself/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
