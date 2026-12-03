@@ -188,10 +188,12 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     )
   }
   try {
-    if (isDir) {
-      await fs.rm(targetPath, { recursive: true })
+    const normalizedPath = path.resolve(targetPath)
+    const stats = await fs.lstat(normalizedPath)
+    if (stats.isSymbolicLink() || !isDir) {
+      await fs.unlink(normalizedPath)
     } else {
-      await fs.unlink(targetPath)
+      await fs.rm(normalizedPath, { recursive: true })
     }
   } catch (e) {
     throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${(e as Error).message}`)
@@ -220,6 +222,7 @@ export async function copyLocal(
   }
 
   const isWin = process.platform === 'win32'
+  const canonicalTargetDir = await fs.realpath(resolvedTargetDir)
   const existingNames = await fs.readdir(resolvedTargetDir)
   const taken = new Set(existingNames.map((n) => (isWin ? n.toLowerCase() : n)))
 
@@ -237,7 +240,8 @@ export async function copyLocal(
       const stats = await fs.lstat(src)
       const isDir = stats.isDirectory()
       if (isDir) {
-        const rel = path.relative(src, resolvedTargetDir)
+        const canonicalSource = await fs.realpath(src)
+        const rel = path.relative(canonicalSource, canonicalTargetDir)
         if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
           throw new SshError('VALIDATION', 'Cannot copy a folder into itself or one of its subdirectories.')
         }
