@@ -146,21 +146,28 @@ async function copyText(label: string, value: string): Promise<void> {
       </button>
       <button
         type="button"
-        class="flex w-20 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted @[480px]:w-32 @[620px]:w-40"
+        class="flex w-20 shrink-0 items-center justify-end gap-1.5 transition-colors hover:text-highlighted @[480px]:w-32 @[620px]:w-40"
         :class="sortKey === 'rssBytes' ? 'text-highlighted' : ''"
         @click="toggleSort('rssBytes')"
       >
-        <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" />
-        <span>RAM</span>
+        <span class="flex items-center gap-0.5">
+          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" />
+          <span>RAM</span>
+        </span>
+        <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right @[480px]:inline" aria-hidden="true">%</span>
+        <span class="hidden w-8 shrink-0 @[620px]:inline" aria-hidden="true" />
       </button>
       <button
         type="button"
-        class="flex w-16 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted @[480px]:w-24"
+        class="flex w-16 shrink-0 items-center justify-end gap-1.5 transition-colors hover:text-highlighted @[480px]:w-24"
         :class="sortKey === 'cpuPct' ? 'text-highlighted' : ''"
         @click="toggleSort('cpuPct')"
       >
-        <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" />
-        <span>CPU%</span>
+        <span class="flex items-center gap-0.5">
+          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" />
+          <span>CPU%</span>
+        </span>
+        <span class="hidden w-8 shrink-0 @[480px]:inline" aria-hidden="true" />
       </button>
     </div>
 

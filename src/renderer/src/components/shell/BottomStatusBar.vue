@@ -210,7 +210,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   data-toggle-activity-rail
                   :aria-pressed="ui.showActivityRail"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="ui.showActivityRail ? 'bg-primary/15 text-primary' : 'bg-muted text-muted'"
+                  :class="ui.showActivityRail ? 'bg-primary text-inverted' : 'bg-muted text-muted'"
                   @click="toggleActivityRailFromPopover"
                 >
                   {{ ui.showActivityRail ? 'On' : 'Off' }}
@@ -241,7 +241,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                   data-toggle-local-pane
                   :aria-pressed="ui.showLocalPane"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="ui.showLocalPane ? 'bg-primary/15 text-primary' : 'bg-muted text-default'"
+                  :class="ui.showLocalPane ? 'bg-primary text-inverted' : 'bg-muted text-default'"
                   @click="ui.setShowLocalPane(!ui.showLocalPane, true)"
                 >
                   {{ ui.showLocalPane ? 'Dual-pane' : 'Remote-only' }}

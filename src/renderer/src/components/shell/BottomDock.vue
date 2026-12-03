@@ -260,10 +260,21 @@ watch(isRight, () => {
   }
 })
 
+watch(
+  () => ui.toolPlacement,
+  (next, prev) => {
+    if (next === 'full' && !collapsed.value) {
+      isMaximized.value = true
+    } else if (prev === 'full' && next !== 'full') {
+      isMaximized.value = false
+    }
+  }
+)
+
 function onDockKeydown(e: KeyboardEvent): void {
   // Esc restores a maximized dock (or collapses when toolPlacement === 'full'); the terminal keeps Esc for the shell.
-  if (e.key !== 'Escape' || e.defaultPrevented || !isMaximized.value || tab.value === 'terminal') return
-  if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
+  if (e.key !== 'Escape' || e.defaultPrevented || !isMaximized.value) return
+  if (e.target instanceof HTMLElement && e.target.closest('input, textarea, .xterm')) return
   if (ui.toolPlacement === 'full') {
     collapseDock()
   } else {

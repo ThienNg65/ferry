@@ -143,6 +143,28 @@ describe('BottomDock Workbench dual-mode & FilePane remote-only toggle', () => {
     expect(ui.toolPlacement).toBe('full')
   })
 
+  it('restores split on Escape outside .xterm even on terminal tab and exits isMaximized when leaving full', async () => {
+    const ui = useUiStore()
+    ui.setToolPlacement('full', true)
+    const dock = useDockState()
+
+    const w = mountDock()
+    dock.openDock('terminal')
+    await nextTick()
+    expect(dock.isMaximized.value).toBe(true)
+
+    await w.get('[aria-label="Restore split"]').trigger('keydown', { key: 'Escape' })
+    expect(dock.collapsed.value).toBe(true)
+    expect(dock.isMaximized.value).toBe(false)
+
+    dock.openDock('terminal')
+    await nextTick()
+    expect(dock.isMaximized.value).toBe(true)
+    ui.applyLayoutPreset('workbench')
+    await nextTick()
+    expect(dock.isMaximized.value).toBe(false)
+  })
+
   it('auto-opens Transfers on queue add in Classic only, not in Workbench, full, or compact', async () => {
     const ui = useUiStore()
     const transfers = useTransferQueueStore()
