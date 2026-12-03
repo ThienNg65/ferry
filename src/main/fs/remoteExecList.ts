@@ -64,7 +64,7 @@ interface RawExecOutput {
 }
 
 export function parseRemoteListOutput(stdout: string): FileListResult | null {
-  const payloadLine = stdout.split(/\\r?\\n/).find((line) => line.startsWith('FERRY_LIST_JSON:'))
+  const payloadLine = stdout.split(/\r?\n/).find((line) => line.startsWith('FERRY_LIST_JSON:'))
   if (!payloadLine) return null
   const payload = payloadLine.slice('FERRY_LIST_JSON:'.length)
 
@@ -76,11 +76,11 @@ export function parseRemoteListOutput(stdout: string): FileListResult | null {
 
     const entries: FileEntry[] = []
     for (const item of parsed.entries) {
-      if (!item || typeof item.name !== 'string' || !item.name || item.name === '.' || item.name === '..' || /[/\\\\\\0]/.test(item.name)) continue
+      if (!item || typeof item.name !== 'string' || !item.name || item.name === '.' || item.name === '..' || /[/\\\\\0]/.test(item.name)) continue
       const mtimeMs = typeof item.mtimeMs === 'number' && item.mtimeMs > 0 ? item.mtimeMs : 0
       entries.push({
         name: item.name,
-        path: parsed.path === '/' ? `/${item.name}` : `${parsed.path.replace(/\\/+$/, '')}/${item.name}`,
+        path: parsed.path === '/' ? `/${item.name}` : `${parsed.path.replace(/\/+$/, '')}/${item.name}`,
         isDir: Boolean(item.isDir),
         size: typeof item.size === 'number' ? item.size : 0,
         modifiedAt: mtimeMs > 0 ? new Date(mtimeMs).toISOString() : null,
