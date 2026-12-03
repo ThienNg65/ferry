@@ -17,6 +17,8 @@ defineProps<{
   /** Duplicate in progress — spinner on the actions button. */
   busy: boolean
   menuItems: ContextMenuItem[]
+  /** When true (connected sidebar), single-click connects/switches immediately. */
+  singleClickConnect?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -55,11 +57,11 @@ const emit = defineEmits<{
       class="min-w-0 flex-1 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-primary"
       :role="selectMode ? 'checkbox' : undefined"
       :aria-checked="selectMode ? checked : undefined"
-      :title="selectMode ? undefined : 'Double-click or press Enter to connect'"
+      :title="selectMode ? undefined : singleClickConnect ? 'Click or press Enter to connect' : 'Double-click or press Enter to connect'"
       :aria-current="!selectMode && selected ? 'true' : undefined"
       :aria-describedby="selectMode ? undefined : `site-hint-${site.id}`"
-      @click="selectMode ? emit('toggle', !checked) : emit('select')"
-      @dblclick="!selectMode && emit('connect')"
+      @click="selectMode ? emit('toggle', !checked) : singleClickConnect ? emit('connect') : emit('select')"
+      @dblclick="!selectMode && !singleClickConnect && emit('connect')"
       @mousedown.middle.prevent
       @auxclick.middle.prevent="!selectMode && emit('connectNewTab')"
       @keydown.enter.prevent="!selectMode && emit('connect')"
@@ -93,7 +95,9 @@ const emit = defineEmits<{
         </span>
       </div>
       <div class="truncate font-mono text-xs text-muted">{{ site.username }}@{{ site.host }}:{{ site.port }}</div>
-      <span :id="`site-hint-${site.id}`" class="sr-only">Press Enter or double-click to connect, Delete to remove</span>
+      <span :id="`site-hint-${site.id}`" class="sr-only">
+        {{ singleClickConnect ? 'Click or press Enter to connect, Delete to remove' : 'Press Enter or double-click to connect, Delete to remove' }}
+      </span>
     </button>
     <UDropdownMenu v-if="!selectMode" :items="menuItems">
       <UButton
