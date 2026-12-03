@@ -209,7 +209,7 @@ watch(filteredEntries, (entries) => {
 
 const { isCompact } = useViewportBreakpoint()
 
-/** Slim always-visible rail when Local is hidden in Classic mode — Workbench hides Local completely (`0px`) and shows a header button on Remote. */
+/** Slim always-visible rail when Local is hidden in Classic mode. Workbench hides Local completely (`0px`) and shows a header button on Remote. */
 const hideCompletely = computed(() => props.side === 'local' && !ui.showLocalPane && ui.showActivityRail && !isCompact.value)
 const collapsedRail = computed(() => props.side === 'local' && !ui.showLocalPane && !ui.showActivityRail && !isCompact.value)
 const showBody = computed(() => props.side !== 'local' || ui.showLocalPane)
