@@ -53,8 +53,13 @@ export function useDockState() {
     isMaximized.value = !isMaximized.value
   }
 
+  function collapseDock(): void {
+    collapsed.value = true
+    isMaximized.value = false
+  }
+
   const reloadCollapsed = (): void => {
     collapsed.value = loadCollapsed()
   }
-  return { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize, reloadCollapsed }
+  return { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize, collapseDock, reloadCollapsed }
 }

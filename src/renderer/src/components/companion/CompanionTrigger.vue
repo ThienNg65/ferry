@@ -6,7 +6,7 @@ import CompanionAvatar from './CompanionAvatar.vue'
 
 const props = withDefaults(
   defineProps<{
-    placement: 'header' | 'dock-bottom' | 'dock-right-header' | 'dock-right-rail'
+    placement: 'header' | 'dock-bottom' | 'dock-right-header' | 'dock-right-rail' | 'rail' | 'compact-banner'
     showNotice?: boolean
   }>(),
   {
@@ -32,18 +32,44 @@ const tooltipText = computed(() =>
         .filter(Boolean)
         .join(' · ')
 )
-const tooltipSide = computed(() => (props.placement === 'dock-right-rail' ? 'left' : 'bottom'))
+const tooltipSide = computed(() =>
+  props.placement === 'dock-right-rail' ? 'left' : props.placement === 'rail' ? 'right' : 'bottom'
+)
 
 const showBubble = computed(
   () => props.showNotice && companion.noticeReady && companion.notice !== null && !companion.quietMode && !companion.open
 )
 
 function updateBubblePosition(): void {
-  const el = triggerRef.value
-  if (!el || typeof window === 'undefined') return
-  const rect = el.getBoundingClientRect()
+  if (typeof window === 'undefined') return
   const bubbleWidth = Math.min(288, window.innerWidth - 16)
   const gap = 8
+
+  if (props.placement === 'compact-banner') {
+    bubbleStyle.value = {
+      bottom: '64px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      width: `${bubbleWidth}px`,
+      maxWidth: 'calc(100vw - 16px)'
+    }
+    return
+  }
+
+  const el = triggerRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+
+  if (props.placement === 'rail') {
+    const left = Math.min(window.innerWidth - bubbleWidth - 8, rect.right + gap)
+    const bottom = Math.max(8, window.innerHeight - rect.bottom)
+    bubbleStyle.value = {
+      bottom: `${Math.round(bottom)}px`,
+      left: `${Math.round(left)}px`,
+      width: `${bubbleWidth}px`
+    }
+    return
+  }
 
   if (props.placement === 'header' || props.placement === 'dock-right-header') {
     const left = Math.max(8, Math.min(rect.right - bubbleWidth, window.innerWidth - bubbleWidth - 8))
@@ -121,7 +147,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative inline-flex items-center">
-    <UTooltip :text="tooltipText" :content="{ side: tooltipSide }">
+    <UTooltip v-if="placement !== 'compact-banner'" :text="tooltipText" :content="{ side: tooltipSide }">
       <button
         ref="triggerRef"
         type="button"
