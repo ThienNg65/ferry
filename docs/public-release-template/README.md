@@ -51,6 +51,8 @@ Updates are delivered through this repository's GitHub Releases (`ThienNg65/ferr
 
 Use [GitHub Issues](../../issues) for bugs and feature requests. Do not include passwords, private keys, or sensitive server details in issue reports.
 
+For release notifications, follow [GitHub Discussions](../../discussions), subscribe to the [Releases Atom feed](../../releases.atom), or click **Watch** -> **Custom** -> **Releases** on this repository.
+
 ## License
 
 See [LICENSE](LICENSE). Historical source releases were distributed under the MIT License; downloading an installer does not change rights already granted to earlier source releases.
