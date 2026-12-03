@@ -102,7 +102,17 @@ interface HopAuth {
 
 /** Mutable holder for a hop's host-key mismatch, if its `hostVerifier` rejects — see the comment at its construction site for why this isn't a plain `let`. */
 interface HostKeyMismatchHolder {
-  value: { expected: string; presented: string; host: string; port: number } | null
+  value: {
+    expected: string
+    presented: string
+    host: string
+    port: number
+    expectedAlgorithm?: string
+    presentedAlgorithm?: string
+    expectedRecordedAt?: string
+    role?: 'jump' | 'target'
+    hopIndex?: number
+  } | null
   rejected: boolean
 }
 
@@ -476,7 +486,7 @@ export class SessionManager {
               hopIndex: hostMeta?.hopIndex
             })
             if (accept && isActive()) {
-              KnownHostsStore.getInstance().trust(host, port, presented)
+              KnownHostsStore.getInstance().trust(host, port, presented, algorithm)
               onVerified(presented)
             } else if (!accept) {
               hostKeyMismatch.rejected = true
@@ -489,7 +499,18 @@ export class SessionManager {
             verify(true)
             return
           }
-          hostKeyMismatch.value = { expected: known as string, presented, host, port }
+          const storedMeta = KnownHostsStore.getInstance().getMetadata?.(host, port)
+          hostKeyMismatch.value = {
+            expected: known as string,
+            presented,
+            host,
+            port,
+            expectedAlgorithm: storedMeta?.algorithm,
+            presentedAlgorithm: algorithm,
+            expectedRecordedAt: storedMeta?.recordedAt,
+            role: hostMeta?.role,
+            hopIndex: hostMeta?.hopIndex
+          }
           verify(false)
         })
         .catch(() => {
@@ -875,7 +896,17 @@ export class SessionManager {
                 'HOST_KEY_MISMATCH',
                 `Jump host key for ${hop.host}:${hop.port} (hop ${i + 1} of ${hops.length}) has changed! Expected ${hopMismatch.value.expected} but the server presented ${hopMismatch.value.presented}. This could mean a man-in-the-middle attack, or that the server was legitimately reinstalled/rekeyed — only continue if you're certain.`,
                 false,
-                { host: hopMismatch.value.host, port: hopMismatch.value.port }
+                {
+                  host: hopMismatch.value.host,
+                  port: hopMismatch.value.port,
+                  expectedFingerprint: hopMismatch.value.expected,
+                  presentedFingerprint: hopMismatch.value.presented,
+                  expectedAlgorithm: hopMismatch.value.expectedAlgorithm,
+                  presentedAlgorithm: hopMismatch.value.presentedAlgorithm,
+                  expectedRecordedAt: hopMismatch.value.expectedRecordedAt,
+                  role: hopMismatch.value.role ?? 'jump',
+                  hopIndex: hopMismatch.value.hopIndex ?? i
+                }
               )
             : e
         }
@@ -921,7 +952,16 @@ export class SessionManager {
             'HOST_KEY_MISMATCH',
             `Host key for ${input.host}:${input.port} has changed! Expected ${hostKeyMismatch.value.expected} but the server presented ${hostKeyMismatch.value.presented}. This could mean a man-in-the-middle attack, or that the server was legitimately reinstalled/rekeyed — only continue if you're certain.`,
             false,
-            { host: hostKeyMismatch.value.host, port: hostKeyMismatch.value.port }
+            {
+              host: hostKeyMismatch.value.host,
+              port: hostKeyMismatch.value.port,
+              expectedFingerprint: hostKeyMismatch.value.expected,
+              presentedFingerprint: hostKeyMismatch.value.presented,
+              expectedAlgorithm: hostKeyMismatch.value.expectedAlgorithm,
+              presentedAlgorithm: hostKeyMismatch.value.presentedAlgorithm,
+              expectedRecordedAt: hostKeyMismatch.value.expectedRecordedAt,
+              role: hostKeyMismatch.value.role ?? 'target'
+            }
           )
         }
         if (agentIdentityCount !== undefined && e instanceof SshError) {
