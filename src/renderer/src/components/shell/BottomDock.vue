@@ -435,14 +435,13 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     </div>
 
     <div v-show="isCompact || !(isRight && collapsed)" class="@container flex min-h-0 min-w-0 flex-1 flex-col">
-      <!-- Workbench focused 32px header -->
       <div
         v-if="!isCompact && workbenchMode"
         class="flex h-8 shrink-0 items-center justify-between gap-2 px-2.5 select-none"
         :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
       >
         <div class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-highlighted">
-          <UIcon :name="activeTabMeta.icon" class="size-3.5 shrink-0 text-primary" />
+          <UIcon :name="activeTabMeta.icon" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
           <span class="truncate">{{ activeTabMeta.label }}</span>
           <span
             v-if="sessions.activeTab.hostLabel && (tab === 'terminal' || tab === 'tail' || tab === 'monitor' || tab === 'tunnels')"
@@ -511,7 +510,6 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
         </div>
       </div>
 
-      <!-- Classic 7-tab dock strip -->
       <div
         v-else-if="!isCompact"
         class="flex min-h-9 items-center justify-between gap-1 px-2 py-1 select-none"
@@ -687,11 +685,9 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               />
               <span
                 v-else-if="!tailStreams.endedMap[openTail.tailId] && !tailStreams.errorMap[openTail.tailId]"
-                class="relative flex size-2 shrink-0"
-              >
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-60" />
-                <span class="relative inline-flex size-2 rounded-full bg-success" />
-              </span>
+                class="inline-flex size-2 shrink-0 rounded-full bg-success"
+                aria-hidden="true"
+              />
               <span
                 v-else-if="tailStreams.errorMap[openTail.tailId]"
                 class="size-2 rounded-full bg-error shrink-0"
