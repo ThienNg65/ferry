@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { spawnSync } from 'node:child_process'
+import { PassThrough, Writable } from 'node:stream'
 import type { Client, ClientChannel } from 'ssh2'
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_BUFFERED_LINE_BYTES, TRUNCATED_LINE_SUFFIX } from './BoundedLineBuffer'
@@ -425,6 +426,28 @@ describe('RemoteShell recursive delete', () => {
     expect(exec.mock.calls[0][0]).toContain(encodedTargetAssignment('/tmp/report '))
   })
 
+  it('preserves parent segments and filename whitespace in the shell operand', async () => {
+    const { shell } = createHarness()
+    const remotePath = '/tmp/link/../report '
+    const exec = vi.spyOn(shell, 'exec').mockResolvedValue({ stdout: '', stderr: '', code: 0 })
+
+    await expect(shell.deleteRecursive(remotePath)).resolves.toBeUndefined()
+
+    expect(exec.mock.calls[0][0]).toContain(encodedTargetAssignment(remotePath))
+  })
+
+  it('preserves parent segments and filename whitespace in the SFTP fallback operand', async () => {
+    const { shell, sftp } = createSftpHarness()
+    const fileStats = { isDirectory: () => false, isSymbolicLink: () => false }
+    sftp.lstat.mockImplementation((_path, callback) => callback(null, fileStats))
+    vi.spyOn(shell, 'exec').mockRejectedValue(new SshError('SSH_EXEC', 'Exec disabled'))
+    const remotePath = '/tmp/link/../report '
+
+    await expect(shell.deleteRecursive(remotePath)).resolves.toBeUndefined()
+
+    expect(sftp.lstat).toHaveBeenCalledWith(remotePath, expect.any(Function))
+    expect(sftp.unlink).toHaveBeenCalledWith(remotePath, expect.any(Function))
+  })
   it('runs the preflight in POSIX sh without exposing shell-special path bytes', async () => {
     const { shell } = createHarness()
     const remotePath = "/tmp/report '$(touch /tmp/unsafe)\n"
@@ -574,4 +597,123 @@ describe('RemoteShell recursive delete', () => {
       expect(sftp.rmdir).not.toHaveBeenCalled()
     }
   )
+})
+
+describe('RemoteShell.execStream', () => {
+  it('destroys stdinStream when remote command exits early', async () => {
+    const channel = new PassThrough() as PassThrough & { stderr: EventEmitter }
+    channel.stderr = new EventEmitter()
+    const client = {
+      exec: (_command: string, callback: (error: Error | undefined, stream: ClientChannel) => void): void => {
+        callback(undefined, channel as unknown as ClientChannel)
+      }
+    } as unknown as Client
+    const shell = new RemoteShell(client)
+
+    const stdinStream = new PassThrough()
+    const destroySpy = vi.spyOn(stdinStream, 'destroy')
+    const execution = shell.execStream('sudo -n sh -c ...', { stdinStream })
+
+    channel.stderr.emit('data', Buffer.from('Operation not permitted'))
+    channel.emit('close', 1)
+
+    await expect(execution).resolves.toEqual({ code: 1, stderr: 'Operation not permitted' })
+    expect(destroySpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends stdoutStream and resolves cleanly on abrupt channel close without end', async () => {
+    let pipedTarget: NodeJS.WritableStream | null = null
+    const channel = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      pipe: (dest: NodeJS.WritableStream): NodeJS.WritableStream => {
+        pipedTarget = dest
+        return dest
+      },
+      resume: (): void => undefined,
+      end: (): void => undefined
+    })
+
+    const client = {
+      exec: (_command: string, callback: (error: Error | undefined, stream: ClientChannel) => void): void => {
+        callback(undefined, channel as unknown as ClientChannel)
+      }
+    } as unknown as Client
+    const shell = new RemoteShell(client)
+
+    const chunks: Buffer[] = []
+    const stdoutStream = new Writable({
+      write(chunk, _enc, cb) {
+        chunks.push(Buffer.from(chunk))
+        cb()
+      }
+    })
+    const execution = shell.execStream('sudo -n cat -- /etc/secret', { stdoutStream, timeoutMs: 5_000 })
+    ;(pipedTarget as NodeJS.WritableStream | null)?.write(Buffer.from('secret-bytes'))
+    channel.emit('close', 0)
+
+    await expect(execution).resolves.toEqual({ code: 0, stderr: '' })
+    expect(Buffer.concat(chunks).toString('utf8')).toBe('secret-bytes')
+  })
+})
+
+describe('RemoteShell P3-2/P3-3 hardening', () => {
+  it('sends TERM signal on execLines abort and exposes onStream pause/resume', async () => {
+    const { shell, channel } = createHarness()
+    const signalSpy = vi.fn()
+    const pauseSpy = vi.fn()
+    const resumeSpy = vi.fn()
+    Object.assign(channel, { signal: signalSpy, close: vi.fn(), pause: pauseSpy, resume: resumeSpy })
+
+    let controls: { pause: () => void; resume: () => void } | undefined
+    const controller = new AbortController()
+    const execution = shell.execLines('tail -F /var/log/app.log', {
+      timeoutMs: null,
+      signal: controller.signal,
+      onLine: () => undefined,
+      onStream: (c) => { controls = c }
+    })
+    controls?.pause()
+    controls?.resume()
+    expect(pauseSpy).toHaveBeenCalledOnce()
+    expect(resumeSpy).toHaveBeenCalledOnce()
+
+    controller.abort()
+    await expect(execution).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(signalSpy).toHaveBeenCalledWith('TERM')
+  })
+
+  it('aborts execOnce and execWithStdin when maxOutputBytes is exceeded', async () => {
+    const { shell, channel } = createHarness()
+    const execPromise = shell.exec('yes', { maxOutputBytes: 10 })
+    channel.emit('data', Buffer.from('12345678901'))
+    await expect(execPromise).rejects.toMatchObject({ code: 'SSH_EXEC', message: /exceeded 10 bytes/ })
+
+    const h2 = createHarness()
+    const stdinPromise = h2.shell.execWithStdin('cat', Buffer.from('x'), { maxOutputBytes: 5 })
+    h2.channel.emit('data', Buffer.from('123456'))
+    await expect(stdinPromise).rejects.toMatchObject({ code: 'SSH_EXEC', message: /exceeded 5 bytes/ })
+  })
+
+  it('rejects negative maxBytes and premature close in readFileBuffer', async () => {
+    const { shell } = createHarness()
+    await expect(shell.readFileBuffer('/a', -1)).rejects.toMatchObject({ code: 'VALIDATION' })
+
+    const readStream = new EventEmitter() as EventEmitter & { destroy: () => void; isPaused: () => boolean }
+    readStream.destroy = vi.fn()
+    readStream.isPaused = () => false
+    vi.spyOn(shell, 'sftp').mockResolvedValue({
+      createReadStream: () => readStream
+    } as never)
+
+    const p = shell.readFileBuffer('/a', 100, { size: 50 } as never)
+    await Promise.resolve()
+    readStream.emit('data', Buffer.from('partial'))
+    readStream.emit('close')
+    await expect(p).rejects.toMatchObject({ code: 'SFTP', message: /closed prematurely/ })
+  })
+
+  it.each(['//', '/..', '/tmp/..', '.', '..'])('deleteRecursive rejects normalized root/dot path "%s"', async (badPath) => {
+    const { shell } = createHarness()
+    await expect(shell.deleteRecursive(badPath)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+  })
 })

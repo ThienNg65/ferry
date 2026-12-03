@@ -29,6 +29,7 @@ export type IpcErrorCode =
   | 'SSH_TIMEOUT'
   | 'SSH_EXEC'
   | 'SFTP'
+  | 'LOCAL_FS'
   | 'CANCELLED'
   | 'ARCHIVE_TOOL_NOT_FOUND'
   | 'AUTH'
@@ -511,6 +512,8 @@ export interface TransferEnqueueRequest {
   /** True to recursively transfer a whole directory tree instead of a single file. */
   isDir?: boolean
   createParents?: boolean
+  /** Restricts a single-file download to this selected local destination root. */
+  selectedLocalDownloadRoot?: string
 }
 
 /** Result of enqueueing a transfer. */
@@ -796,6 +799,8 @@ export interface TailReadyEvent {
 export interface TailLineEvent {
   tailId: string
   line: string
+  /** Optional batched lines when multiple lines arrive within a flush window. */
+  lines?: string[]
 }
 
 /** Payload for the `tail:notice` channel (e.g. remote file truncated/rotated). */
@@ -841,6 +846,8 @@ export interface OpenEditSnapshot {
   dirty: boolean
   /** True if the underlying SSH session has closed — further changes won't be uploaded. */
   sessionClosed: boolean
+  /** True if this edit session has an unresolved remote conflict. */
+  conflict?: boolean
   /** True if this edit session reads/writes the remote file via sudo. */
   viaSudo?: boolean
 }
@@ -860,6 +867,7 @@ export interface EditEvent {
   localTempPath: string
   state: 'opened' | 'reuploading' | 'reuploaded' | 'upload-error' | 'remote-changed' | 'session-closed' | 'closed'
   error?: string
+  conflictRevision?: number
   viaSudo?: boolean
 }
 
@@ -1644,7 +1652,9 @@ export const EVENT_CHANNELS = {
   updateAvailable: 'update:available',
   updateDownloaded: 'update:downloaded',
   updateStatus: 'update:status',
-  companionAiStream: 'companion:ai:stream'
+  companionAiStream: 'companion:ai:stream',
+  sidecarDisconnected: 'sidecar:disconnected',
+  sidecarReady: 'sidecar:ready'
 } as const
 
 export const SEND_CHANNELS = {
@@ -1680,6 +1690,11 @@ export interface SessionStatusEvent {
   sessionId: string
   status: SessionStatus
   message?: string
+}
+
+/** Payload for the local `sidecar:disconnected` bridge lifecycle event. */
+export interface SidecarDisconnectedEvent {
+  reason: string
 }
 
 /** Payload for the `profile:report` channel. */

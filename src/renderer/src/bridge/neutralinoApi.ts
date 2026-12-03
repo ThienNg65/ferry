@@ -15,6 +15,7 @@ import {
   SEND_CHANNELS,
   err,
   ok,
+  type InvokeChannel,
   type IpcResult
 } from '../../../shared/contract'
 import { createWKWebViewTransport, isWKWebViewHost } from './wkwebviewTransport'
@@ -75,6 +76,7 @@ export interface NeutralinoTransport {
   /** Resolves a dropped File to its host path when the webview itself doesn't expose one (WKWebView). */
   pathForFile?: (file: File) => string
   waitForDirectEndpoint?: (timeoutMs?: number) => Promise<{ port: number; token: string } | null>
+  cancelDirectReconnect?: () => void
 }
 
 function createDefaultTransport(): NeutralinoTransport {
@@ -84,6 +86,11 @@ function createDefaultTransport(): NeutralinoTransport {
   let helloSent = false
   let directEndpoint: { port: number; token: string } | null = null
   let directEndpointWaiters: Array<(endpoint: { port: number; token: string } | null) => void> = []
+  let directReconnectAttempts = 0
+  let directReconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let directReconnectCancelled = false
+  const MAX_DIRECT_RECONNECT_ATTEMPTS = 5
+  const DIRECT_RECONNECT_BASE_MS = 250
   let connectQueue: Array<{
     event: string
     data: unknown
@@ -102,6 +109,19 @@ function createDefaultTransport(): NeutralinoTransport {
     }
   }
 
+  const clearDirectReconnectTimer = (): void => {
+    if (directReconnectTimer !== null) {
+      clearTimeout(directReconnectTimer)
+      directReconnectTimer = null
+    }
+  }
+
+  const cancelDirectReconnect = (): void => {
+    directReconnectCancelled = true
+    directReconnectAttempts = 0
+    clearDirectReconnectTimer()
+  }
+
   const requestDirectInfo = (): void => {
     if (directWs || helloSent) {
       return
@@ -110,6 +130,23 @@ function createDefaultTransport(): NeutralinoTransport {
     void extensions.dispatch(SIDECAR_EXTENSION_ID, 'sidecar:hello', {}).catch(() => {
       helloSent = false
     })
+  }
+
+  const scheduleDirectReconnect = (): void => {
+    if (directReconnectCancelled || directReconnectTimer !== null) {
+      return
+    }
+    if (directReconnectAttempts >= MAX_DIRECT_RECONNECT_ATTEMPTS) {
+      return
+    }
+    const delay = DIRECT_RECONNECT_BASE_MS * 2 ** directReconnectAttempts
+    directReconnectAttempts += 1
+    directReconnectTimer = setTimeout(() => {
+      directReconnectTimer = null
+      if (!directReconnectCancelled && !directWs) {
+        requestDirectInfo()
+      }
+    }, delay)
   }
 
   const emitDirect = (event: string, detail: unknown): void => {
@@ -130,6 +167,7 @@ function createDefaultTransport(): NeutralinoTransport {
     if (typeof directPort !== 'number' || directPort <= 0 || typeof directToken !== 'string' || !directToken) {
       return
     }
+    directReconnectCancelled = false
     directEndpoint = { port: directPort, token: directToken }
     if (directEndpointWaiters.length > 0) {
       const waiters = directEndpointWaiters
@@ -148,6 +186,9 @@ function createDefaultTransport(): NeutralinoTransport {
         return
       }
       directOpen = true
+      directReconnectAttempts = 0
+      directReconnectCancelled = false
+      clearDirectReconnectTimer()
       const queued = connectQueue
       connectQueue = []
       for (const item of queued) {
@@ -180,6 +221,7 @@ function createDefaultTransport(): NeutralinoTransport {
         helloSent = false
         directEndpoint = null
         flushQueueViaNeutralino()
+        scheduleDirectReconnect()
       }
     })
     sock.addEventListener('error', () => {
@@ -296,7 +338,8 @@ function createDefaultTransport(): NeutralinoTransport {
         }
         directEndpointWaiters.push(onReady)
       })
-    }
+    },
+    cancelDirectReconnect
   }
 }
 
@@ -311,7 +354,12 @@ export function decodeB64Deep(value: unknown): unknown {
   const record = value as Record<string, unknown>
   const keys = Object.keys(record)
   if (keys.length === 1 && keys[0] === '__b64' && typeof record.__b64 === 'string') {
-    const binary = atob(record.__b64)
+    let binary: string
+    try {
+      binary = atob(record.__b64)
+    } catch {
+      throw new Error('Invalid base64 payload')
+    }
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i)
@@ -320,6 +368,9 @@ export function decodeB64Deep(value: unknown): unknown {
   }
   const out: Record<string, unknown> = {}
   for (const key of keys) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+      continue
+    }
     out[key] = decodeB64Deep(record[key])
   }
   return out
@@ -374,6 +425,21 @@ export interface NeutralinoApiOptions {
 const DEFAULT_READY_TIMEOUT_MS = 15_000
 const DEFAULT_RPC_TIMEOUT_MS = 120_000
 
+const CHANNEL_TIMEOUT_MS: Partial<Record<InvokeChannel, number>> = {
+  [INVOKE_CHANNELS.syncRun]: 600_000,
+  [INVOKE_CHANNELS.syncPreview]: 600_000,
+  [INVOKE_CHANNELS.syncCompare]: 600_000,
+  [INVOKE_CHANNELS.unzipRun]: 600_000,
+  [INVOKE_CHANNELS.archiveCompressLocal]: 600_000,
+  [INVOKE_CHANNELS.archiveCompressRemote]: 600_000,
+  [INVOKE_CHANNELS.fsLocalCopy]: 600_000,
+  [INVOKE_CHANNELS.fsRemoteCopy]: 600_000,
+  [INVOKE_CHANNELS.fsRemoteDelete]: 600_000,
+  [INVOKE_CHANNELS.fsRemoteDeleteMany]: 600_000,
+  [INVOKE_CHANNELS.fsRemoteAdmin]: 600_000,
+  [INVOKE_CHANNELS.sessionOpen]: 360_000
+}
+
 const beforeCloseHooks = new Set<() => Promise<void> | void>()
 
 /** Registers a cleanup/flush hook executed before the window exits via OS close or `window:close`. */
@@ -389,7 +455,7 @@ export function createNeutralinoApi(
   options: NeutralinoApiOptions = {}
 ): Window['api'] {
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS
-  const rpcTimeoutMs = options.rpcTimeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
+  const rpcTimeoutOverrideMs = options.rpcTimeoutMs
   const apiStartTime = performance.now()
   const apiTimeOrigin = performance.timeOrigin
 
@@ -421,6 +487,7 @@ export function createNeutralinoApi(
         waiter.resolve()
       }
     }
+    emitLocal(EVENT_CHANNELS.sidecarReady, {})
   }
 
   const emitLocal = (channel: string, payload: unknown): void => {
@@ -435,6 +502,7 @@ export function createNeutralinoApi(
 
   const failAllPending = (reason: string): void => {
     sidecarReady = false
+    transport.cancelDirectReconnect?.()
     const errObj = new Error(reason)
     while (readyWaiters.length > 0) {
       const waiter = readyWaiters.shift()
@@ -448,6 +516,7 @@ export function createNeutralinoApi(
       clearTimeout(entry.timer)
       entry.reject(errObj)
     }
+    emitLocal(EVENT_CHANNELS.sidecarDisconnected, { reason })
   }
 
   const emitWindowState = (patch: Partial<typeof lastWindowState>): void => {
@@ -460,6 +529,7 @@ export function createNeutralinoApi(
       return closePromise
     }
     closing = true
+    transport.cancelDirectReconnect?.()
     closePromise = (async () => {
       if (beforeCloseHooks.size > 0) {
         const hooks = [...beforeCloseHooks].map((fn) =>
@@ -472,7 +542,13 @@ export function createNeutralinoApi(
           new Promise<void>((resolve) => setTimeout(resolve, 500))
         ])
       }
-      await transport.exitApp()
+      try {
+        await transport.exitApp()
+      } catch (err) {
+        closing = false
+        closePromise = null
+        throw err
+      }
     })()
     return closePromise
   }
@@ -482,8 +558,8 @@ export function createNeutralinoApi(
   })
 
   transport.onEvent('extensionReady', (detail) => {
-    if (detail === SIDECAR_EXTENSION_ID) {
-      markReady()
+    if (detail === SIDECAR_EXTENSION_ID && !sidecarReady) {
+      void transport.dispatchExtension(SIDECAR_EXTENSION_ID, 'sidecar:hello', {}).catch(() => {})
     }
   })
 
@@ -537,7 +613,14 @@ export function createNeutralinoApi(
     }
     pending.delete(id)
     clearTimeout(entry.timer)
-    entry.resolve(decodeB64Deep(result))
+    let decoded: unknown
+    try {
+      decoded = decodeB64Deep(result)
+    } catch (err) {
+      entry.reject(err instanceof Error ? err : new Error(errorMessage(err)))
+      return
+    }
+    entry.resolve(decoded)
   })
 
   transport.onEvent(RPC_EVENT, (detail) => {
@@ -550,7 +633,11 @@ export function createNeutralinoApi(
       if (channel === EVENT_CHANNELS.terminalData && payload && typeof (payload as { data?: unknown }).data === 'string') {
         emitLocal(channel, payload)
       } else {
-        emitLocal(channel, decodeB64Deep(payload))
+        try {
+          emitLocal(channel, decodeB64Deep(payload))
+        } catch {
+          console.warn(`sidecar: dropped malformed rpc_event payload on ${channel}`)
+        }
       }
     }
   })
@@ -562,9 +649,8 @@ export function createNeutralinoApi(
     }
     try {
       const stats = await transport.getExtensionStats()
-      if (stats.connected.includes(SIDECAR_EXTENSION_ID)) {
-        markReady()
-        return
+      if (stats.connected.includes(SIDECAR_EXTENSION_ID) && !sidecarReady) {
+        void transport.dispatchExtension(SIDECAR_EXTENSION_ID, 'sidecar:hello', {}).catch(() => {})
       }
     } catch {
       // Transport not ready yet; fall through to wait for the ready event.
@@ -693,12 +779,14 @@ export function createNeutralinoApi(
     }
     await ensureSidecarReady()
     const id = `nl-${nextRequestId++}`
+    const effectiveTimeoutMs =
+      rpcTimeoutOverrideMs ?? CHANNEL_TIMEOUT_MS[channel as InvokeChannel] ?? DEFAULT_RPC_TIMEOUT_MS
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (pending.delete(id)) {
-          reject(new Error(`Sidecar RPC timed out after ${rpcTimeoutMs}ms: ${channel}`))
+          reject(new Error(`Sidecar RPC timed out after ${effectiveTimeoutMs}ms: ${channel}`))
         }
-      }, rpcTimeoutMs)
+      }, effectiveTimeoutMs)
       pending.set(id, { resolve, reject, timer })
       transport
         .dispatchExtension(SIDECAR_EXTENSION_ID, RPC_INVOKE_EVENT, {
@@ -847,6 +935,6 @@ export function installNeutralinoApi(): void {
     return
   }
   const transport = isWKWebViewHost() ? createWKWebViewTransport() : createDefaultTransport()
-  transport.init()
   window.api = createNeutralinoApi(transport)
+  transport.init()
 }

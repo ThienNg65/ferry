@@ -1,11 +1,11 @@
-import { ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 import {
   INVOKE_CHANNELS,
   type FileEntry,
   type LocalUploadScanResult,
   type MonitorDiskUsage
 } from '@shared/contract'
-import { invoke } from '../api'
+import { invoke, IpcError } from '../api'
 import { useCompanionStore } from '../stores/companion.store'
 import { useLocalFsStore } from '../stores/localFs.store'
 import { useMonitorStore } from '../stores/monitor.store'
@@ -27,6 +27,8 @@ export interface TransferIntent {
   sourceSize: number | null
   sourceModifiedAt: string | null
   createParents?: boolean
+  selectedLocalDownloadRoot?: string
+  staged?: boolean
 }
 
 export function useTransferIntents() {
@@ -115,29 +117,59 @@ export function useTransferIntents() {
       }
     }
 
-    const preFlight = evaluateTransferPreFlight(intents, remoteDisk, nestedScan)
-    if (preFlight.warnings.length > 0 && !companion.quietMode) {
-      const proceed = await confirm({
-        title: 'Ferry Companion: pre-flight safety check',
-        body: preFlight.warnings.join('\n\n'),
-        items: preFlight.sensitiveFiles.length > 0 ? preFlight.sensitiveFiles : undefined,
-        confirmLabel: 'Transfer anyway',
-        confirmColor: 'warning'
-      })
-      if (!proceed) {
-        cleanupUnusedStagedPaths(intents, [])
-        return
+    const handedOff = new Set<TransferIntent>()
+    try {
+      const preFlight = evaluateTransferPreFlight(intents, remoteDisk, nestedScan)
+      if (preFlight.warnings.length > 0 && !companion.quietMode) {
+        const proceed = await confirm({
+          title: 'Ferry Companion: pre-flight safety check',
+          body: preFlight.warnings.join('\n\n'),
+          items: preFlight.sensitiveFiles.length > 0 ? preFlight.sensitiveFiles : undefined,
+          confirmLabel: 'Transfer anyway',
+          confirmColor: 'warning'
+        })
+        if (!proceed) {
+          cleanupUnusedStagedPaths(intents, [])
+          return
+        }
       }
+      for (const intent of intents) {
+        try {
+          await transfers.enqueue(
+            intent.sessionId,
+            intent.direction,
+            intent.localPath,
+            intent.remotePath,
+            intent.isDir,
+            intent.createParents,
+            intent.selectedLocalDownloadRoot
+          )
+          handedOff.add(intent)
+        } catch (err) {
+          // If the IPC timed out or the sidecar disconnected, the backend may have already queued this item.
+          // Retain its staged source rather than deleting a file an active upload could still be reading.
+          if (isAmbiguousEnqueueError(err)) {
+            handedOff.add(intent)
+          }
+          throw err
+        }
+      }
+    } catch (e) {
+      cleanupUnusedStagedPaths(intents, [...handedOff])
+      throw e
     }
-    for (const intent of intents) {
-      await transfers.enqueue(intent.sessionId, intent.direction, intent.localPath, intent.remotePath, intent.isDir, intent.createParents)
-    }
+  }
+
+  function isAmbiguousEnqueueError(err: unknown): boolean {
+    // invoke() throws IpcError only when main/sidecar returned an explicit { ok: false } refusal.
+    // Plain Errors (RPC timeout, sidecar disconnect, transport failure) may have already queued the transfer.
+    return !(err instanceof IpcError)
   }
 
   function cleanupUnusedStagedPaths(allIntents: TransferIntent[], keptIntents: TransferIntent[]): void {
     const keptPaths = new Set(keptIntents.map((i) => i.localPath))
     const unusedPaths = allIntents
-      .filter((i) => i.direction === 'upload' && !keptPaths.has(i.localPath))
+      .filter((i) => i.direction === 'upload' && i.staged === true && !keptPaths.has(i.localPath))
       .map((i) => i.localPath)
     if (unusedPaths.length > 0) {
       void invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: unusedPaths }).catch(() => undefined)
@@ -157,8 +189,19 @@ export function useTransferIntents() {
     transferConflict.value = null
     const resolved = resolveConflicts(conflict.intents, conflict.targets, choice)
     cleanupUnusedStagedPaths(conflict.intents, resolved)
-    await enqueueIntents(resolved)
+    try {
+      await enqueueIntents(resolved)
+    } catch (e) {
+      notify.error('Transfer failed', e instanceof Error ? e.message : String(e))
+    }
   }
+
+  onScopeDispose(() => {
+    if (transferConflict.value) {
+      cleanupUnusedStagedPaths(transferConflict.value.intents, [])
+      transferConflict.value = null
+    }
+  })
 
   /** Uploads or downloads `entry`, which belongs to `sourceSide`, into the other pane's current directory. */
   async function transferEntry(sourceSide: 'local' | 'remote', entry: FileEntry): Promise<void> {

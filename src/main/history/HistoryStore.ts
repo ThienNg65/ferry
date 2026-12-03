@@ -1,5 +1,6 @@
 import type Conf from 'conf'
 import { randomUUID } from 'crypto'
+import { logAppEvent } from '../host/appLog'
 import { host } from '../host/host'
 import { openSafeConf } from '../host/storeHelpers'
 import type { HistoryEntry, HistoryQuery } from '../../shared/contract'
@@ -98,9 +99,15 @@ export class HistoryStore {
   }
 
   clear(): void {
+    const previous = [...this.entries]
     this.entries = []
-    // Immediate, not debounced — a deliberate, rare user action, not a burst.
-    this.flush()
+    try {
+      // Immediate, not debounced — a deliberate, rare user action, not a burst.
+      this.flush(true)
+    } catch (err) {
+      this.entries = previous
+      throw err
+    }
   }
 
   /** Drops history entries older than `retentionDays` (no-op when `retentionDays` is null or <= 0). */
@@ -119,26 +126,40 @@ export class HistoryStore {
     return removed
   }
 
+  private writeEntries(rethrow = false): void {
+    if (this._entries === null) {
+      return
+    }
+    try {
+      this.store.set('entries', this._entries)
+    } catch (err) {
+      logAppEvent('error', 'history.flush_failed', {
+        entryCount: this._entries.length,
+        message: err instanceof Error ? err.message : String(err)
+      })
+      if (rethrow) {
+        throw err
+      }
+    }
+  }
+
   private scheduleFlush(): void {
     if (this.flushTimer) {
       return
     }
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
-      if (this._entries !== null) {
-        this.store.set('entries', this._entries)
-      }
+      this.writeEntries()
     }, FLUSH_DEBOUNCE_MS)
+    this.flushTimer.unref?.()
   }
 
   /** Forces any pending debounced write to disk immediately — call before app quit so a just-recorded burst isn't silently lost. */
-  flush(): void {
+  flush(rethrow = false): void {
     if (this.flushTimer) {
       clearTimeout(this.flushTimer)
       this.flushTimer = null
     }
-    if (this._entries !== null) {
-      this.store.set('entries', this._entries)
-    }
+    this.writeEntries(rethrow)
   }
 }

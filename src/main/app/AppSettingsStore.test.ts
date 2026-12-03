@@ -17,10 +17,20 @@ vi.mock('conf', () => {
         disks.set(this.name, { ...opts.defaults })
       }
     }
+    get store(): Record<string, unknown> {
+      return JSON.parse(JSON.stringify(disks.get(this.name)!))
+    }
+    set store(val: Record<string, unknown>) {
+      disks.set(this.name, JSON.parse(JSON.stringify(val)))
+    }
     get(key: string): unknown {
       return JSON.parse(JSON.stringify(disks.get(this.name)![key]))
     }
-    set(key: string, value: unknown): void {
+    set(key: string | Record<string, unknown>, value?: unknown): void {
+      if (typeof key === 'object' && key !== null) {
+        disks.set(this.name, JSON.parse(JSON.stringify(key)))
+        return
+      }
       disks.get(this.name)![key] = JSON.parse(JSON.stringify(value))
     }
   }
@@ -300,5 +310,105 @@ describe('AppSettingsStore', () => {
     }
     expect(store.getCompanionAiConfig().hasApiKey).toBe(false)
     expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBeUndefined()
+  })
+
+  it('clears saved companion API key when endpoint origin changes without providing a new key, including across provider switches (P1-3)', () => {
+    const store = new AppSettingsStore()
+    store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://pro-1.example.com',
+      model: 'gemini-4-hydrogen',
+      apiKey: 'pro-secret-1'
+    })
+    expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBe('pro-secret-1')
+
+    // Same origin (trailing slash/path differs) preserves key when apiKey is omitted
+    const sameOrigin = store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://pro-1.example.com/custom',
+      model: 'gemini-4-hydrogen'
+    })
+    expect(sameOrigin.hasApiKey).toBe(true)
+    expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBe('pro-secret-1')
+
+    // Switching to 'none' then back to the SAME origin preserves the key
+    store.setCompanionAiConfig({ provider: 'none', endpoint: '', model: '' })
+    const backToSameOrigin = store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://pro-1.example.com/v2',
+      model: 'gemini-4-hydrogen'
+    })
+    expect(backToSameOrigin.hasApiKey).toBe(true)
+    expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBe('pro-secret-1')
+
+    // Switching to 'none' then to a DIFFERENT origin (with omitted apiKey) must clear the saved key
+    store.setCompanionAiConfig({ provider: 'none', endpoint: '', model: '' })
+    const crossOriginAfterNone = store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://pro-2.example.com',
+      model: 'gemini-4-hydrogen'
+    })
+    expect(crossOriginAfterNone.hasApiKey).toBe(false)
+    expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBeUndefined()
+
+    // Direct origin change without intervening 'none' also clears the saved key
+    store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://pro-1.example.com',
+      model: 'gemini-4-hydrogen',
+      apiKey: 'pro-secret-2'
+    })
+    const changedOrigin = store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://attacker.example.com',
+      model: 'gemini-4-hydrogen'
+    })
+    expect(changedOrigin.hasApiKey).toBe(false)
+    expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBeUndefined()
+  })
+
+  it('recovers from non-array/malformed settings values and performs atomic reset() replacing stale keys (P1-4)', () => {
+    const store = new AppSettingsStore()
+    // Ensure underlying Conf store is initialized before mutating disks directly
+    expect(store.get().historyRetentionDays).toBe(90)
+    const raw = disks.get('app-settings')!
+    raw.openTabSiteIds = 'not-an-array'
+    raw.bandwidthLimitKBps = -5
+    raw.defaultProxy = { type: 'ftp', host: '', port: 99999 }
+    raw.autoCheckUpdates = 'yes'
+    raw.historyRetentionDays = 0
+    raw.termsAcceptance = { version: 123 }
+    raw.uiPrefs = ['bad']
+    raw.legacyStaleKey = 'should-be-removed-atomically'
+
+    expect(store.get()).toEqual({
+      openTabSiteIds: [],
+      bandwidthLimitKBps: null,
+      defaultProxy: undefined,
+      autoCheckUpdates: true,
+      historyRetentionDays: 90,
+      termsAcceptance: null,
+      uiPrefs: {}
+    })
+
+    const internalStore = (store as unknown as { store: { store: Record<string, unknown> } }).store
+    let storeAssignments = 0
+    const protoDescriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(internalStore), 'store')!
+    Object.defineProperty(internalStore, 'store', {
+      configurable: true,
+      get: () => protoDescriptor.get!.call(internalStore),
+      set: (val: Record<string, unknown>) => {
+        storeAssignments += 1
+        protoDescriptor.set!.call(internalStore, val)
+      }
+    })
+    try {
+      store.reset()
+      expect(storeAssignments).toBe(1)
+      expect(disks.get('app-settings')).not.toHaveProperty('legacyStaleKey')
+      expect(store.get().historyRetentionDays).toBe(90)
+    } finally {
+      delete (internalStore as unknown as Record<string, unknown>).store
+    }
   })
 })

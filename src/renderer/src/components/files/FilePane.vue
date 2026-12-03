@@ -175,7 +175,13 @@ const selectionSummary = computed(() => {
 
 const previewOpen = ref(false)
 const previewEntry = ref<FileEntry | null>(null)
-const extractConflict = ref<{ entry: FileEntry; baseName: string; suggestedName: string; sessionId: string; targetDir: string } | null>(null)
+const extractConflict = ref<{
+  entry: FileEntry
+  baseName: string
+  suggestedName: string
+  sessionId: string
+  targetParentPath: string
+} | null>(null)
 const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
@@ -716,14 +722,19 @@ async function onCompress(entry: FileEntry): Promise<void> {
   }
 }
 
-async function performExtract(entry: FileEntry, folderName: string, sessionId: string, targetDir: string): Promise<void> {
+async function performExtract(
+  entry: FileEntry,
+  folderName: string,
+  sessionId: string,
+  targetParentPath: string
+): Promise<void> {
   try {
     await invoke<UnzipResult>(INVOKE_CHANNELS.unzipRun, {
       sessionId,
       archivePath: entry.path,
-      targetDir: `${targetDir.replace(/\/$/, '')}/${folderName}`
+      targetDir: `${targetParentPath.replace(/\/$/, '')}/${folderName}`
     })
-    await remoteFs.refreshSessionIfViewing(sessionId, targetDir)
+    await remoteFs.refreshSessionIfViewing(sessionId, targetParentPath)
     notify.success('Extracted', `${entry.name} → ${folderName}`)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
@@ -740,14 +751,20 @@ async function onExtract(entry: FileEntry): Promise<void> {
   if (!sessionId) {
     return
   }
-  const targetDir = remoteFs.currentPath
+  const targetParentPath = remoteFs.currentPath
   const baseName = archiveBaseName(entry.name)
-  const exists = remoteFs.entries.some((e) => e.isDir && e.name === baseName)
+  const exists = remoteFs.entries.some((e) => e.name === baseName)
   if (!exists) {
-    await performExtract(entry, baseName, sessionId, targetDir)
+    await performExtract(entry, baseName, sessionId, targetParentPath)
     return
   }
-  extractConflict.value = { entry, baseName, suggestedName: firstAvailableName(baseName), sessionId, targetDir }
+  extractConflict.value = {
+    entry,
+    baseName,
+    suggestedName: firstAvailableName(baseName),
+    sessionId,
+    targetParentPath
+  }
 }
 
 async function resolveExtractConflict(choice: 'overwrite' | 'newFolder'): Promise<void> {
@@ -756,7 +773,12 @@ async function resolveExtractConflict(choice: 'overwrite' | 'newFolder'): Promis
     return
   }
   extractConflict.value = null
-  await performExtract(conflict.entry, choice === 'overwrite' ? conflict.baseName : conflict.suggestedName, conflict.sessionId, conflict.targetDir)
+  await performExtract(
+    conflict.entry,
+    choice === 'overwrite' ? conflict.baseName : conflict.suggestedName,
+    conflict.sessionId,
+    conflict.targetParentPath
+  )
 }
 
 /** True for a native OS drag (from Explorer/Finder, or from a local row's native drag — see FileRow.vue) — never for our in-app pane-to-pane drag, which only ever carries `text/plain`. */
@@ -938,17 +960,33 @@ async function resolveOsDroppedEntries(dataTransfer: DataTransfer): Promise<Reso
 async function onOsDrop(event: DragEvent): Promise<void> {
   const sessionId = sessions.activeSessionId
   if (!sessionId || !event.dataTransfer) return
+  let stagedPaths: ReadonlySet<string> = new Set()
+  let handedOffToQueue = false
   try {
-    const { entries } = await resolveOsDroppedEntries(event.dataTransfer)
+    const resolved = await resolveOsDroppedEntries(event.dataTransfer)
+    stagedPaths = resolved.stagedPaths
     const intents: TransferIntent[] = []
-    for (const entry of entries) {
+    const unusedStagedPaths: string[] = []
+    for (const entry of resolved.entries) {
       const intent = buildTransferIntent('local', entry, sessionId)
-      if (intent) intents.push(intent)
+      if (intent) {
+        intent.staged = stagedPaths.has(entry.path)
+        intents.push(intent)
+      } else if (stagedPaths.has(entry.path)) {
+        unusedStagedPaths.push(entry.path)
+      }
+    }
+    if (unusedStagedPaths.length > 0) {
+      await invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: unusedStagedPaths }).catch(() => undefined)
     }
     if (intents.length > 0) {
+      handedOffToQueue = true
       await checkAndQueueTransfers(intents, remoteFs)
     }
   } catch (e) {
+    if (!handedOffToQueue && stagedPaths.size > 0) {
+      await invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: [...stagedPaths] }).catch(() => undefined)
+    }
     notify.error('External file drop failed', e instanceof Error ? e.message : String(e))
   }
 }
@@ -968,8 +1006,8 @@ async function onDrop(event: DragEvent): Promise<void> {
   await transferEntry(payload.side, payload.entry)
 }
 
-async function moveInto(folder: FileEntry, fromPath: string, name: string): Promise<void> {
-  if (fromPath === folder.path || name === '' || name.includes('/') || name.includes('\\')) return
+async function moveInto(folder: FileEntry, fromPath: string, name: string): Promise<boolean> {
+  if (fromPath === folder.path || name === '' || name.includes('/') || name.includes('\\')) return false
   const sep = folder.path.includes('\\') ? '\\' : '/'
   const toPath = `${folder.path.replace(/[/\\]$/, '')}${sep}${name}`
   if (props.side === 'remote') {
@@ -981,19 +1019,30 @@ async function moveInto(folder: FileEntry, fromPath: string, name: string): Prom
     }
     await invoke<void>(INVOKE_CHANNELS.fsLocalRename, fromPath, toPath)
   }
+  return true
 }
 
 async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], sessionId: string): Promise<void> {
   if (intents.length === 0) return
+  let targetEntries: FileEntry[] = []
   try {
     const listing =
       props.side === 'remote'
         ? await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, folder.path, true)
         : await invoke<FileListResult>(INVOKE_CHANNELS.fsLocalList, folder.path)
-    await checkAndQueueTransfers(intents, { entries: listing.entries })
-  } catch {
-    await enqueueIntents(intents)
+    targetEntries = listing.entries
+  } catch (e) {
+    if (!(e instanceof IpcError && e.code === 'NOT_FOUND')) {
+      const stagedPaths = intents
+        .filter((i) => i.direction === 'upload' && i.staged === true)
+        .map((i) => i.localPath)
+      if (stagedPaths.length > 0) {
+        await invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: stagedPaths }).catch(() => undefined)
+      }
+      throw e
+    }
   }
+  await checkAndQueueTransfers(intents, { entries: targetEntries })
 }
 
 async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void> {
@@ -1001,36 +1050,49 @@ async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void
   const sessionId = sessions.activeSessionId
   let moved = false
   let cleanupFailed = false
+  let stagedToCleanupOnError: string[] = []
   try {
     if (isOsFileDrag(event) && event.dataTransfer) {
       const { entries, stagedPaths } = await resolveOsDroppedEntries(event.dataTransfer)
+      stagedToCleanupOnError = [...stagedPaths]
       const intents: TransferIntent[] = []
       const unusedStagedPaths: string[] = []
       for (const entry of entries) {
         if (props.side === 'local') {
+          stagedToCleanupOnError = stagedToCleanupOnError.filter((p) => p !== entry.path)
+          let didMove = false
           const result = await moveAndCleanupStagedDrop(
             entry.path,
             stagedPaths,
-            () => moveInto(folder, entry.path, entry.name),
+            async () => {
+              didMove = await moveInto(folder, entry.path, entry.name)
+              return didMove
+            },
             (stagedPath) => invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: [stagedPath] })
           )
-          moved = true
+          if (didMove) moved = true
           if (result.cleanupError !== null) cleanupFailed = true
         } else if (sessionId) {
           const intent = buildTransferIntent('local', entry, sessionId, folder.path)
           if (intent) {
+            intent.staged = stagedPaths.has(entry.path)
             intents.push(intent)
           } else if (stagedPaths.has(entry.path)) {
             unusedStagedPaths.push(entry.path)
+            stagedToCleanupOnError = stagedToCleanupOnError.filter((p) => p !== entry.path)
           }
         } else if (stagedPaths.has(entry.path)) {
           unusedStagedPaths.push(entry.path)
+          stagedToCleanupOnError = stagedToCleanupOnError.filter((p) => p !== entry.path)
         }
       }
       if (unusedStagedPaths.length > 0) {
         await invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: unusedStagedPaths }).catch(() => undefined)
       }
-      if (intents.length > 0 && sessionId) await queueIntoFolder(folder, intents, sessionId)
+      if (intents.length > 0 && sessionId) {
+        stagedToCleanupOnError = []
+        await queueIntoFolder(folder, intents, sessionId)
+      }
       if (moved) await store.load(store.currentPath, { forceRefresh: true })
       if (cleanupFailed) {
         notify.error('Temporary drop cleanup failed', 'The item was moved, but its temporary staging folder could not be removed.')
@@ -1041,14 +1103,18 @@ async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void
     clearDrag()
     if (!payload) return
     if (payload.side === props.side) {
-      await moveInto(folder, payload.entry.path, payload.entry.name)
-      moved = true
-      await store.load(store.currentPath, { forceRefresh: true })
+      if (await moveInto(folder, payload.entry.path, payload.entry.name)) {
+        moved = true
+        await store.load(store.currentPath, { forceRefresh: true })
+      }
     } else if (sessionId) {
       const intent = buildTransferIntent(payload.side, payload.entry, sessionId, folder.path)
       if (intent) await queueIntoFolder(folder, [intent], sessionId)
     }
   } catch (e) {
+    if (stagedToCleanupOnError.length > 0) {
+      await invoke<void>(INVOKE_CHANNELS.fsLocalCleanupStagedDrop, { paths: stagedToCleanupOnError }).catch(() => undefined)
+    }
     if (moved) {
       await store.load(store.currentPath, { forceRefresh: true }).catch(() => undefined)
     }
@@ -1196,7 +1262,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
   <div
     ref="paneEl"
     v-show="!hideCompletely"
-    class="flex h-full flex-col overflow-hidden border-r outline-none transition-[width] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary duration-[var(--ferry-motion-panel)] ease-[var(--ferry-motion-ease-emphasized)] last:border-r-0"
+    class="flex h-full flex-col overflow-hidden border-r outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary last:border-r-0"
     :class="[
       collapsedRail ? 'w-9 shrink-0' : side === 'local' ? 'min-w-0' : 'min-w-0 flex-1',
       ui.glassUiEnabled ? 'bg-transparent border-[var(--ferry-glass-chrome-border)]' : 'border-muted',

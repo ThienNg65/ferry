@@ -12,22 +12,44 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      macos: ${{ steps.filter.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            macos:
+              - 'macos/**'
+              - 'build/mas/**'
+              - 'src/renderer/src/bridge/**'
+              - 'src/renderer/src/main.ts'
+              - 'scripts/pack-macos.mjs'
+              - 'scripts/smoke-macos-external-url.mjs'
+              - '.github/workflows/ci.yml'
+
   verify-macos-external-links:
-    runs-on: macos-15
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Cache standalone Node binaries for macOS packaging
+        uses: actions/cache@v4
         with:
-          node-version: 24.22.3
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --registry=https://registry.npmjs.org
-
-      - name: Test external URL bridge
-        run: npm test -- src/renderer/src/bridge/neutralinoApi.test.ts src/renderer/src/bridge/wkwebviewTransport.test.ts src/renderer/src/bridge/openExternal.test.ts
+          path: .cache/node
+          key: macos-node-24.22.3
 
       - name: Build sandboxed universal macOS app
         run: npm run pack:macos
@@ -35,8 +57,8 @@ jobs:
       - name: Smoke test external HTTPS URL through Launch Services
         run: node scripts/smoke-macos-external-url.mjs
 
-  verify:
-    runs-on: windows-latest
+  checks:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -49,8 +71,17 @@ jobs:
         run: npm test
 
       - name: Test repository automation scripts
-        shell: bash
         run: node --test .github/scripts/*.test.mjs
+
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Run Windows DPAPI tests
+        run: npm test -- src/main/host/dpapiKey.test.ts
 
       - name: Build Neutralino & Sidecar
         run: npm run build

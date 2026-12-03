@@ -18,6 +18,9 @@ export const useIpcActivityStore = defineStore('ipcActivity', {
     },
     decrement(): void {
       this.count = Math.max(0, this.count - 1)
+    },
+    reset(): void {
+      this.count = 0
     }
   }
 })

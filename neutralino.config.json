@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "js.ferry.app",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/out/renderer/",
@@ -66,7 +66,7 @@
   "extensions": [
     {
       "id": "js.ferry.sidecar",
-      "command": "${NL_PATH}/extensions/js.ferry.sidecar/node ${NL_PATH}/extensions/js.ferry.sidecar/index.cjs --nl-mode",
+      "command": "\"${NL_PATH}/extensions/js.ferry.sidecar/node\" \"${NL_PATH}/extensions/js.ferry.sidecar/index.cjs\" --nl-mode",
       "commandWindows": "\"${NL_PATH}\\extensions\\js.ferry.sidecar\\node.exe\" \"${NL_PATH}\\extensions\\js.ferry.sidecar\\index.cjs\" --nl-mode"
     }
   ],

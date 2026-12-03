@@ -327,27 +327,44 @@ export function computeLineDiff(
 
 async function defaultReadLocal(req: FileDiffRequest, maxBytes: number): Promise<DiffSideData> {
   if (req.localContent !== undefined) {
+    const byteLength = Buffer.byteLength(req.localContent, 'utf-8')
+    if (byteLength > maxBytes) {
+      return { size: byteLength, isDir: false }
+    }
     const buffer = Buffer.from(req.localContent, 'utf-8')
-    return buffer.length > maxBytes
-      ? { size: buffer.length, isDir: false }
-      : { size: buffer.length, isDir: false, buffer }
+    return { size: buffer.length, isDir: false, buffer }
   }
-  let stats
+  let fh: Awaited<ReturnType<typeof fs.open>>
   try {
-    stats = await fs.stat(req.localPath)
+    fh = await fs.open(req.localPath, 'r')
   } catch (e) {
     const err = e as NodeJS.ErrnoException
     const code = err.code === 'ENOENT' ? 'NOT_FOUND' : 'UNKNOWN'
     throw new SshError(code, `Cannot read "${req.localPath}": ${err.message}`)
   }
-  if (stats.isDirectory()) {
-    return { size: stats.size, isDir: true }
+  try {
+    const stats = await fh.stat()
+    if (stats.isDirectory()) {
+      return { size: stats.size, isDir: true }
+    }
+    if (stats.size > maxBytes) {
+      return { size: stats.size, isDir: false }
+    }
+    const targetBytes = maxBytes + 1
+    const buf = Buffer.allocUnsafe(targetBytes)
+    let totalRead = 0
+    while (totalRead < targetBytes) {
+      const { bytesRead } = await fh.read(buf, totalRead, targetBytes - totalRead, totalRead)
+      if (bytesRead === 0) break
+      totalRead += bytesRead
+    }
+    if (totalRead > maxBytes) {
+      return { size: totalRead, isDir: false }
+    }
+    return { size: totalRead, isDir: false, buffer: buf.subarray(0, totalRead) }
+  } finally {
+    await fh.close().catch(() => undefined)
   }
-  if (stats.size > maxBytes) {
-    return { size: stats.size, isDir: false }
-  }
-  const buffer = await fs.readFile(req.localPath)
-  return { size: stats.size, isDir: false, buffer }
 }
 
 async function defaultReadRemote(req: FileDiffRequest, maxBytes: number): Promise<DiffSideData> {

@@ -141,18 +141,19 @@ describe('TailManager', () => {
     const manager = TailManager.getInstance()
 
     manager.start('tail-1', 'session-1', '/var/log/app.log')
+    await vi.advanceTimersByTimeAsync(16)
 
     expect(readyEvents()).toEqual([{ tailId: 'tail-1' }])
     expect(lineEvents()).toEqual([{ tailId: 'tail-1', line: 'hello world' }])
 
-    manager.stop('tail-1')
+    await manager.stop('tail-1')
     await vi.advanceTimersByTimeAsync(0)
 
     expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
     expect(endEvents()).toEqual([{ tailId: 'tail-1', error: undefined }])
   })
 
-  it('emits tail:ready on first stdout line if PID_MARKER was not seen', () => {
+  it('emits tail:ready on first stdout line if PID_MARKER was not seen', async () => {
     execLinesImpl = async (command, opts) => {
       opts.onLine('first line without marker')
       opts.onLine('second line')
@@ -161,11 +162,15 @@ describe('TailManager', () => {
     const manager = TailManager.getInstance()
 
     manager.start('tail-nomarker', 'session-1', '/var/log/app.log')
+    await vi.advanceTimersByTimeAsync(16)
 
     expect(readyEvents()).toEqual([{ tailId: 'tail-nomarker' }])
     expect(lineEvents()).toEqual([
-      { tailId: 'tail-nomarker', line: 'first line without marker' },
-      { tailId: 'tail-nomarker', line: 'second line' }
+      {
+        tailId: 'tail-nomarker',
+        line: 'first line without marker',
+        lines: ['first line without marker', 'second line']
+      }
     ])
   })
 
@@ -231,9 +236,10 @@ describe('TailManager', () => {
     }
     const manager = TailManager.getInstance()
     manager.start('tail-spoof', 'session-1', '/var/log/app.log')
+    await vi.advanceTimersByTimeAsync(16)
 
     expect(lineEvents()).toEqual([{ tailId: 'tail-spoof', line: 'FERRYPID:99999' }])
-    manager.stop('tail-spoof')
+    await manager.stop('tail-spoof')
     await vi.advanceTimersByTimeAsync(0)
     expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
   })
@@ -366,17 +372,17 @@ describe('TailManager', () => {
     const manager = TailManager.getInstance()
 
     manager.start('tail-5', 'session-1', '/var/log/app.log')
-    await vi.advanceTimersByTimeAsync(7 * 60 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(7 * 60 * 60 * 1000 + 16)
 
     expect(lineEvents()).toEqual([{ tailId: 'tail-5', line: 'log after seven hours' }])
     expect(execLinesCommands).toHaveLength(1)
     expect(endEvents()).toEqual([])
-    manager.stop('tail-5')
+    await manager.stop('tail-5')
     expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
     expect(endEvents()).toEqual([{ tailId: 'tail-5', error: undefined }])
   })
 
-  it('stopAllForSession stops every tail bound to that session and leaves others running', () => {
+  it('stopAllForSession stops every tail bound to that session and leaves others running', async () => {
     execLinesImpl = abortablePendingExec
     const manager = TailManager.getInstance()
 
@@ -384,22 +390,45 @@ describe('TailManager', () => {
     manager.start('tail-b', 'session-1', '/var/log/b.log')
     manager.start('tail-c', 'session-2', '/var/log/c.log')
 
-    manager.stopAllForSession('session-1')
+    await manager.stopAllForSession('session-1')
 
     const endedIds = endEvents().map((e) => (e as { tailId: string }).tailId)
     expect(endedIds.sort()).toEqual(['tail-a', 'tail-b'])
   })
 
-  it('stopAll stops every active tail across all sessions', () => {
+  it('stopAll stops every active tail across all sessions', async () => {
     execLinesImpl = abortablePendingExec
     const manager = TailManager.getInstance()
 
     manager.start('tail-a', 'session-1', '/var/log/a.log')
     manager.start('tail-b', 'session-2', '/var/log/b.log')
 
-    manager.stopAll()
+    await manager.stopAll()
 
     const endedIds = endEvents().map((e) => (e as { tailId: string }).tailId)
     expect(endedIds.sort()).toEqual(['tail-a', 'tail-b'])
+  })
+
+  it('applies stream pause/resume backpressure on 200-line bursts and skips remote kill when skipRemoteKill=true', async () => {
+    const pause = vi.fn()
+    const resume = vi.fn()
+    execLinesImpl = async (command, opts) => {
+      opts.onStream?.({ pause, resume })
+      opts.onLine('FERRYPID:777')
+      for (let i = 0; i < 200; i++) {
+        opts.onLine(`line-${i}`)
+      }
+      return abortablePendingExec(command, opts)
+    }
+    const manager = TailManager.getInstance()
+    manager.start('tail-burst', 'session-1', '/var/log/burst.log')
+
+    expect(pause).toHaveBeenCalledOnce()
+    expect(resume).toHaveBeenCalledOnce()
+    expect(lineEvents()).toHaveLength(1)
+    expect((lineEvents()[0] as { lines: string[] }).lines).toHaveLength(200)
+
+    await manager.stopAllForSession('session-1', { skipRemoteKill: true })
+    expect(execCommands).toEqual([])
   })
 })

@@ -357,7 +357,6 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     class="ferry-dock-shell flex overflow-hidden border-default"
     :class="[
       isCompact ? 'min-h-0 flex-1 flex-col border-t-0' : 'shrink-0',
-      dragging || tab === 'terminal' ? '' : 'ferry-dock-expandable',
       !isCompact && (isRight ? 'flex-row border-l' : 'flex-col border-t')
     ]"
     :style="dockShellStyle"

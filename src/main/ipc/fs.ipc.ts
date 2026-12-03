@@ -1,6 +1,8 @@
 import * as path from 'path'
 import { handle } from './envelope'
 import {
+  failValidation,
+  optionalBoolean,
   optionalString,
   requireArray,
   requireBoolean,
@@ -25,6 +27,7 @@ import {
 import * as LocalFs from '../fs/LocalFsService'
 import * as RemoteFs from '../fs/RemoteFsService'
 import { OperationRegistry } from '../operations/OperationRegistry'
+import { SshError } from '../ssh/errors'
 import { runConcurrent } from '../util/concurrency'
 
 /** Deletes running at once within one batch-delete operation. */
@@ -65,7 +68,10 @@ export function registerFsHandlers(): void {
     return LocalFs.rename(from, to)
   })
   handle<void>(INVOKE_CHANNELS.fsLocalDelete, (targetPath, isDir) =>
-    LocalFs.remove(requireNonEmptyString(targetPath, 'targetPath', INVOKE_CHANNELS.fsLocalDelete), Boolean(isDir))
+    LocalFs.remove(
+      requireNonEmptyString(targetPath, 'targetPath', INVOKE_CHANNELS.fsLocalDelete),
+      optionalBoolean(isDir, 'isDir', INVOKE_CHANNELS.fsLocalDelete) ?? false
+    )
   )
   handle<CopyManyResult>(INVOKE_CHANNELS.fsLocalCopy, (req) => {
     const channel = INVOKE_CHANNELS.fsLocalCopy
@@ -89,7 +95,7 @@ export function registerFsHandlers(): void {
           onProgress: (done, total) => reportProgress(done, total, 'items')
         })
         if (sourcePaths.length > 0 && result.copied.length === 0) {
-          throw new Error(`Could not copy: ${result.failures.map((f) => f.error).join('; ')}`)
+          throw new SshError('LOCAL_FS', `Could not copy: ${result.failures.map((f) => f.error).join('; ')}`)
         }
         return result
       }
@@ -102,7 +108,10 @@ export function registerFsHandlers(): void {
     for (const entry of entries) {
       const item = requireObject(entry, channel)
       requireNonEmptyString(item.relativePath, 'entries.relativePath', channel)
-      requireBoolean(item.isDir, 'entries.isDir', channel)
+      const isDir = requireBoolean(item.isDir, 'entries.isDir', channel)
+      if (!isDir && !(item.data instanceof Uint8Array)) {
+        failValidation(channel, `${channel} requires "entries.data" to be a Uint8Array when isDir is false`)
+      }
       optionalString(item.modifiedAt, 'entries.modifiedAt', channel)
     }
     return LocalFs.stageDroppedEntries(req as StageDropRequest)
@@ -160,7 +169,7 @@ export function registerFsHandlers(): void {
     return RemoteFs.listRemote(
       requireNonEmptyString(sessionId, 'sessionId', channel),
       optionalString(dirPath, 'dirPath', channel),
-      Boolean(isPrefetch)
+      optionalBoolean(isPrefetch, 'isPrefetch', channel) ?? false
     )
   })
   handle<MonitorDiskUsage | null>(INVOKE_CHANNELS.fsRemoteDiskUsage, (sessionId, targetPath) => {
@@ -211,7 +220,7 @@ export function registerFsHandlers(): void {
           onProgress: (done, total) => reportProgress(done, total, 'items')
         })
         if (sourcePaths.length > 0 && result.copied.length === 0) {
-          throw new Error(`Could not copy: ${result.failures.map((f) => f.error).join('; ')}`)
+          throw new SshError('SFTP', `Could not copy: ${result.failures.map((f) => f.error).join('; ')}`)
         }
         return result
       }
@@ -265,7 +274,7 @@ export function registerFsHandlers(): void {
         if (paths.length > 0 && result.deletedPaths.length === 0) {
           // Nothing succeeded — surface as an error (there is nothing for the
           // renderer to patch, and the Activity row should read as failed).
-          throw new Error(`Could not delete: ${result.failures.map((f) => f.path).join(', ')}`)
+          throw new SshError('SFTP', `Could not delete: ${result.failures.map((f) => f.path).join(', ')}`)
         }
         return result
       }

@@ -2,6 +2,7 @@ import { existsSync } from 'fs'
 import { createRequire } from 'module'
 import * as path from 'path'
 import type { DisplayBounds, NativeDisplayInfo } from '../../shared/contract'
+import { resolveWindowsPowerShellPath } from './windowsSystemBinary'
 
 export interface ProcessEntry {
   ppid: number

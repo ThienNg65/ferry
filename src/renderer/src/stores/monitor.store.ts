@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { MonitorSample, MonitorStatus, MonitorStatusEvent } from '@shared/contract'
 import { invoke, onEvent } from '../api'
+import { useNotify } from '../composables/useNotify'
 import { useSessionsStore } from './sessions.store'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 
@@ -92,7 +93,9 @@ export const useMonitorStore = defineStore('monitor', {
       const sampleUnsub = onEvent<MonitorSample>(EVENT_CHANNELS.monitorSample, (sample) => {
         const bucket = this.bySession[sample.sessionId]
         if (!bucket) return
-        bucket.latest = sample
+        // Preserve the last known CPU reading across the first delta-less tick after tab re-open.
+        const prevCpu = bucket.latest?.cpu ?? null
+        bucket.latest = sample.cpu === null && prevCpu ? { ...sample, cpu: prevCpu } : sample
         bucket.status = 'started'
         bucket.statusMessage = null
         bucket.history.push({ timestamp: sample.timestamp, cpuPct: sample.cpu?.aggregatePct ?? null })
@@ -109,9 +112,18 @@ export const useMonitorStore = defineStore('monitor', {
         bucket.status = evt.state
         bucket.statusMessage = evt.message ?? null
       })
+      const disconnectUnsub = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+        for (const bucket of Object.values(this.bySession)) {
+          if (bucket.status === 'started') {
+            bucket.status = 'error'
+            bucket.statusMessage = 'Background service disconnected'
+          }
+        }
+      })
       this.unsubscribe = (): void => {
         sampleUnsub()
         statusUnsub()
+        disconnectUnsub()
       }
     },
 
@@ -119,11 +131,26 @@ export const useMonitorStore = defineStore('monitor', {
       this.ensureSubscription()
       const bucket = this.ensureBucket(sessionId)
       bucket.paused = false
-      await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: this.intervalMs })
+      try {
+        await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: this.intervalMs })
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        bucket.status = 'error'
+        bucket.statusMessage = message
+        useNotify().error('Monitor start failed', message)
+      }
     },
 
     async stop(sessionId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.monitorStop, sessionId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.monitorStop, sessionId)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        const bucket = this.ensureBucket(sessionId)
+        bucket.status = 'error'
+        bucket.statusMessage = message
+        useNotify().error('Monitor stop failed', message)
+      }
     },
 
     async pause(sessionId: string): Promise<void> {

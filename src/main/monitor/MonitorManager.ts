@@ -1,5 +1,6 @@
 import { host } from '../host/host'
 import { SessionManager } from '../ssh/SessionManager'
+import { shellEscape } from '../ssh/shellEscape'
 import {
   DEFAULT_PAGE_SIZE_BYTES,
   capProcesses,
@@ -36,13 +37,23 @@ const CMDLINE_ENRICH_TOP_N = 15
 const CMDLINE_TIMEOUT_MS = 2_000
 
 const TICK_COMMAND =
-  'cat /proc/stat 2>/dev/null; echo @@@; cat /proc/meminfo 2>/dev/null; echo @@@; ' +
-  'cat /proc/loadavg 2>/dev/null; echo @@@; cat /proc/uptime 2>/dev/null; echo @@@; ' +
-  'df -Pk / 2>/dev/null; echo @@@; ' +
-  'df -Pi / 2>/dev/null || true; echo @@@; ' +
-  'for d in /proc/[0-9]*; do p=${d#/proc/}; if IFS= read -r s < "$d/stat" 2>/dev/null; then printf "@P@%s\\n%s\\n" "$p" "$s"; fi; done'
+  `/bin/sh -c ${shellEscape(
+    'cat /proc/stat 2>/dev/null; echo @@@; cat /proc/meminfo 2>/dev/null; echo @@@; ' +
+    'cat /proc/loadavg 2>/dev/null; echo @@@; cat /proc/uptime 2>/dev/null; echo @@@; ' +
+    'df -Pk / 2>/dev/null; echo @@@; ' +
+    'df -Pi / 2>/dev/null || true; echo @@@; ' +
+    'for d in /proc/[0-9]*; do p=${d#/proc/}; if IFS= read -r s < "$d/stat" 2>/dev/null; then printf "@P@%s\\n%s\\n" "$p" "$s"; fi; done'
+  )}`
 
-const INITIAL_TICK_COMMAND = `${TICK_COMMAND}; echo @@@; getconf PAGE_SIZE 2>/dev/null || true`
+const INITIAL_TICK_COMMAND =
+  `/bin/sh -c ${shellEscape(
+    'cat /proc/stat 2>/dev/null; echo @@@; cat /proc/meminfo 2>/dev/null; echo @@@; ' +
+    'cat /proc/loadavg 2>/dev/null; echo @@@; cat /proc/uptime 2>/dev/null; echo @@@; ' +
+    'df -Pk / 2>/dev/null; echo @@@; ' +
+    'df -Pi / 2>/dev/null || true; echo @@@; ' +
+    'for d in /proc/[0-9]*; do p=${d#/proc/}; if IFS= read -r s < "$d/stat" 2>/dev/null; then printf "@P@%s\\n%s\\n" "$p" "$s"; fi; done; ' +
+    'echo @@@; getconf PAGE_SIZE 2>/dev/null || true'
+  )}`
 
 export function sanitizeIntervalMs(value: number | undefined): number {
   if (value === undefined) {
@@ -67,6 +78,7 @@ interface MonitorEntry {
   pageSizeBytes: number | null
   consecutiveFailures: number
   timer: ReturnType<typeof setTimeout> | null
+  controller: AbortController
   stopped: boolean
 }
 
@@ -105,6 +117,7 @@ export class MonitorManager {
       pageSizeBytes: null,
       consecutiveFailures: 0,
       timer: null,
+      controller: new AbortController(),
       stopped: false
     }
     this.entries.set(sessionId, entry)
@@ -119,8 +132,10 @@ export class MonitorManager {
       return
     }
     entry.stopped = true
+    entry.controller.abort()
     if (entry.timer) {
       clearTimeout(entry.timer)
+      entry.timer = null
     }
     this.entries.delete(sessionId)
     this.broadcastStatus(sessionId, 'stopped')
@@ -147,8 +162,8 @@ export class MonitorManager {
     try {
       const discoveringPageSize = entry.pageSizeBytes === null
       const command = discoveringPageSize ? INITIAL_TICK_COMMAND : TICK_COMMAND
-      const result = await shell.exec(command, { timeoutMs: TICK_TIMEOUT_MS })
-      if (entry.stopped) {
+      const result = await shell.exec(command, { timeoutMs: TICK_TIMEOUT_MS, signal: entry.controller.signal })
+      if (entry.stopped || entry.controller.signal.aborted) {
         // stop()/stopAllForSession() fired while the exec was in flight — don't
         // broadcast a sample or status for a monitor that's already stopped.
         return
@@ -203,8 +218,9 @@ export class MonitorManager {
         .map((p) => p.pid)
       if (missingPids.length > 0 && !entry.stopped) {
         try {
-          const cmd = `for p in ${missingPids.join(' ')}; do if [ -r "/proc/$p/cmdline" ]; then printf '@C@%s\\t' "$p"; tr '\\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | head -c 180; printf '\\n'; fi; done`
-          const cmdRes = await shell.exec(cmd, { timeoutMs: CMDLINE_TIMEOUT_MS })
+          const innerCmd = `for p in ${missingPids.join(' ')}; do if [ -r "/proc/$p/cmdline" ]; then printf '@C@%s\\t' "$p"; tr '\\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | head -c 180; printf '\\n'; fi; done`
+          const cmd = `/bin/sh -c ${shellEscape(innerCmd)}`
+          const cmdRes = await shell.exec(cmd, { timeoutMs: CMDLINE_TIMEOUT_MS, signal: entry.controller.signal })
           if (!entry.stopped && cmdRes.stdout) {
             const parsed = parseProcessCmdlines(cmdRes.stdout)
             for (const p of topSlice) {

@@ -278,4 +278,21 @@ describe('scanSshConfig on store builds', () => {
     await expect(scanSshConfig()).resolves.toEqual([])
     vi.unstubAllEnvs()
   })
+
+  it('handles pathological ReDoS-like Host wildcard patterns in linear time', () => {
+    const evilPattern = '*a'.repeat(30) + 'b'
+    const evilAlias = 'a'.repeat(30)
+    const cfg = [
+      `Host ${evilPattern}`,
+      '  User evil',
+      `Host ${evilAlias}`,
+      '  HostName 10.0.0.1'
+    ].join('\n')
+    const start = performance.now()
+    const out = parseSshConfig(cfg, '/home/me', 'fallback')
+    const elapsedMs = performance.now() - start
+    expect(elapsedMs).toBeLessThan(50)
+    expect(out).toHaveLength(1)
+    expect(out[0].username).toBe('fallback')
+  })
 })

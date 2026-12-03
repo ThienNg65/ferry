@@ -17,10 +17,21 @@ export interface SftpReadStreamTimeouts {
   timeoutMs?: number
 }
 
+export class SftpReadSizeLimitError extends SshError {
+  readonly maxBytes: number
+  constructor(remotePath: string, maxBytes: number) {
+    super('SFTP', `SFTP read "${remotePath}" exceeded maximum size of ${maxBytes} bytes`, true)
+    this.name = 'SftpReadSizeLimitError'
+    this.maxBytes = maxBytes
+  }
+}
+
 export interface SftpReadStreamOptions extends SftpReadStreamTimeouts {
   remotePath: string
   /** Expected byte count from the SFTP stat response, when available. */
   expectedBytes?: number
+  /** Hard upper bound on received bytes, independent of expectedBytes. */
+  maxBytes?: number
   signal?: AbortSignal
   onData?: (chunk: Buffer, bytesRead: number) => void
 }
@@ -83,6 +94,10 @@ export function monitorSftpReadStream(stream: Readable, options: SftpReadStreamO
       if (settled) return
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       bytesRead += buffer.length
+      if (options.maxBytes !== undefined && bytesRead > options.maxBytes) {
+        fail(new SftpReadSizeLimitError(options.remotePath, options.maxBytes))
+        return
+      }
       if (options.expectedBytes !== undefined && bytesRead > options.expectedBytes) {
         fail(new SshError(
           'SFTP',
