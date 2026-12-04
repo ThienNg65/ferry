@@ -188,7 +188,8 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     )
   }
   try {
-    const normalizedPath = path.normalize(targetPath)
+    // Remove trailing separators before lstat: POSIX lstat("link/") follows the link.
+    const normalizedPath = path.normalize(targetPath).replace(/[\\/]+$/, '')
     const stats = await fs.lstat(normalizedPath)
     if (stats.isSymbolicLink()) {
       await fs.unlink(normalizedPath)
