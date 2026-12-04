@@ -1323,7 +1323,7 @@ async function saveNetwork(): Promise<void> {
               <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
               <SettingsRow
                 label="Maintainer & Contact"
-                description="ThienNg65 · github.com/ThienNg65/ferry (MIT License). Zero telemetry, cookies, or AI training."
+                description="ThienNg65 · ferryssh.com · Zero telemetry, cookies, or AI training."
               >
                 <span class="text-xs text-muted">
                   {{

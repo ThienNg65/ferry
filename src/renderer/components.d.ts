@@ -74,6 +74,7 @@ declare module 'vue' {
     SitesSidebar: typeof import('./src/components/sessions/SitesSidebar.vue')['default']
     SiteTabBar: typeof import('./src/components/shell/SiteTabBar.vue')['default']
     SyncDialog: typeof import('./src/components/files/SyncDialog.vue')['default']
+    TailLimitDialog: typeof import('./src/components/shell/TailLimitDialog.vue')['default']
     TerminalAppearanceSettings: typeof import('./src/components/shell/TerminalAppearanceSettings.vue')['default']
     TerminalCommandBar: typeof import('./src/components/terminal/TerminalCommandBar.vue')['default']
     TerminalView: typeof import('./src/components/terminal/TerminalView.vue')['default']
