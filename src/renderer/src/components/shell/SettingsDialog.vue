@@ -17,6 +17,7 @@ import { invoke } from '../../api'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
+import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
 import { useSettingsStore } from '../../stores/settings.store'
@@ -27,7 +28,15 @@ import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
-import { DEFAULT_ACCENT_COLOR, useUiStore, type Density } from '../../stores/ui.store'
+import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import {
+  DEFAULT_ACCENT_COLOR,
+  useUiStore,
+  type Density,
+  type LayoutPreset,
+  type SitesSidebarMode,
+  type ToolPlacement
+} from '../../stores/ui.store'
 import { useEditorPrefsStore } from '../../stores/editorPrefs.store'
 import { useEditorDialog } from '../../composables/useEditorDialog'
 import { formatBytes, formatDateTime, formatSpeed } from '../../utils/format'
@@ -115,10 +124,33 @@ const themeOptions = [
   { label: 'Light', value: 'light' },
   { label: 'Dark', value: 'dark' }
 ]
-const dockPositionOptions: { label: string; value: 'bottom' | 'right' }[] = [
-  { label: 'Bottom', value: 'bottom' },
-  { label: 'Right', value: 'right' }
+const layoutPresetOptions: { label: string; value: LayoutPreset }[] = [
+  { label: 'Modern Workbench', value: 'workbench' },
+  { label: 'Classic', value: 'classic' },
+  { label: 'Custom', value: 'custom' }
 ]
+const sitesSidebarModeOptions: { label: string; value: SitesSidebarMode }[] = [
+  { label: 'Off (Page)', value: 'page' },
+  { label: 'Auto-collapse', value: 'auto' },
+  { label: 'Pinned', value: 'pinned' }
+]
+const toolPlacementOptions: { label: string; value: ToolPlacement }[] = [
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Right', value: 'right' },
+  { label: 'Full View', value: 'full' }
+]
+const layoutPicker = useLayoutPickerDialog()
+function onLayoutPresetChange(preset: string): void {
+  if (preset === 'workbench' || preset === 'classic') {
+    ui.applyLayoutPreset(preset)
+  } else if (preset === 'custom') {
+    ui.setShowActivityRail(ui.showActivityRail, true)
+  }
+}
+function openVisualLayoutPicker(): void {
+  emit('update:open', false)
+  layoutPicker.open()
+}
 const proxyTypeOptions: { label: string; value: ProxyType }[] = [
   { label: 'SOCKS5', value: 'socks5' },
   { label: 'HTTP CONNECT', value: 'http' }
@@ -623,14 +655,24 @@ async function toggleAutoCheck(value: boolean): Promise<void> {
   }
 }
 
+async function loadLicensesText(): Promise<string> {
+  if (licensesText.value) return licensesText.value
+  const { default: url } = await import('../../../../../THIRD_PARTY_LICENSES.txt?url')
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Failed to load licenses (${response.status})`)
+  }
+  licensesText.value = await response.text()
+  return licensesText.value
+}
+
 async function toggleLegalDoc(doc: 'privacy' | 'terms' | 'licenses'): Promise<void> {
   if (legalDoc.value === doc) {
     legalDoc.value = null
     return
   }
-  if (doc === 'licenses' && !licensesText.value) {
-    const mod = await import('../../../../../THIRD_PARTY_LICENSES.txt?raw')
-    licensesText.value = mod.default
+  if (doc === 'licenses') {
+    await loadLicensesText()
   }
   legalDoc.value = doc
 }
@@ -640,10 +682,7 @@ async function onLegalLinkClick(event: MouseEvent): Promise<void> {
   if (!anchor) return
   event.preventDefault()
   if (anchor.dataset.legalDoc === 'licenses') {
-    if (!licensesText.value) {
-      const mod = await import('../../../../../THIRD_PARTY_LICENSES.txt?raw')
-      licensesText.value = mod.default
-    }
+    await loadLicensesText()
     legalDoc.value = 'licenses'
     return
   }
@@ -774,7 +813,7 @@ async function saveNetwork(): Promise<void> {
     :open="open"
     title="Settings"
     :content="{ onKeydown: (e: KeyboardEvent) => { if (e.key === 'Tab') onDialogTabKeydown(e) } }"
-    :ui="{ overlay: ui.glassUiEnabled ? '' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
+    :ui="{ overlay: ui.glassUiEnabled ? 'bg-black/25 dark:bg-black/45' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
     @update:open="(v: boolean) => { if (!v) close() }"
   >
     <template #body>
@@ -795,7 +834,7 @@ async function saveNetwork(): Promise<void> {
             :aria-selected="activeTab === tab.id"
             :aria-controls="`settings-panel-${tab.id}`"
             :tabindex="activeTab === tab.id ? 0 : -1"
-            class="flex items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+            class="flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
             :class="activeTab === tab.id ? 'bg-primary/15 font-semibold text-primary' : 'text-muted hover:bg-muted/70 hover:text-default'"
             @click="activeTab = tab.id"
           >
@@ -812,10 +851,84 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-appearance"
             >
-              <h2 class="text-base font-semibold text-highlighted">Appearance</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Appearance</h2>
+              <SettingsRow
+                label="Workspace layout"
+                description="Switch between Modern Workbench and Classic, or adjust individual panels."
+                stacked
+              >
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Workspace layout</span>
+                    <HelpTooltip tooltip-id="settingsLayout" />
+                  </span>
+                </template>
+                <div class="flex flex-col gap-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <URadioGroup
+                      :model-value="ui.layoutPreset"
+                      :items="layoutPresetOptions"
+                      orientation="horizontal"
+                      :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
+                      @update:model-value="(v: string) => onLayoutPresetChange(v)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-lucide-layout-panel-left"
+                      @click="openVisualLayoutPicker"
+                    >
+                      Open visual layout picker…
+                    </UButton>
+                  </div>
+                  <div class="divide-y divide-muted/60 rounded-xl border border-muted/80 bg-muted/20 px-3.5 text-xs">
+                    <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
+                      <span class="text-default">Activity rail</span>
+                      <USwitch
+                        :model-value="ui.showActivityRail"
+                        aria-label="Activity rail"
+                        size="xs"
+                        @update:model-value="(v: boolean) => ui.setShowActivityRail(v, true)"
+                      />
+                    </label>
+                    <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
+                      <span class="text-default">Dual-pane files</span>
+                      <USwitch
+                        :model-value="ui.showLocalPane"
+                        aria-label="Dual-pane files"
+                        size="xs"
+                        @update:model-value="(v: boolean) => ui.setShowLocalPane(v, true)"
+                      />
+                    </label>
+                    <div class="flex items-center justify-between gap-3 py-2.5">
+                      <span class="text-default">Sites sidebar</span>
+                      <URadioGroup
+                        :model-value="ui.sitesSidebarMode"
+                        :items="sitesSidebarModeOptions"
+                        orientation="horizontal"
+                        size="xs"
+                        :ui="{ fieldset: 'flex-wrap gap-y-1' }"
+                        @update:model-value="(v: string) => ui.setSitesSidebarMode(v as SitesSidebarMode, true)"
+                      />
+                    </div>
+                    <div class="flex items-center justify-between gap-3 py-2.5">
+                      <span class="text-default">Tool placement</span>
+                      <URadioGroup
+                        :model-value="ui.toolPlacement"
+                        :items="toolPlacementOptions"
+                        orientation="horizontal"
+                        size="xs"
+                        :ui="{ fieldset: 'flex-wrap gap-y-1' }"
+                        @update:model-value="(v: string) => ui.setToolPlacement(v as ToolPlacement, true)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </SettingsRow>
               <SettingsRow
                 label="Reduce transparency"
-                description="Opaque surfaces and the system font. Same colours and layout."
+                description="Opaque surfaces with the same Noto font, colours, and layout."
               >
                 <USwitch
                   :model-value="!ui.glassUiEnabled"
@@ -905,15 +1018,6 @@ async function saveNetwork(): Promise<void> {
                   @update:model-value="(v: string) => ui.setDensity(v as Density)"
                 />
               </SettingsRow>
-              <SettingsRow label="Dock position" description="Where Transfers, Log Tail, Terminal, and Monitor appear.">
-                <URadioGroup
-                  :model-value="ui.dockPosition"
-                  :items="dockPositionOptions"
-                  orientation="horizontal"
-                  :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                  @update:model-value="(v: string) => { if (v !== ui.dockPosition) ui.toggleDockPosition() }"
-                />
-              </SettingsRow>
               <SettingsRow
                 label="Shorten location path"
                 description="Collapse middle folders in the path bar into a menu."
@@ -957,7 +1061,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-companion"
             >
-              <h2 class="text-base font-semibold text-highlighted">Companion &amp; AI</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Companion &amp; AI</h2>
               <p class="mt-0.5 mb-2 text-xs text-muted">
                 Optional workspace guide, release highlights, and guided issue reporting (Ctrl+Space).
               </p>
@@ -972,6 +1076,7 @@ async function saveNetwork(): Promise<void> {
                 />
               </SettingsRow>
               <SettingsRow
+                v-if="!ui.showActivityRail"
                 label="Show Companion in bottom/right dock"
                 description="Also show the companion avatar in the connected dock (the top-bar icon remains available)."
               >
@@ -1002,7 +1107,10 @@ async function saveNetwork(): Promise<void> {
                 />
               </SettingsRow>
               <div class="mt-3 rounded-lg border border-default/80 bg-muted/20 p-3">
-                <p class="text-xs font-semibold text-highlighted">AI provider</p>
+                <div class="flex items-center gap-1">
+                  <p class="text-xs font-semibold text-highlighted">AI provider</p>
+                  <HelpTooltip tooltip-id="settingsAiProvider" />
+                </div>
                   <p class="mt-1 text-2xs text-muted">
                     Bring your own Google AI Studio Gemini key, or use Ferry Pro for a managed proxy. Prompts are redacted locally before transit.
                   </p>
@@ -1108,7 +1216,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-network"
             >
-              <h2 class="text-base font-semibold text-highlighted">Network</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Network</h2>
               <SettingsRow label="Unlimited bandwidth" description="Turn off to cap all transfers combined.">
                 <USwitch v-model="unlimited" aria-label="Unlimited bandwidth" />
               </SettingsRow>
@@ -1189,7 +1297,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-privacy"
             >
-              <h2 class="text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
               <SettingsRow
                 label="Maintainer & Contact"
                 description="ThienNg65 · github.com/ThienNg65/ferry (MIT License). Zero telemetry, cookies, or AI training."
@@ -1240,6 +1348,12 @@ async function saveNetwork(): Promise<void> {
                 label="Encrypted Vault (.ferryvault)"
                 description="Passphrase-encrypted portable backup including saved passwords, passphrases, and custom snippets."
               >
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Encrypted Vault (.ferryvault)</span>
+                    <HelpTooltip tooltip-id="settingsVault" />
+                  </span>
+                </template>
                 <div class="flex flex-wrap gap-2">
                   <UButton size="xs" variant="outline" color="primary" icon="i-lucide-lock" @click="openVaultAction('export')">
                     Export Vault
@@ -1327,7 +1441,7 @@ async function saveNetwork(): Promise<void> {
               role="tabpanel"
               aria-labelledby="settings-tab-updates"
             >
-              <h2 class="text-base font-semibold text-highlighted">Updates & About</h2>
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Updates & About</h2>
               <SettingsRow label="Ferry" description="Lightweight SFTP client.">
                 <span class="text-sm text-toned">{{ update.currentVersion ? `v${update.currentVersion}` : '' }}</span>
               </SettingsRow>

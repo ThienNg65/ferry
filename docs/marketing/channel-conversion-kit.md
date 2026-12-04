@@ -71,16 +71,17 @@ Partner Center limits search terms to 7 entries. Use these:
 6. `server monitor`
 7. `log viewer`
 
-### 5-slide annotated screenshot storyboard
-Upload 16:9 (1920×1080 or 2560×1440) captures of the `v1.3.2` Modern Glass UI, each with a one-line headline banner at the top:
+### 6-poster Obsidian Telemetry Store & Ad Kit
+Rendered outputs live in `docs/marketing/posters/out/` across 4 aspect ratios (`16x9` at `2560x1440` for Microsoft Store, `4x3` at `2000x1500`, `1x1` at `1440x1440`, `3x4` at `1440x1920`), plus `ferry-poster-book.pdf`:
 
-| Slide | UI Screen to Capture | Top Banner Headline | Supporting Callout |
+| Slide | Poster Asset (`16x9`) | Headline | Focus |
 |---|---|---|---|
-| **1 (Hero)** | Dual-pane SFTP + bottom SSH Terminal split on a Production tab | **Files, Terminal & Logs in One Window** | *One SSH connection. Zero window switching.* |
-| **2** | Live `tail -F` panel filtering `ERROR` / `WARN` lines alongside files | **Follow Server Logs Live (`tail -F`)** | *Filter levels, highlight keywords, and jump straight to fixes.* |
-| **3** | Resource Monitor tab showing CPU/RAM/Disk + Top Processes table | **Live Server Monitor — No Agent Needed** | *Watch CPU, memory, disk, and processes over SSH.* |
-| **4** | Connections home screen with Import dialog (`WinSCP / PuTTY / ~/.ssh/config`) & colour-coded env badges | **Switch in 30 Seconds** | *1-click import from WinSCP, PuTTY & `~/.ssh/config`.* |
-| **5** | Integrated CodeMirror editor editing a remote `.conf`/`.env` + Folder Sync preview | **Edit Remote Configs & Sync Safely** | *Preview one-way folder syncs and extract archives remotely.* |
+| **1 (Hero)** | `01-hero-workspace.png` | **One window. Zero alt-tabbing.** | Dual-pane SFTP + SSH terminal on one socket (syncs with website zoom-in/zoom-out trailer; replace `ferry-launch-demo-35s.mp4`). |
+| **2** | `02-live-log-tail.png` | **Tail server logs live.** | Live `tail -F` filtering `ERROR` / `WARN` lines with overview rail. |
+| **3** | `03-server-monitor.png` | **Live server health. Zero agents.** | Per-core CPU, memory, disk, and top processes over SSH. |
+| **4** | `04-instant-migration.png` | **Switch from WinSCP in 30 seconds.** | 1-click import from WinSCP, PuTTY, and `~/.ssh/config`. |
+| **5** | `05-edit-and-sync.png` | **Edit remote configs right in place.** | CodeMirror remote editor on `nginx.conf`. |
+| **6** | `06-local-first-vault.png` | **Local-first. Encrypted. Yours.** | Windows DPAPI vault, zero account, zero cloud lock-in. |
 
 ---
 

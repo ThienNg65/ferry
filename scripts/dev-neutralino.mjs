@@ -51,6 +51,11 @@ if (!existsSync(join(rootDir, 'bin', 'neutralino-win_x64.exe')) || cachedNlVersi
 mkdirSync(sidecarDir, { recursive: true })
 copyFileSync(process.execPath, join(sidecarDir, process.platform === 'win32' ? 'node.exe' : 'node'))
 copyFileSync(join(rootDir, 'out', 'sidecar', 'index.cjs'), join(sidecarDir, 'index.cjs'))
+if (process.platform === 'win32') {
+  const koffiDstDir = join(sidecarDir, 'koffi', 'win32_x64')
+  mkdirSync(koffiDstDir, { recursive: true })
+  copyFileSync(join(rootDir, 'node_modules', '@koromix', 'koffi-win32-x64', 'win32_x64', 'koffi.node'), join(koffiDstDir, 'koffi.node'))
+}
 
 const child = runNpx(['@neutralinojs/neu', 'run'])
 child.on('exit', (code) => process.exit(code ?? 0))

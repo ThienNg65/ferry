@@ -221,7 +221,7 @@ function riskClass(risk: CompanionCommandRisk): string {
         type="text"
         placeholder="Describe a command or search snippets… (Enter to generate, Esc to close)"
         aria-label="Quick terminal command prompt"
-        class="min-w-0 flex-1 rounded bg-muted/40 px-2 py-1 text-xs text-default outline-none focus:ring-1 focus:ring-primary"
+        class="min-w-0 flex-1 rounded bg-muted/40 px-2 py-1 text-xs text-default focus-visible:outline-2 focus-visible:outline-primary"
         @keydown="onInputKeydown"
       />
       <UButton
@@ -253,7 +253,7 @@ function riskClass(risk: CompanionCommandRisk): string {
           <input
             v-model="activeTemplate.values[param]"
             type="text"
-            class="rounded border border-default bg-default px-1.5 py-1 font-mono text-2xs text-default outline-none focus:border-primary"
+            class="rounded border border-default bg-default px-1.5 py-1 font-mono text-2xs text-default focus:border-primary focus-visible:outline-2 focus-visible:outline-primary"
           />
         </label>
       </div>

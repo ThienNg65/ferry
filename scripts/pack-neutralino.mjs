@@ -139,6 +139,15 @@ brandWindowsExecutable(targetExePath, join(rootDir, 'resources', 'icon.ico'), ve
 copyFileSync(join(distDir, 'ferry', 'resources.neu'), join(protoDir, 'resources.neu'))
 copyFileSync(process.execPath, join(sidecarDistDir, process.platform === 'win32' ? 'node.exe' : 'node'))
 copyFileSync(sidecarBundle, join(sidecarDistDir, 'index.cjs'))
+const koffiSrc = join(rootDir, 'node_modules', '@koromix', 'koffi-win32-x64', 'win32_x64', 'koffi.node')
+if (process.platform === 'win32') {
+  if (!existsSync(koffiSrc)) {
+    throw new Error(`Missing required Windows FFI binary: ${koffiSrc}`)
+  }
+  const koffiDstDir = join(sidecarDistDir, 'koffi', 'win32_x64')
+  mkdirSync(koffiDstDir, { recursive: true })
+  copyFileSync(koffiSrc, join(koffiDstDir, 'koffi.node'))
+}
 for (const noticeFile of ['LICENSE', 'PRIVACY.md', 'TERMS.md', 'THIRD_PARTY_LICENSES.txt']) {
   const srcNotice = join(rootDir, noticeFile)
   if (!existsSync(srcNotice)) {
@@ -157,6 +166,7 @@ await buildPortableZip({
     'resources.neu',
     `extensions/js.ferry.sidecar/${process.platform === 'win32' ? 'node.exe' : 'node'}`,
     'extensions/js.ferry.sidecar/index.cjs',
+    ...(process.platform === 'win32' ? ['extensions/js.ferry.sidecar/koffi/win32_x64/koffi.node'] : []),
     'LICENSE',
     'PRIVACY.md',
     'TERMS.md',

@@ -287,7 +287,7 @@ jobs:
             gh release edit "$TAG" --repo "$PUBLIC_REPO" --title "Ferry $VERSION" --notes-file "$NOTES_FILE"
             gh release upload "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO" --clobber
           else
-            gh release create "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO" --title "Ferry $VERSION" --notes-file "$NOTES_FILE" --target "$VERIFIED_SHA"
+            gh release create "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO" --title "Ferry $VERSION" --notes-file "$NOTES_FILE" --target "$VERIFIED_SHA" --discussion-category "Announcements"
           fi
 
       - name: Trigger website rebuild
