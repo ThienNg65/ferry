@@ -207,3 +207,68 @@ describe('Non-destructive behavior after Pro lapses (B2, zero-hostage)', () => {
     expect((await invoke(INVOKE_CHANNELS.sitesList)).data).toHaveLength(5)
   })
 })
+
+describe('Review fixes: hop matching, tab limit by site, duplicate and import gates', () => {
+  const hopA = { host: 'a.example.com', port: 22, username: 'jump', authMethod: 'password' }
+  const hopB = { host: 'b.example.com', port: 22, username: 'jump', authMethod: 'password' }
+
+  async function twoHopSiteOnFree() {
+    goPro()
+    const created = (await invoke(INVOKE_CHANNELS.sitesCreate, site(1, { jumpHosts: [{ ...hopA, password: 'x' }, { ...hopB, password: 'y' }] }))).data
+    await goFree()
+    const form = (hops: unknown[]) => ({ ...site(1, { password: undefined }), jumpHosts: hops })
+    return { id: created.id as string, form }
+  }
+
+  it('lets a Free user remove the first saved hop and reorder unchanged hops, but not change a hop', async () => {
+    const { id, form } = await twoHopSiteOnFree()
+    expect((await invoke(INVOKE_CHANNELS.sitesUpdate, id, form([{ ...hopB, sourceIndex: 1 }]))).ok).toBe(true)
+
+    const second = await twoHopSiteOnFree()
+    expect((await invoke(INVOKE_CHANNELS.sitesUpdate, second.id, second.form([{ ...hopB, sourceIndex: 1 }, { ...hopA, sourceIndex: 0 }]))).ok).toBe(true)
+
+    const third = await twoHopSiteOnFree()
+    expectPro(
+      await invoke(INVOKE_CHANNELS.sitesUpdate, third.id, third.form([{ ...hopA, host: 'changed.example.com', sourceIndex: 0 }, { ...hopB, sourceIndex: 1 }])),
+      'jump_host'
+    )
+    expectPro(await invoke(INVOKE_CHANNELS.sitesUpdate, third.id, third.form([{ ...hopA, sourceIndex: 0 }, { ...hopB, sourceIndex: 1 }, { ...hopB, host: 'new.example.com', sourceIndex: -1 }])), 'jump_host')
+  })
+
+  it('blocks a third session tab opened by siteId', async () => {
+    const created = (await invoke(INVOKE_CHANNELS.sitesCreate, site(1))).data
+    const sm = SessionManager.getInstance() as any
+    sm.sessions.set('a', { status: 'connected' })
+    sm.sessions.set('b', { status: 'connected' })
+    expectPro(await invoke(INVOKE_CHANNELS.sessionOpen, { sessionId: 'new', siteId: created.id }), 'tabs_limit')
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('blocks duplicating a jump-host or custom-proxy site on Free even with free slots', async () => {
+    goPro()
+    const jump = (await invoke(INVOKE_CHANNELS.sitesCreate, site(1, { jumpHosts: [{ ...hop }] }))).data
+    const prox = (await invoke(INVOKE_CHANNELS.sitesCreate, site(2, { proxyMode: 'custom', proxy }))).data
+    await goFree()
+    expectPro(await invoke(INVOKE_CHANNELS.sitesDuplicate, jump.id), 'jump_host')
+    expectPro(await invoke(INVOKE_CHANNELS.sitesDuplicate, prox.id), 'proxy_profile')
+    expect(SiteStore.getInstance().list()).toHaveLength(2)
+  })
+
+  it.each([
+    ['a jump host', { jumpHosts: [{ ...hop }] }, 'jump_host'],
+    ['a custom proxy', { proxyMode: 'custom', proxy }, 'proxy_profile']
+  ])('gates sites:import-json and sites:import-vault carrying %s', async (_n, extra, feature) => {
+    goPro()
+    await invoke(INVOKE_CHANNELS.sitesCreate, site(1, extra))
+    const jsonPath = join(host().dataDir, 'gate-backup.json')
+    writeFileSync(jsonPath, SiteStore.getInstance().exportSites())
+    const vaultPath = join(host().dataDir, 'gate-backup.ferryvault')
+    expect((await invoke(INVOKE_CHANNELS.sitesExportVault, { passphrase: 'correct horse', filePath: vaultPath })).ok).toBe(true)
+    SiteStore.getInstance().clear()
+    await goFree()
+
+    expectPro(await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath), feature as string)
+    expectPro(await invoke(INVOKE_CHANNELS.sitesImportVault, { passphrase: 'correct horse', filePath: vaultPath }), feature as string)
+    expect(SiteStore.getInstance().list()).toHaveLength(0)
+  })
+})

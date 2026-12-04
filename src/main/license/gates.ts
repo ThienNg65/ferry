@@ -55,7 +55,8 @@ export function requireJumpProxyForUpdate(siteId: string, input: SiteInput): voi
   const existing = SiteStore.getInstance().list().find((s) => s.id === siteId)
   if (!existing) return
   const prevHops = existing.jumpHosts ?? []
-  if (input.jumpHosts && input.jumpHosts.some((hop, i) => hopChanged(prevHops[i], hop))) {
+  // Hops are matched by sourceIndex (as SiteStore does), so removing or reordering saved hops is not a change; a new hop (-1/undefined) is.
+  if (input.jumpHosts && input.jumpHosts.some((hop) => hopChanged(hop.sourceIndex !== undefined && hop.sourceIndex >= 0 ? prevHops[hop.sourceIndex] : undefined, hop))) {
     requirePro('jump_host')
   }
   if (input.proxyMode === 'custom' && (existing.proxyMode !== 'custom' || proxyChanged(existing.proxy, input.proxy))) {

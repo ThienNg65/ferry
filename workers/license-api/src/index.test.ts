@@ -29,6 +29,7 @@ let ctx: { waitUntil: (p: Promise<unknown>) => void }
 let fetchLog: { url: string; method: string; body: any }[]
 let failCustomer = false
 let failResend = false
+let hangFetch = false
 let resendSeq = 0
 
 beforeEach(() => {
@@ -41,6 +42,7 @@ beforeEach(() => {
     RESEND_ORIGIN_ALLOW: 'https://ferryssh.com',
     LICENSE_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
     KEY_ENCRYPTION_SECRET: KEY_SECRET,
+    KEY_DERIVATION_SECRET: Buffer.alloc(32, 9).toString('base64'),
     PADDLE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     PADDLE_API_KEY: 'pdl_api',
     RESEND_API_KEY: 're_key',
@@ -51,10 +53,12 @@ beforeEach(() => {
   fetchLog = []
   failCustomer = false
   failResend = false
+  hangFetch = false
   resendSeq = 0
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     fetchLog.push({ url: String(url), method: init?.method ?? 'GET', body })
+    if (hangFetch) return new Promise<Response>(() => {})
     if (String(url).includes('/customers/')) {
       return failCustomer ? new Response('{}', { status: 500 }) : Response.json({ data: { email: 'Buyer@Example.com' } })
     }
@@ -181,6 +185,84 @@ describe('pending key delivery (Cron)', () => {
     expect(kv.store.has(name)).toBe(false)
     expect(spy.mock.calls.some(([l]) => String(l).includes('key_delivery_gave_up'))).toBe(true)
     spy.mockRestore()
+  })
+})
+
+describe('crash-safe delivery (F1)', () => {
+  it('writes a pending marker before answering so a cut-off waitUntil is retried by the cron', async () => {
+    hangFetch = true // simulates the isolate being cut off during the customer lookup
+    expect((await call(signed(purchaseEvent()))).status).toBe(200)
+    pending.length = 0 // the cut-off work is gone for good
+    const marker = [...kv.store.entries()].find(([k]) => k.startsWith('pending:'))
+    expect(marker && JSON.parse(marker[1])).toMatchObject({ attempts: 0 })
+    expect(emails()).toHaveLength(0)
+
+    hangFetch = false
+    await runPendingRetry(env)
+    expect(emails()).toHaveLength(1)
+    expect([...kv.store.keys()].some((k) => k.startsWith('pending:'))).toBe(false)
+  })
+})
+
+describe('admin resendKey (F1)', () => {
+  const admin = (body: unknown, token: string | null = 'admin-secret') =>
+    call(post('/admin/reset-devices', body, token ? { authorization: `Bearer ${token}` } : {}))
+
+  it('re-sends an already delivered key by txnId and by licenseId', async () => {
+    await buy()
+    const original = emailedKey()
+    const res = await admin({ txnId: 'txn_1', resendKey: true })
+    expect(await res.json()).toMatchObject({ ok: true, emailed: true })
+    expect(emails()).toHaveLength(2)
+    expect(emailedKey()).toBe(original)
+    await admin({ licenseId: keyRecords()[0].licenseId, resendKey: true })
+    expect(emails()).toHaveLength(3)
+  })
+
+  it('is rejected without the secret and sends nothing', async () => {
+    await buy()
+    expect((await admin({ txnId: 'txn_1', resendKey: true }, null)).status).toBe(401)
+    expect((await admin({ txnId: 'txn_1', resendKey: true }, 'wrong')).status).toBe(401)
+    expect(emails()).toHaveLength(1)
+  })
+})
+
+describe('deterministic key per transaction (F3)', () => {
+  it('yields the same licenseId when a delivery is replayed after the txn anchor is lost, and a refund still revokes it', async () => {
+    await buy({ txn: 'txn_1', event: 'evt_one' })
+    const [first] = keyRecords()
+    await call(post('/license/activate', { licenseKey: emailedKey(), machineHash: MACHINE, deviceLabel: 'PC' }))
+    kv.store.delete('txn:txn_1')
+    await buy({ txn: 'txn_1', event: 'evt_two' })
+    const records = keyRecords()
+    expect(records).toHaveLength(1)
+    expect(records[0].licenseId).toBe(first.licenseId)
+    expect(records[0].activations).toHaveLength(1) // the replay did not reset the record
+    expect(emails()).toHaveLength(1)
+    await call(signed(adjustment('refund', 'approved', [{ type: 'full' }])))
+    expect(keyRecords()[0].status).toBe('revoked')
+  })
+
+  it('derives different keys for different transactions', async () => {
+    await buy({ txn: 'txn_1' })
+    await buy({ txn: 'txn_2' })
+    expect(new Set(keyRecords().map((r) => r.licenseId)).size).toBe(2)
+  })
+})
+
+describe('body size caps (F10)', () => {
+  it('rejects an oversized content-length on /trial/start without reading the body', async () => {
+    const req = post('/trial/start', { email: 'a@example.com', machineHash: MACHINE }, { 'content-length': '999999' })
+    const text = vi.spyOn(req, 'text')
+    expect((await call(req)).status).toBe(400)
+    expect(text).not.toHaveBeenCalled()
+  })
+
+  it('answers 413 for an oversized webhook before reading it', async () => {
+    const req = new Request('https://api.test/paddle/webhook', { method: 'POST', headers: { 'content-length': '2000000' }, body: '{}' })
+    const text = vi.spyOn(req, 'text')
+    expect((await call(req)).status).toBe(413)
+    expect(text).not.toHaveBeenCalled()
   })
 })
 
@@ -342,6 +424,23 @@ describe('/license/resend', () => {
     const ip = '8.8.8.8'
     for (let i = 0; i < 5; i++) expect((await resend(`u${i}@example.com`, 'https://ferryssh.com', ip)).status).toBe(200)
     expect((await resend('u9@example.com', 'https://ferryssh.com', ip)).status).toBe(429)
+  })
+})
+
+describe('hardening (F6)', () => {
+  it('/license/resend rejects a foreign Origin with 403 and sends nothing', async () => {
+    const res = await call(post('/license/resend', { email: 'buyer@example.com' }, { origin: 'https://evil.example' }))
+    expect(res.status).toBe(403)
+    await flush()
+    expect(emails()).toHaveLength(0)
+  })
+
+  it('/admin/reset-devices answers 401 when ADMIN_API_SECRET is unset, whatever token is sent', async () => {
+    env.ADMIN_API_SECRET = undefined
+    for (const token of ['', 'undefined', 'admin-secret']) {
+      const res = await call(post('/admin/reset-devices', { txnId: 'x', resetActivations: true }, { authorization: `Bearer ${token}` }))
+      expect(res.status).toBe(401)
+    }
   })
 })
 

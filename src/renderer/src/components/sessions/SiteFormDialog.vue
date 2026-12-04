@@ -6,6 +6,7 @@ import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
 import { useLicenseStore } from '../../stores/license.store'
+import ProBadge from '../shell/ProBadge.vue'
 import { useConfirm } from '../../composables/useConfirm'
 import { useNotify } from '../../composables/useNotify'
 // Not yet used elsewhere in the app, so not in the auto-generated global
@@ -733,6 +734,7 @@ async function save(andConnect = false): Promise<void> {
                 <div>
                   <div class="flex items-center gap-1 text-sm font-medium text-highlighted">
                     <span>Connect through a jump host</span>
+                    <ProBadge />
                     <HelpTooltip tooltip-id="siteJumpHost" />
                   </div>
                   <div class="text-xs text-muted">Tunnels the connection through one or more bastion hosts first.</div>
@@ -771,7 +773,14 @@ async function save(andConnect = false): Promise<void> {
                   :items="proxyModeOptions"
                   orientation="horizontal"
                   :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                />
+                >
+                  <template #label="{ item }">
+                    <span class="inline-flex items-center gap-1">
+                      {{ item.label }}
+                      <ProBadge v-if="item.value === 'custom'" />
+                    </span>
+                  </template>
+                </URadioGroup>
               </UFormField>
               <template v-if="proxyMode === 'custom'">
                 <URadioGroup

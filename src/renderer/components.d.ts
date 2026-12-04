@@ -60,6 +60,7 @@ declare module 'vue' {
     OpenEditsPanel: typeof import('./src/components/edits/OpenEditsPanel.vue')['default']
     PasswordInput: typeof import('./src/components/shell/PasswordInput.vue')['default']
     PathBreadcrumb: typeof import('./src/components/files/PathBreadcrumb.vue')['default']
+    ProBadge: typeof import('./src/components/shell/ProBadge.vue')['default']
     ProcessTable: typeof import('./src/components/monitor/ProcessTable.vue')['default']
     ReconnectBanner: typeof import('./src/components/sessions/ReconnectBanner.vue')['default']
     SessionManagerView: typeof import('./src/components/sessions/SessionManagerView.vue')['default']

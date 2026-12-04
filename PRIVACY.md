@@ -1,6 +1,6 @@
 # Privacy Policy for Ferry
 
-**Effective Date:** 2026-11-28  
+**Effective Date:** 2026-12-04  
 **Policy Version:** 1.3  
 **Maintainer / Data Controller:** ThienNg65  
 **Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry/security)

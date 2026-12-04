@@ -316,6 +316,12 @@ export class LicenseService {
       machineHash: getMachineHash(),
       deviceLabel: os.hostname().slice(0, 64)
     })
+    if (status === 429) {
+      throw licenseError('Too many attempts. Try again in a few minutes.')
+    }
+    if (status === 403 && json.error === 'REVOKED') {
+      throw licenseError('This license key has been revoked (refund or chargeback).')
+    }
     if (status === 403 && json.error === 'DEVICE_LIMIT') {
       throw licenseError('Device limit reached. Deactivate Ferry on another device first, or contact support.')
     }

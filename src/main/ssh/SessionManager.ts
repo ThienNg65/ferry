@@ -740,9 +740,14 @@ export class SessionManager {
       cancelledEarly = true
     }
     this.pendingConnects.set(sessionId, cancelPending)
-    const { Client: SshClient } = await import('ssh2')
-    if (this.pendingConnects.get(sessionId) === cancelPending) {
-      this.pendingConnects.delete(sessionId)
+    let SshClient: typeof import('ssh2').Client
+    try {
+      ;({ Client: SshClient } = await import('ssh2'))
+    } finally {
+      // Also on a rejected import, otherwise the stale entry would hold a Free tab slot until restart.
+      if (this.pendingConnects.get(sessionId) === cancelPending) {
+        this.pendingConnects.delete(sessionId)
+      }
     }
     if (cancelledEarly) {
       throw new SshError('CANCELLED', 'Connection cancelled')

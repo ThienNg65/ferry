@@ -18,6 +18,7 @@ import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
 import LicensePanel from './LicensePanel.vue'
+import ProBadge from './ProBadge.vue'
 import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
@@ -1250,6 +1251,9 @@ async function saveNetwork(): Promise<void> {
                 label="Default proxy"
                 description="Used by any site set to &quot;Use app default&quot;, for connecting through a corporate proxy with no bastion host."
               >
+                <template #label>
+                  <span class="inline-flex items-center gap-1">Default proxy <ProBadge /></span>
+                </template>
                 <USwitch v-model="proxyEnabled" aria-label="Enable default proxy" />
               </SettingsRow>
               <template v-if="proxyEnabled">

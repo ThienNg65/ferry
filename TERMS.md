@@ -1,7 +1,7 @@
 # Terms of Service for Ferry
 
-**Effective Date:** 2026-11-28  
-**Terms Version:** 1.2  
+**Effective Date:** 2026-12-04  
+**Terms Version:** 1.3  
 **Maintainer:** ThienNg65  
 **Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry/security)
 

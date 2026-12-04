@@ -29,6 +29,8 @@ export interface Env {
   RESEND_API_BASE?: string
   LICENSE_PRIVATE_KEY: string
   KEY_ENCRYPTION_SECRET: string
+  /** HMAC secret: the license key is derived from the transaction id so duplicate deliveries yield one key. */
+  KEY_DERIVATION_SECRET: string
   PADDLE_WEBHOOK_SECRET: string
   PADDLE_API_KEY: string
   RESEND_API_KEY: string
@@ -122,7 +124,13 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 }
 
+/** True when the declared body size already exceeds the cap, so the body is never read. */
+function declaredTooLarge(req: Request, maxBytes: number): boolean {
+  return Number(req.headers.get('content-length') ?? 0) > maxBytes
+}
+
 async function readJsonBody(req: Request, maxBytes = 4096): Promise<Record<string, unknown> | null> {
+  if (declaredTooLarge(req, maxBytes)) return null
   const text = await req.text()
   if (text.length > maxBytes) return null
   try {
@@ -192,11 +200,13 @@ async function decryptKey(env: Env, stored: string): Promise<string> {
   return new TextDecoder().decode(plain)
 }
 
-function generateLicenseKey(): string {
+/** FERRY-XXXX-XXXX-XXXX-XXXX derived from HMAC-SHA256(KEY_DERIVATION_SECRET, txnId): one transaction, one key, however often it is delivered. */
+async function deriveLicenseKey(env: Env, txnId: string): Promise<string> {
+  const hmacKey = await crypto.subtle.importKey('raw', enc.encode(env.KEY_DERIVATION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, enc.encode(`ferry-license-key:${txnId}`)))
   const groups: string[] = []
   for (let g = 0; g < 4; g++) {
-    const bytes = crypto.getRandomValues(new Uint8Array(4))
-    groups.push([...bytes].map((b) => KEY_ALPHABET[b & 31]).join(''))
+    groups.push([...mac.slice(g * 4, g * 4 + 4)].map((b) => KEY_ALPHABET[b & 31]).join(''))
   }
   return `FERRY-${groups.join('-')}`
 }
@@ -300,7 +310,7 @@ async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event
   if (!txnId) return json({ ok: true, ignored: 'no_txn' })
 
   let licenseId = await env.LICENSE_KV.get(`txn:${txnId}`)
-  const reused = Boolean(licenseId)
+  let reused = Boolean(licenseId)
   if (!licenseId) {
     const items: any[] = Array.isArray(data.items) ? data.items : []
     let tier: Tier | null = null
@@ -319,8 +329,10 @@ async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event
       await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
       return json({ ok: true, ignored: 'unknown_price' })
     }
-    const key = generateLicenseKey()
+    const key = await deriveLicenseKey(env, txnId)
     licenseId = await sha256Hex(key)
+    // The txn: anchor can be lost or stale (eventual consistency); the derived key is the real idempotency anchor.
+    if (await env.LICENSE_KV.get(`key:${licenseId}`)) reused = true
     const purchasedAt = new Date().toISOString()
     const record: KeyRecord = {
       licenseId,
@@ -336,9 +348,21 @@ async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event
       status: 'active',
       activations: []
     }
-    // Order matters for crash safety: key record, then txn anchor, then event marker.
-    await putJson(env, `key:${licenseId}`, record)
-    await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+    // Order matters for crash safety: key record, txn anchor, pending marker, then the event marker. The
+    // pending marker means a lost waitUntil is still retried by the cron; deliverKey deletes it on success.
+    if (!reused) {
+      await putJson(env, `key:${licenseId}`, record)
+      await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+      await putJson(env, `pending:${licenseId}`, {
+        licenseId,
+        customerId: record.customerId,
+        createdAtMs: Date.now(),
+        attempts: 0,
+        lastError: 'delivery not yet attempted'
+      } satisfies PendingMarker)
+    } else {
+      await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+    }
   }
   await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
 
@@ -432,6 +456,7 @@ async function handleAdjustment(env: Env, event: PaddleEvent): Promise<Response>
 }
 
 async function handleWebhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (declaredTooLarge(req, 1_000_000)) return json({ error: 'PAYLOAD_TOO_LARGE' }, 413)
   const raw = await req.text()
   if (raw.length > 1_000_000 || !(await verifyPaddleSignature(env, req.headers.get('paddle-signature'), raw))) {
     return json({ error: 'INVALID_SIGNATURE' }, 401)
@@ -594,6 +619,7 @@ async function handleAdminReset(req: Request, env: Env): Promise<Response> {
   const record = licenseId ? await getJson<KeyRecord>(env, `key:${licenseId}`) : null
   if (!record) return json({ error: 'NOT_FOUND' }, 404)
   if (body.resetActivations === true) record.activations = []
+  if (body.resendKey === true) delete record.emailedAt
   if (body.maxDevices !== undefined) {
     if (typeof body.maxDevices !== 'number' || !Number.isInteger(body.maxDevices) || body.maxDevices < 1 || body.maxDevices > 3000) {
       return json({ error: 'BAD_MAX_DEVICES' }, 400)
@@ -601,7 +627,12 @@ async function handleAdminReset(req: Request, env: Env): Promise<Response> {
     record.maxDevices = body.maxDevices
   }
   await putJson(env, `key:${record.licenseId}`, record)
-  return json({ ok: true, licenseId: record.licenseId, activations: record.activations.length, maxDevices: record.maxDevices })
+  let emailed: boolean | undefined
+  if (body.resendKey === true) {
+    await deliverKey(env, record.licenseId)
+    emailed = Boolean((await getJson<KeyRecord>(env, `key:${record.licenseId}`))?.emailedAt)
+  }
+  return json({ ok: true, licenseId: record.licenseId, activations: record.activations.length, maxDevices: record.maxDevices, ...(emailed === undefined ? {} : { emailed }) })
 }
 
 // ── Entry points ────────────────────────────────────────────────────────────

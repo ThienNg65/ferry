@@ -173,6 +173,7 @@ Automated CI covers unit tests, automation script tests, packaging, and `npm run
 3. Verify active-dialog behavior while closing tabs or disconnecting.
 4. Focus the SSH terminal and verify **`Ctrl+W`** behavior.
 5. Verify slow or disconnected SSH session teardown completes without hanging, then reconnect successfully.
+6. Before each release, run `npm run smoke:neutralino` locally with `FERRY_SMOKE_LICENSE_TOKEN` set to a token minted for that machine by `workers/license-api/scripts/mint-offline-token.mjs`. This exercises the live Pro log-tail path. Release CI deliberately does not hold the license signing key, so it only checks the unlicensed (Free, `PRO_REQUIRED`) behavior.
 
 ---
 

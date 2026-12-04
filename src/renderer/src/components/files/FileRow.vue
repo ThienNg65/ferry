@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProBadge from '../shell/ProBadge.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { renameSelectionEnd } from '../../utils/renameSelection'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
@@ -112,7 +113,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     })
   }
   if (props.showTail && !props.entry.isDir) {
-    items.push({ label: 'Tail this file live', icon: 'i-lucide-scroll-text', onSelect: () => emit('tail', props.entry) })
+    items.push({ label: 'Tail this file live', icon: 'i-lucide-scroll-text', slot: 'pro' as const, onSelect: () => emit('tail', props.entry) })
   }
   if (props.allowExtract && isArchiveFile.value) {
     items.push({ label: 'Extract here', icon: 'i-lucide-archive-restore', onSelect: () => emit('extract', props.entry) })
@@ -239,6 +240,7 @@ function onMouseLeave(): void {
 
 <template>
   <ContextMenu :items="contextMenuItems" :content="{ onCloseAutoFocus: onMenuCloseAutoFocus }">
+  <template #pro-trailing><ProBadge /></template>
   <div
     role="row"
     :aria-rowindex="rowIndex"

@@ -5,6 +5,7 @@ import { OPEN_FILE_FILTERS_EVENT } from '../../stores/companion.store'
 import { useUiStore } from '../../stores/ui.store'
 import { useLicenseStore } from '../../stores/license.store'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
 import {
   appendUniquePattern,
@@ -148,6 +149,7 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         :aria-expanded="open"
       >
         <span v-if="isActive" class="text-2xs font-semibold tabular-nums">{{ activeRuleCount }}</span>
+        <ProBadge v-else />
       </UButton>
     </FeatureTooltip>
     <template #content>

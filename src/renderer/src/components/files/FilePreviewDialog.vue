@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProBadge from '../shell/ProBadge.vue'
 import { computed, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { FileEntry, FileReadResult } from '@shared/contract'
@@ -106,7 +107,9 @@ function onEdit(): void {
         label="Tail"
         :disabled="loading || Boolean(error) || Boolean(entry?.symlinkBroken)"
         @click="onTail"
-      />
+      >
+        <template #trailing><ProBadge /></template>
+      </UButton>
     </template>
 
     <template #body>

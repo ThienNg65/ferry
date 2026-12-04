@@ -1,11 +1,17 @@
 import { readFileSync } from 'fs'
 import { defineConfig, type Plugin } from 'vite'
+// @ts-expect-error plain .mjs helper shared with its vitest test
+import { parseLicensePublicKey } from './scripts/lib/licensePublicKey.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
 
 // Release builds must embed the license public key, otherwise every purchased key would silently fail to verify.
 if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_LICENSE_PUBLIC_KEY) {
   throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_PUBLIC_KEY (Ed25519 SPKI PEM) to be set')
+}
+if (process.env.FERRY_RELEASE_BUILD === '1') {
+  // A malformed key would make every purchased license fail to verify at runtime, so fail the build instead.
+  parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY)
 }
 
 const externalNativeAddons: Plugin = {

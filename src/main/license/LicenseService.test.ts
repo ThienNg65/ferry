@@ -168,6 +168,10 @@ describe('LicenseService network flows', () => {
     await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/Device limit/)
     vi.stubGlobal('fetch', reply(404, { error: 'NOT_FOUND' }))
     await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/not valid/)
+    vi.stubGlobal('fetch', reply(403, { error: 'REVOKED' }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/revoked \(refund or chargeback\)/)
+    vi.stubGlobal('fetch', reply(429, { error: 'RATE_LIMITED' }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/Too many attempts/)
   })
 
   it('validates the key format before any network call', async () => {
