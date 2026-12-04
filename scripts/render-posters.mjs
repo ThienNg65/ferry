@@ -9,7 +9,7 @@
  */
 import { createServer } from 'http'
 import { spawn } from 'child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { POSTERS, RATIOS } from '../docs/marketing/posters/posters.config.mjs'
@@ -18,6 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
 const postersDir = path.join(rootDir, 'docs', 'marketing', 'posters')
 const outRoot = path.join(postersDir, 'out')
+const msstoreRoot = path.join(postersDir, 'msstore-assets')
 
 const EDGE_PATH = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -37,6 +38,7 @@ function argVal(prefix) {
 const filterPoster = argVal('--poster=')
 const filterRatio = argVal('--ratio=')
 const skipPdf = process.argv.includes('--no-pdf')
+const msstoreOnly = process.argv.includes('--msstore-only')
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -169,39 +171,58 @@ async function run() {
     if (selectedPosters.length === 0) throw new Error(`Unknown poster: ${filterPoster}`)
     if (selectedRatios.length === 0) throw new Error(`Unknown ratio: ${filterRatio}`)
 
-    for (const ratio of selectedRatios) {
-      const ratioDir = path.join(outRoot, ratio.id)
-      mkdirSync(ratioDir, { recursive: true })
-
+    const capturePosterPng = async (posterId, ratioId, cssWidth, cssHeight, dpr, outPath) => {
       await cdp.send('Emulation.setDeviceMetricsOverride', {
-        width: ratio.cssWidth,
-        height: ratio.cssHeight,
-        deviceScaleFactor: ratio.dpr,
+        width: cssWidth,
+        height: cssHeight,
+        deviceScaleFactor: dpr,
         mobile: false
       })
+      const url = `http://127.0.0.1:${httpPort}/studio.html?poster=${encodeURIComponent(posterId)}&ratio=${encodeURIComponent(ratioId)}`
+      await cdp.send('Page.navigate', { url })
+      await sleep(350)
+      await cdp.send('Runtime.evaluate', {
+        expression: `Promise.all([
+          document.fonts.ready,
+          ...Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; }))
+        ])`,
+        awaitPromise: true
+      })
+      await sleep(120)
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+      writeFileSync(outPath, Buffer.from(data, 'base64'))
+    }
 
-      for (const poster of selectedPosters) {
-        const url = `http://127.0.0.1:${httpPort}/studio.html?poster=${encodeURIComponent(poster.id)}&ratio=${encodeURIComponent(ratio.id)}`
-        await cdp.send('Page.navigate', { url })
-        await sleep(350)
-
-        await cdp.send('Runtime.evaluate', {
-          expression: `Promise.all([
-            document.fonts.ready,
-            ...Array.from(document.images).map(img => img.complete ? Promise.resolve() : new Promise(r => { img.onload = r; img.onerror = r; }))
-          ])`,
-          awaitPromise: true
-        })
-        await sleep(120)
-
-        const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
-        const outPath = path.join(ratioDir, `${poster.id}.png`)
-        writeFileSync(outPath, Buffer.from(data, 'base64'))
-        console.log(`Rendered [${ratio.id}] ${poster.id}.png (${ratio.cssWidth * ratio.dpr}x${ratio.cssHeight * ratio.dpr})`)
+    if (!msstoreOnly) {
+      for (const ratio of selectedRatios) {
+        const ratioDir = path.join(outRoot, ratio.id)
+        mkdirSync(ratioDir, { recursive: true })
+        for (const poster of selectedPosters) {
+          const outPath = path.join(ratioDir, `${poster.id}.png`)
+          await capturePosterPng(poster.id, ratio.id, ratio.cssWidth, ratio.cssHeight, ratio.dpr, outPath)
+          console.log(`Rendered [${ratio.id}] ${poster.id}.png (${ratio.cssWidth * ratio.dpr}x${ratio.cssHeight * ratio.dpr})`)
+        }
       }
     }
 
-    if (!skipPdf && !filterPoster && !filterRatio) {
+    if (!filterPoster && !filterRatio) {
+      const storeScreensDir = path.join(msstoreRoot, 'screenshots')
+      mkdirSync(storeScreensDir, { recursive: true })
+      for (const poster of POSTERS) {
+        const outPath = path.join(storeScreensDir, `${poster.id}.png`)
+        await capturePosterPng(poster.id, '16x9', 1280, 720, 1.5, outPath)
+        console.log(`Rendered [msstore 1080p] screenshots/${poster.id}.png (1920x1080)`)
+      }
+      const hero1080 = path.join(storeScreensDir, '01-hero-workspace.png')
+      copyFileSync(hero1080, path.join(msstoreRoot, '01-super-hero-art-1080p.png'))
+      copyFileSync(hero1080, path.join(msstoreRoot, '02-trailer-thumbnail-1080p.png'))
+
+      const hero4k = path.join(msstoreRoot, '01-super-hero-art-4k.png')
+      await capturePosterPng('01-hero-workspace', '16x9', 1280, 720, 3, hero4k)
+      console.log('Rendered [msstore 4k] 01-super-hero-art-4k.png (3840x2160)')
+    }
+
+    if (!skipPdf && !msstoreOnly && !filterPoster && !filterRatio) {
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width: 1280,
         height: 720,
