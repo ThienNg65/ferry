@@ -11,6 +11,7 @@ const syncServiceMock = {
   summarizeSync: vi.fn()
 }
 
+vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
 vi.mock('../sync/SyncService', () => syncServiceMock)
 
 const fileDiffServiceMock = {

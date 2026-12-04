@@ -5,22 +5,27 @@ import {
   type CompanionAiCancelResult,
   type IpcErrorCode,
   type IpcResult,
+  type ProFeatureId,
   type TunnelStartRequest,
   type TunnelStatusEvent,
   type TunnelStopRequest
 } from '@shared/contract'
 import { useIpcActivityStore } from './stores/ipcActivity.store'
+import { useUpgradeDialog } from './composables/useUpgradeDialog'
 
 /** Thrown by {@link invoke} on `{ ok: false }` — carries the stable {@link IpcErrorCode} alongside the message, so callers can branch on failure kind instead of parsing text. */
 export class IpcError extends Error {
   readonly code: IpcErrorCode
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
   readonly hostKey?: { host: string; port: number }
-  constructor(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }) {
+  /** Set only for PRO_REQUIRED — the gated feature, for the contextual upgrade dialog. */
+  readonly proFeature?: ProFeatureId
+  constructor(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }, proFeature?: ProFeatureId) {
     super(message)
     this.name = 'IpcError'
     this.code = code
     this.hostKey = hostKey
+    this.proFeature = proFeature
   }
 }
 
@@ -37,6 +42,7 @@ const QUIET_CHANNELS = new Set<string>([
   INVOKE_CHANNELS.windowSyncTheme,
   INVOKE_CHANNELS.windowGetDisplays,
   INVOKE_CHANNELS.updateGetStatus,
+  INVOKE_CHANNELS.licenseGetStatus,
   INVOKE_CHANNELS.settingsSetUiPref,
   INVOKE_CHANNELS.companionGetReleases,
   INVOKE_CHANNELS.companionAiGetConfig,
@@ -124,7 +130,9 @@ export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T>
   try {
     const res = (await window.api.invoke(channel, ...args.map(toCloneable))) as IpcResult<T>
     if (!res.ok) {
-      throw new IpcError(res.code, res.message, res.hostKey)
+      // The sidecar is authoritative: any gated call that slips past a soft gate lands on the contextual upgrade dialog.
+      if (res.code === 'PRO_REQUIRED') useUpgradeDialog().open(res.proFeature ?? null)
+      throw new IpcError(res.code, res.message, res.hostKey, res.proFeature)
     }
     ok = true
     return res.data

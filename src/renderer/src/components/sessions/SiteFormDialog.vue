@@ -5,6 +5,8 @@ import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyT
 import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
+import ProBadge from '../shell/ProBadge.vue'
 import { useConfirm } from '../../composables/useConfirm'
 import { useNotify } from '../../composables/useNotify'
 // Not yet used elsewhere in the app, so not in the auto-generated global
@@ -31,6 +33,7 @@ const emit = defineEmits<{
 }>()
 
 const sites = useSitesStore()
+const license = useLicenseStore()
 const confirm = useConfirm()
 const generatingKey = ref(false)
 const generateKeyOpen = ref(false)
@@ -145,12 +148,24 @@ function moveHop(index: number, direction: -1 | 1): void {
 }
 
 watch(useJumpHost, (enabled) => {
+  // Soft gate: adding a new chain needs Pro (the sidecar re-checks); removing one stays free.
   if (enabled && jumpHops.value.length === 0) {
+    if (!license.guard('jump_host')) {
+      useJumpHost.value = false
+      return
+    }
     addHop()
   }
 })
 
 const proxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+
+// Soft gate: choosing a custom proxy needs Pro (the sidecar re-checks); the dialog reverts to the previous mode.
+watch(proxyMode, (mode, prev) => {
+  if (mode === 'custom' && prev !== 'custom' && !license.guard('proxy_profile')) {
+    proxyMode.value = prev
+  }
+})
 const proxyType = ref<ProxyType>('socks5')
 const proxyHost = ref('')
 const proxyPort = ref(1080)
@@ -719,6 +734,7 @@ async function save(andConnect = false): Promise<void> {
                 <div>
                   <div class="flex items-center gap-1 text-sm font-medium text-highlighted">
                     <span>Connect through a jump host</span>
+                    <ProBadge />
                     <HelpTooltip tooltip-id="siteJumpHost" />
                   </div>
                   <div class="text-xs text-muted">Tunnels the connection through one or more bastion hosts first.</div>
@@ -757,7 +773,14 @@ async function save(andConnect = false): Promise<void> {
                   :items="proxyModeOptions"
                   orientation="horizontal"
                   :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                />
+                >
+                  <template #label="{ item }">
+                    <span class="inline-flex items-center gap-1">
+                      {{ item.label }}
+                      <ProBadge v-if="item.value === 'custom'" />
+                    </span>
+                  </template>
+                </URadioGroup>
               </UFormField>
               <template v-if="proxyMode === 'custom'">
                 <URadioGroup

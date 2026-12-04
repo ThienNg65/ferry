@@ -1,0 +1,221 @@
+import { generateKeyPairSync, sign } from 'crypto'
+import { mkdtempSync, writeFileSync, readFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setHost } from '../host/host'
+import { testHost } from '../host/testHost.setup'
+import { EVENT_CHANNELS } from '../../shared/contract'
+import type { LicenseTokenPayload } from '../../shared/license'
+
+const MACHINE = 'a'.repeat(64)
+vi.mock('./machineId', () => ({ getMachineHash: () => 'a'.repeat(64) }))
+
+const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+process.env.FERRY_TEST_LICENSE_PUBLIC_KEY = publicKey.export({ type: 'spki', format: 'pem' }).toString()
+
+const { LicenseService } = await import('./LicenseService')
+
+function mint(payload: Partial<LicenseTokenPayload>, key = privateKey): string {
+  const full: LicenseTokenPayload = {
+    v: 1,
+    type: 'pro',
+    tier: 'personal',
+    machineHash: MACHINE,
+    issuedAt: new Date().toISOString(),
+    updatesUntil: '2027-12-03',
+    licenseId: 'lic1234567890',
+    activationId: 'act-1',
+    ...payload
+  } as LicenseTokenPayload
+  const b64 = Buffer.from(JSON.stringify(full)).toString('base64url')
+  return `ferry1.${b64}.${sign(null, Buffer.from(b64, 'ascii'), key).toString('base64url')}`
+}
+
+const trialToken = (expiresAt: string) => mint({ type: 'trial', tier: 'trial', expiresAt, updatesUntil: undefined })
+
+let dir: string
+let broadcast: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'ferry-license-'))
+  broadcast = vi.spyOn(testHost, 'broadcast')
+  // Indirect through testHost so the spy sees every broadcast.
+  setHost({ ...testHost, dataDir: dir, broadcast: (c, p) => testHost.broadcast(c, p) })
+  LicenseService.resetForTests()
+})
+
+afterEach(() => {
+  LicenseService.resetForTests()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  setHost(testHost)
+})
+
+const svc = () => LicenseService.getInstance()
+const writeFile = (data: Record<string, unknown>) =>
+  writeFileSync(join(dir, 'license.json'), JSON.stringify({ schemaVersion: 1, trialUsed: false, lastSeenAtMs: 0, ...data }))
+
+describe('LicenseService offline evaluation', () => {
+  it('is Free by default', () => {
+    expect(svc().getStatus()).toMatchObject({ tier: 'free', isPro: false, source: 'none', trialUsed: false, machineHash: MACHINE })
+  })
+
+  it('unlocks Pro for a signed personal and commercial token', () => {
+    expect(svc().importOfflineToken(mint({ tier: 'personal' }))).toMatchObject({ tier: 'personal', isPro: true, source: 'license', updatesUntil: '2027-12-03' })
+    expect(svc().importOfflineToken(mint({ tier: 'commercial' }))).toMatchObject({ tier: 'commercial', isPro: true })
+  })
+
+  it('accepts a signed trial and reports days left', () => {
+    const status = svc().importOfflineToken(trialToken(new Date(Date.now() + 5 * 86_400_000).toISOString()))
+    expect(status).toMatchObject({ tier: 'trial', isPro: true, trialActive: true, trialDaysLeft: 5, trialUsed: true })
+  })
+
+  it('falls back to Free for an expired trial and remembers trialUsed', () => {
+    writeFile({ signedToken: trialToken(new Date(Date.now() - 1000).toISOString()) })
+    expect(svc().getStatus()).toMatchObject({ tier: 'free', isPro: false, trialUsed: true })
+  })
+
+  it('treats a rolled-back clock as expired via the monotonic lastSeenAtMs floor', () => {
+    writeFile({
+      signedToken: trialToken(new Date(Date.now() + 86_400_000).toISOString()),
+      lastSeenAtMs: Date.now() + 10 * 86_400_000
+    })
+    expect(svc().getStatus().isPro).toBe(false)
+  })
+
+  it('rejects a tampered signature and an unknown signer', () => {
+    const good = mint({})
+    const tampered = good.slice(0, -2) + (good.endsWith('AA') ? 'BB' : 'AA')
+    writeFile({ signedToken: tampered })
+    expect(svc().getStatus().isPro).toBe(false)
+    expect(() => svc().importOfflineToken(tampered)).toThrow(/not valid/)
+    const other = generateKeyPairSync('ed25519').privateKey
+    expect(() => svc().importOfflineToken(mint({}, other))).toThrow(/not valid/)
+  })
+
+  it('rejects a token minted for a different machine', () => {
+    const token = mint({ machineHash: 'b'.repeat(64) })
+    writeFile({ signedToken: token })
+    expect(svc().getStatus().isPro).toBe(false)
+    expect(() => svc().importOfflineToken(token)).toThrow(/different device/)
+  })
+
+  it('quarantines a corrupt license.json and starts Free', () => {
+    writeFileSync(join(dir, 'license.json'), '{ not json')
+    expect(svc().getStatus().tier).toBe('free')
+  })
+
+  it('requirePro throws PRO_REQUIRED with the feature id on Free and passes on Pro', () => {
+    expect(() => svc().requirePro('log_tail')).toThrowError(expect.objectContaining({ code: 'PRO_REQUIRED', proFeature: 'log_tail' }))
+    svc().importOfflineToken(mint({}))
+    expect(() => svc().requirePro('log_tail')).not.toThrow()
+  })
+
+  it('rejects malformed offline tokens before touching state', () => {
+    expect(() => svc().importOfflineToken('garbage')).toThrowError(expect.objectContaining({ code: 'VALIDATION' }))
+  })
+})
+
+describe('LicenseService live trial expiry', () => {
+  it('broadcasts license:status-change when a trial ends while the app is open', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-04T00:00:00Z'))
+    svc().importOfflineToken(trialToken('2026-12-06T00:00:00Z'))
+    broadcast.mockClear()
+    vi.advanceTimersByTime(3 * 86_400_000)
+    const calls = broadcast.mock.calls.filter(([c]: unknown[]) => c === EVENT_CHANNELS.licenseStatusChanged)
+    expect(calls).toHaveLength(1)
+    expect(calls[0][1]).toMatchObject({ tier: 'free', isPro: false, trialUsed: true })
+  })
+
+  it('clears the timer when a Pro token replaces the trial', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-04T00:00:00Z'))
+    svc().importOfflineToken(trialToken('2026-12-06T00:00:00Z'))
+    svc().importOfflineToken(mint({}))
+    broadcast.mockClear()
+    vi.advanceTimersByTime(3 * 86_400_000)
+    expect(broadcast).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('LicenseService network flows', () => {
+  const reply = (status: number, body: unknown) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }))
+
+  it('activates a key and persists the verified token', async () => {
+    const token = mint({ tier: 'commercial' })
+    const fetchMock = reply(200, { token, activationId: 'act-1', maskedKey: 'FERRY-****-ABCD' })
+    vi.stubGlobal('fetch', fetchMock)
+    const status = await svc().activate('ferry-abcd-1234-abcd-1234')
+    expect(status).toMatchObject({ tier: 'commercial', maskedKey: 'FERRY-****-ABCD' })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(String(url)).toMatch(/\/license\/activate$/)
+    expect(JSON.parse(init.body)).toMatchObject({ licenseKey: 'FERRY-ABCD-1234-ABCD-1234', machineHash: MACHINE })
+    expect(JSON.parse(readFileSync(join(dir, 'license.json'), 'utf8')).signedToken).toBe(token)
+  })
+
+  it('rejects an activation response signed for another machine and saves nothing', async () => {
+    vi.stubGlobal('fetch', reply(200, { token: mint({ machineHash: 'c'.repeat(64) }) }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    expect(svc().getStatus().isPro).toBe(false)
+  })
+
+  it('maps device-limit and invalid-key responses to LICENSE_ERROR', async () => {
+    vi.stubGlobal('fetch', reply(403, { error: 'DEVICE_LIMIT' }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/Device limit/)
+    vi.stubGlobal('fetch', reply(404, { error: 'NOT_FOUND' }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/not valid/)
+    vi.stubGlobal('fetch', reply(403, { error: 'REVOKED' }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/revoked \(refund or chargeback\)/)
+    vi.stubGlobal('fetch', reply(429, { error: 'RATE_LIMITED' }))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toThrow(/Too many attempts/)
+  })
+
+  it('validates the key format before any network call', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(svc().activate('nope')).rejects.toMatchObject({ code: 'VALIDATION' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('network failure and 5xx return LICENSE_ERROR without wiping a valid token', async () => {
+    svc().importOfflineToken(mint({}))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    vi.stubGlobal('fetch', reply(503, {}))
+    await expect(svc().activate('FERRY-ABCD-1234-ABCD-1234')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    expect(svc().getStatus().isPro).toBe(true)
+  })
+
+  it('starts a trial, and marks trialUsed on a 409', async () => {
+    const token = trialToken(new Date(Date.now() + 14 * 86_400_000).toISOString())
+    vi.stubGlobal('fetch', reply(200, { token }))
+    expect(await svc().startTrial('me@example.com')).toMatchObject({ tier: 'trial', trialUsed: true })
+
+    LicenseService.resetForTests()
+    writeFile({})
+    vi.stubGlobal('fetch', reply(409, { error: 'TRIAL_ALREADY_USED' }))
+    await expect(svc().startTrial('me@example.com')).rejects.toThrow(/already claimed/)
+    expect(svc().getStatus().trialUsed).toBe(true)
+  })
+
+  it('rejects an invalid trial email locally', async () => {
+    await expect(svc().startTrial('not-an-email')).rejects.toMatchObject({ code: 'VALIDATION' })
+  })
+
+  it('deactivate posts the signed token and clears local state even when the Worker is down', async () => {
+    const token = mint({})
+    svc().importOfflineToken(token)
+    const fetchMock = reply(200, { ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await svc().deactivate()).tier).toBe('free')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token })
+
+    svc().importOfflineToken(token)
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    expect((await svc().deactivate()).tier).toBe('free')
+  })
+})

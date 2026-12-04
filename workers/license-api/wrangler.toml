@@ -1,0 +1,22 @@
+name = "ferry-license-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# Retry failed key e-mails (pending:<licenseId> markers only).
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[kv_namespaces]]
+binding = "LICENSE_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+PADDLE_PERSONAL_PRICE_ID = "pri_REPLACE_PERSONAL"
+PADDLE_COMMERCIAL_PRICE_ID = "pri_REPLACE_COMMERCIAL"
+PADDLE_API_BASE = "https://api.paddle.com"   # sandbox: https://sandbox-api.paddle.com
+EMAIL_FROM = "Ferry <license@ferryssh.com>"
+RESEND_ORIGIN_ALLOW = "https://ferryssh.com"
+
+# Secrets (wrangler secret put <NAME>), never commit:
+#   LICENSE_PRIVATE_KEY, KEY_ENCRYPTION_SECRET, KEY_DERIVATION_SECRET, PADDLE_WEBHOOK_SECRET,
+#   PADDLE_API_KEY, RESEND_API_KEY, ADMIN_API_SECRET

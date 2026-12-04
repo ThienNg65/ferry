@@ -1,7 +1,7 @@
 # Privacy Policy for Ferry
 
-**Effective Date:** 2026-11-28  
-**Policy Version:** 1.2  
+**Effective Date:** 2026-12-04  
+**Policy Version:** 1.3  
 **Maintainer / Data Controller:** ThienNg65  
 **Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry/security)
 
@@ -12,7 +12,7 @@ Ferry is a free, open-source (MIT-licensed), local-first desktop SFTP/SSH client
 Ferry does **not**:
 - Collect, transmit, or sell personal data, usage telemetry, crash reports, or behavioral analytics.
 - Use HTTP cookies, advertising identifiers, or third-party tracking SDKs. (The application UI enforces a strict `default-src 'self'` Content Security Policy.)
-- Require user accounts, collect emails, or send marketing communications.
+- Require user accounts. Ferry on the Free plan never collects your email and sends no marketing communications. (Email is collected only in the two opt-in cases described in Section 6: starting a Pro trial and buying Ferry Pro.)
 - Send any user data, credentials, or files for AI model training.
 - Knowingly collect personal information from anyone, including children under 13 (or the applicable age of digital consent).
 
@@ -38,6 +38,8 @@ Ferry initiates outbound network connections only in the following situations:
 3. **Optional BYO Google Gemini API (Opt-In):** Companion AI is disabled (`Off`) by default. If you choose **Google Gemini (BYO Key)** in **Settings → Appearance → Ferry Companion**, prompts and bounded workspace diagnostic context are redacted locally on your device (stripping passwords, tokens, private keys, and IP addresses) before being sent directly from your machine to your configured Google Gemini API endpoint with `store: false` requested. Google's API terms and privacy policy govern requests sent with your own API key.
 4. **Optional Ferry Pro Managed Proxy (Opt-In):** If you choose **Ferry Pro Managed AI** and configure a Ferry Pro proxy URL and license token, locally redacted Companion prompts are routed through that proxy endpoint to fulfill your request. No prompt data is sent unless you explicitly opt in and submit a Companion query.
 
+5. **Ferry Pro licensing (opt-in only):** Using Ferry on the Free plan makes no license, account or telemetry calls. Starting a trial, activating a license key or deactivating a device contacts the Ferry license service, as described in Section 6.
+
 ## 4. Data Retention, Access & Deletion
 
 Because all data is stored locally on your device, you have direct control at all times:
@@ -47,6 +49,20 @@ Because all data is stored locally on your device, you have direct control at al
 
 ### macOS sandbox note
 The Mac App Store build runs in the App Sandbox. Ferry can read or write local folders and SSH key files only after you select them in a system file dialog; it does not scan your disk or `~/.ssh` in the background.
+
+## 6. Ferry Pro Plans, Trials & Licensing
+
+**Plans.** Free ($0) may be used anywhere, including at work, with 3 saved sites and 2 simultaneous tabs. Pro Personal is bought and owned by an individual and may be used anywhere, including at work. Pro Commercial is bought and owned by a company, with a VAT invoice and seats that can be reassigned between staff.
+
+**Opt-in 14-day trial.** If you start a trial, Ferry sends the license service your email address and a device hash. With your consent at that moment, we send you **one** reminder email around day 12 of the trial. The email carries an unsubscribe instruction (reply "unsubscribe"), and the reminder is cancelled automatically if you buy Ferry Pro first. The email and hash are used only to enforce one trial per person and device and to send that reminder.
+
+**Device hash.** Ferry derives a one-way, salted SHA-256 hash from the Windows `MachineGuid`. The raw identifier never leaves your computer. The hash is a **stable per-device identifier**: the same device always produces the same hash, so the license service can bind a trial or license to a device and count activations. It is sent only when you start a trial, activate a license, or deactivate a device.
+
+**Buying and activating.** Payments, taxes and invoicing are handled by Paddle, our merchant of record; Paddle's privacy policy governs checkout data. After purchase, Resend delivers your license key to the email address you gave Paddle, and keys are stored encrypted at rest on our license service. Activating a key sends the key and the device hash; the service returns a signed token that is stored locally in `license.json` and verified offline. The license service keeps your purchase email, the key, the hashes of activated devices and their device names (your PC's hostname) so that we can enforce device limits, re-send a lost key and process refunds.
+
+**What never leaves your device.** SSH hosts, usernames, passwords, private keys, file names and transferred files are never sent to the license service, Paddle or Resend.
+
+**Deletion.** Email a privacy request through the contact above to remove trial or purchase records. Delete All Local Data in Settings keeps `license.json` so a purchased license is not lost; delete it manually from `%APPDATA%\Ferry` to remove it.
 
 ## 5. Changes to This Policy
 

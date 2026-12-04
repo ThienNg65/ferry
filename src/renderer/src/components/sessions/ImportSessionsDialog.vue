@@ -2,7 +2,9 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS, type ImportedSessionCandidate, type SiteInput } from '@shared/contract'
 import { invoke } from '../../api'
+import { FREE_MAX_SAVED_SITES } from '@shared/license'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
 import { useUpdateStore } from '../../stores/update.store'
 // Not yet in the auto-generated global components.d.ts — deep-import instead
 // of relying on <UCheckbox> (see ChmodDialog.vue/FileRow.vue for the same pattern).
@@ -13,6 +15,7 @@ const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const sites = useSitesStore()
+const license = useLicenseStore()
 // The Mac App Store sandbox hides the real ~/.ssh, so the config must be picked explicitly.
 const sandboxed = computed(() => useUpdateStore().managedBy !== null)
 const sshConfigPath = ref<string | undefined>(undefined)
@@ -106,9 +109,16 @@ function close(): void {
 }
 
 async function importSelected(): Promise<void> {
+  const targets = rows.value.filter((r) => selected.has(r.index))
+  // Free-slot pre-check so a batch never half-imports and then fails on the 4th site.
+  const freeSlots = Math.max(0, FREE_MAX_SAVED_SITES - sites.sites.length)
+  if (!license.isPro && targets.length > freeSlots) {
+    error.value = `Free includes  saved sites ( free). Deselect  or upgrade to import them all.`
+    license.guard('sites_limit')
+    return
+  }
   importing.value = true
   error.value = null
-  const targets = rows.value.filter((r) => selected.has(r.index))
   try {
     for (const { candidate, index } of targets) {
       const input: SiteInput = {

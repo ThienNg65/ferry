@@ -1,0 +1,705 @@
+/**
+ * Ferry license API — Cloudflare Worker + KV. Zero runtime dependencies:
+ * Web Crypto (Ed25519, HMAC-SHA256, AES-GCM) + fetch to Paddle and Resend.
+ * See docs/superpowers/plans/2026-12-04-monetization-phase1.md (Task 3).
+ */
+
+interface KVNamespace {
+  get(key: string): Promise<string | null>
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
+  delete(key: string): Promise<void>
+  list(options?: { prefix?: string; cursor?: string }): Promise<{
+    keys: { name: string }[]
+    list_complete: boolean
+    cursor?: string
+  }>
+}
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void
+}
+
+export interface Env {
+  LICENSE_KV: KVNamespace
+  PADDLE_PERSONAL_PRICE_ID: string
+  PADDLE_COMMERCIAL_PRICE_ID: string
+  PADDLE_API_BASE?: string
+  EMAIL_FROM: string
+  RESEND_ORIGIN_ALLOW: string
+  /** Test seam; defaults to https://api.resend.com. */
+  RESEND_API_BASE?: string
+  LICENSE_PRIVATE_KEY: string
+  KEY_ENCRYPTION_SECRET: string
+  /** HMAC secret: the license key is derived from the transaction id so duplicate deliveries yield one key. */
+  KEY_DERIVATION_SECRET: string
+  PADDLE_WEBHOOK_SECRET: string
+  PADDLE_API_KEY: string
+  RESEND_API_KEY: string
+  ADMIN_API_SECRET?: string
+}
+
+type Tier = 'personal' | 'commercial'
+
+interface Activation {
+  activationId: string
+  machineHash: string
+  deviceLabel: string
+  at: string
+}
+
+interface KeyRecord {
+  licenseId: string
+  encryptedKey: string
+  maskedKey: string
+  tier: Tier
+  maxDevices: number
+  txnId: string
+  customerId: string | null
+  email: string | null
+  purchasedAt: string
+  updatesUntil: string
+  status: 'active' | 'revoked'
+  activations: Activation[]
+  emailedAt?: string
+}
+
+interface PendingMarker {
+  licenseId: string
+  customerId: string | null
+  createdAtMs: number
+  attempts: number
+  lastError: string
+}
+
+const DEVICES_PER_SEAT = 3
+const TRIAL_DAYS = 14
+const TRIAL_REMINDER_DAY = 12
+const WEBHOOK_TOLERANCE_S = 60
+const PENDING_GIVE_UP_MS = 24 * 3600_000
+const DEDUPE_TTL_S = 90 * 86400
+const DAY_MS = 86_400_000
+const KEY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // 32 chars: unbiased with `byte & 31`
+const KEY_RE = /^FERRY(-[A-Z0-9]{4}){4}$/
+const HEX64 = /^[0-9a-f]{64}$/
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const SUPPORT_UNSUBSCRIBE = 'mailto:support@ferryssh.com?subject=unsubscribe'
+
+const enc = new TextEncoder()
+
+// ── encoding helpers ────────────────────────────────────────────────────────
+
+function toB64url(bytes: Uint8Array): string {
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function fromB64(b64: string): Uint8Array {
+  const std = b64.replace(/-/g, '+').replace(/_/g, '/')
+  const bin = atob(std.padEnd(Math.ceil(std.length / 4) * 4, '='))
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+function toHex(buf: ArrayBuffer | Uint8Array): string {
+  return [...new Uint8Array(buf instanceof Uint8Array ? buf : buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  return toHex(await crypto.subtle.digest('SHA-256', enc.encode(text)))
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase()
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
+}
+
+/** True when the declared body size already exceeds the cap, so the body is never read. */
+function declaredTooLarge(req: Request, maxBytes: number): boolean {
+  return Number(req.headers.get('content-length') ?? 0) > maxBytes
+}
+
+async function readJsonBody(req: Request, maxBytes = 4096): Promise<Record<string, unknown> | null> {
+  if (declaredTooLarge(req, maxBytes)) return null
+  const text = await req.text()
+  if (text.length > maxBytes) return null
+  try {
+    const parsed = JSON.parse(text)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+
+function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
+  const line = JSON.stringify({ level, event, ...fields })
+  if (level === 'error') console.error(line)
+  else if (level === 'warn') console.warn(line)
+  else console.log(line)
+}
+
+// ── Ed25519 signing (token) ─────────────────────────────────────────────────
+
+let signingCache: { pem: string; priv: CryptoKey; pub: CryptoKey } | null = null
+
+async function signingKeys(env: Env): Promise<{ priv: CryptoKey; pub: CryptoKey }> {
+  if (signingCache && signingCache.pem === env.LICENSE_PRIVATE_KEY) return signingCache
+  const der = fromB64(env.LICENSE_PRIVATE_KEY.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''))
+  const priv = await crypto.subtle.importKey('pkcs8', der as BufferSource, { name: 'Ed25519' }, true, ['sign'])
+  const jwk = (await crypto.subtle.exportKey('jwk', priv)) as JsonWebKey
+  const pub = await crypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, { name: 'Ed25519' }, true, ['verify'])
+  signingCache = { pem: env.LICENSE_PRIVATE_KEY, priv, pub }
+  return signingCache
+}
+
+async function signToken(env: Env, payload: Record<string, unknown>): Promise<string> {
+  const { priv } = await signingKeys(env)
+  const payloadB64 = toB64url(enc.encode(JSON.stringify({ v: 1, ...payload })))
+  const sig = await crypto.subtle.sign({ name: 'Ed25519' }, priv, enc.encode(payloadB64))
+  return `ferry1.${payloadB64}.${toB64url(new Uint8Array(sig))}`
+}
+
+async function verifyOwnToken(env: Env, token: string): Promise<Record<string, unknown> | null> {
+  const parts = token.trim().split('.')
+  if (parts.length !== 3 || parts[0] !== 'ferry1') return null
+  try {
+    const { pub } = await signingKeys(env)
+    const ok = await crypto.subtle.verify({ name: 'Ed25519' }, pub, fromB64(parts[2]) as BufferSource, enc.encode(parts[1]))
+    if (!ok) return null
+    return JSON.parse(new TextDecoder().decode(fromB64(parts[1])))
+  } catch {
+    return null
+  }
+}
+
+// ── AES-GCM key-at-rest ─────────────────────────────────────────────────────
+
+async function aesKey(env: Env): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', fromB64(env.KEY_ENCRYPTION_SECRET) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt'])
+}
+
+async function encryptKey(env: Env, plain: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(env), enc.encode(plain))
+  return `${toB64url(iv)}.${toB64url(new Uint8Array(ct))}`
+}
+
+async function decryptKey(env: Env, stored: string): Promise<string> {
+  const [iv, ct] = stored.split('.')
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) as BufferSource }, await aesKey(env), fromB64(ct) as BufferSource)
+  return new TextDecoder().decode(plain)
+}
+
+/** FERRY-XXXX-XXXX-XXXX-XXXX derived from HMAC-SHA256(KEY_DERIVATION_SECRET, txnId): one transaction, one key, however often it is delivered. */
+async function deriveLicenseKey(env: Env, txnId: string): Promise<string> {
+  const hmacKey = await crypto.subtle.importKey('raw', enc.encode(env.KEY_DERIVATION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, enc.encode(`ferry-license-key:${txnId}`)))
+  const groups: string[] = []
+  for (let g = 0; g < 4; g++) {
+    groups.push([...mac.slice(g * 4, g * 4 + 4)].map((b) => KEY_ALPHABET[b & 31]).join(''))
+  }
+  return `FERRY-${groups.join('-')}`
+}
+
+// ── KV helpers ──────────────────────────────────────────────────────────────
+
+async function getJson<T>(env: Env, key: string): Promise<T | null> {
+  const raw = await env.LICENSE_KV.get(key)
+  return raw ? (JSON.parse(raw) as T) : null
+}
+
+async function putJson(env: Env, key: string, value: unknown, ttl?: number): Promise<void> {
+  await env.LICENSE_KV.put(key, JSON.stringify(value), ttl ? { expirationTtl: ttl } : undefined)
+}
+
+/** Fixed-window counter in KV (eventually consistent, good enough against casual abuse). */
+async function rateLimit(env: Env, scope: string, id: string, limit: number, windowSec: number): Promise<boolean> {
+  const bucket = Math.floor(Date.now() / 1000 / windowSec)
+  const key = `rl:${scope}:${id}:${bucket}`
+  const count = Number((await env.LICENSE_KV.get(key)) ?? 0)
+  if (count >= limit) return false
+  await env.LICENSE_KV.put(key, String(count + 1), { expirationTtl: Math.max(60, windowSec * 2) })
+  return true
+}
+
+function clientIp(req: Request): string {
+  return req.headers.get('cf-connecting-ip') ?? 'unknown'
+}
+
+// ── Resend / Paddle clients ─────────────────────────────────────────────────
+
+async function resendFetch(env: Env, path: string, body: unknown): Promise<Record<string, unknown>> {
+  const res = await fetch(`${env.RESEND_API_BASE ?? 'https://api.resend.com'}${path}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  if (res.status === 429) log('error', 'resend.quota_or_rate_limited', { path })
+  if (!res.ok) throw new Error(`Resend ${path} -> HTTP ${res.status}`)
+  return (await res.json().catch(() => ({}))) as Record<string, unknown>
+}
+
+function keyEmail(keys: { key: string; tier: string; maxDevices: number }[]): { subject: string; html: string; text: string } {
+  const lines = keys.map((k) => `${k.key}  (${k.tier}, up to ${k.maxDevices} devices)`)
+  const text = `Thank you for buying Ferry Pro.\n\nYour license key${keys.length > 1 ? 's' : ''}:\n\n${lines.join('\n')}\n\nIn Ferry open Settings > License & Plan and paste the key. It then works offline.\nNeed help? Reply to this email.`
+  const html = `<p>Thank you for buying Ferry Pro.</p><p>Your license key${keys.length > 1 ? 's' : ''}:</p>${lines
+    .map((l) => `<p><code>${l}</code></p>`)
+    .join('')}<p>In Ferry open <b>Settings &gt; License &amp; Plan</b> and paste the key. It then works offline.</p><p>Need help? Reply to this email.</p>`
+  return { subject: 'Your Ferry Pro license key', html, text }
+}
+
+async function sendKeyEmail(env: Env, to: string, keys: { key: string; tier: string; maxDevices: number }[]): Promise<void> {
+  await resendFetch(env, '/emails', { from: env.EMAIL_FROM, to: [to], ...keyEmail(keys) })
+}
+
+async function lookupCustomerEmail(env: Env, customerId: string): Promise<string> {
+  const res = await fetch(`${env.PADDLE_API_BASE ?? 'https://api.paddle.com'}/customers/${encodeURIComponent(customerId)}`, {
+    headers: { authorization: `Bearer ${env.PADDLE_API_KEY}` }
+  })
+  if (!res.ok) throw new Error(`Paddle customer lookup -> HTTP ${res.status}`)
+  const body = (await res.json()) as { data?: { email?: string } }
+  if (!body.data?.email) throw new Error('Paddle customer has no email')
+  return body.data.email
+}
+
+// ── Paddle webhook ──────────────────────────────────────────────────────────
+
+async function verifyPaddleSignature(env: Env, header: string | null, raw: string): Promise<boolean> {
+  if (!header) return false
+  let ts = ''
+  const h1s: string[] = []
+  for (const part of header.split(';')) {
+    const [k, v] = part.split('=')
+    if (k === 'ts') ts = v
+    else if (k === 'h1' && v) h1s.push(v)
+  }
+  const tsNum = Number(ts)
+  if (!Number.isFinite(tsNum) || h1s.length === 0) return false
+  if (Math.abs(Date.now() / 1000 - tsNum) > WEBHOOK_TOLERANCE_S) return false
+  const key = await crypto.subtle.importKey('raw', enc.encode(env.PADDLE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const expected = toHex(await crypto.subtle.sign('HMAC', key, enc.encode(`${ts}:${raw}`)))
+  // Check every h1: Paddle sends one per active secret during rotation.
+  return h1s.some((h) => safeEqual(h, expected))
+}
+
+interface PaddleEvent {
+  event_id: string
+  event_type: string
+  data: Record<string, any>
+}
+
+function addYearsIso(iso: string, years: number): string {
+  const d = new Date(iso)
+  d.setUTCFullYear(d.getUTCFullYear() + years)
+  return d.toISOString().slice(0, 10)
+}
+
+async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event: PaddleEvent): Promise<Response> {
+  const data = event.data
+  const txnId = String(data.id ?? '')
+  if (!txnId) return json({ ok: true, ignored: 'no_txn' })
+
+  let licenseId = await env.LICENSE_KV.get(`txn:${txnId}`)
+  let reused = Boolean(licenseId)
+  if (!licenseId) {
+    const items: any[] = Array.isArray(data.items) ? data.items : []
+    let tier: Tier | null = null
+    let quantity = 1
+    for (const item of items) {
+      const priceId = item?.price?.id ?? item?.price_id
+      if (priceId === env.PADDLE_PERSONAL_PRICE_ID) tier = 'personal'
+      else if (priceId === env.PADDLE_COMMERCIAL_PRICE_ID) tier = 'commercial'
+      if (tier) {
+        quantity = Math.max(1, Math.min(1000, Number(item.quantity) || 1))
+        break
+      }
+    }
+    if (!tier) {
+      log('warn', 'paddle.unknown_price', { txnId, eventId: event.event_id })
+      await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
+      return json({ ok: true, ignored: 'unknown_price' })
+    }
+    const key = await deriveLicenseKey(env, txnId)
+    licenseId = await sha256Hex(key)
+    // The txn: anchor can be lost or stale (eventual consistency); the derived key is the real idempotency anchor.
+    if (await env.LICENSE_KV.get(`key:${licenseId}`)) reused = true
+    const purchasedAt = new Date().toISOString()
+    const record: KeyRecord = {
+      licenseId,
+      encryptedKey: await encryptKey(env, key),
+      maskedKey: `FERRY-****-****-****-${key.slice(-4)}`,
+      tier,
+      maxDevices: DEVICES_PER_SEAT * quantity,
+      txnId,
+      customerId: data.customer_id ? String(data.customer_id) : null,
+      email: null,
+      purchasedAt,
+      updatesUntil: addYearsIso(purchasedAt, 1),
+      status: 'active',
+      activations: []
+    }
+    // Order matters for crash safety: key record, txn anchor, pending marker, then the event marker. The
+    // pending marker means a lost waitUntil is still retried by the cron; deliverKey deletes it on success.
+    if (!reused) {
+      await putJson(env, `key:${licenseId}`, record)
+      await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+      await putJson(env, `pending:${licenseId}`, {
+        licenseId,
+        customerId: record.customerId,
+        createdAtMs: Date.now(),
+        attempts: 0,
+        lastError: 'delivery not yet attempted'
+      } satisfies PendingMarker)
+    } else {
+      await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+    }
+  }
+  if (reused) {
+    // A crash after saving the key but before its marker would otherwise leave nothing for the cron to retry.
+    const existing = await getJson<KeyRecord>(env, `key:${licenseId}`)
+    if (existing && !existing.emailedAt && !(await env.LICENSE_KV.get(`pending:${licenseId}`))) {
+      await putJson(env, `pending:${licenseId}`, {
+        licenseId,
+        customerId: existing.customerId,
+        createdAtMs: Date.now(),
+        attempts: 0,
+        lastError: 'delivery not yet attempted'
+      } satisfies PendingMarker)
+    }
+  }
+  await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
+
+  // Respond within Paddle's 5 s budget; email delivery happens out of band.
+  const id = licenseId
+  ctx.waitUntil(
+    (async () => {
+      const record = await getJson<KeyRecord>(env, `key:${id}`)
+      if (reused && record?.emailedAt) return
+      await deliverKey(env, id)
+    })()
+  )
+  return json({ ok: true })
+}
+
+/** Looks up the buyer, cancels a matching trial reminder and e-mails the key. Failure leaves a `pending:` marker. */
+async function deliverKey(env: Env, licenseId: string): Promise<void> {
+  const record = await getJson<KeyRecord>(env, `key:${licenseId}`)
+  if (!record || record.status !== 'active' || record.emailedAt) {
+    await env.LICENSE_KV.delete(`pending:${licenseId}`)
+    return
+  }
+  try {
+    if (!record.email) {
+      if (!record.customerId) throw new Error('No customer id on transaction')
+      record.email = normalizeEmail(await lookupCustomerEmail(env, record.customerId))
+      await putJson(env, `key:${licenseId}`, record)
+      const idx = `email:${await sha256Hex(record.email)}`
+      const ids = (await getJson<string[]>(env, idx)) ?? []
+      if (!ids.includes(licenseId)) await putJson(env, idx, [...ids, licenseId])
+    }
+    await cancelTrialReminder(env, record.email)
+    await sendKeyEmail(env, record.email, [
+      { key: await decryptKey(env, record.encryptedKey), tier: record.tier, maxDevices: record.maxDevices }
+    ])
+    record.emailedAt = new Date().toISOString()
+    await putJson(env, `key:${licenseId}`, record)
+    await env.LICENSE_KV.delete(`pending:${licenseId}`)
+  } catch (e) {
+    const prev = await getJson<PendingMarker>(env, `pending:${licenseId}`)
+    await putJson(env, `pending:${licenseId}`, {
+      licenseId,
+      customerId: record.customerId,
+      createdAtMs: prev?.createdAtMs ?? Date.now(),
+      attempts: (prev?.attempts ?? 0) + 1,
+      lastError: e instanceof Error ? e.message : String(e)
+    } satisfies PendingMarker)
+    log('warn', 'key_delivery_failed', { licenseId, error: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+async function cancelTrialReminder(env: Env, email: string): Promise<void> {
+  const k = `trial:e:${await sha256Hex(normalizeEmail(email))}`
+  const trial = await getJson<{ createdAt: string; expiresAt: string; reminderEmailId?: string }>(env, k)
+  if (!trial?.reminderEmailId) return
+  try {
+    await resendFetch(env, `/emails/${encodeURIComponent(trial.reminderEmailId)}/cancel`, {})
+  } catch (e) {
+    log('warn', 'trial_reminder_cancel_failed', { error: e instanceof Error ? e.message : String(e) })
+  }
+  delete trial.reminderEmailId
+  await putJson(env, k, trial)
+}
+
+async function handleAdjustment(env: Env, event: PaddleEvent): Promise<Response> {
+  const adj = event.data
+  const dedupeKey = `adjustment:${adj.id}:${adj.status}`
+  if (await env.LICENSE_KV.get(dedupeKey)) return json({ ok: true, duplicate: true })
+
+  const licenseId = adj.transaction_id ? await env.LICENSE_KV.get(`txn:${adj.transaction_id}`) : null
+  const record = licenseId ? await getJson<KeyRecord>(env, `key:${licenseId}`) : null
+  if (!record) {
+    log('warn', 'adjustment_for_unknown_txn', { adjustmentId: adj.id, txn: adj.transaction_id })
+  } else {
+    const items: any[] = Array.isArray(adj.items) ? adj.items : []
+    if (adj.action === 'chargeback' || (adj.action === 'refund' && adj.status === 'approved' && items.length > 0 && items.every((i) => i.type === 'full'))) {
+      record.status = 'revoked'
+      await putJson(env, `key:${record.licenseId}`, record)
+      log('info', 'key_revoked', { licenseId: record.licenseId, action: adj.action })
+    } else if (adj.action === 'chargeback_reverse') {
+      record.status = 'active'
+      await putJson(env, `key:${record.licenseId}`, record)
+      log('info', 'key_restored', { licenseId: record.licenseId })
+    } else if (adj.action === 'refund' && items.some((i) => i.type === 'partial')) {
+      log('warn', 'partial_refund_logged', { licenseId: record.licenseId, adjustmentId: adj.id })
+    }
+    // credit, credit_reverse, chargeback_warning, chargeback_warning_reverse: ignored.
+  }
+  await env.LICENSE_KV.put(dedupeKey, '1', { expirationTtl: DEDUPE_TTL_S })
+  return json({ ok: true })
+}
+
+async function handleWebhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (declaredTooLarge(req, 1_000_000)) return json({ error: 'PAYLOAD_TOO_LARGE' }, 413)
+  const raw = await req.text()
+  if (raw.length > 1_000_000 || !(await verifyPaddleSignature(env, req.headers.get('paddle-signature'), raw))) {
+    return json({ error: 'INVALID_SIGNATURE' }, 401)
+  }
+  let event: PaddleEvent
+  try {
+    event = JSON.parse(raw)
+  } catch {
+    return json({ error: 'BAD_JSON' }, 400)
+  }
+  if (event.event_type === 'transaction.completed') {
+    if (await env.LICENSE_KV.get(`event:${event.event_id}`)) return json({ ok: true, duplicate: true })
+    return handleTransactionCompleted(env, ctx, event)
+  }
+  if (event.event_type === 'adjustment.created' || event.event_type === 'adjustment.updated') {
+    return handleAdjustment(env, event)
+  }
+  return json({ ok: true, ignored: event.event_type })
+}
+
+// ── Trial / activation / deactivation ───────────────────────────────────────
+
+async function handleTrialStart(req: Request, env: Env): Promise<Response> {
+  if (!(await rateLimit(env, 'trial', clientIp(req), 10, 3600))) return json({ error: 'RATE_LIMITED' }, 429)
+  const body = await readJsonBody(req)
+  const email = typeof body?.email === 'string' ? normalizeEmail(body.email) : ''
+  const machineHash = typeof body?.machineHash === 'string' ? body.machineHash : ''
+  if (!EMAIL_RE.test(email) || email.length > 254 || !HEX64.test(machineHash)) return json({ error: 'BAD_REQUEST' }, 400)
+
+  const machineKey = `trial:m:${machineHash}`
+  const emailKey = `trial:e:${await sha256Hex(email)}`
+  if ((await env.LICENSE_KV.get(machineKey)) || (await env.LICENSE_KV.get(emailKey))) {
+    return json({ error: 'TRIAL_ALREADY_USED' }, 409)
+  }
+  const now = Date.now()
+  const createdAt = new Date(now).toISOString()
+  const expiresAt = new Date(now + TRIAL_DAYS * DAY_MS).toISOString()
+  const trial: { createdAt: string; expiresAt: string; reminderEmailId?: string } = { createdAt, expiresAt }
+  await putJson(env, machineKey, { createdAt, expiresAt })
+  await putJson(env, emailKey, trial)
+
+  try {
+    const sent = await resendFetch(env, '/emails', {
+      from: env.EMAIL_FROM,
+      to: [email],
+      subject: 'Your Ferry Pro trial ends in 2 days',
+      text: 'Your 14-day Ferry Pro trial ends in about two days. Ferry keeps working on the Free plan afterwards.\n\nBuy Ferry Pro: https://ferryssh.com/#pricing\n\nYou get this single reminder because you opted in when starting the trial. To stop it, reply "unsubscribe".',
+      scheduled_at: new Date(now + TRIAL_REMINDER_DAY * DAY_MS).toISOString(),
+      headers: { 'List-Unsubscribe': `<${SUPPORT_UNSUBSCRIBE}>` }
+    })
+    if (typeof sent.id === 'string') {
+      trial.reminderEmailId = sent.id
+      await putJson(env, emailKey, trial)
+    }
+  } catch (e) {
+    // The reminder is a courtesy; never block the trial on it.
+    log('warn', 'trial_reminder_schedule_failed', { error: e instanceof Error ? e.message : String(e) })
+  }
+
+  const token = await signToken(env, { type: 'trial', tier: 'trial', machineHash, issuedAt: createdAt, expiresAt })
+  return json({ token, expiresAt })
+}
+
+async function handleActivate(req: Request, env: Env): Promise<Response> {
+  if (!(await rateLimit(env, 'activate', clientIp(req), 20, 600))) return json({ error: 'RATE_LIMITED' }, 429)
+  const body = await readJsonBody(req)
+  const licenseKey = typeof body?.licenseKey === 'string' ? body.licenseKey.trim().toUpperCase() : ''
+  const machineHash = typeof body?.machineHash === 'string' ? body.machineHash : ''
+  const deviceLabel = typeof body?.deviceLabel === 'string' ? body.deviceLabel.slice(0, 64) : ''
+  if (!KEY_RE.test(licenseKey) || !HEX64.test(machineHash)) return json({ error: 'BAD_REQUEST' }, 400)
+
+  const licenseId = await sha256Hex(licenseKey)
+  const record = await getJson<KeyRecord>(env, `key:${licenseId}`)
+  if (!record) return json({ error: 'NOT_FOUND' }, 404)
+  if (record.status !== 'active') return json({ error: 'REVOKED' }, 403)
+
+  let activation = record.activations.find((a) => a.machineHash === machineHash)
+  if (!activation) {
+    if (record.activations.length >= record.maxDevices) return json({ error: 'DEVICE_LIMIT' }, 403)
+    activation = { activationId: crypto.randomUUID(), machineHash, deviceLabel, at: new Date().toISOString() }
+    record.activations.push(activation)
+    await putJson(env, `key:${licenseId}`, record)
+  }
+  const token = await signToken(env, {
+    type: 'pro',
+    tier: record.tier,
+    machineHash,
+    issuedAt: new Date().toISOString(),
+    updatesUntil: record.updatesUntil,
+    licenseId,
+    activationId: activation.activationId
+  })
+  return json({ token, activationId: activation.activationId, maskedKey: record.maskedKey, tier: record.tier, updatesUntil: record.updatesUntil })
+}
+
+async function handleDeactivate(req: Request, env: Env): Promise<Response> {
+  if (!(await rateLimit(env, 'deactivate', clientIp(req), 20, 600))) return json({ error: 'RATE_LIMITED' }, 429)
+  const body = await readJsonBody(req)
+  const payload = typeof body?.token === 'string' ? await verifyOwnToken(env, body.token) : null
+  if (!payload || payload.type !== 'pro' || typeof payload.licenseId !== 'string' || typeof payload.activationId !== 'string') {
+    return json({ error: 'BAD_TOKEN' }, 400)
+  }
+  const record = await getJson<KeyRecord>(env, `key:${payload.licenseId}`)
+  if (record) {
+    record.activations = record.activations.filter((a) => a.activationId !== payload.activationId)
+    await putJson(env, `key:${record.licenseId}`, record)
+  }
+  return json({ ok: true })
+}
+
+// ── Resend my key (CORS: ferryssh.com only) ─────────────────────────────────
+
+function corsHeaders(env: Env): Record<string, string> {
+  return {
+    'access-control-allow-origin': env.RESEND_ORIGIN_ALLOW,
+    'access-control-allow-methods': 'POST, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    vary: 'Origin'
+  }
+}
+
+async function handleResend(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const cors = corsHeaders(env)
+  if (req.method === 'OPTIONS') {
+    return req.headers.get('origin') === env.RESEND_ORIGIN_ALLOW ? new Response(null, { status: 204, headers: cors }) : new Response(null, { status: 403 })
+  }
+  const origin = req.headers.get('origin')
+  if (origin && origin !== env.RESEND_ORIGIN_ALLOW) return json({ error: 'FORBIDDEN_ORIGIN' }, 403)
+  const body = await readJsonBody(req)
+  const email = typeof body?.email === 'string' ? normalizeEmail(body.email) : ''
+  if (!EMAIL_RE.test(email) || email.length > 254) return json({ error: 'BAD_REQUEST' }, 400, cors)
+  const emailHash = await sha256Hex(email)
+  if (!(await rateLimit(env, 'resend-ip', clientIp(req), 5, 3600)) || !(await rateLimit(env, 'resend-email', emailHash, 3, 3600))) {
+    return json({ error: 'RATE_LIMITED' }, 429, cors)
+  }
+  ctx.waitUntil(
+    (async () => {
+      const ids = (await getJson<string[]>(env, `email:${emailHash}`)) ?? []
+      const keys: { key: string; tier: string; maxDevices: number }[] = []
+      for (const id of ids) {
+        const r = await getJson<KeyRecord>(env, `key:${id}`)
+        if (r?.status === 'active') keys.push({ key: await decryptKey(env, r.encryptedKey), tier: r.tier, maxDevices: r.maxDevices })
+      }
+      if (keys.length) await sendKeyEmail(env, email, keys)
+    })().catch((e) => log('warn', 'resend_failed', { error: e instanceof Error ? e.message : String(e) }))
+  )
+  // Always generic: never reveal whether the address has a purchase.
+  return json({ ok: true }, 200, cors)
+}
+
+// ── Admin ───────────────────────────────────────────────────────────────────
+
+async function handleAdminReset(req: Request, env: Env): Promise<Response> {
+  const auth = req.headers.get('authorization') ?? ''
+  if (!env.ADMIN_API_SECRET || !safeEqual(auth, `Bearer ${env.ADMIN_API_SECRET}`)) return json({ error: 'UNAUTHORIZED' }, 401)
+  const body = await readJsonBody(req)
+  if (!body) return json({ error: 'BAD_REQUEST' }, 400)
+  let licenseId = typeof body.licenseId === 'string' ? body.licenseId : null
+  if (!licenseId && typeof body.txnId === 'string') licenseId = await env.LICENSE_KV.get(`txn:${body.txnId}`)
+  const record = licenseId ? await getJson<KeyRecord>(env, `key:${licenseId}`) : null
+  if (!record) return json({ error: 'NOT_FOUND' }, 404)
+  if (body.resetActivations === true) record.activations = []
+  if (body.resendKey === true) delete record.emailedAt
+  if (body.maxDevices !== undefined) {
+    if (typeof body.maxDevices !== 'number' || !Number.isInteger(body.maxDevices) || body.maxDevices < 1 || body.maxDevices > 3000) {
+      return json({ error: 'BAD_MAX_DEVICES' }, 400)
+    }
+    record.maxDevices = body.maxDevices
+  }
+  await putJson(env, `key:${record.licenseId}`, record)
+  let emailed: boolean | undefined
+  if (body.resendKey === true) {
+    await deliverKey(env, record.licenseId)
+    emailed = Boolean((await getJson<KeyRecord>(env, `key:${record.licenseId}`))?.emailedAt)
+  }
+  return json({ ok: true, licenseId: record.licenseId, activations: record.activations.length, maxDevices: record.maxDevices, ...(emailed === undefined ? {} : { emailed }) })
+}
+
+// ── Entry points ────────────────────────────────────────────────────────────
+
+async function route(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const { pathname } = new URL(req.url)
+  if (pathname === '/health' && req.method === 'GET') return json({ ok: true })
+  if (pathname === '/license/resend' && (req.method === 'POST' || req.method === 'OPTIONS')) return handleResend(req, env, ctx)
+  if (req.method !== 'POST') return json({ error: 'NOT_FOUND' }, 404)
+  switch (pathname) {
+    case '/paddle/webhook':
+      return handleWebhook(req, env, ctx)
+    case '/trial/start':
+      return handleTrialStart(req, env)
+    case '/license/activate':
+      return handleActivate(req, env)
+    case '/license/deactivate':
+      return handleDeactivate(req, env)
+    case '/admin/reset-devices':
+      return handleAdminReset(req, env)
+    default:
+      return json({ error: 'NOT_FOUND' }, 404)
+  }
+}
+
+/** Cron: retry failed key e-mails; alert and drop markers older than 24 h. Lists only the `pending:` prefix. */
+export async function runPendingRetry(env: Env): Promise<void> {
+  let cursor: string | undefined
+  do {
+    const page = await env.LICENSE_KV.list({ prefix: 'pending:', cursor })
+    for (const { name } of page.keys) {
+      const marker = await getJson<PendingMarker>(env, name)
+      if (!marker) continue
+      if (Date.now() - marker.createdAtMs > PENDING_GIVE_UP_MS) {
+        log('error', 'key_delivery_gave_up', { licenseId: marker.licenseId, attempts: marker.attempts, lastError: marker.lastError })
+        await env.LICENSE_KV.delete(name)
+        continue
+      }
+      await deliverKey(env, marker.licenseId)
+    }
+    cursor = page.list_complete ? undefined : page.cursor
+  } while (cursor)
+}
+
+export default {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    try {
+      return await route(req, env, ctx)
+    } catch (e) {
+      log('error', 'unhandled', { error: e instanceof Error ? e.message : String(e) })
+      return json({ error: 'INTERNAL' }, 500)
+    }
+  },
+  async scheduled(_controller: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runPendingRetry(env))
+  }
+}

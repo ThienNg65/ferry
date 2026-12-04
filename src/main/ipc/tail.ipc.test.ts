@@ -14,6 +14,7 @@ const tailManagerMock = {
   stop: vi.fn()
 }
 
+vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
 vi.mock('../tail/TailManager', () => ({
   TailManager: {
     getInstance: () => tailManagerMock

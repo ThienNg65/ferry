@@ -16,7 +16,7 @@ async function envelope<T>(channel: InvokeChannel, run: () => Promise<T> | T): P
     const durationMs = Date.now() - startedAt
     if (e instanceof SshError) {
       logAppEvent('warn', 'ipc.failed', { channel, code: e.code, durationMs, message: e.message })
-      return err(e.code, e.message, e.hostKey)
+      return err(e.code, e.message, e.hostKey, e.proFeature)
     }
     const code: IpcErrorCode = 'UNKNOWN'
     const message = e instanceof Error ? e.message : String(e)
