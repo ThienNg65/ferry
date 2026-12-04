@@ -246,7 +246,7 @@ export async function copyLocal(
           fs.realpath(resolvedTargetDir)
         ])
         const isWithinSource = (target: string) => {
-          const rel = path.relative(target, canonicalSource)
+          const rel = path.relative(canonicalSource, target)
           return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
         }
         const lexicalRel = path.relative(src, resolvedTargetDir)
