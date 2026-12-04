@@ -32,7 +32,7 @@ const outDir = resolve(root, argValue('--out', 'dist/macos'))
 const skipBuild = args.includes('--skip-build')
 const devHooksRequested = args.includes('--dev-hooks')
 const noDevHooks = args.includes('--no-dev-hooks')
-const enableDevHooks = adHoc && !profilePath && !noDevHooks
+const enableDevHooks = devHooksRequested && adHoc && !profilePath && !noDevHooks
 
 // Official standalone Node (statically bundled deps). Homebrew's dynamic build crashes in the sandbox.
 const NODE_VERSION = '24.22.3'
