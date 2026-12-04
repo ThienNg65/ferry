@@ -9,6 +9,18 @@ import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
 const PRICING_URL = 'https://ferryssh.com/#pricing'
 
+const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
+  { feature: 'Saved Sites', free: 'Up to 3', pro: 'Unlimited' },
+  { feature: 'Session Tabs', free: 'Up to 2', pro: 'Unlimited' },
+  { feature: 'Live Log Tail', free: 'Up to 3 logs', pro: 'Unlimited' },
+  { feature: 'Companion AI', free: '10 / day', pro: 'Unlimited' },
+  { feature: 'Folder Sync', free: 'Not included', pro: 'Included' },
+  { feature: 'Resource Monitor', free: 'Not included', pro: 'Included' },
+  { feature: 'SSH Tunnels', free: 'View & edit', pro: 'Unlimited' },
+  { feature: 'Jump Hosts & Proxies', free: 'Saved only', pro: 'Unlimited' },
+  { feature: 'File Filters', free: 'Saved only', pro: 'Unlimited' }
+]
+
 const dialog = useUpgradeDialog()
 const license = useLicenseStore()
 const notify = useNotify()
@@ -45,14 +57,19 @@ async function run(kind: 'trial' | 'key', fn: () => Promise<void>): Promise<void
     busy.value = null
   }
 }
+
+async function activateKey(): Promise<void> {
+  await license.activate(key.value)
+  dialog.close()
+}
 </script>
 
 <template>
   <UModal
     :open="dialog.isOpen.value"
     title="Upgrade to Ferry Pro"
-    :description="meta ? meta.description : 'Unlock every Ferry Pro feature.'"
-    :ui="{ content: 'max-w-md' }"
+    :description="meta ? meta.description : 'Compare Free and Ferry Pro, start a 14-day trial, or activate your license key.'"
+    :ui="{ content: 'max-w-xl' }"
     @update:open="(v: boolean) => { if (!v) dialog.close() }"
   >
     <template #body>
@@ -61,6 +78,25 @@ async function run(kind: 'trial' | 'key', fn: () => Promise<void>): Promise<void
         <p class="text-xs text-muted">
           Everything you have saved stays yours: you can still view, connect, edit, delete and export it.
         </p>
+
+        <div class="overflow-hidden rounded-lg border border-default">
+          <table class="w-full text-left text-xs" data-pro-comparison-table>
+            <thead class="bg-muted/60 text-2xs font-semibold uppercase tracking-wide text-muted">
+              <tr>
+                <th scope="col" class="px-3 py-2">Feature</th>
+                <th scope="col" class="px-3 py-2">Free</th>
+                <th scope="col" class="px-3 py-2 text-amber-800 dark:text-amber-300">Pro</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-default/60">
+              <tr v-for="row in COMPARISON_ROWS" :key="row.feature">
+                <td class="px-3 py-1.5 font-medium text-highlighted">{{ row.feature }}</td>
+                <td class="px-3 py-1.5 text-muted">{{ row.free }}</td>
+                <td class="px-3 py-1.5 font-medium text-default">{{ row.pro }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
         <form v-if="!license.status.trialUsed" class="flex flex-col gap-2" @submit.prevent="run('trial', () => license.startTrial(email))">
           <label class="text-xs font-medium text-highlighted" for="upgrade-trial-email">Try Pro free for 14 days</label>
@@ -73,7 +109,7 @@ async function run(kind: 'trial' | 'key', fn: () => Promise<void>): Promise<void
           </p>
         </form>
 
-        <form class="flex flex-col gap-2" @submit.prevent="run('key', () => license.activate(key))">
+        <form class="flex flex-col gap-2" @submit.prevent="run('key', activateKey)">
           <label class="text-xs font-medium text-highlighted" for="upgrade-license-key">Already have a license key?</label>
           <div class="flex gap-2">
             <UInput id="upgrade-license-key" v-model="key" placeholder="FERRY-XXXX-XXXX-XXXX-XXXX" class="flex-1 font-mono" />
@@ -85,9 +121,14 @@ async function run(kind: 'trial' | 'key', fn: () => Promise<void>): Promise<void
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full justify-end gap-2" @keydown.tab="onDialogTabKeydown">
-        <UButton color="neutral" variant="ghost" @click="dialog.close()">Not now</UButton>
-        <UButton icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">Buy Ferry Pro</UButton>
+      <div class="flex w-full flex-wrap items-center justify-between gap-2" @keydown.tab="onDialogTabKeydown">
+        <UButton color="neutral" variant="link" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
+          See full feature comparison
+        </UButton>
+        <div class="flex items-center gap-2">
+          <UButton color="neutral" variant="ghost" @click="dialog.close()">Not now</UButton>
+          <UButton icon="i-lucide-crown" @click="openExternal(PRICING_URL)">Join the Pros now</UButton>
+        </div>
       </div>
     </template>
   </UModal>

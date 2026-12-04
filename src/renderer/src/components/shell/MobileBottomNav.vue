@@ -11,6 +11,8 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import { useLicenseStore } from '../../stores/license.store'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { formatSpeed } from '../../utils/format'
 import ProBadge from './ProBadge.vue'
@@ -26,6 +28,8 @@ const companion = useCompanionStore()
 const dock = useDockState()
 const historyDialog = useHistoryDialog()
 const settingsDialog = useSettingsDialog()
+const upgradeDialog = useUpgradeDialog()
+const license = useLicenseStore()
 const layoutPicker = useLayoutPickerDialog()
 
 const moreOpen = ref(false)
@@ -248,11 +252,19 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="col-span-2 flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => layoutPicker.open())"
             >
               <UIcon name="i-lucide-layout-panel-left" class="size-4 text-muted" aria-hidden="true" />
               <span>Layout</span>
+            </button>
+            <button
+              type="button"
+              class="flex min-h-11 items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 text-left font-medium text-amber-800 dark:text-amber-300 transition-colors hover:bg-warning/20 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              @click="openUtility(() => (!license.isPro || license.status.tier === 'trial' ? upgradeDialog.open() : settingsDialog.open('license')))"
+            >
+              <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
+              <span>{{ !license.isPro ? 'Upgrade' : license.status.tier === 'trial' ? 'Trial' : 'Pro' }}</span>
             </button>
           </div>
         </template>

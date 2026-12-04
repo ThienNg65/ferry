@@ -31,6 +31,7 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import { useSettingsDialog, type SettingsTabId } from '../../composables/useSettingsDialog'
 import {
   DEFAULT_ACCENT_COLOR,
   useUiStore,
@@ -52,7 +53,7 @@ import {
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
-type TabId = 'appearance' | 'companion' | 'terminal' | 'network' | 'license' | 'privacy' | 'updates'
+type TabId = SettingsTabId
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -64,6 +65,7 @@ const historyStore = useHistoryStore()
 const update = useUpdateStore()
 const companion = useCompanionStore()
 const notify = useNotify()
+const settingsDialog = useSettingsDialog()
 const confirm = useConfirm()
 const ui = useUiStore()
 const editorPrefs = useEditorPrefsStore()
@@ -604,7 +606,7 @@ watch(
       return
     }
     syncOrientation()
-    activeTab.value = 'appearance'
+    activeTab.value = settingsDialog.consumeRequestedTab() ?? 'appearance'
     legalDoc.value = null
     autoCheckUpdates.value = settings.autoCheckUpdates
     seedNetwork()
