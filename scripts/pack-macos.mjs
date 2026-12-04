@@ -90,6 +90,7 @@ if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks i
 if (!adHoc && skipBuild) throw new Error('Signed release builds must compile fresh binaries; --skip-build is forbidden')
 
 if (!skipBuild) {
+  if (!adHoc) run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
   run('npm', ['run', 'build'])
   // One build per architecture (works with just the Command Line Tools), merged with lipo below.
   for (const triple of ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']) {
