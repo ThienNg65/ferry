@@ -41,5 +41,6 @@ describe('macOS release hardening', () => {
     expect(smokeScript).toContain("const isAdHocSigned = /Signature=adhoc/.test(signatureDetails)")
     expect(smokeScript).toContain("if (!isAdHocSigned)")
     expect(smokeScript).toContain("execFileSync('strings', ['-a', exe]")
+    expect(smokeScript).toContain('artifact has no explicitly enabled development hooks')
   })
 })
