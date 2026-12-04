@@ -33,6 +33,9 @@ jobs:
               - 'src/renderer/src/main.ts'
               - 'scripts/pack-macos.mjs'
               - 'scripts/smoke-macos-external-url.mjs'
+              - 'src/sidecar/nodeHost.ts'
+              - 'src/sidecar/nodeHost.test.ts'
+              - 'scripts/smoke-macos-package.mjs'
               - '.github/workflows/ci.yml'
 
   verify-macos-external-links:
@@ -56,6 +59,25 @@ jobs:
 
       - name: Smoke test external HTTPS URL through Launch Services
         run: node scripts/smoke-macos-external-url.mjs
+
+  verify-macos-open-path:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Verify platform opener and macOS Launch Services
+        run: npm test -- src/sidecar/nodeHost.test.ts
+
+      - name: Build sandboxed universal macOS app
+        run: npm run pack:macos
+
+      - name: Smoke test packaged app and external-editor opener
+        run: npm run smoke:macos
 
   checks:
     runs-on: ubuntu-latest
