@@ -37,7 +37,7 @@ sequenceDiagram
     U->>F: Install Ferry (Store / GitHub / WinGet)
     F-->>U: Free tier: 3 sites, 2 tabs, full SFTP + Terminal
 
-    U->>F: Click a Pro feature (Monitor, Tail, Sync, 4th site, 3rd tab...)
+    U->>F: Click a Pro feature (Monitor, 4th live log, Sync, Tunnels, 4th site, 3rd tab...)
     F-->>U: Upgrade dialog: Start trial / Enter key / Buy
 
     opt Try before buying
@@ -302,21 +302,21 @@ sequenceDiagram
     participant S as Sidecar IPC handler
     participant L as LicenseService
 
-    U->>R: Open Monitor / Tail / Sync / new site / 3rd tab
+    U->>R: Open Monitor / 4th live log / Sync / Tunnels / new site / 3rd tab
     alt Renderer knows user is Free
-        R-->>U: UpgradeProDialog(feature), no IPC sent
+        R-->>U: UpgradeProDialog(feature) or TailLimitDialog(log_tail), no IPC sent
     else Renderer thinks Pro (or check skipped)
-        R->>S: monitor:start / tail:start / sync:run / sites:create / session:open
-        S->>L: requirePro(feature)
-        alt isPro
+        R->>S: monitor:start / tail:start / sync:run / tunnels:start / sites:create / session:open
+        S->>L: requirePro(feature) or Free quota check
+        alt isPro or within Free quota
             S-->>R: ok, feature runs
         else Free or expired
             L-->>S: throw SshError PRO_REQUIRED (proFeature)
             S-->>R: ok false, code PRO_REQUIRED, proFeature
-            R-->>U: UpgradeProDialog(proFeature)
+            R-->>U: UpgradeProDialog(proFeature) or TailLimitDialog(log_tail)
         end
     end
-    Note over S: Never gated: list, edit basic fields, delete, export, or connecting to already-saved jump-host / default-proxy sites (B2)
+    Note over S: Never gated: list, edit basic fields, delete, export, or connecting to already-saved jump-host / default-proxy / tunnel sites (B2)
     Note over S: Quick Connect jump-host / custom proxy IS gated in session:open (R2-1). File filters are renderer-only soft gate (R2-10)
 ```
 

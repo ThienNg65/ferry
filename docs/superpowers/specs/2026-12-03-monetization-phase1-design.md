@@ -73,17 +73,22 @@ Ferry is currently an MIT-licensed, free, Windows-only Neutralinojs + Vue 3 SSH/
 
 ## 4. Free vs. Pro Feature Matrix
 
+> Canonical categorized matrix for `ferry-website`: [2026-12-04-pricing-feature-matrix.md](./2026-12-04-pricing-feature-matrix.md) ([JSON](./pricing-feature-matrix.json)).
+
 | Capability | Free (Anonymous Forever) | Ferry Pro (\$29 Personal / \$59 Commercial) |
 |---|---|---|
 | Dual-pane SFTP browser, drag-and-drop, recursive transfers, quick search, rename/chmod/delete, file preview, compress/extract, bandwidth cap | Included | Included |
 | Interactive SSH Terminal (`@xterm/xterm`) | Included | Included |
 | WinSCP / PuTTY session import, command palette, light/dark themes | Included | Included |
+| Offline Companion (What's New, Guided Tour, Bug Report, local Snippets, Command History, Pre-Flight Guardrails) | Included | Included |
 | Saved Sites | Up to **3** | **Unlimited** |
 | Simultaneous Session Tabs | Up to **2** | **Unlimited** |
+| Live Remote Log Tailing (`tail -F`) | Up to **3** concurrent logs | **Unlimited** concurrent logs |
+| Companion AI (BYO Gemini key) | **10** AI chats / day | **Unlimited** AI chats |
+| SSH Port Forwarding (Tunnels) | Saved rules viewable & editable; starting requires Pro (14-day Trial) | **Unlimited** tunnels |
 | One-Way Folder Sync | 14-day Pro Trial | Included |
 | Live Remote Resource Monitor (CPU/RAM/disk/processes) | 14-day Pro Trial | Included |
-| Live Remote Log Tailing (`tail -F`) | 14-day Pro Trial | Included |
-| Jump-host (Bastion), Proxy Profiles, File Visibility Filters | 14-day Pro Trial | Included |
+| Jump-host (Bastion), Proxy Profiles, File Visibility Filters | Saved configs work; editing/creating requires Pro (14-day Trial) | Included |
 | Usage & Ownership (R2-25) | Allowed anywhere, including at work | Personal (\$29): individual-owned, usable at work · Commercial (\$59/seat): company-owned, reassignable seats + VAT invoice |
 
 ### Non-Destructive Gating Behavior

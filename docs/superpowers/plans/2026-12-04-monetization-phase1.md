@@ -48,8 +48,8 @@ Turn Ferry into a proprietary Freemium Windows desktop application with zero run
 ## Global Constraints
 
 - **Node runtime:** Node.js `>=24.15.0` (built-in `node:crypto` Ed25519; zero new runtime npm packages in root `package.json`).
-- **Free tier limits:** Max **3** saved sites (`FREE_MAX_SAVED_SITES = 3`), max **2** simultaneous connected/connecting session tabs (`FREE_MAX_ACTIVE_TABS = 2`).
-- **Sidecar-enforced Pro gates (7):** `sites_limit`, `tabs_limit`, `folder_sync`, `resource_monitor`, `log_tail`, `jump_host` (create/modify/quick-connect), `proxy_profile` (create/modify/set-default/quick-connect).
+- **Free tier limits:** Max **3** saved sites (`FREE_MAX_SAVED_SITES = 3`), max **2** simultaneous connected/connecting session tabs (`FREE_MAX_ACTIVE_TABS = 2`), max **3** concurrent active live logs (`FREE_MAX_ACTIVE_TAILS = 3`), max **10** Companion AI chats/day (`FREE_MAX_AI_CHATS_PER_DAY = 10`). See [2026-12-04-pricing-feature-matrix.md](../specs/2026-12-04-pricing-feature-matrix.md).
+- **Sidecar-enforced Pro gates (9):** `sites_limit`, `tabs_limit`, `folder_sync`, `resource_monitor`, `log_tail` (>3 concurrent), `jump_host` (create/modify/quick-connect), `proxy_profile` (create/modify/set-default/quick-connect), `port_forwarding` (`tunnels:start` + `autoStart` skip in `openFromSite`), `companion_ai` (>10/day).
 - **Renderer-only soft gate (1 — R2-10):** `file_filters` (already-saved filters keep working and remain clearable on Free).
 - **Zero-hostage data guarantee:** Expired trials and existing users with >3 sites keep full view, connect (up to 2 tabs, including saved jump-hosts/default proxy), non-Pro edit, delete, and export access.
 - **Resend quota note (R2-17):** Free tier is 100 emails/day (3,000/month) shared by key delivery, resends, and trial reminders. Upgrade to Resend Pro before launch day (Show HN / Reddit) and log/alert on 429 quota errors.
