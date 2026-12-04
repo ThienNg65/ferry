@@ -431,4 +431,21 @@ describe('TailManager', () => {
     await manager.stopAllForSession('session-1', { skipRemoteKill: true })
     expect(execCommands).toEqual([])
   })
+
+  it('tracks activeCount synchronously across start and stop', async () => {
+    execLinesImpl = abortablePendingExec
+    const manager = TailManager.getInstance()
+    expect(manager.activeCount()).toBe(0)
+
+    manager.start('tail-1', 'session-1', '/var/log/1.log')
+    manager.start('tail-2', 'session-1', '/var/log/2.log')
+    expect(manager.activeCount()).toBe(2)
+
+    const stopPromise = manager.stop('tail-1')
+    expect(manager.activeCount()).toBe(1)
+    await stopPromise
+
+    await manager.stopAll()
+    expect(manager.activeCount()).toBe(0)
+  })
 })

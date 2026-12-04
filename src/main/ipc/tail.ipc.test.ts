@@ -11,10 +11,19 @@ vi.mock('crypto', () => ({
 
 const tailManagerMock = {
   start: vi.fn(),
-  stop: vi.fn()
+  stop: vi.fn(),
+  activeCount: vi.fn(() => 0)
 }
 
-vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
+let isProMock = false
+vi.mock('../license/LicenseService', () => ({
+  requirePro: vi.fn(),
+  LicenseService: {
+    getInstance: () => ({
+      isPro: () => isProMock
+    })
+  }
+}))
 vi.mock('../tail/TailManager', () => ({
   TailManager: {
     getInstance: () => tailManagerMock
@@ -31,6 +40,8 @@ describe('tail.ipc', () => {
   beforeEach(async () => {
     registered.clear()
     vi.clearAllMocks()
+    isProMock = false
+    tailManagerMock.activeCount.mockReturnValue(0)
     const { registerTailHandlers } = await import('./tail.ipc')
     registerTailHandlers()
   })
@@ -84,6 +95,18 @@ describe('tail.ipc', () => {
       })
       const result = await invoke('tail:start', { sessionId: 's1', remotePath: '/var/log/app.log' })
       expect(result).toEqual({ ok: false, code: 'NOT_FOUND', message: 'Session s1 is not connected', hostKey: undefined })
+    })
+
+    it('gates tail:start on Free once 3 active tails are running and unlocks on Pro', async () => {
+      tailManagerMock.activeCount.mockReturnValue(3)
+      const gated = await invoke('tail:start', { sessionId: 's1', remotePath: '/var/log/app.log' })
+      expect(gated).toMatchObject({ ok: false, code: 'PRO_REQUIRED', proFeature: 'log_tail' })
+      expect((gated as { message: string }).message).toContain('3 of 3')
+      expect(tailManagerMock.start).not.toHaveBeenCalled()
+
+      isProMock = true
+      const allowed = await invoke('tail:start', { sessionId: 's1', remotePath: '/var/log/app.log' })
+      expect(allowed).toEqual({ ok: true, data: { tailId: 'fixed-uuid' } })
     })
   })
 

@@ -10,6 +10,7 @@ import { getMachineHash } from './machineId'
 import { EVENT_CHANNELS } from '../../shared/contract'
 import {
   evaluateLicensePayload,
+  FREE_MAX_AI_CHATS_PER_DAY,
   parseSignedToken,
   type LicenseStatus,
   type LicenseTokenPayload,
@@ -37,6 +38,15 @@ type StoreSchema = {
   activationId?: string
   trialUsed: boolean
   lastSeenAtMs: number
+  aiChatDay?: string
+  aiChatCount?: number
+}
+
+function localDayString(now = new Date()): string {
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 function publicKeyPem(): string {
@@ -156,6 +166,8 @@ export class LicenseService {
     const machineHash = getMachineHash()
     const trialUsed = this.store.get('trialUsed') === true
     const maskedKey = this.store.get('maskedKey') ?? null
+    const aiChatsDay = localDayString()
+    const aiChatsUsedToday = this.getAiChatsUsedToday(aiChatsDay)
     const base: LicenseStatus = {
       tier: 'free',
       isPro: false,
@@ -166,7 +178,10 @@ export class LicenseService {
       trialUsed,
       updatesUntil: null,
       maskedKey,
-      machineHash
+      machineHash,
+      aiChatsUsedToday,
+      aiChatsDailyLimit: FREE_MAX_AI_CHATS_PER_DAY,
+      aiChatsDay
     }
     const token = this.store.get('signedToken')
     let status = base
@@ -368,6 +383,39 @@ export class LicenseService {
 
   isPro(): boolean {
     return this.getStatus().isPro
+  }
+
+  getAiChatsUsedToday(today = localDayString()): number {
+    if (this.store.get('aiChatDay') !== today) return 0
+    const v = this.store.get('aiChatCount')
+    return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0
+  }
+
+  /**
+   * Synchronously reserves one Free daily AI chat before any async work.
+   * Returns `false` on Pro/Trial (unmetered); throws `PRO_REQUIRED` at the cap.
+   */
+  reserveFreeAiChat(): boolean {
+    if (this.isPro()) return false
+    const today = localDayString()
+    const used = this.getAiChatsUsedToday(today)
+    if (used >= FREE_MAX_AI_CHATS_PER_DAY) {
+      this.requirePro('companion_ai')
+    }
+    this.store.set('aiChatDay', today)
+    this.store.set('aiChatCount', used + 1)
+    this.broadcast(this.getStatus())
+    return true
+  }
+
+  /** Refunds one previously reserved Free daily AI chat when a request fails or is cancelled. */
+  refundFreeAiChat(): void {
+    const today = localDayString()
+    const used = this.getAiChatsUsedToday(today)
+    if (used <= 0) return
+    this.store.set('aiChatDay', today)
+    this.store.set('aiChatCount', used - 1)
+    this.broadcast(this.getStatus())
   }
 
   /** Throws `PRO_REQUIRED` (carrying the feature id) unless a valid trial/Pro license is active. */

@@ -219,3 +219,65 @@ describe('LicenseService network flows', () => {
     expect((await svc().deactivate()).tier).toBe('free')
   })
 })
+
+describe('LicenseService daily Companion AI quota', () => {
+  it('allows 10 chats per day on Free, gates the 11th with companion_ai, and exposes counts in getStatus', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
+
+    for (let i = 0; i < 10; i++) {
+      expect(svc().reserveFreeAiChat()).toBe(true)
+    }
+    expect(svc().getStatus()).toMatchObject({
+      aiChatsUsedToday: 10,
+      aiChatsDailyLimit: 10,
+      aiChatsDay: '2026-12-04'
+    })
+    expect(() => svc().reserveFreeAiChat()).toThrowError(
+      expect.objectContaining({ code: 'PRO_REQUIRED', proFeature: 'companion_ai' })
+    )
+  })
+
+  it('refunds a reserved chat without going below zero', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
+
+    svc().refundFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+
+    expect(svc().reserveFreeAiChat()).toBe(true)
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+    svc().refundFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+  })
+
+  it('resets the counter on local day rollover', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 23, 55, 0))
+
+    for (let i = 0; i < 10; i++) svc().reserveFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(10)
+
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 5, 0))
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+    expect(svc().reserveFreeAiChat()).toBe(true)
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+  })
+
+  it.each([-5, 1.5, NaN, 'seven', null])('treats corrupt or negative stored count (%p) as 0', (bad) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 12, 0, 0))
+    writeFile({ aiChatDay: '2026-12-04', aiChatCount: bad })
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+    expect(svc().reserveFreeAiChat()).toBe(true)
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+  })
+
+  it('does not meter Pro users', () => {
+    svc().importOfflineToken(mint({}))
+    for (let i = 0; i < 15; i++) {
+      expect(svc().reserveFreeAiChat()).toBe(false)
+    }
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+  })
+})
