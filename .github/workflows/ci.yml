@@ -67,6 +67,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Typecheck license Worker
+        run: npm run typecheck:worker
+
       - name: Run tests
         run: npm test
 

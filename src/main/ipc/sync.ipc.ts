@@ -24,6 +24,7 @@ import {
 import { diffLocalAndRemote } from '../diff/FileDiffService'
 import { compareTrees, previewSync, runSync, summarizeSync } from '../sync/SyncService'
 import { OperationRegistry } from '../operations/OperationRegistry'
+import { requirePro } from '../license/LicenseService'
 
 const SYNC_DIRECTIONS: readonly SyncDirection[] = ['push', 'pull']
 
@@ -41,7 +42,9 @@ function validateSyncOptions(value: unknown, channel: string): SyncOptions {
 /** Registers one-way directory sync (mirror) handlers. */
 export function registerSyncHandlers(): void {
   handle<SyncPlan>(INVOKE_CHANNELS.syncPreview, async (options) => {
-    return previewSync(validateSyncOptions(options, INVOKE_CHANNELS.syncPreview))
+    const opts = validateSyncOptions(options, INVOKE_CHANNELS.syncPreview)
+    requirePro('folder_sync')
+    return previewSync(opts)
   })
 
   handle<CompareRow[]>(INVOKE_CHANNELS.syncCompare, (req) => {
@@ -52,6 +55,7 @@ export function registerSyncHandlers(): void {
       localPath: requireNonEmptyString(obj.localPath, 'localPath', channel),
       remotePath: requireNonEmptyString(obj.remotePath, 'remotePath', channel)
     }
+    requirePro('folder_sync')
     return compareTrees(request)
   })
 
@@ -78,6 +82,7 @@ export function registerSyncHandlers(): void {
     const obj = requireObject(payload, channel)
     const requestId = requireNonEmptyString(obj.requestId, 'requestId', channel)
     const opts = validateSyncOptions(obj.options, channel)
+    requirePro('folder_sync')
     const planObj = requireObject(obj.approvedPlan, channel)
     const rawToTransfer = requireArray(planObj.toTransfer, 'approvedPlan.toTransfer', channel)
     const toTransfer: SyncPlan['toTransfer'] = rawToTransfer.map((rawEntry) => {

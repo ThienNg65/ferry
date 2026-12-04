@@ -575,6 +575,12 @@ try {
   const settingsRes = await rpcInvoke('settings:get')
   if (!settingsRes?.ok) throw new Error(`settings:get failed: ${JSON.stringify(settingsRes)}`)
 
+  // Phase 1 licensing: an unlicensed packaged build is Free and the sidecar enforces Pro gates.
+  const licenseRes = await rpcInvoke('license:getStatus')
+  if (!licenseRes?.ok || licenseRes.data?.tier !== 'free' || licenseRes.data?.isPro !== false) {
+    throw new Error(`license:getStatus should report Free on an unlicensed build: ${JSON.stringify(licenseRes)}`)
+  }
+
   const createdSite = await rpcInvoke('sites:create', {
     name: 'Smoke Test Server',
     host: '127.0.0.1',
@@ -705,18 +711,24 @@ try {
     throw new Error('Packaged SFTP download did not preserve the existing .part')
   }
 
-  const tailRes = await rpcInvoke('tail:start', {
-    sessionId,
-    remotePath: '/home/tester/app.log',
-    historyLines: 20
-  })
-  if (!tailRes?.ok) throw new Error(`tail:start failed: ${JSON.stringify(tailRes)}`)
-  const tailLine = await waitForEvent(
-    'tail:line',
-    (e) => e?.tailId === tailRes.data.tailId && String(e.line).includes('service started')
-  )
-  if (!tailLine) throw new Error('tail:line not received from packaged sidecar')
-  await rpcInvoke('tail:stop', tailRes.data.tailId)
+  const tailParams = { sessionId, remotePath: '/home/tester/app.log', historyLines: 20 }
+  const gatedTail = await rpcInvoke('tail:start', tailParams)
+  if (gatedTail?.ok !== false || gatedTail.code !== 'PRO_REQUIRED' || gatedTail.proFeature !== 'log_tail') {
+    throw new Error(`tail:start must be gated on an unlicensed build: ${JSON.stringify(gatedTail)}`)
+  }
+  // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the live Pro tail path.
+  if (process.env.FERRY_SMOKE_LICENSE_TOKEN) {
+    const imported = await rpcInvoke('license:importToken', { token: process.env.FERRY_SMOKE_LICENSE_TOKEN })
+    if (!imported?.ok || !imported.data?.isPro) throw new Error(`license:importToken failed: ${JSON.stringify(imported)}`)
+    const tailRes = await rpcInvoke('tail:start', tailParams)
+    if (!tailRes?.ok) throw new Error(`tail:start failed with Pro: ${JSON.stringify(tailRes)}`)
+    const tailLine = await waitForEvent(
+      'tail:line',
+      (e) => e?.tailId === tailRes.data.tailId && String(e.line).includes('service started')
+    )
+    if (!tailLine) throw new Error('tail:line not received from packaged sidecar')
+    await rpcInvoke('tail:stop', tailRes.data.tailId)
+  }
 
   const decodeTermData = (val) => {
     if (val && typeof val === 'object' && typeof val.__b64 === 'string') {

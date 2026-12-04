@@ -29,8 +29,10 @@ import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
 import TunnelsPanel from '../tunnels/TunnelsPanel.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
+import { useLicenseStore } from '../../stores/license.store'
 
 const tailStreams = useTailStreamsStore()
+const license = useLicenseStore()
 const sessions = useSessionsStore()
 const transfers = useTransferQueueStore()
 const operations = useOperationsStore()
@@ -68,6 +70,9 @@ watch(
 
 /** Clicking an already-open dock tab collapses the dock; clicking any tab while collapsed expands to it. */
 function onTabClick(target: DockTab): void {
+  // Soft gate: opening the monitor or an empty log tail on Free explains Pro instead of failing later.
+  if (target === 'monitor' && !license.guard('resource_monitor')) return
+  if (target === 'tail' && tailStreams.tabs.length === 0 && !license.guard('log_tail')) return
   if (!collapsed.value && tab.value === target) {
     collapsed.value = true
     return

@@ -2,6 +2,7 @@ import { handle } from './envelope'
 import { failValidation, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type MonitorStartRequest } from '../../shared/contract'
 import { MonitorManager } from '../monitor/MonitorManager'
+import { requirePro } from '../license/LicenseService'
 
 /** Registers the remote resource monitor's start/stop handlers. */
 export function registerMonitorHandlers(): void {
@@ -21,6 +22,7 @@ export function registerMonitorHandlers(): void {
       }
       intervalMs = request.intervalMs
     }
+    requirePro('resource_monitor')
     MonitorManager.getInstance().start(sessionId, intervalMs)
   })
   handle<void>(INVOKE_CHANNELS.monitorStop, (sessionId) => {

@@ -48,6 +48,7 @@ import { usePaneKeyboard } from '../../composables/usePaneKeyboard'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useEditorDialog } from '../../composables/useEditorDialog'
 import FileToolbar from './FileToolbar.vue'
+import { useLicenseStore } from '../../stores/license.store'
 import PathBreadcrumb from './PathBreadcrumb.vue'
 import FileList from './FileList.vue'
 import TransferConflictDialog from './TransferConflictDialog.vue'
@@ -63,6 +64,7 @@ const props = defineProps<{ side: 'local' | 'remote' }>()
 const localFs = useLocalFsStore()
 const remoteFs = useRemoteFsStore()
 const sessions = useSessionsStore()
+const license = useLicenseStore()
 const companion = useCompanionStore()
 const bookmarks = useBookmarksStore()
 const transfers = useTransferQueueStore()
@@ -607,6 +609,7 @@ async function onTail(entry: FileEntry): Promise<void> {
   if (!sessionId) {
     return
   }
+  if (!license.guard('log_tail')) return
   const dock = useDockState()
   dock.openDock('tail')
   try {
@@ -1360,8 +1363,8 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @bookmark="onBookmarkFolder"
         @jump-bookmark="onJumpBookmark"
         @remove-bookmark="onRemoveBookmark"
-        @sync-folder="syncDialogOpen = true"
-        @compare-folder="compareDialogOpen = true"
+        @sync-folder="license.guard('folder_sync') && (syncDialogOpen = true)"
+        @compare-folder="license.guard('folder_sync') && (compareDialogOpen = true)"
         @hide-pane="ui.toggleLocalPane()"
         />
       </div>

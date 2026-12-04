@@ -9,6 +9,7 @@ const monitorManagerMock = {
   stop: vi.fn()
 }
 
+vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
 vi.mock('../monitor/MonitorManager', () => ({
   MonitorManager: {
     getInstance: () => monitorManagerMock

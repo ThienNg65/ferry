@@ -22,6 +22,7 @@ import { formatSitesAsSshConfig } from '../sites/sshConfigExporter'
 import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from '../sites/vaultCrypto'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { BookmarkStore } from '../bookmarks/BookmarkStore'
+import { requireJumpProxyForDuplicate, requireJumpProxyForNew, requireJumpProxyForUpdate, requireSiteSlots } from '../license/gates'
 
 async function writeFileAtomically(filePath: string, content: string): Promise<void> {
   const dir = path.dirname(filePath)
@@ -50,14 +51,17 @@ export function registerSitesHandlers(): void {
   })
 
   handle<Site>(INVOKE_CHANNELS.sitesCreate, (input) => {
-    return SiteStore.getInstance().create(validateSiteInput(input, INVOKE_CHANNELS.sitesCreate))
+    const validated = validateSiteInput(input, INVOKE_CHANNELS.sitesCreate)
+    requireSiteSlots(1)
+    requireJumpProxyForNew(validated)
+    return SiteStore.getInstance().create(validated)
   })
 
   handle<Site>(INVOKE_CHANNELS.sitesUpdate, (id, input) => {
-    return SiteStore.getInstance().update(
-      requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesUpdate),
-      validateSiteInput(input, INVOKE_CHANNELS.sitesUpdate)
-    )
+    const siteId = requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesUpdate)
+    const validated = validateSiteInput(input, INVOKE_CHANNELS.sitesUpdate)
+    requireJumpProxyForUpdate(siteId, validated)
+    return SiteStore.getInstance().update(siteId, validated)
   })
 
   handle<void>(INVOKE_CHANNELS.sitesDelete, (id) => {
@@ -68,7 +72,10 @@ export function registerSitesHandlers(): void {
   })
 
   handle<Site>(INVOKE_CHANNELS.sitesDuplicate, (id) => {
-    return SiteStore.getInstance().duplicate(requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesDuplicate))
+    const siteId = requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesDuplicate)
+    requireSiteSlots(1)
+    requireJumpProxyForDuplicate(siteId)
+    return SiteStore.getInstance().duplicate(siteId)
   })
 
   handle<ImportedSessionCandidate[]>(INVOKE_CHANNELS.sitesImportScan, (sshConfigPath?: unknown) => {
@@ -127,6 +134,8 @@ export function registerSitesHandlers(): void {
       existing.add(k)
       toCreate.push(input)
     }
+    requireSiteSlots(toCreate.length)
+    toCreate.forEach(requireJumpProxyForNew)
     const created = store.createMany(toCreate)
     return { imported: created.length, skipped: incoming.length - created.length }
   })
@@ -217,6 +226,8 @@ export function registerSitesHandlers(): void {
         existing.add(k)
         toCreate.push(input)
       }
+      requireSiteSlots(toCreate.length)
+      toCreate.forEach(requireJumpProxyForNew)
       const created = store.createMany(toCreate)
       return {
         imported: created.length,

@@ -15,6 +15,10 @@
  *    renderer too.
  */
 
+import type { LicenseStatus, ProFeatureId } from './license'
+
+export type { LicenseStatus, LicenseTier, LicenseTokenPayload, ProFeatureId } from './license'
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Result envelope
 // ─────────────────────────────────────────────────────────────────────────────
@@ -40,6 +44,8 @@ export type IpcErrorCode =
   | 'PORT_IN_USE'
   | 'PERMISSION_DENIED'
   | 'SSH_FORWARD_FAILED'
+  | 'PRO_REQUIRED'
+  | 'LICENSE_ERROR'
 
 /** Successful response wrapper. */
 export interface IpcOk<T> {
@@ -56,6 +62,8 @@ export interface IpcErr {
    * user-confirmed retry can scope its trust override to that host:port alone instead of every
    * hop in the connection. */
   hostKey?: { host: string; port: number }
+  /** Set only for `PRO_REQUIRED` — the gated feature, so the renderer can open a contextual upgrade dialog. */
+  proFeature?: ProFeatureId
 }
 
 /** Discriminated union returned by every `invoke` channel. */
@@ -67,8 +75,13 @@ export function ok<T>(data: T): IpcOk<T> {
 }
 
 /** Convenience constructor for an error envelope. */
-export function err(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }): IpcErr {
-  return { ok: false, code, message, hostKey }
+export function err(
+  code: IpcErrorCode,
+  message: string,
+  hostKey?: { host: string; port: number },
+  proFeature?: ProFeatureId
+): IpcErr {
+  return proFeature ? { ok: false, code, message, hostKey, proFeature } : { ok: false, code, message, hostKey }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1122,7 +1135,7 @@ export interface UpdateDownloadedEvent {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Current version of Ferry's Privacy Policy and Terms of Service. */
-export const LEGAL_POLICY_VERSION = '1.2'
+export const LEGAL_POLICY_VERSION = '1.3'
 
 /** Recorded local acceptance of Ferry's Privacy Policy and Terms of Service. */
 export interface TermsAcceptance {
@@ -1218,6 +1231,12 @@ export interface NativeDisplayInfo {
  * `window.api.invoke(channel, …)` and always receives an {@link IpcResult}.
  */
 export const INVOKE_CHANNELS = {
+  // license (Phase 1 monetization)
+  licenseGetStatus: 'license:getStatus',
+  licenseStartTrial: 'license:startTrial',
+  licenseActivate: 'license:activate',
+  licenseImportToken: 'license:importToken',
+  licenseDeactivate: 'license:deactivate',
   // saved sites
   sitesList: 'sites:list',
   sitesCreate: 'sites:create',
@@ -1602,6 +1621,18 @@ export interface CompanionReleasesResult {
   error?: string
 }
 
+export interface LicenseStartTrialRequest {
+  email: string
+}
+export interface LicenseActivateRequest {
+  licenseKey: string
+}
+export interface LicenseImportTokenRequest {
+  token: string
+}
+/** Payload of the `license:status-change` event. */
+export type LicenseStatusEvent = LicenseStatus
+
 /** Union of every valid invoke channel string. */
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[keyof typeof INVOKE_CHANNELS]
 
@@ -1631,6 +1662,7 @@ export const HOST_INVOKE_CHANNELS: readonly InvokeChannel[] = [
 
 /** Channels the main process pushes to the renderer via `webContents.send`. */
 export const EVENT_CHANNELS = {
+  licenseStatusChanged: 'license:status-change',
   sessionStatus: 'session:status-change',
   sessionProgress: 'session:progress',
   sessionHostInfo: 'session:host-info',

@@ -28,6 +28,10 @@ jobs:
       - uses: ./.github/actions/setup-node-deps
 
       - name: Build and pack MSIX
+        env:
+          FERRY_RELEASE_BUILD: '1'
+          FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
+          FERRY_LICENSE_API_URL: ${{ secrets.FERRY_LICENSE_API_URL }}
         run: npm run package:msix
 
       - name: Validate Store package and publish its SHA-256

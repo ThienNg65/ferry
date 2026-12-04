@@ -46,6 +46,7 @@ const knownHostsStoreMock = {
   clear: vi.fn()
 }
 
+vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
 vi.mock('../app/AppSettingsStore', () => ({
   AppSettingsStore: { getInstance: () => appSettingsStoreMock }
 }))
@@ -165,6 +166,7 @@ describe('settings.ipc', () => {
 
   it('settings:setDefaultProxy forwards the proxy config', async () => {
     const proxy = { type: 'socks5' as const, host: 'proxy', port: 1080 }
+    appSettingsStoreMock.get.mockReturnValueOnce({})
     const result = await invoke('settings:setDefaultProxy', proxy)
     expect(appSettingsStoreMock.setDefaultProxy).toHaveBeenCalledWith(proxy)
     expect(result).toEqual({ ok: true, data: undefined })

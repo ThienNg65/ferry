@@ -10,8 +10,8 @@ on:
         description: Sign with the Mac App Store certificates (needs the MAS_* secrets)
         type: boolean
         default: false
-  release:
-    types: [published]
+  # Automatic Mac App Store releases are paused while Windows Phase 1 licensing is validated
+  # (Apple 3.1.1 external-billing conflict). Re-add `release: [published]` when macOS ships paid.
   pull_request:
     paths:
       - '.github/workflows/mas.yml'

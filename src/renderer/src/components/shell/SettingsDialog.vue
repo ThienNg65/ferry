@@ -17,6 +17,7 @@ import { invoke } from '../../api'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
+import LicensePanel from './LicensePanel.vue'
 import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
@@ -50,7 +51,7 @@ import {
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
-type TabId = 'appearance' | 'companion' | 'terminal' | 'network' | 'privacy' | 'updates'
+type TabId = 'appearance' | 'companion' | 'terminal' | 'network' | 'license' | 'privacy' | 'updates'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -72,6 +73,7 @@ const tabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'companion', label: 'Companion & AI', icon: 'i-lucide-sparkles' },
   { id: 'terminal', label: 'Terminal', icon: 'i-lucide-square-terminal' },
   { id: 'network', label: 'Network', icon: 'i-lucide-network' },
+  { id: 'license', label: 'License & Plan', icon: 'i-lucide-badge-check' },
   { id: 'privacy', label: 'Privacy & Legal', icon: 'i-lucide-shield-check' },
   { id: 'updates', label: 'Updates & About', icon: 'i-lucide-refresh-cw' }
 ]
@@ -1289,6 +1291,16 @@ async function saveNetwork(): Promise<void> {
                   </div>
                 </SettingsRow>
               </template>
+            </div>
+
+            <div
+              v-show="activeTab === 'license'"
+              id="settings-panel-license"
+              role="tabpanel"
+              aria-labelledby="settings-tab-license"
+            >
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">License & Plan</h2>
+              <LicensePanel />
             </div>
 
             <div
