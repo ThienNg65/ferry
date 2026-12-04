@@ -150,9 +150,9 @@ describe('remoteExecList', () => {
   })
 
   it('tolerates MOTD banners and shell greetings surrounding JSON output', () => {
-    const raw = `Welcome to Ubuntu 22.04 LTS (GNU/Linux 5.15.0-generic x86_64)
+    const raw = `Welcome to Ubuntu 22.04 LTS {GNU/Linux}
 Last login: Mon Nov 10 04:00:00 2026 from 10.0.0.1
-{"path": "/home/user", "entries": [{"name": "file.txt", "path": "/home/user/file.txt", "isDir": false, "size": 12, "mtimeMs": 1000, "permissions": "0644", "isSymlink": false}]}
+FERRY_LIST_JSON:${JSON.stringify({ path: '/home/user', entries: [{ name: 'file.txt', path: '/untrusted/file.txt', isDir: false, size: 12, mtimeMs: 1000, permissions: '0644', isSymlink: false }] })}
 `
     const result = parseRemoteListOutput(raw)
     expect(result).not.toBeNull()
