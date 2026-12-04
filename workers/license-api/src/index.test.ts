@@ -204,6 +204,22 @@ describe('crash-safe delivery (F1)', () => {
   })
 })
 
+describe('reused key without a marker', () => {
+  it('re-creates the pending marker when a replay finds an undelivered key', async () => {
+    hangFetch = true
+    await call(signed(purchaseEvent({ event: 'evt_a' })))
+    pending.length = 0
+    const [name] = [...kv.store.keys()].filter((k) => k.startsWith('pending:'))
+    kv.store.delete(name) // crash after saving the key, before the marker
+    await call(signed(purchaseEvent({ event: 'evt_b' })))
+    pending.length = 0
+    expect(kv.store.has(name)).toBe(true)
+    hangFetch = false
+    await runPendingRetry(env)
+    expect(emails()).toHaveLength(1)
+  })
+})
+
 describe('admin resendKey (F1)', () => {
   const admin = (body: unknown, token: string | null = 'admin-secret') =>
     call(post('/admin/reset-devices', body, token ? { authorization: `Bearer ${token}` } : {}))

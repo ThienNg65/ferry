@@ -364,6 +364,19 @@ async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event
       await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
     }
   }
+  if (reused) {
+    // A crash after saving the key but before its marker would otherwise leave nothing for the cron to retry.
+    const existing = await getJson<KeyRecord>(env, `key:${licenseId}`)
+    if (existing && !existing.emailedAt && !(await env.LICENSE_KV.get(`pending:${licenseId}`))) {
+      await putJson(env, `pending:${licenseId}`, {
+        licenseId,
+        customerId: existing.customerId,
+        createdAtMs: Date.now(),
+        attempts: 0,
+        lastError: 'delivery not yet attempted'
+      } satisfies PendingMarker)
+    }
+  }
   await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
 
   // Respond within Paddle's 5 s budget; email delivery happens out of band.
