@@ -72,8 +72,12 @@ const childEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', nodeBin])
 check('node inherits the sandbox', childEnt.includes('app-sandbox') && childEnt.includes('inherit'))
 check('node has no extra entitlements', !childEnt.includes('network.client') && !childEnt.includes('files.'))
 
+const hasSelfTestHooks = execFileSync('strings', ['-a', exe], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).includes('FERRY_SELFTEST_JS')
+
 if (skipLaunch) {
   console.log('SKIP  launch self-test (Mac App Store-signed build cannot be launched locally)')
+} else if (!hasSelfTestHooks) {
+  console.log('SKIP  launch self-test (artifact has no explicitly enabled development hooks; Keychain isolation cannot be guaranteed)')
 } else {
   // Launch for real: the shell reports what the page rendered and whether sidecar RPC answers.
   const cmd = arch ? '/usr/bin/arch' : exe
