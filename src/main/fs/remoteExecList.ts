@@ -48,7 +48,7 @@ export function buildRemoteListCommand(targetPath: string): string {
 
 interface RawExecEntry {
   name: string
-  path: string
+  path?: string
   isDir: boolean
   size?: number
   mtimeMs?: number
@@ -73,7 +73,7 @@ export function parseRemoteListOutput(stdout: string): FileListResult | null {
 
   try {
     const parsed = JSON.parse(jsonLine) as Partial<RawExecOutput>
-    if (typeof parsed.path !== 'string' || !Array.isArray(parsed.entries)) {
+    if (typeof parsed.path !== 'string' || !parsed.path.startsWith('/') || parsed.path.includes('\0') || !Array.isArray(parsed.entries)) {
       return null
     }
 
