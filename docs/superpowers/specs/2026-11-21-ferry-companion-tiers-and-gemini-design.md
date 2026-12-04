@@ -1,5 +1,8 @@
 # Ferry Companion — Pricing Tiers, Gemini Integration & Next Milestone Spec
 
+> [!NOTE]
+> **Superseded by the Phase 1 monetization design (2026-12-03):** [2026-12-03-monetization-phase1-design.md](./2026-12-03-monetization-phase1-design.md) and [2026-12-04-pricing-feature-matrix.md](./2026-12-04-pricing-feature-matrix.md) are the authoritative Phase 1 tier & pricing documents. This 2026-11-21 spec is kept for historical context.
+
 **Date:** 2026-11-21  
 **Baseline:** PR #165 (`feat/ferry-companion-78`, Issue #78 — Ferry Companion Foundation)  
 **Primary Competitor:** [Termius](https://termius.com/)  

@@ -12,7 +12,7 @@ Don't pitch Ferry only as *"a lightweight WinSCP alternative"*. Lead with the sp
 | Wedge | Target Audience | Core Pain | Ferry Hook |
 |---|---|---|---|
 | **1. "The 6 PM Broken Deploy"** | Full-stack, backend & indie devs on Windows | When production breaks, you open 4 tools: WinSCP for files, PuTTY for commands, a terminal for `tail -F`, and `htop` for CPU/RAM. | **"Files, terminal, live `tail -F` logs, and CPU/RAM monitor in one tab, over a single SSH connection."** |
-| **2. "Anti-$120/yr Subscription"** | Termius Free/Pro users & solo ops engineers | Termius locks workflows behind a mandatory account and ~$10/mo (~$120/yr) subscription while treating SFTP as a secondary tab. | **"Local-first on Windows with DPAPI encryption, zero cloud accounts, dual-pane SFTP, and live logs — free."** |
+| **2. "Anti-$120/yr Subscription"** | Termius Free/Pro users & solo ops engineers | Termius locks workflows behind a mandatory account and ~$10/mo (~$120/yr) subscription while treating SFTP as a secondary tab. | **"Local-first on Windows with DPAPI encryption, zero cloud accounts, dual-pane SFTP, terminal, and up to 3 live logs free, or $29 one-time Pro."** |
 | **3. "30-Second WinSCP / PuTTY Upgrade"** | WinSCP, PuTTY, and FileZilla users | Legacy 2000s UI, no integrated terminal in WinSCP, and manual PuTTY window juggling. Nobody wants to re-type 30 saved server configs, though. | **"Keep your dual-pane muscle memory. Import WinSCP, PuTTY, and `~/.ssh/config` sites in one click."** |
 
 ---
@@ -36,12 +36,12 @@ Don't pitch Ferry only as *"a lightweight WinSCP alternative"*. Lead with the sp
 ### 3.1 AlternativeTo.net Listing Metadata
 
 - **Name:** `Ferry`
-- **Website:** `https://www.ferryssh.com`
+- **Website:** `https://ferryssh.com`
 - **Download URL:** `https://apps.microsoft.com/detail/9PJPWK568P53`
 - **Short Summary (1–2 sentences):**
   > Ferry is a lightweight (~23 MB) Windows desktop SSH/SFTP workspace that combines a dual-pane file browser, GPU-accelerated terminal, live `tail -F` log viewer, and CPU/memory/process monitor in a single server tab over one SSH connection.
 - **Platforms:** `Windows`
-- **License / Pricing:** `Free` *(personal & commercial freeware / local-first desktop app)*
+- **License / Pricing:** `Freemium` *(Free tier for personal & commercial use; one-time Pro Personal $29 / Pro Commercial $59 per seat)*
 - **Alternative To (Tag All 7):**
   `WinSCP`, `FileZilla`, `PuTTY`, `MobaXterm`, `Termius`, `Cyberduck`, `Bitvise SSH Client`
 - **Feature Tags:**
@@ -116,7 +116,7 @@ I built **Ferry** to unify those into one clean, local-first Windows workspace o
 - **Zero-Agent Server Monitor:** Live CPU, RAM, disk, and top-process table pulled over the same SSH session—nothing to install on your servers.
 - **Local-First & Lightweight:** ~23 MB installer (Neutralinojs + WebView2, not a 200 MB Electron bundle). Zero accounts, zero telemetry, and credentials are encrypted locally with Windows DPAPI.
 
-**Where to get it (Free, Windows 10/11 x64):**
+**Where to get it (Freemium — Free tier + optional $29 one-time Pro, Windows 10/11 x64):**
 - **Microsoft Store** (1-click signed install, auto-updates): https://apps.microsoft.com/detail/9PJPWK568P53
 - **Portable ZIP & Direct Installer:** https://github.com/ThienNg65/ferry-release/releases/latest
 - **Interactive Demo & Comparison:** https://www.ferryssh.com
@@ -159,8 +159,8 @@ Create 4 static routes on `ferry-website` for developers who are searching for a
 | Route | Target Keywords | H1 Headline | Key Comparison Angle | "When to Stick With Competitor" Block | Primary CTA |
 |---|---|---|---|---|---|
 | **`/vs/winscp`** | `winscp alternative windows 11`, `winscp with built in terminal`, `modern winscp alternative` | **WinSCP vs. Ferry: Keep the Dual-Pane Speed, Drop the Separate PuTTY Window** | Same dual-pane Commander muscle memory + 1-click WinSCP session import, plus embedded terminal, live `tail -F` logs, and server monitor. | Stick with **WinSCP** if you need FTP/FTPS, WebDAV, S3, SCP, or `.NET` / CLI transfer automation scripts. | **Import from WinSCP & Install via Microsoft Store** |
-| **`/vs/termius`** | `termius free alternative windows`, `termius vs local ssh client`, `ssh client without subscription` | **Termius vs. Ferry: Full SFTP, Logs & Server Monitoring Without the $120/yr Cloud Lock-In** | Local-first Windows DPAPI encryption, zero account required, true dual-pane SFTP + folder sync + dedicated `tail -F` & process monitor for $0. | Stick with **Termius** if you need iOS/Android/macOS cross-device cloud sync or Mosh support. | **Get Ferry Free on Microsoft Store** |
-| **`/vs/mobaxterm`** | `mobaxterm alternative lightweight`, `mobaxterm home session limit alternative` | **MobaXterm vs. Ferry: Focused SSH/SFTP Without Legacy Clutter or Session Caps** | Unlimited saved sites & tabs (vs MobaXterm Home's 12-session cap), clean dual-pane SFTP + one-way folder sync, and full process monitor out of the box. | Stick with **MobaXterm** if you need an X11 server, RDP, VNC, serial console, or SSH port-forwarding tunnels. | **Install Ferry (~23 MB) on Windows** |
+| **`/vs/termius`** | `termius free alternative windows`, `termius vs local ssh client`, `ssh client without subscription` | **Termius vs. Ferry: Full SFTP, Logs & Server Monitoring Without the $120/yr Cloud Lock-In** | Local-first Windows DPAPI encryption, zero account required, true dual-pane SFTP + SSH terminal + up to 3 live `tail -F` logs free, or $29 one-time Pro (no recurring subscription). | Stick with **Termius** if you need iOS/Android/macOS cross-device cloud sync or Mosh support. | **Get Ferry Free on Microsoft Store** |
+| **`/vs/mobaxterm`** | `mobaxterm alternative lightweight`, `mobaxterm home session limit alternative` | **MobaXterm vs. Ferry: Focused SSH/SFTP Without Legacy Clutter** | Free tier (3 sites, 2 tabs, 3 live logs) + $29 one-time Pro for unlimited sites/tabs/tunnels/folder sync/process monitor. | Stick with **MobaXterm** if you need an X11 server, RDP, VNC, or serial console. | **Install Ferry (~23 MB) on Windows** |
 | **`/vs/filezilla`** | `filezilla alternative sftp ssh`, `filezilla alternative windows no adware` | **FileZilla Alternative for Linux Servers: Clean SFTP, Built-In Terminal & Live Logs** | Purpose-built for SSH/SFTP (no bundled installer adware), plus inline config editor, GPU SSH terminal, and live `tail -F` log inspection. | Stick with **FileZilla** if you primarily manage plain FTP/FTPS servers rather than SSH/Linux hosts. | **Try Ferry Free via Microsoft Store** |
 
 ---
