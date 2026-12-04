@@ -8,7 +8,7 @@ Written 2026-12-04 for the main planning session. Branch: `add-marketing-docs`.
 - **Review:** [review-monetization-phase1.md](review-monetization-phase1.md). The verdict is **safe after P0–P1 fixes**. There are no P0 findings and two P1s:
   - F1: the Worker can lose key delivery, and no endpoint recovers the key;
   - F2: the jump-host gate compares hops by index, so a Free user can't remove the first hop.
-- **Fixes:** all review findings are fixed in `aa62148` (not pushed), following [implement-prompt-monetization-phase1-fixes.md](implement-prompt-monetization-phase1-fixes.md). F8, F9 and F11 were closed as doc changes. Re-verified: both typechecks pass, the full test run has 1756 passing and only the two known failures, and the build has no test-override code. One small gap remains: a duplicate delivery that reuses an existing key writes no `pending:` marker, so if the first delivery crashed after saving the key and the retry's background work is also lost, the key goes out only through the admin `resendKey` action.
+- **Fixes:** all review findings are fixed in `aa62148` (not pushed), following [implement-prompt-monetization-phase1-fixes.md](implement-prompt-monetization-phase1-fixes.md). F8, F9 and F11 were closed as doc changes. Re-verified: both typechecks pass, the full test run has 1756 passing and only the two known failures, and the build has no test-override code. The last gap, a replayed purchase that finds an undelivered key with no `pending:` marker, is closed in `3013111`: the Worker recreates the marker so the cron retries. Worker tests: 38 pass.
 - **Verified:**
   - both typechecks pass;
   - the full test suite passes except the two known failures (`dpapiKey`, AiCompanion TLS SAN);
