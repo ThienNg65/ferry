@@ -2,8 +2,10 @@ import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { MonitorSample, MonitorStatus, MonitorStatusEvent } from '@shared/contract'
 import { IpcError, invoke, onEvent } from '../api'
+import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
 import { useNotify } from '../composables/useNotify'
 import { useSessionsStore } from './sessions.store'
+import { useLicenseStore } from './license.store'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 
 /** ~3 minutes of history at the default 2s tick. */
@@ -131,8 +133,9 @@ export const useMonitorStore = defineStore('monitor', {
       this.ensureSubscription()
       const bucket = this.ensureBucket(sessionId)
       bucket.paused = false
+      const effectiveIntervalMs = useLicenseStore().isPro ? this.intervalMs : FREE_MONITOR_INTERVAL_MS
       try {
-        await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: this.intervalMs })
+        await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: effectiveIntervalMs })
       } catch (err) {
         if (err instanceof IpcError && err.code === 'PRO_REQUIRED') {
           return
@@ -172,6 +175,10 @@ export const useMonitorStore = defineStore('monitor', {
 
     async setIntervalMs(sessionId: string | null, ms: number): Promise<void> {
       if (!(MONITOR_INTERVAL_OPTIONS as readonly number[]).includes(ms)) {
+        return
+      }
+      if (!useLicenseStore().isPro && ms !== FREE_MONITOR_INTERVAL_MS) {
+        useLicenseStore().guard('resource_monitor')
         return
       }
       this.intervalMs = ms

@@ -1735,8 +1735,8 @@ export const useCompanionStore = defineStore('companion', {
             return 'Connect to a server first to tail a remote log file.'
           }
           useDockState().openDock('tail')
-          await useTailStreamsStore().open(sessionId, card.remotePath)
-          return `Tailing ${card.remotePath}.`
+          const opened = await useTailStreamsStore().open(sessionId, card.remotePath)
+          return opened ? `Tailing ${card.remotePath}.` : 'Free live log limit reached (3 concurrent logs).'
         }
         case 'apply-filter': {
           const key = isConnected ? resolveConnectionFilterKey(sessions.activeTab) : 'local'

@@ -5,6 +5,7 @@ import { useTailLimitDialog } from '../../composables/useTailLimitDialog'
 import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import { useDockState } from '../../composables/useDockState'
 import { useNotify } from '../../composables/useNotify'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
@@ -12,6 +13,7 @@ const dialog = useTailLimitDialog()
 const upgradeDialog = useUpgradeDialog()
 const tailStreams = useTailStreamsStore()
 const sessions = useSessionsStore()
+const dock = useDockState()
 const notify = useNotify()
 
 const stoppingIds = ref<Set<string>>(new Set())
@@ -68,10 +70,12 @@ async function retryPending(): Promise<void> {
   }
   dialog.close()
   try {
-    if (target.kind === 'open') {
-      await tailStreams.open(target.sessionId, target.remotePath)
-    } else {
-      await tailStreams.restart(target.tailId)
+    const ok =
+      target.kind === 'open'
+        ? await tailStreams.open(target.sessionId, target.remotePath)
+        : await tailStreams.restart(target.tailId)
+    if (ok) {
+      dock.openDock('tail')
     }
   } catch (e) {
     notify.error('Could not open log tail', e instanceof Error ? e.message : String(e))
@@ -132,6 +136,15 @@ function unlockPro(): void {
           {{ dialog.pendingTarget.value.remotePath }}
         </p>
 
+        <p
+          v-if="dialog.sidecarMessage.value"
+          role="alert"
+          data-tail-limit-sidecar-msg
+          class="rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning"
+        >
+          {{ dialog.sidecarMessage.value }}
+        </p>
+
         <div v-if="liveTabs.length > 0" class="flex flex-col divide-y divide-default rounded-md border border-default">
           <div
             v-for="tab in liveTabs"
@@ -155,7 +168,7 @@ function unlockPro(): void {
             </UButton>
           </div>
         </div>
-        <p v-else class="text-xs text-muted">
+        <p v-else-if="!dialog.sidecarMessage.value" class="text-xs text-muted">
           Slot freed, ready to open.
         </p>
 

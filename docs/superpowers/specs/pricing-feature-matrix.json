@@ -103,7 +103,7 @@
           "id": "site_groups_vault",
           "name": "Site groups, search, duplicate & vault export/import",
           "values": {
-            "free": "Included",
+            "free": "Included (duplicate & import within 3 free site slots)",
             "personal": "Included",
             "commercial": "Included"
           }
@@ -222,11 +222,11 @@
         },
         {
           "id": "resource_monitor",
-          "name": "Live Remote Resource Monitor (CPU, RAM, disk, top processes)",
+          "name": "Live Remote Resource Monitor (CPU, RAM, disk, top processes, spike diagnostics)",
           "values": {
-            "free": "Not included (14-day trial)",
-            "personal": "Included",
-            "commercial": "Included"
+            "free": "CPU, RAM & Storage summary (30s refresh)",
+            "personal": "Live 1s-10s refresh, top processes & spike diagnostics",
+            "commercial": "Live 1s-10s refresh, top processes & spike diagnostics"
           }
         }
       ]
@@ -256,7 +256,7 @@
         },
         {
           "id": "companion_ai",
-          "name": "Companion AI Chat, Quick Command, Explain Log & Diagnose Spike (BYO Gemini key; failed requests are not counted)",
+          "name": "Companion AI Chat, Quick Command, Explain Log & Diagnose Spike (BYO Gemini key; each counts as one chat, failed requests are not counted)",
           "values": {
             "free": "10 AI chats / day",
             "personal": "Unlimited AI chats",

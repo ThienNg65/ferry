@@ -226,7 +226,7 @@ describe('LicenseService daily Companion AI quota', () => {
     vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
 
     for (let i = 0; i < 10; i++) {
-      expect(svc().reserveFreeAiChat()).toBe(true)
+      expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     }
     expect(svc().getStatus()).toMatchObject({
       aiChatsUsedToday: 10,
@@ -238,17 +238,26 @@ describe('LicenseService daily Companion AI quota', () => {
     )
   })
 
-  it('refunds a reserved chat without going below zero', () => {
+  it('refunds a reserved chat without going below zero and ignores stale-day refunds across midnight', () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
+    vi.setSystemTime(new Date(2026, 11, 4, 23, 59, 55))
 
     svc().refundFreeAiChat()
     expect(svc().getAiChatsUsedToday()).toBe(0)
 
-    expect(svc().reserveFreeAiChat()).toBe(true)
+    const day1 = svc().reserveFreeAiChat()
+    expect(day1).toBe('2026-12-04')
     expect(svc().getAiChatsUsedToday()).toBe(1)
-    svc().refundFreeAiChat()
+    svc().refundFreeAiChat(day1!)
     expect(svc().getAiChatsUsedToday()).toBe(0)
+
+    // Reserve right before midnight, then succeed on the next day before the old request fails.
+    const lateDay1 = svc().reserveFreeAiChat()
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 0, 5))
+    expect(svc().reserveFreeAiChat()).toBe('2026-12-05')
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+    svc().refundFreeAiChat(lateDay1!)
+    expect(svc().getAiChatsUsedToday()).toBe(1)
   })
 
   it('resets the counter on local day rollover', () => {
@@ -260,7 +269,7 @@ describe('LicenseService daily Companion AI quota', () => {
 
     vi.setSystemTime(new Date(2026, 11, 5, 0, 5, 0))
     expect(svc().getAiChatsUsedToday()).toBe(0)
-    expect(svc().reserveFreeAiChat()).toBe(true)
+    expect(svc().reserveFreeAiChat()).toBe('2026-12-05')
     expect(svc().getAiChatsUsedToday()).toBe(1)
   })
 
@@ -269,14 +278,14 @@ describe('LicenseService daily Companion AI quota', () => {
     vi.setSystemTime(new Date(2026, 11, 4, 12, 0, 0))
     writeFile({ aiChatDay: '2026-12-04', aiChatCount: bad })
     expect(svc().getAiChatsUsedToday()).toBe(0)
-    expect(svc().reserveFreeAiChat()).toBe(true)
+    expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     expect(svc().getAiChatsUsedToday()).toBe(1)
   })
 
   it('does not meter Pro users', () => {
     svc().importOfflineToken(mint({}))
     for (let i = 0; i < 15; i++) {
-      expect(svc().reserveFreeAiChat()).toBe(false)
+      expect(svc().reserveFreeAiChat()).toBeNull()
     }
     expect(svc().getAiChatsUsedToday()).toBe(0)
   })

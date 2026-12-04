@@ -169,9 +169,9 @@ export function registerCompanionHandlers(): void {
     const isConnected = optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false
 
     const savedConfig = AppSettingsStore.getInstance().getCompanionAiConfig()
-    const reserved = savedConfig && savedConfig.provider !== 'none'
+    const reservedDay = savedConfig && savedConfig.provider !== 'none'
       ? LicenseService.getInstance().reserveFreeAiChat()
-      : false
+      : null
 
     try {
       const result = await AiCompanionService.getInstance().chat(
@@ -202,13 +202,13 @@ export function registerCompanionHandlers(): void {
             }
           : undefined
       )
-      if (reserved && !result.ok) {
-        LicenseService.getInstance().refundFreeAiChat()
+      if (reservedDay && !result.ok) {
+        LicenseService.getInstance().refundFreeAiChat(reservedDay)
       }
       return result
     } catch (err) {
-      if (reserved) {
-        LicenseService.getInstance().refundFreeAiChat()
+      if (reservedDay) {
+        LicenseService.getInstance().refundFreeAiChat(reservedDay)
       }
       throw err
     }

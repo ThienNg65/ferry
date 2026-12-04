@@ -200,4 +200,14 @@ describe('TailLimitDialog', () => {
     expect(useUpgradeDialog().feature.value).toBe('log_tail')
     wrapper.unmount()
   })
+
+  it('surfaces sidecarMessage on renderer/sidecar drift instead of claiming Slot freed', () => {
+    const dialog = useTailLimitDialog()
+    dialog.open({ kind: 'open', sessionId: 's1', remotePath: '/var/log/x.log' }, '3 of 3 free live logs are running.')
+
+    const wrapper = mount(TailLimitDialog, { global: { stubs } })
+    expect(wrapper.find('[data-tail-limit-sidecar-msg]').text()).toContain('3 of 3 free live logs are running.')
+    expect(wrapper.text()).not.toContain('Slot freed, ready to open.')
+    wrapper.unmount()
+  })
 })

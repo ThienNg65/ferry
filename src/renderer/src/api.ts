@@ -134,7 +134,7 @@ export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T>
       // The sidecar is authoritative: route PRO_REQUIRED to the matching dialog (Companion handles its own quota inline).
       if (res.code === 'PRO_REQUIRED') {
         if (res.proFeature === 'log_tail') {
-          useTailLimitDialog().open()
+          useTailLimitDialog().open(undefined, res.message)
         } else if (res.proFeature !== 'companion_ai') {
           useUpgradeDialog().open(res.proFeature ?? null)
         }

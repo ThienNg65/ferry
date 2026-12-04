@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
 import { MONITOR_INTERVAL_OPTIONS, useMonitorStore } from '../../stores/monitor.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
+import { useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { formatBytes, formatElapsed, formatUptime } from '../../utils/format'
 import {
   buildSparklineGeometry,
@@ -15,11 +18,22 @@ import {
 import ProcessTable from './ProcessTable.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 
 const monitor = useMonitorStore()
 const companion = useCompanionStore()
 const sessions = useSessionsStore()
 const tailStreams = useTailStreamsStore()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
+
+const PREVIEW_PROCESS_ROWS = [
+  { pid: 1042, name: 'nginx: worker process', cpu: '12.4%', mem: '4.1%', rss: '168 MB' },
+  { pid: 1894, name: 'postgres: main cluster', cpu: '8.7%', mem: '14.2%', rss: '584 MB' },
+  { pid: 2210, name: 'node /srv/api/server.js', cpu: '6.3%', mem: '9.8%', rss: '402 MB' },
+  { pid: 3108, name: 'redis-server *:6379', cpu: '2.1%', mem: '3.4%', rss: '140 MB' },
+  { pid: 4512, name: 'systemd-journald', cpu: '0.9%', mem: '1.2%', rss: '49 MB' }
+]
 const hasActiveTailForSession = computed(() =>
   Boolean(sessions.activeSessionId && tailStreams.tabs.some((t) => t.sessionId === sessions.activeSessionId))
 )
@@ -55,6 +69,16 @@ watch(
   }
 )
 
+watch(
+  () => license.isPro,
+  () => {
+    const sessionId = sessions.activeSessionId
+    if (sessionId && sessions.status === 'connected' && !monitor.bySession[sessionId]?.paused) {
+      void monitor.start(sessionId)
+    }
+  }
+)
+
 const now = ref(Date.now())
 let ageTicker: ReturnType<typeof setInterval> | null = null
 
@@ -85,6 +109,16 @@ const selectedInterval = computed({
   get: () => monitor.intervalMs,
   set: (ms: number) => void monitor.setIntervalMs(sessions.activeSessionId, ms)
 })
+
+function onCorrelateSpike(): void {
+  if (!license.guard('resource_monitor')) return
+  if (monitor.latest) void companion.correlateSpikeAndLogs(monitor.latest)
+}
+
+function onDiagnoseSpike(): void {
+  if (!license.guard('resource_monitor')) return
+  if (monitor.latest) void companion.diagnoseMonitorSpike(monitor.latest)
+}
 
 function togglePause(): void {
   const sessionId = sessions.activeSessionId
@@ -263,8 +297,10 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             :variant="hasSpikeAlert ? 'soft' : 'ghost'"
             size="xs"
             data-correlate-spike-logs
-            @click="companion.correlateSpikeAndLogs(monitor.latest)"
-          />
+            @click="onCorrelateSpike"
+          >
+            <template v-if="!license.isPro" #trailing><ProBadge /></template>
+          </UButton>
         </FeatureTooltip>
         <FeatureTooltip v-if="monitor.latest" tooltip-id="monitorDiagnose">
           <UButton
@@ -273,10 +309,29 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             :color="spikeAlertColor"
             :variant="hasSpikeAlert ? 'soft' : 'ghost'"
             size="xs"
-            @click="companion.diagnoseMonitorSpike(monitor.latest)"
-          />
+            data-diagnose-spike
+            @click="onDiagnoseSpike"
+          >
+            <template v-if="!license.isPro" #trailing><ProBadge /></template>
+          </UButton>
         </FeatureTooltip>
-        <UTooltip text="Polling interval">
+        <UTooltip
+          v-if="!license.isPro"
+          :text="`Free refreshes every ${FREE_MONITOR_INTERVAL_MS / 1000}s. Upgrade to Pro for faster live polling.`"
+        >
+          <UButton
+            :label="`${FREE_MONITOR_INTERVAL_MS / 1000}s`"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            data-monitor-free-interval
+            aria-label="Free 30s polling interval, upgrade to Pro for faster refresh"
+            @click="upgradeDialog.open('resource_monitor')"
+          >
+            <template #trailing><ProBadge /></template>
+          </UButton>
+        </UTooltip>
+        <UTooltip v-else text="Polling interval">
           <USelect
             v-model="selectedInterval"
             :items="intervalItems"
@@ -560,7 +615,58 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
         </div>
       </div>
 
-      <ProcessTable class="min-h-0 flex-1 border-t border-muted" />
+      <ProcessTable v-if="license.isPro" class="min-h-0 flex-1 border-t border-muted" />
+      <div
+        v-else
+        class="relative min-h-0 flex-1 overflow-hidden border-t border-muted"
+        data-monitor-pro-blur
+      >
+        <div
+          aria-hidden="true"
+          class="pointer-events-none flex h-full flex-col select-none blur-[4px] opacity-60"
+        >
+          <div class="flex items-center gap-3 border-b border-muted bg-muted/40 px-3 py-1.5 text-2xs font-medium text-muted">
+            <span class="w-14">PID</span>
+            <span class="flex-1">Process</span>
+            <span class="w-14 text-right">CPU</span>
+            <span class="w-14 text-right">RAM</span>
+            <span class="w-16 text-right">RSS</span>
+          </div>
+          <div class="flex flex-col divide-y divide-muted/60">
+            <div
+              v-for="row in PREVIEW_PROCESS_ROWS"
+              :key="row.pid"
+              class="flex items-center gap-3 px-3 py-2 font-mono text-xs text-default"
+            >
+              <span class="w-14 text-muted tabular-nums">{{ row.pid }}</span>
+              <span class="flex-1 truncate">{{ row.name }}</span>
+              <span class="w-14 text-right tabular-nums">{{ row.cpu }}</span>
+              <span class="w-14 text-right tabular-nums">{{ row.mem }}</span>
+              <span class="w-16 text-right text-muted tabular-nums">{{ row.rss }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="absolute inset-0 flex items-center justify-center bg-default/45 p-4 backdrop-blur-[1px]">
+          <div class="flex max-w-sm flex-col items-center gap-2 rounded-lg border border-default bg-default/95 px-4 py-3 text-center shadow-sm">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-highlighted">
+              <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
+              <span>Upgrade to Pro to view process details</span>
+            </div>
+            <p class="text-2xs text-muted">
+              Free refreshes CPU, Memory, and Storage every 30s. Pro unlocks live 1s to 10s polling, top processes, and spike diagnostics.
+            </p>
+            <UButton
+              size="xs"
+              color="primary"
+              icon="i-lucide-crown"
+              data-monitor-upgrade-btn
+              @click="upgradeDialog.open('resource_monitor')"
+            >
+              Upgrade to Pro
+            </UButton>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>

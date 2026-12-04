@@ -23,7 +23,7 @@
 | | SOCKS5 & HTTP CONNECT proxy profiles | Saved configs keep working | Custom & default proxy profiles | Custom & default proxy profiles |
 | | SSH Port Forwarding (Local & Remote Tunnels) | Saved rules viewable & editable; starting tunnels needs Pro (14-day trial) | Unlimited tunnels | Unlimited tunnels |
 | | WinSCP, PuTTY & `~/.ssh/config` 1-click import | Imports that fit in your 3 free site slots | Unlimited | Unlimited |
-| | Site groups, search, duplicate & vault export/import | Included | Included | Included |
+| | Site groups, search, duplicate & vault export/import | Included (duplicate & import within 3 free site slots) | Included | Included |
 | | Ed25519 SSH key generator, SSH Agent & 2FA/KBI | Included | Included | Included |
 | **File Management & Transfers** | Dual-pane SFTP browser & OS drag-and-drop | Included | Included | Included |
 | | Recursive transfer queue, retry & bandwidth cap | Included | Included | Included |
@@ -35,7 +35,7 @@
 | | File visibility filters (custom hide patterns) | Saved filters keep working | Create & edit filters | Create & edit filters |
 | **Terminal, Logs & Monitoring** | GPU-accelerated interactive SSH Terminal (`xterm.js`) | Included | Included | Included |
 | | Live Remote Log Tailing (`tail -F`, level filter & search) | Up to 3 concurrent logs | Unlimited concurrent logs | Unlimited concurrent logs |
-| | Live Remote Resource Monitor (CPU, RAM, disk, top processes) | Not included (14-day trial) | Included | Included |
+| | Live Remote Resource Monitor (CPU, RAM, disk, top processes, spike diagnostics) | CPU, RAM & Storage summary (30s refresh) | Live 1s-10s refresh, top processes & spike diagnostics | Live 1s-10s refresh, top processes & spike diagnostics |
 | **Ferry Companion & Productivity** | What's New, Guided Tour & privacy-redacted Bug Report | Included | Included | Included |
 | | Local shell Snippets, Command History & Pre-Flight Guardrails | Included | Included | Included |
 | | Companion AI Chat, Quick Command, Explain Log & Diagnose Spike (BYO Gemini key; each counts as one chat, failed requests are not counted) | 10 AI chats / day | Unlimited AI chats | Unlimited AI chats |

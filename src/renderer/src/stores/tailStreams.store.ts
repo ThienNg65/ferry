@@ -303,7 +303,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         opened = true
       } catch (e) {
         if (e instanceof IpcError && e.code === 'PRO_REQUIRED' && e.proFeature === 'log_tail') {
-          useTailLimitDialog().open({ kind: 'open', sessionId, remotePath })
+          useTailLimitDialog().open({ kind: 'open', sessionId, remotePath }, e.message)
           return
         }
         throw e
@@ -371,7 +371,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
             endedMap.value[tailId] = true
             statusMap.value[tailId] = 'ended'
           }
-          useTailLimitDialog().open({ kind: 'restart', tailId, sessionId: liveTab.sessionId, remotePath: liveTab.remotePath })
+          useTailLimitDialog().open({ kind: 'restart', tailId, sessionId: liveTab.sessionId, remotePath: liveTab.remotePath }, e.message)
           return
         }
         if (tabs.value.some((t) => t.tailId === tailId)) {

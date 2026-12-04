@@ -123,7 +123,7 @@ describe('Free-tier gates (authoritative sidecar enforcement)', () => {
     expect((await invoke(INVOKE_CHANNELS.sessionOpen, { sessionId: 's1', quickConnect: qc })).ok).toBe(true)
   })
 
-  it('gates monitor, sync preview/compare/run, tunnels:start, 4th tail, and setting a default proxy', async () => {
+  it('gates sync preview/compare/run, tunnels:start, 4th tail, and setting a default proxy, and clamps monitor:start on Free to 30s summary mode', async () => {
     tailMock.activeCount.mockReturnValue(3)
     const tailRes = await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/x' })
     expectPro(tailRes, 'log_tail')
@@ -134,14 +134,15 @@ describe('Free-tier gates (authoritative sidecar enforcement)', () => {
     expect((await invoke(INVOKE_CHANNELS.tunnelsList)).ok).toBe(true)
     expect(await invoke(INVOKE_CHANNELS.tunnelsStop, { sessionId: 's', ruleId: 't1' })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
 
-    expectPro(await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's' }), 'resource_monitor')
+    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 1000 })).ok).toBe(true)
+    expect(monitorMock.start).toHaveBeenCalledWith('s', 30_000, { includeProcesses: false })
+
     const opts = { sessionId: 's', localPath: 'C:\\a', remotePath: '/a', direction: 'push', deleteExtras: false }
     expectPro(await invoke(INVOKE_CHANNELS.syncPreview, opts), 'folder_sync')
     expectPro(await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\\a', remotePath: '/a' }), 'folder_sync')
     expectPro(await invoke(INVOKE_CHANNELS.syncRun, { requestId: 'r', options: opts, approvedPlan: { toTransfer: [], toDelete: [] } }), 'folder_sync')
     expectPro(await invoke(INVOKE_CHANNELS.settingsSetDefaultProxy, proxy), 'proxy_profile')
     expect(tailMock.start).not.toHaveBeenCalled()
-    expect(monitorMock.start).not.toHaveBeenCalled()
   })
 
   it('allows a third session tab only with Pro (reconnecting an existing tab stays free)', async () => {
@@ -169,7 +170,8 @@ describe('Pro unlocks every gate', () => {
     expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/x' })).ok).toBe(true)
     const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
     expect(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
-    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's' })).ok).toBe(true)
+    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 2000 })).ok).toBe(true)
+    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true })
     expect((await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\\a', remotePath: '/a' })).ok).toBe(true)
     expect(
       (await invoke(INVOKE_CHANNELS.sessionOpen, {

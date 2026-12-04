@@ -87,7 +87,7 @@ Ferry is a proprietary, Windows-only Neutralinojs + Vue 3 SSH/SFTP client (migra
 | Companion AI (BYO Gemini key) | **10** AI chats / day | **Unlimited** AI chats |
 | SSH Port Forwarding (Tunnels) | Saved rules viewable & editable; starting requires Pro (14-day Trial) | **Unlimited** tunnels |
 | One-Way Folder Sync | 14-day Pro Trial | Included |
-| Live Remote Resource Monitor (CPU/RAM/disk/processes) | 14-day Pro Trial | Included |
+| Live Remote Resource Monitor (CPU/RAM/disk/processes) | CPU, RAM & Storage summary (30s refresh) | Live 1s-10s refresh, top processes & spike diagnostics |
 | Jump-host (Bastion), Proxy Profiles, File Visibility Filters | Saved configs work; editing/creating requires Pro (14-day Trial) | Included |
 | Usage & Ownership (R2-25) | Allowed anywhere, including at work | Personal (\$29): individual-owned, usable at work · Commercial (\$59/seat): company-owned, reassignable seats + VAT invoice |
 

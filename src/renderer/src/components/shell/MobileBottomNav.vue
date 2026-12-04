@@ -45,7 +45,6 @@ const totalSpeedBytesPerSec = computed(() => {
 
 function selectSurface(surface: CompactSurface, dockTarget?: DockTab): void {
   moreOpen.value = false
-  if (dockTarget === 'monitor' && !license.guard('resource_monitor')) return
   if (dockTarget) {
     ui.setCompactSurface(surface)
     dock.openDock(dockTarget)

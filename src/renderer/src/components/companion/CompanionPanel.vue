@@ -1380,9 +1380,9 @@ function openFullNotes(url?: string): void {
         {{ actionFeedback ?? '' }}
       </p>
 
-      <!-- Free daily AI chat counter (Gemini BYO key) -->
+      <!-- Free daily AI chat counter (BYO Gemini key / legacy provider) -->
       <div
-        v-if="companion.activeView === 'chat' && !license.isPro && companion.aiConfig.provider === 'gemini'"
+        v-if="companion.activeView === 'chat' && !license.isPro && companion.aiConfig.provider !== 'none'"
         class="flex items-center justify-between gap-2 border-t border-muted/50 px-3 py-1 text-2xs text-muted"
         data-ai-quota-counter
       >

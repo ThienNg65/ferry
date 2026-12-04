@@ -15,7 +15,7 @@ const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
   { feature: 'Live Log Tail', free: 'Up to 3 logs', pro: 'Unlimited' },
   { feature: 'Companion AI', free: '10 / day', pro: 'Unlimited' },
   { feature: 'Folder Sync', free: 'Not included', pro: 'Included' },
-  { feature: 'Resource Monitor', free: 'Not included', pro: 'Included' },
+  { feature: 'Resource Monitor', free: '30s summary', pro: 'Live + processes' },
   { feature: 'SSH Tunnels', free: 'View & edit', pro: 'Unlimited' },
   { feature: 'Jump Hosts & Proxies', free: 'Saved only', pro: 'Unlimited' },
   { feature: 'File Filters', free: 'Saved only', pro: 'Unlimited' }

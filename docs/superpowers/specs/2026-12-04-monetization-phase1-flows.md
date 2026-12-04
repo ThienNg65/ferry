@@ -37,7 +37,7 @@ sequenceDiagram
     U->>F: Install Ferry (Store / GitHub / WinGet)
     F-->>U: Free tier: 3 sites, 2 tabs, full SFTP + Terminal
 
-    U->>F: Click a Pro feature (Monitor, 4th live log, Sync, Tunnels, 4th site, 3rd tab...)
+    U->>F: Click a Pro feature (Monitor details, 4th live log, Sync, Tunnels, 4th site, 3rd tab...)
     F-->>U: Upgrade dialog: Start trial / Enter key / Buy
 
     opt Try before buying
@@ -302,7 +302,7 @@ sequenceDiagram
     participant S as Sidecar IPC handler
     participant L as LicenseService
 
-    U->>R: Open Monitor / 4th live log / Sync / Tunnels / new site / 3rd tab
+    U->>R: Open Monitor details / 4th live log / Sync / Tunnels / new site / 3rd tab
     alt Renderer knows user is Free
         R-->>U: UpgradeProDialog(feature) or TailLimitDialog(log_tail), no IPC sent
     else Renderer thinks Pro (or check skipped)

@@ -723,15 +723,27 @@ try {
   if (!freeTailLine) throw new Error('tail:line not received from packaged sidecar on Free')
   await rpcInvoke('tail:stop', freeTailRes.data.tailId)
 
-  const gatedMonitor = await rpcInvoke('monitor:start', { sessionId })
-  if (gatedMonitor?.ok !== false || gatedMonitor.code !== 'PRO_REQUIRED' || gatedMonitor.proFeature !== 'resource_monitor') {
-    throw new Error(`monitor:start must be gated on an unlicensed build: ${JSON.stringify(gatedMonitor)}`)
+  const gatedTunnel = await rpcInvoke('tunnels:start', {
+    sessionId,
+    rule: { id: 'smoke-t1', type: 'local', bindPort: 15432, targetHost: '127.0.0.1', targetPort: 5432 }
+  })
+  if (gatedTunnel?.ok !== false || gatedTunnel.code !== 'PRO_REQUIRED' || gatedTunnel.proFeature !== 'port_forwarding') {
+    throw new Error(`tunnels:start must be gated on an unlicensed build: ${JSON.stringify(gatedTunnel)}`)
   }
+
+  const freeMonitor = await rpcInvoke('monitor:start', { sessionId })
+  if (!freeMonitor?.ok) {
+    throw new Error(`monitor:start must succeed on Free (30s summary mode): ${JSON.stringify(freeMonitor)}`)
+  }
+  await rpcInvoke('monitor:stop', sessionId)
 
   // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the Pro path.
   if (process.env.FERRY_SMOKE_LICENSE_TOKEN) {
     const imported = await rpcInvoke('license:importToken', { token: process.env.FERRY_SMOKE_LICENSE_TOKEN })
     if (!imported?.ok || !imported.data?.isPro) throw new Error(`license:importToken failed: ${JSON.stringify(imported)}`)
+    const proMonitor = await rpcInvoke('monitor:start', { sessionId, intervalMs: 2000 })
+    if (!proMonitor?.ok) throw new Error(`monitor:start failed with Pro: ${JSON.stringify(proMonitor)}`)
+    await rpcInvoke('monitor:stop', sessionId)
     const tailRes = await rpcInvoke('tail:start', tailParams)
     if (!tailRes?.ok) throw new Error(`tail:start failed with Pro: ${JSON.stringify(tailRes)}`)
     const tailLine = await waitForEvent(

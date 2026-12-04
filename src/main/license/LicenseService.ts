@@ -393,10 +393,10 @@ export class LicenseService {
 
   /**
    * Synchronously reserves one Free daily AI chat before any async work.
-   * Returns `false` on Pro/Trial (unmetered); throws `PRO_REQUIRED` at the cap.
+   * Returns the reserved local day (`YYYY-MM-DD`) on Free, or `null` on Pro/Trial (unmetered); throws `PRO_REQUIRED` at the cap.
    */
-  reserveFreeAiChat(): boolean {
-    if (this.isPro()) return false
+  reserveFreeAiChat(): string | null {
+    if (this.isPro()) return null
     const today = localDayString()
     const used = this.getAiChatsUsedToday(today)
     if (used >= FREE_MAX_AI_CHATS_PER_DAY) {
@@ -405,12 +405,13 @@ export class LicenseService {
     this.store.set('aiChatDay', today)
     this.store.set('aiChatCount', used + 1)
     this.broadcast(this.getStatus())
-    return true
+    return today
   }
 
   /** Refunds one previously reserved Free daily AI chat when a request fails or is cancelled. */
-  refundFreeAiChat(): void {
+  refundFreeAiChat(reservedDay?: string): void {
     const today = localDayString()
+    if (reservedDay && reservedDay !== today) return
     const used = this.getAiChatsUsedToday(today)
     if (used <= 0) return
     this.store.set('aiChatDay', today)

@@ -11,6 +11,7 @@ export const FREE_MAX_SAVED_SITES = 3
 export const FREE_MAX_ACTIVE_TABS = 2
 export const FREE_MAX_ACTIVE_TAILS = 3
 export const FREE_MAX_AI_CHATS_PER_DAY = 10
+export const FREE_MONITOR_INTERVAL_MS = 30_000
 export const LICENSE_TOKEN_PREFIX = 'ferry1'
 
 export type ProFeatureId =
@@ -73,7 +74,7 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
   },
   resource_monitor: {
     title: 'Remote resource monitor',
-    description: 'Live CPU, memory, disk and process view of the remote host.'
+    description: 'Free refreshes CPU, memory and storage every 30s. Pro unlocks live 1s-10s refresh, process details and spike diagnostics.'
   },
   log_tail: {
     title: 'Unlimited live log tailing',

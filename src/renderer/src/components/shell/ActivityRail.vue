@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick } from 'vue'
 import { useUiStore } from '../../stores/ui.store'
-import { useLicenseStore } from '../../stores/license.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useTunnelsStore } from '../../stores/tunnels.store'
@@ -13,7 +12,6 @@ import FeatureTooltip from './FeatureTooltip.vue'
 import ProBadge from './ProBadge.vue'
 
 const ui = useUiStore()
-const license = useLicenseStore()
 const sessions = useSessionsStore()
 const tailStreams = useTailStreamsStore()
 const tunnels = useTunnelsStore()
@@ -67,7 +65,6 @@ function onClickFiles(): void {
 
 function onClickTool(tool: DockTab): void {
   if (!isConnected.value) return
-  if (tool === 'monitor' && !license.guard('resource_monitor')) return
   if (!dock.collapsed.value && dock.tab.value === tool) {
     dock.collapseDock()
   } else {
@@ -194,7 +191,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         >
           <span v-if="isToolActive('tunnels')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
           <UIcon name="i-lucide-network" class="size-4.5" aria-hidden="true" />
-          <ProBadge class="absolute -top-0.5 -right-0.5" />
+          <ProBadge v-if="tunnels.activeCount === 0" class="absolute -top-0.5 -right-0.5" />
           <span
             v-if="tunnels.activeCount > 0"
             class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-success px-1 text-3xs font-semibold tabular-nums text-inverted"

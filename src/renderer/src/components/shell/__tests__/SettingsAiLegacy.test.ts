@@ -49,8 +49,19 @@ const stubs = {
   UAlert: true,
   UIcon: true,
   UTooltip: { template: '<div><slot /></div>' },
+  UPopover: { template: '<div><slot /><slot name="content" /></div>' },
   TerminalAppearanceSettings: true,
   PasswordInput: true
+}
+
+const mockUpdateState = {
+  status: 'idle',
+  currentVersion: '1.9.1',
+  availableVersion: null,
+  progress: null,
+  error: null,
+  lastCheckedAt: null,
+  managedBy: null
 }
 
 describe('SettingsDialog AI provider options', () => {
@@ -63,6 +74,9 @@ describe('SettingsDialog AI provider options', () => {
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.companionAiGetConfig) {
         return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+      }
+      if (channel === INVOKE_CHANNELS.updateGetStatus) {
+        return mockUpdateState
       }
       return undefined
     })
@@ -79,6 +93,9 @@ describe('SettingsDialog AI provider options', () => {
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.companionAiGetConfig) {
         return { provider: 'ferry-pro', endpoint: 'https://proxy.example.com', model: 'gemini-4-hydrogen', hasApiKey: true }
+      }
+      if (channel === INVOKE_CHANNELS.updateGetStatus) {
+        return mockUpdateState
       }
       return undefined
     })
