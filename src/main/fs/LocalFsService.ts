@@ -188,10 +188,14 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     )
   }
   try {
-    if (isDir) {
-      await fs.rm(targetPath, { recursive: true })
+    const normalizedPath = path.normalize(targetPath)
+    const stats = await fs.lstat(normalizedPath)
+    if (stats.isSymbolicLink()) {
+      await fs.unlink(normalizedPath)
+    } else if (isDir) {
+      await fs.rm(normalizedPath, { recursive: true })
     } else {
-      await fs.unlink(targetPath)
+      await fs.unlink(normalizedPath)
     }
   } catch (e) {
     throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${(e as Error).message}`)
@@ -237,8 +241,17 @@ export async function copyLocal(
       const stats = await fs.lstat(src)
       const isDir = stats.isDirectory()
       if (isDir) {
-        const rel = path.relative(src, resolvedTargetDir)
-        if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+        const [canonicalSource, canonicalTarget] = await Promise.all([
+          fs.realpath(src),
+          fs.realpath(resolvedTargetDir)
+        ])
+        const isWithinSource = (target: string) => {
+          const rel = path.relative(target, canonicalSource)
+          return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+        }
+        const lexicalRel = path.relative(src, resolvedTargetDir)
+        const lexicalInside = lexicalRel === '' || (!lexicalRel.startsWith('..') && !path.isAbsolute(lexicalRel))
+        if (lexicalInside || isWithinSource(canonicalTarget)) {
           throw new SshError('VALIDATION', 'Cannot copy a folder into itself or one of its subdirectories.')
         }
       }
