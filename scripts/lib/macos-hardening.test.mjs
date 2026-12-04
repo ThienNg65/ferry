@@ -33,5 +33,13 @@ describe('macOS release hardening', () => {
     expect(packScript).toContain('--dev-hooks is forbidden for signed release builds')
     expect(packScript).toContain('const enableDevHooks = adHoc && !profilePath && !noDevHooks')
     expect(packScript).toContain('-DFERRY_ENABLE_DEV_HOOKS')
+    expect(packScript).toContain('Signed release builds must compile fresh binaries; --skip-build is forbidden')
+  })
+
+  it('fails closed when inspecting signed binaries and checks all non-ad-hoc signatures', () => {
+    const smokeScript = read('scripts/smoke-macos-package.mjs')
+    expect(smokeScript).toContain("const isAdHocSigned = /Signature=adhoc/.test(signatureDetails)")
+    expect(smokeScript).toContain("if (!isAdHocSigned)")
+    expect(smokeScript).toContain("execFileSync('strings', ['-a', exe]")
   })
 })
