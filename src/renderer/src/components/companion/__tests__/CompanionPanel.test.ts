@@ -350,4 +350,41 @@ describe('CompanionPanel', () => {
     )
     wrapper.unmount()
   })
+
+  it('shows the daily Free AI chat counter for Gemini and an Upgrade link when exhausted', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 15, 0, 0))
+    const { useLicenseStore } = await import('../../../stores/license.store')
+    const { useUpgradeDialog } = await import('../../../composables/useUpgradeDialog')
+    const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
+    upgrade.close()
+
+    const s = useCompanionStore()
+    s.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+    s.openPanel('chat')
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      aiChatsUsedToday: 10,
+      aiChatsDailyLimit: 10,
+      aiChatsDay: '2026-12-04'
+    }
+
+    const wrapper = mount(CompanionPanel, { global: { stubs } })
+    const counter = wrapper.find('[data-ai-quota-counter]')
+    expect(counter.exists()).toBe(true)
+    expect(counter.text()).toContain('0 / 10 free AI chats left today')
+    await counter.find('button').trigger('click')
+    expect(upgrade.isOpen.value).toBe(true)
+    expect(upgrade.feature.value).toBe('companion_ai')
+
+    // Stale aiChatsDay resets count to 0 -> 10 / 10 left.
+    license.status = { ...license.status, aiChatsDay: '2026-12-03', aiChatsUsedToday: 10 }
+    await nextTick()
+    expect(wrapper.find('[data-ai-quota-counter]').text()).toContain('10 / 10 free AI chats left today')
+    expect(wrapper.find('[data-ai-quota-counter] button').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

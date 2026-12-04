@@ -936,9 +936,11 @@ async function save(andConnect = false): Promise<void> {
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-0.5">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <USwitch v-model="rule.autoStart" :aria-label="`Auto-start ${rule.name || 'tunnel'}`" />
                 <span class="text-xs text-muted">Auto-start when connected</span>
+                <ProBadge />
+                <span v-if="!license.isPro" class="text-2xs text-warning">Auto-start needs Ferry Pro</span>
                 <HelpTooltip tooltip-id="tunnelAutoStart" />
               </div>
               <span

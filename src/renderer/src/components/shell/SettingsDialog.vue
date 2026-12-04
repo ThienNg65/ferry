@@ -158,11 +158,16 @@ const proxyTypeOptions: { label: string; value: ProxyType }[] = [
   { label: 'SOCKS5', value: 'socks5' },
   { label: 'HTTP CONNECT', value: 'http' }
 ]
-const aiProviderOptions: { label: string; value: CompanionAiProvider }[] = [
-  { label: 'Off (Local engine)', value: 'none' },
-  { label: 'Google Gemini (BYO Key · Free)', value: 'gemini' },
-  { label: 'Ferry Pro Managed AI', value: 'ferry-pro' }
-]
+const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }[]>(() => {
+  const opts: { label: string; value: CompanionAiProvider }[] = [
+    { label: 'Off (Local engine)', value: 'none' },
+    { label: 'Google Gemini (BYO Key · 10/day Free)', value: 'gemini' }
+  ]
+  if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
+    opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
+  }
+  return opts
+})
 const aiProvider = ref<CompanionAiProvider>('none')
 const aiEndpoint = ref('')
 const aiModel = ref('')
@@ -1115,7 +1120,7 @@ async function saveNetwork(): Promise<void> {
                   <HelpTooltip tooltip-id="settingsAiProvider" />
                 </div>
                   <p class="mt-1 text-2xs text-muted">
-                    Bring your own Google AI Studio Gemini key, or use Ferry Pro for a managed proxy. Prompts are redacted locally before transit.
+                    Bring your own Google AI Studio Gemini key (10 AI chats/day Free, unlimited on Pro). Prompts are redacted locally before transit.
                   </p>
                 <div class="mt-2.5 flex flex-col gap-2">
                   <URadioGroup

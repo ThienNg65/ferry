@@ -541,4 +541,38 @@ describe('companion.store remediation behaviors', () => {
       ;(window as { api?: unknown }).api = prevApi
     }
   })
+
+  it('short-circuits requestAiChat without IPC when Free daily AI quota is exhausted and resets on new local day', async () => {
+    vi.setSystemTime(new Date(2026, 11, 4, 15, 0, 0))
+    const { useLicenseStore } = await import('../license.store')
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      aiChatsUsedToday: 10,
+      aiChatsDailyLimit: 10,
+      aiChatsDay: '2026-12-04'
+    }
+
+    const invokeSpy = vi.fn().mockResolvedValue({ ok: true, data: { ok: true, text: 'AI reply' } })
+    const prevApi = (window as { api?: unknown }).api
+    ;(window as { api?: unknown }).api = { invoke: invokeSpy, on: vi.fn(() => () => {}) }
+    try {
+      const store = useCompanionStore()
+      store.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+
+      const res = await store.requestAiChat('explain ssh error')
+      expect(res).toEqual({ result: null, errorHint: 'out of free AI chats today' })
+      expect(invokeSpy).not.toHaveBeenCalled()
+
+      // Midnight rollover resets the effective count to 0 even before a sidecar broadcast arrives.
+      vi.setSystemTime(new Date(2026, 11, 5, 0, 1, 0))
+      const nextDayRes = await store.requestAiChat('explain ssh error')
+      expect(nextDayRes.result?.ok).toBe(true)
+      expect(invokeSpy).toHaveBeenCalledOnce()
+    } finally {
+      ;(window as { api?: unknown }).api = prevApi
+    }
+  })
 })

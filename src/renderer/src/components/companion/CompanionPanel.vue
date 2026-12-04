@@ -8,6 +8,9 @@ import { useCompanionStore, type CompanionView } from '../../stores/companion.st
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useUiStore } from '../../stores/ui.store'
+import { FREE_MAX_AI_CHATS_PER_DAY } from '@shared/license'
+import { effectiveAiChatsUsedToday, useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { OFFICIAL_RELEASES_URL } from '../../utils/companionChangelogFallback'
 import type { CompanionActionChip } from '../../utils/companionEngine'
 import { classifyCommandRisk, type CompanionSnippet } from '../../utils/companionSnippets'
@@ -29,6 +32,13 @@ const companion = useCompanionStore()
 const remoteFs = useRemoteFsStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
+
+const aiChatsDailyLimit = computed(() => license.status.aiChatsDailyLimit ?? FREE_MAX_AI_CHATS_PER_DAY)
+const aiChatsLeftToday = computed(() =>
+  Math.max(0, aiChatsDailyLimit.value - effectiveAiChatsUsedToday(license.status))
+)
 
 const draftInput = ref('')
 const inputFocused = ref(false)
@@ -1369,6 +1379,23 @@ function openFullNotes(url?: string): void {
       >
         {{ actionFeedback ?? '' }}
       </p>
+
+      <!-- Free daily AI chat counter (Gemini BYO key) -->
+      <div
+        v-if="companion.activeView === 'chat' && !license.isPro && companion.aiConfig.provider === 'gemini'"
+        class="flex items-center justify-between gap-2 border-t border-muted/50 px-3 py-1 text-2xs text-muted"
+        data-ai-quota-counter
+      >
+        <span>{{ aiChatsLeftToday }} / {{ aiChatsDailyLimit }} free AI chats left today</span>
+        <button
+          v-if="aiChatsLeftToday === 0"
+          type="button"
+          class="cursor-pointer font-medium text-warning hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+          @click="upgradeDialog.open('companion_ai')"
+        >
+          Upgrade
+        </button>
+      </div>
 
       <!-- Footer input (Chat view) -->
       <form

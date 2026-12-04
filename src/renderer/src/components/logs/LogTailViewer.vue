@@ -542,7 +542,8 @@ async function onRestart(): Promise<void> {
   if (restarting.value) return
   restarting.value = true
   try {
-    await tailStreams.restart(props.tailId)
+    const restarted = await tailStreams.restart(props.tailId)
+    if (!restarted) return
     autoScroll.value = true
     newLinesCount.value = 0
     selectedOriginalIndex.value = null

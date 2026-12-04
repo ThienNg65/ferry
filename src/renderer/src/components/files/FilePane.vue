@@ -609,7 +609,6 @@ async function onTail(entry: FileEntry): Promise<void> {
   if (!sessionId) {
     return
   }
-  if (!license.guard('log_tail')) return
   const dock = useDockState()
   dock.openDock('tail')
   try {

@@ -13,6 +13,7 @@ import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { formatSpeed } from '../../utils/format'
+import ProBadge from './ProBadge.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -180,6 +181,7 @@ function openUtility(action: () => void): void {
             >
               <UIcon name="i-lucide-network" class="size-4 text-muted" aria-hidden="true" />
               <span>Tunnels</span>
+              <ProBadge />
               <span v-if="tunnels.activeCount > 0" class="ml-auto font-mono text-2xs tabular-nums text-success">
                 {{ tunnels.activeCount }}
               </span>

@@ -9,6 +9,7 @@ import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
+import ProBadge from './ProBadge.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -189,6 +190,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         >
           <span v-if="isToolActive('tunnels')" class="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-primary" aria-hidden="true" />
           <UIcon name="i-lucide-network" class="size-4.5" aria-hidden="true" />
+          <ProBadge class="absolute -bottom-0.5 -right-0.5" />
           <span
             v-if="tunnels.activeCount > 0"
             class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-success px-1 text-3xs font-semibold tabular-nums text-inverted"

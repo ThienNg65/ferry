@@ -53,6 +53,8 @@ import { evaluateVersionTransition } from '../utils/companionVersion'
 import { prefersReducedMotion } from '../utils/motionTokens'
 import { resolveConnectionFilterKey, useFileFiltersStore } from './fileFilters.store'
 import { useMonitorStore } from './monitor.store'
+import { FREE_MAX_AI_CHATS_PER_DAY } from '@shared/license'
+import { effectiveAiChatsUsedToday, useLicenseStore } from './license.store'
 import { useRemoteFsStore } from './remoteFs.store'
 import { useSessionsStore } from './sessions.store'
 import { useSettingsStore } from './settings.store'
@@ -1079,6 +1081,11 @@ export const useCompanionStore = defineStore('companion', {
     ): Promise<{ result: CompanionAiChatResult | null; errorHint: string | null; cancelled?: boolean }> {
       if (this.aiConfig.provider === 'none') {
         return { result: null, errorHint: null }
+      }
+      const license = useLicenseStore()
+      const aiLimit = license.status.aiChatsDailyLimit ?? FREE_MAX_AI_CHATS_PER_DAY
+      if (!license.isPro && effectiveAiChatsUsedToday(license.status) >= aiLimit) {
+        return { result: null, errorHint: 'out of free AI chats today' }
       }
       const streamToChat = options?.streamToChat !== false
       if (streamToChat) {
