@@ -91,9 +91,9 @@ jobs:
         run: |
           choco install nsis.install --version=3.12.0 --yes --no-progress
           if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed with exit code $LASTEXITCODE" }
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\\makensis.exe'
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
           if (-not (Test-Path $compiler)) {
-            $compiler = Join-Path $env:ProgramFiles 'NSIS\\makensis.exe'
+            $compiler = Join-Path $env:ProgramFiles 'NSIS\makensis.exe'
           }
           if (-not (Test-Path $compiler)) { throw 'makensis.exe not found after installing NSIS' }
           & $compiler /VERSION
@@ -143,8 +143,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes ksh
           version="$(ksh --version 2>&1 || true)"
-          printf '%s\\n' "$version"
-          printf '%s\\n' "$version" | grep -q '93u+m'
+          printf '%s\n' "$version"
+          printf '%s\n' "$version" | grep -q '93u+m'
 
       - name: Verify ksh93 printf path decoding
         env:
@@ -153,15 +153,15 @@ jobs:
 
       - name: Start disposable OpenSSH/SFTP server
         run: |
-          docker run -d --name ferry-test-sftp \\
-            -p 2299:2222 \\
-            -e PUID=1000 \\
-            -e PGID=1000 \\
-            -e TZ=Etc/UTC \\
-            -e PASSWORD_ACCESS=true \\
-            -e USER_NAME=ferrytest \\
-            -e USER_PASSWORD=ferrytest123 \\
-            -e SUDO_ACCESS=false \\
+          docker run -d --name ferry-test-sftp \
+            -p 2299:2222 \
+            -e PUID=1000 \
+            -e PGID=1000 \
+            -e TZ=Etc/UTC \
+            -e PASSWORD_ACCESS=true \
+            -e USER_NAME=ferrytest \
+            -e USER_PASSWORD=ferrytest123 \
+            -e SUDO_ACCESS=false \
             lscr.io/linuxserver/openssh-server@sha256:c8431b8982e7eb3935ebf9c46607d19c6417e39c12ce884cc66945df2e9334e8
 
       - name: Wait for SSH server
