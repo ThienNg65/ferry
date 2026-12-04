@@ -31,7 +31,7 @@ describe('macOS release hardening', () => {
   it('forbids --dev-hooks on signed release builds in pack-macos.mjs', () => {
     const packScript = read('scripts/pack-macos.mjs')
     expect(packScript).toContain('--dev-hooks is forbidden for signed release builds')
-    expect(packScript).toContain('const enableDevHooks = adHoc && !profilePath && !noDevHooks')
+    expect(packScript).toContain('const enableDevHooks = devHooksRequested && adHoc && !profilePath && !noDevHooks')
     expect(packScript).toContain('-DFERRY_ENABLE_DEV_HOOKS')
     expect(packScript).toContain('Signed release builds must compile fresh binaries; --skip-build is forbidden')
   })
