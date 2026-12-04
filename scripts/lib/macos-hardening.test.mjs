@@ -41,6 +41,9 @@ describe('macOS release hardening', () => {
     expect(smokeScript).toContain("const isAdHocSigned = /Signature=adhoc/.test(signatureDetails)")
     expect(smokeScript).toContain("if (!isAdHocSigned)")
     expect(smokeScript).toContain("execFileSync('strings', ['-a', exe]")
+    for (const marker of ['FERRY_SELFTEST', 'FERRY_SELFTEST_JS', 'FERRY_SELFTEST_LIST', 'FERRY_SELFTEST_PICK', 'FERRY_OUT', 'FERRY_NODE', 'FERRY_KEYCHAIN_SERVICE']) {
+      expect(smokeScript).toContain(marker)
+    }
     expect(smokeScript).toContain('artifact has no explicitly enabled development hooks')
   })
 })
