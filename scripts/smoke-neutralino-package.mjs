@@ -712,11 +712,23 @@ try {
   }
 
   const tailParams = { sessionId, remotePath: '/home/tester/app.log', historyLines: 20 }
-  const gatedTail = await rpcInvoke('tail:start', tailParams)
-  if (gatedTail?.ok !== false || gatedTail.code !== 'PRO_REQUIRED' || gatedTail.proFeature !== 'log_tail') {
-    throw new Error(`tail:start must be gated on an unlicensed build: ${JSON.stringify(gatedTail)}`)
+  const freeTailRes = await rpcInvoke('tail:start', tailParams)
+  if (!freeTailRes?.ok) {
+    throw new Error(`tail:start must succeed on Free (3-log cap): ${JSON.stringify(freeTailRes)}`)
   }
-  // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the live Pro tail path.
+  const freeTailLine = await waitForEvent(
+    'tail:line',
+    (e) => e?.tailId === freeTailRes.data.tailId && String(e.line).includes('service started')
+  )
+  if (!freeTailLine) throw new Error('tail:line not received from packaged sidecar on Free')
+  await rpcInvoke('tail:stop', freeTailRes.data.tailId)
+
+  const gatedMonitor = await rpcInvoke('monitor:start', { sessionId })
+  if (gatedMonitor?.ok !== false || gatedMonitor.code !== 'PRO_REQUIRED' || gatedMonitor.proFeature !== 'resource_monitor') {
+    throw new Error(`monitor:start must be gated on an unlicensed build: ${JSON.stringify(gatedMonitor)}`)
+  }
+
+  // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the Pro path.
   if (process.env.FERRY_SMOKE_LICENSE_TOKEN) {
     const imported = await rpcInvoke('license:importToken', { token: process.env.FERRY_SMOKE_LICENSE_TOKEN })
     if (!imported?.ok || !imported.data?.isPro) throw new Error(`license:importToken failed: ${JSON.stringify(imported)}`)
