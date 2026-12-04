@@ -615,6 +615,25 @@ describe('LocalFsService.copyLocal', () => {
     }
   })
 
+  it.runIf(process.platform !== 'win32')('rejects copying into a symlink that resolves inside the source folder', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-symlink-'))
+    try {
+      const source = path.join(root, 'source')
+      const nested = path.join(source, 'nested')
+      const alias = path.join(root, 'alias')
+      mkdirSync(nested, { recursive: true })
+      writeFileSync(path.join(source, 'file.txt'), 'data')
+      await import('fs').then(({ promises }) => promises.symlink(nested, alias, 'dir'))
+
+      const result = await copyLocal([source], alias)
+      expect(result.copied).toEqual([])
+      expect(result.failures[0].error).toMatch(/itself or one of its subdirectories/i)
+      expect(readdirSync(nested)).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-guard-'))
     try {
@@ -641,6 +660,22 @@ describe('LocalFsService.copyLocal', () => {
 describe('LocalFsService.remove', () => {
   it('rejects an empty path with INVALID_TARGET', async () => {
     await expect(remove('', true)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+  })
+
+  it.runIf(process.platform !== 'win32')('unlinks a trailing-slash directory symlink without deleting its target', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-'))
+    try {
+      const target = path.join(root, 'target')
+      const link = path.join(root, 'link')
+      mkdirSync(target)
+      writeFileSync(path.join(target, 'keep.txt'), 'safe')
+      await import('fs').then(({ promises }) => promises.symlink(target, link, 'dir'))
+      await remove(link + path.sep, true)
+      expect(existsSync(link)).toBe(false)
+      expect(readFileSync(path.join(target, 'keep.txt'), 'utf8')).toBe('safe')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
