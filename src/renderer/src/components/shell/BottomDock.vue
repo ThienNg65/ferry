@@ -434,7 +434,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               class="relative"
               @click="openDock(panel.id)"
             >
-              <ProBadge v-if="panel.id === 'tunnels' || panel.id === 'monitor'" class="absolute -bottom-1 -right-1" />
+              <ProBadge v-if="panel.id === 'tunnels' || panel.id === 'monitor'" class="absolute -top-1 -right-1" />
             </UButton>
           </UChip>
         </FeatureTooltip>

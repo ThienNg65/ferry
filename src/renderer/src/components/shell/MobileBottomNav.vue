@@ -45,6 +45,7 @@ const totalSpeedBytesPerSec = computed(() => {
 
 function selectSurface(surface: CompactSurface, dockTarget?: DockTab): void {
   moreOpen.value = false
+  if (dockTarget === 'monitor' && !license.guard('resource_monitor')) return
   if (dockTarget) {
     ui.setCompactSurface(surface)
     dock.openDock(dockTarget)
@@ -176,6 +177,7 @@ function openUtility(action: () => void): void {
             >
               <UIcon name="i-lucide-activity" class="size-4 text-muted" aria-hidden="true" />
               <span>Monitor</span>
+              <ProBadge />
             </button>
             <button
               type="button"

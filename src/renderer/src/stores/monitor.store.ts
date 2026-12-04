@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { MonitorSample, MonitorStatus, MonitorStatusEvent } from '@shared/contract'
-import { invoke, onEvent } from '../api'
+import { IpcError, invoke, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
 import { useSessionsStore } from './sessions.store'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
@@ -134,6 +134,9 @@ export const useMonitorStore = defineStore('monitor', {
       try {
         await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: this.intervalMs })
       } catch (err) {
+        if (err instanceof IpcError && err.code === 'PRO_REQUIRED') {
+          return
+        }
         const message = err instanceof Error ? err.message : String(err)
         bucket.status = 'error'
         bucket.statusMessage = message

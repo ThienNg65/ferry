@@ -6,7 +6,7 @@ import {
   type TunnelRule,
   type TunnelStatusEvent
 } from '@shared/contract'
-import { invoke, onEvent } from '../api'
+import { IpcError, invoke, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
 import { useLicenseStore } from './license.store'
 
@@ -144,6 +144,9 @@ export const useTunnelsStore = defineStore('tunnels', {
         this.upsertTunnel(info)
         return info
       } catch (e) {
+        if (e instanceof IpcError && e.code === 'PRO_REQUIRED') {
+          return null
+        }
         const message = e instanceof Error ? e.message : String(e)
         this.errorsByKey[key] = message
         notify.error('Tunnel failed to start', message)
