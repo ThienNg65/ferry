@@ -80,7 +80,7 @@ describe('remoteExecList', () => {
         }
       ]
     })
-    const result = parseRemoteListOutput(sampleOutput)
+    const result = parseRemoteListOutput(`FERRY_LIST_JSON:${sampleOutput}`)
     expect(result).not.toBeNull()
     expect(result?.path).toBe('/var/log')
     expect(result?.entries).toHaveLength(3)
@@ -109,7 +109,7 @@ describe('remoteExecList', () => {
         }
       ]
     })
-    const result = parseRemoteListOutput(sampleOutput)
+    const result = parseRemoteListOutput(`FERRY_LIST_JSON:${sampleOutput}`)
     expect(result?.entries[0].symlinkBroken).toBe(true)
     expect(result?.entries[0].isDir).toBe(false)
   })
@@ -138,7 +138,7 @@ describe('remoteExecList', () => {
         }
       ]
     })
-    const result = parseRemoteListOutput(sampleOutput)
+    const result = parseRemoteListOutput(`FERRY_LIST_JSON:${sampleOutput}`)
     expect(result?.entries[0].modifiedAt).toBe(new Date(1700000000000).toISOString())
     expect(result?.entries[1].modifiedAt).toBeNull()
   })
@@ -158,5 +158,22 @@ Last login: Mon Nov 10 04:00:00 2026 from 10.0.0.1
     expect(result).not.toBeNull()
     expect(result?.path).toBe('/home/user')
     expect(result?.entries).toHaveLength(1)
+    expect(result?.entries[0].path).toBe('/home/user/file.txt')
+  })
+
+  it('rejects traversal and separator names and derives paths from the listed directory', () => {
+    const raw = `FERRY_LIST_JSON:${JSON.stringify({ path: '/srv/data', entries: [
+      { name: '../../etc/passwd', path: '/etc/passwd', isDir: false },
+      { name: '..', path: '/srv', isDir: true },
+      { name: 'nested/file', path: '/srv/data/nested/file', isDir: false },
+      { name: 'safe.txt', path: '/attacker/safe.txt', isDir: false }
+    ] })}`
+    const result = parseRemoteListOutput(raw)
+    expect(result?.entries.map((entry) => entry.name)).toEqual(['safe.txt'])
+    expect(result?.entries[0].path).toBe('/srv/data/safe.txt')
+  })
+
+  it('does not parse arbitrary brace-delimited MOTD output without the sentinel', () => {
+    expect(parseRemoteListOutput('Welcome {profile} login banner')).toBeNull()
   })
 })
