@@ -26,6 +26,10 @@ node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 
 `.github/workflows/mas.yml` builds unsigned on pull requests and signed on releases or a manual run with `sign`. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
 
+### Signing rehearsal
+
+`bash scripts/mas/rehearse-signing.sh [--skip-build]` runs the signed path without Apple certificates. It generates throwaway self-signed application and installer identities and a fake provisioning profile, imports them with the same `scripts/mas/import-identities.sh` the release build uses, then signs, packages and checks the result. The `rehearse-signing` job in `mas.yml` runs it on pull requests with `MAS_REHEARSAL_TRUST=1`, which trusts the certificates for the run so the installer signature is exercised too. Locally, without that, the `.pkg` is left unsigned and that check is skipped. A passing rehearsal proves the scripts and workflow, not App Store acceptance: `TeamIdentifier` stays unset and the profile is not signed by Apple.
+
 ## Sandbox behaviour
 
 | Area | Behaviour |
