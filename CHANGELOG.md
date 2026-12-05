@@ -28,6 +28,52 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.10.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.1...ferry-v1.10.0) (2026-12-05)
+
+
+### Features
+
+* **macos:** hide Ferry Pro Managed AI in the Mac App Store build ([7f59210](https://github.com/ThienNg65/ferry/commit/7f5921054f209bda74f106fcb763ecca82002d48))
+* **macos:** hide Ferry Pro Managed AI in the Mac App Store build ([c338ea8](https://github.com/ThienNg65/ferry/commit/c338ea872a628cb0a28158136bea6832b56d636a))
+
+
+### Bug Fixes
+
+* **companion:** mention Ferry Pro in Settings only when it is offered ([3d59e77](https://github.com/ThienNg65/ferry/commit/3d59e778862d72ea91e3b61fa05a0e84b9bb5af3))
+* **companion:** offer Ferry Pro only after the sidecar lists it ([a18af5b](https://github.com/ThienNg65/ferry/commit/a18af5bd71d681116bc04a09bedb3fa4e0bc9e68))
+* **mas:** build releases unsigned while signing secrets are missing ([c8e7386](https://github.com/ThienNg65/ferry/commit/c8e7386c1b990a649234895999035de37b4908ba))
+* **mas:** build releases unsigned while signing secrets are missing ([d3453e7](https://github.com/ThienNg65/ferry/commit/d3453e71270dc75c4c69f57452b3f5e5a48460e4))
+* **mas:** explain how to retry a failed App Store upload safely ([c8dc934](https://github.com/ThienNg65/ferry/commit/c8dc9349b04a4081eef49df2c5266ed9afc5d118))
+* **mas:** isolate rehearsal output and fail on leftover certificate trust ([5c0b89b](https://github.com/ThienNg65/ferry/commit/5c0b89b250237bf383861cbab2e1aac8bccc0568))
+* **mas:** retry failed uploads with a new build number ([9c5c1e4](https://github.com/ThienNg65/ferry/commit/9c5c1e4b684d5179b42d5d09ec5c6c9b30c53c07))
+* **mas:** retry uploads from the release tag ([27e81c3](https://github.com/ThienNg65/ferry/commit/27e81c31592d77b4ed9fa5b8e39c25e3540ee1fb))
+* **mas:** retry uploads with a new workflow run, not a re-run ([26fbeed](https://github.com/ThienNg65/ferry/commit/26fbeed8c8d0203f214588a196e34c142588fd59))
+* **mas:** stop rehearsal hanging on certificate trust removal ([3af083f](https://github.com/ThienNg65/ferry/commit/3af083f0f1e51e27c08244beb2ac1523d961051f))
+* **mas:** use Xcode 26 altool option names for the upload ([e752e98](https://github.com/ThienNg65/ferry/commit/e752e9870298c3567ea2ce90a6f466922a82418c))
+* **ui:** UI audit review fixes (neutral cancelled state, readable sync delete list) ([#357](https://github.com/ThienNg65/ferry/issues/357)) ([dde416b](https://github.com/ThienNg65/ferry/commit/dde416badd18297473387a508855883c45ea796b))
+
+
+### Documentation
+
+* **mas:** add Mac App Store submission kit ([c7494a4](https://github.com/ThienNg65/ferry/commit/c7494a46198a900ccfdcf5500a1c85b5bb8dc08b))
+* **mas:** add Mac App Store submission kit ([ac9c40c](https://github.com/ThienNg65/ferry/commit/ac9c40cbb00709da1ff342f0963592eb02f5bf53))
+* **mas:** address store kit review findings ([1ec3469](https://github.com/ThienNg65/ferry/commit/1ec34695b288f61734e2a33caf97e70d6e8a8b94))
+* **mas:** cover the keep-France build change and the purchase claim ([04e4b3c](https://github.com/ThienNg65/ferry/commit/04e4b3cd1479758893c37afbf10861993c772fc2))
+* **mas:** require a testable purchase path in review ([43cb98a](https://github.com/ThienNg65/ferry/commit/43cb98a75058ab9692c870c35e157656991b7d46))
+
+
+### Miscellaneous Chores
+
+* **release:** announce releases in GitHub Discussions and document feed ([b1beae3](https://github.com/ThienNg65/ferry/commit/b1beae3fdb61cc5406d80d3ca34c7ee90c429785))
+
+
+### Continuous Integration
+
+* **mas:** rehearse the signed path with self-signed identities ([be692a1](https://github.com/ThienNg65/ferry/commit/be692a1bb95896bfc37031525f1cdf6862753146))
+* **mas:** rehearse the signed path with self-signed identities ([18b18d3](https://github.com/ThienNg65/ferry/commit/18b18d3c5561620dc4536633a655e8689d175fa1))
+* **mas:** upload signed packages to App Store Connect ([6ed6310](https://github.com/ThienNg65/ferry/commit/6ed6310d01ed1e6d5c8f652aced3d58aebacf534))
+* **mas:** upload signed packages to App Store Connect ([d92e655](https://github.com/ThienNg65/ferry/commit/d92e6550e9521e599cbe23ae15a67ec0a423edb0))
+
 ## [1.9.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.0...ferry-v1.9.1) (2026-12-03)
 
 
