@@ -17,7 +17,7 @@ Create `scratch/sandbox-run-<date>.md` (git-ignored scratch) with one line per s
 
 ## Phase 1: Paddle sandbox (OWNER)
 
-Stop and hand over. The owner creates: Pro Personal $29 one-time, quantity 1–1 (with PPP price overrides), Pro Commercial $59 one-time per unit, quantity 1–50, both with tax category `standard`; a client-side token; an API key with only customer read permission; and a notification destination (**Events → Notifications**) `https://<sandbox-worker>/paddle/webhook` for `transaction.completed`, `adjustment.created` and `adjustment.updated` only. The owner also sets: automatic currency conversion on, balance currency USD, sales tax inclusive, PayPal on. Ask for the two price ids (they are not secret) to put in config.
+Stop and hand over. The owner creates: Pro Personal $29 one-time, quantity 1–1 (with PPP price overrides in USD), Pro Commercial $59 one-time per unit, quantity 1–50, both with tax category `standard`; a client-side token; an API key with only customer read permission; and a notification destination (**Events → Notifications**) `https://<sandbox-worker>/paddle/webhook` for `transaction.completed`, `adjustment.created` and `adjustment.updated` only. The owner also sets: automatic currency conversion on, balance currency USD, sales tax inclusive, PayPal on. Ask for the two price ids (they are not secret) to put in config.
 
 ## Phase 2: Sandbox Worker
 
@@ -61,7 +61,7 @@ Each item: do it, compare with the expected result, log it.
 | 9 | `reset-devices.mjs --api <sandbox-url> --txn <id> --resend-key` (owner runs it) | `200`, `emailed:true` |
 | 10 | Replay a webhook from Paddle | `duplicate:true`; no new key or email |
 | 11 | Close an unpaid checkout, then open `https://<alias>/?_ptxn=<its txn id>` | Checkout opens without clicking Buy (proves the default payment link) |
-| 12 | Break the destination URL, send a simulated `adjustment.created`, fix the URL before Paddle's sandbox retry (about 20 s and 1 min) | A retry is delivered with 200; a `401 INVALID_SIGNATURE` means retries keep the old timestamp: FAIL and report |
+| 12 | Run last. Break the destination URL, send a simulated `adjustment.created`, keep it broken through the ~20 s retry, fix it before the ~1 min retry | The attempt 60 s or more after the first is delivered with 200 (`ok` or `duplicate`): PASS; `401 INVALID_SIGNATURE` on it: FAIL and report; no attempt that late: INCONCLUSIVE |
 
 Finish with a summary: passed, failed (with the log line), and anything skipped and why.
 
