@@ -173,6 +173,18 @@ FERRY_LIST_JSON:${JSON.stringify({ path: '/home/user', entries: [{ name: 'file.t
     expect(result?.entries[0].path).toBe('/srv/data/safe.txt')
   })
 
+  it('does not treat a marker inside a JSON entry name as a frame boundary', () => {
+    const raw = `FERRY_LIST_JSON:${JSON.stringify({ path: '/tmp', entries: [{ name: 'FERRY_LIST_JSON:notes.txt', path: '/ignored', isDir: false }] })}`
+    const result = parseRemoteListOutput(raw)
+    expect(result?.entries[0].name).toBe('FERRY_LIST_JSON:notes.txt')
+    expect(result?.entries[0].path).toBe('/tmp/FERRY_LIST_JSON:notes.txt')
+  })
+
+  it('rejects non-absolute remote listing paths', () => {
+    const raw = `FERRY_LIST_JSON:${JSON.stringify({ path: '../tmp', entries: [] })}`
+    expect(parseRemoteListOutput(raw)).toBeNull()
+  })
+
   it('does not parse arbitrary brace-delimited MOTD output without the sentinel', () => {
     expect(parseRemoteListOutput('Welcome {profile} login banner')).toBeNull()
   })
