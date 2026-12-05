@@ -1,4 +1,5 @@
 import type Conf from 'conf'
+import { isCompanionAiProviderAvailable } from '../companion/availableProviders'
 import { host } from '../host/host'
 import { decrypt, encrypt } from '../host/secrets'
 import { openSafeConf } from '../host/storeHelpers'
@@ -15,6 +16,15 @@ import {
 
 function normalizeProvider(raw: unknown): CompanionAiProvider {
   return raw === 'gemini' || raw === 'ferry-pro' ? raw : 'none'
+}
+
+/**
+ * The provider to use now: a provider this build does not offer (Ferry Pro in the Mac App Store
+ * build) reads as `none`. Its saved key stays on disk, so a build that offers it again finds it.
+ */
+function activeProvider(raw: unknown): CompanionAiProvider {
+  const provider = normalizeProvider(raw)
+  return isCompanionAiProviderAvailable(provider) ? provider : 'none'
 }
 
 /** On-disk shape of the app-wide default proxy — secret encrypted-at-rest, same discipline as SiteStore. */
@@ -268,7 +278,7 @@ export class AppSettingsStore {
 
   getCompanionAiConfig(): CompanionAiConfigInfo {
     const stored = this.store.get('companionAi')
-    const provider = normalizeProvider(stored?.provider)
+    const provider = activeProvider(stored?.provider)
     if (!stored || provider === 'none') {
       return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
     }
@@ -283,7 +293,7 @@ export class AppSettingsStore {
   }
 
   setCompanionAiConfig(input: CompanionAiConfigInput): CompanionAiConfigInfo {
-    const provider = normalizeProvider(input.provider)
+    const provider = activeProvider(input.provider)
     const existing = this.store.get('companionAi')
     const secretApiKeys = collectProviderSecrets(existing)
     const secretApiKeyOrigins = collectProviderKeyOrigins(existing)
@@ -344,7 +354,7 @@ export class AppSettingsStore {
 
   getDecryptedCompanionAiConfig(): (CompanionAiConfigInfo & { apiKey?: string }) | null {
     const stored = this.store.get('companionAi')
-    const provider = normalizeProvider(stored?.provider)
+    const provider = activeProvider(stored?.provider)
     if (!stored || provider === 'none') return null
     const keys = collectProviderSecrets(stored)
     const apiKey = tryDecryptApiKey(keys[provider])

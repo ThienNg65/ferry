@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { INVOKE_CHANNELS, type IpcResult } from '../../shared/contract'
 import { handlers } from './envelope'
 
@@ -132,5 +132,40 @@ describe('companion.ipc & settingsSetUiPref', () => {
     expect(aiServiceMock.cancel).toHaveBeenCalledWith('req-1')
 
     expect(await invoke(INVOKE_CHANNELS.companionAiCancel, 'bad')).toMatchObject({ ok: false, code: 'VALIDATION' })
+  })
+
+  describe('Mac App Store build', () => {
+    const prev = process.env['FERRY_DISTRIBUTION']
+    beforeEach(() => {
+      process.env['FERRY_DISTRIBUTION'] = 'mas'
+    })
+    afterEach(() => {
+      if (prev === undefined) delete process.env['FERRY_DISTRIBUTION']
+      else process.env['FERRY_DISTRIBUTION'] = prev
+    })
+
+    it('leaves Ferry Pro out of the available providers', async () => {
+      appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+      expect(await invoke(INVOKE_CHANNELS.companionAiGetConfig)).toEqual({
+        ok: true,
+        data: { provider: 'none', endpoint: '', model: '', hasApiKey: false, availableProviders: ['none', 'gemini'] }
+      })
+    })
+
+    it('rejects saving or testing Ferry Pro', async () => {
+      const pro = { provider: 'ferry-pro', endpoint: 'https://proxy.ferry.example', model: 'gemini-4-hydrogen' }
+      expect(await invoke(INVOKE_CHANNELS.companionAiSetConfig, pro)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke(INVOKE_CHANNELS.companionAiTest, pro)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(appSettingsMock.setCompanionAiConfig).not.toHaveBeenCalled()
+      expect(aiServiceMock.testConnection).not.toHaveBeenCalled()
+    })
+  })
+
+  it('offers every provider outside the Mac App Store build', async () => {
+    appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+    expect(await invoke(INVOKE_CHANNELS.companionAiGetConfig)).toMatchObject({
+      ok: true,
+      data: { availableProviders: ['none', 'gemini', 'ferry-pro'] }
+    })
   })
 })
