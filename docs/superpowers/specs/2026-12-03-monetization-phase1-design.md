@@ -8,7 +8,7 @@
 
 ## 1. Intent & Context
 
-Ferry is currently an MIT-licensed, free, Windows-only Neutralinojs + Vue 3 SSH/SFTP client competing in a market where WinSCP, FileZilla, and PuTTY are free, while Termius, Transmit, ForkLift, and Royal TS charge for polish, power workflows, sync, or teams.
+Ferry is a proprietary, Windows-only Neutralinojs + Vue 3 SSH/SFTP client (migrated from MIT starting with the Phase 1 Pro release; earlier releases up to v1.9.1 remain MIT) competing in a market where WinSCP, FileZilla, and PuTTY are free, while Termius, Transmit, ForkLift, and Royal TS charge for polish, power workflows, sync, or teams.
 
 ### Baseline Traction (2026-12-03)
 - **Microsoft Store:** 15 installs
@@ -60,7 +60,7 @@ Ferry is currently an MIT-licensed, free, Windows-only Neutralinojs + Vue 3 SSH/
 ### Source Code & Code Signing
 - *Rejected:* Open-core dual-repo maintenance (too much solo-dev overhead), source-available public repo (still loses SignPath free OSS signing).
 - **Picked:** Make `ThienNg65/ferry` **private** from the Pro release onward; keep `ThienNg65/ferry-release` **public** for installers, `latest.yml`, changelogs, and issue tracker.
-- Past MIT commits remain MIT legally; new Pro builds ship under a proprietary EULA.
+- Past MIT commits and releases up to and including v1.9.1 remain MIT legally; starting with Phase 1 Pro, Ferry ships under the proprietary licence in `TERMS.md` and `LICENSE` (D1, switched 2026-12-04).
 - Drop SignPath OSS signing; promote **Microsoft Store (free MSIX signing, zero SmartScreen warnings)** as the primary Windows install channel until monthly revenue exceeds ~\$100/mo, then add **Azure Trusted Signing (~\$9.99/mo)** for direct GitHub `.exe` builds.
 
 ### Payment Processor (Merchant of Record)
@@ -73,17 +73,22 @@ Ferry is currently an MIT-licensed, free, Windows-only Neutralinojs + Vue 3 SSH/
 
 ## 4. Free vs. Pro Feature Matrix
 
+> Canonical categorized matrix for `ferry-website`: [2026-12-04-pricing-feature-matrix.md](./2026-12-04-pricing-feature-matrix.md) ([JSON](./pricing-feature-matrix.json)).
+
 | Capability | Free (Anonymous Forever) | Ferry Pro (\$29 Personal / \$59 Commercial) |
 |---|---|---|
 | Dual-pane SFTP browser, drag-and-drop, recursive transfers, quick search, rename/chmod/delete, file preview, compress/extract, bandwidth cap | Included | Included |
 | Interactive SSH Terminal (`@xterm/xterm`) | Included | Included |
 | WinSCP / PuTTY session import, command palette, light/dark themes | Included | Included |
+| Offline Companion (What's New, Guided Tour, Bug Report, local Snippets, Command History, Pre-Flight Guardrails) | Included | Included |
 | Saved Sites | Up to **3** | **Unlimited** |
 | Simultaneous Session Tabs | Up to **2** | **Unlimited** |
+| Live Remote Log Tailing (`tail -F`) | Up to **3** concurrent logs | **Unlimited** concurrent logs |
+| Companion AI (BYO Gemini key) | **10** AI chats / day | **Unlimited** AI chats |
+| SSH Port Forwarding (Tunnels) | Saved rules viewable & editable; starting requires Pro (14-day Trial) | **Unlimited** tunnels |
 | One-Way Folder Sync | 14-day Pro Trial | Included |
-| Live Remote Resource Monitor (CPU/RAM/disk/processes) | 14-day Pro Trial | Included |
-| Live Remote Log Tailing (`tail -F`) | 14-day Pro Trial | Included |
-| Jump-host (Bastion), Proxy Profiles, File Visibility Filters | 14-day Pro Trial | Included |
+| Live Remote Resource Monitor (CPU/RAM/disk/processes) | CPU, RAM & Storage summary (30s refresh) | Live 1s-10s refresh, top processes & spike diagnostics |
+| Jump-host (Bastion), Proxy Profiles, File Visibility Filters | Saved configs work; editing/creating requires Pro (14-day Trial) | Included |
 | Usage & Ownership (R2-25) | Allowed anywhere, including at work | Personal (\$29): individual-owned, usable at work · Commercial (\$59/seat): company-owned, reassignable seats + VAT invoice |
 
 ### Non-Destructive Gating Behavior

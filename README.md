@@ -59,10 +59,7 @@ published to the original `ferry` feed.
 
 The direct GitHub `.exe` installer is currently **unsigned**, so Windows SmartScreen will warn on
 first run. This is expected and does not indicate tampering (use the Microsoft Store build above if you
-prefer a signed install). Ferry's release pipeline (`.github/workflows/release.yml`) has a dormant
-signing stage that goes live via [SignPath](https://signpath.io)'s free open-source Authenticode
-signing program once that application is approved; see
-`.claude/plan/ferry-smartscreen-signing-plan.md` for the full plan.
+prefer a signed install).
 
 ## Development
 
@@ -95,12 +92,7 @@ See [the CI/CD & release runbook](docs/ci-cd-release-workflow.md) for the full p
 and [repository migration instructions](docs/REPOSITORY_MIGRATION.md) before switching visibility.
 Note: `v0.23.1` Neutralino preview users must run `Ferry-Setup-0.24.0.exe` manually once (preserving `%APPDATA%\Ferry`); `v0.24.0+` Neutralino users update automatically.
 
-Signing goes through a dormant SignPath stage. Every step in that stage is gated on the
-`SIGNPATH_ORGANIZATION_ID` repo variable, which isn't set yet, so the stage does nothing and every
-release ships unsigned. Once a SignPath OSS account is approved and that variable (plus its
-matching secrets) are added, the workflow uploads the built installer as an artifact, submits it to
-SignPath for Authenticode signing, and regenerates `latest.yml`'s hash/size before publishing,
-leaving the rest of this flow unchanged.
+Microsoft Store builds are signed by the Store; direct GitHub `.exe` installers currently ship unsigned until commercial Windows code signing (such as Azure Trusted Signing) is configured.
 
 ## Sponsor
 
@@ -108,7 +100,7 @@ If you find Ferry useful and would like to support its development, you can spon
 
 ## Legal, Privacy & Licenses
 
-- **License:** [MIT](LICENSE). Third-party notices in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)
+- **License:** Proprietary ([LICENSE](LICENSE), governed by [TERMS.md](TERMS.md)). Third-party notices in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)
 - **Privacy Policy:** [PRIVACY.md](PRIVACY.md) (local-first; zero telemetry, cookies, analytics, or AI training)
 - **Terms of Service:** [TERMS.md](TERMS.md)
-- **Maintainer Contact:** ThienNg65 via [GitHub Issues](https://github.com/ThienNg65/ferry/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry/security)
+- **Maintainer Contact:** ThienNg65 via [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)

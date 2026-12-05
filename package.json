@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=24.15.0"
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "ThienNg65",
   "repository": {
     "type": "git",
@@ -22,6 +22,7 @@
     "package:neutralino": "npm run package",
     "package:msix": "npm run package && node scripts/pack-msix.mjs",
     "smoke:neutralino": "node scripts/smoke-neutralino-package.mjs",
+    "smoke:sidecar": "node scripts/smoke-neutralino-package.mjs --sidecar-only",
     "typecheck": "vue-tsc --build --noEmit && tsc --build tsconfig.node.json --noEmit",
     "typecheck:worker": "tsc -p workers/license-api/tsconfig.json --noEmit",
     "licenses:generate": "node scripts/generate-third-party-licenses.mjs",

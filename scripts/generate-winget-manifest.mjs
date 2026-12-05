@@ -8,6 +8,13 @@ const SCHEMA_VERSION = '1.28.0'
 const DEFAULT_OUTPUT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'winget')
 const RELEASE_URL = 'https://github.com/ThienNg65/ferry-release/releases/download'
 
+function isLegacyMitVersion(version) {
+  const [major, minor, patch] = version.split('.').map(Number)
+  if (major !== 1) return major < 1
+  if (minor !== 9) return minor < 9
+  return patch <= 1
+}
+
 export function renderWingetManifests(version, sha256) {
   if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
     throw new Error('Version must be a stable numeric release, e.g. 1.2.2')
@@ -27,7 +34,7 @@ export function renderWingetManifests(version, sha256) {
     [`${PACKAGE_ID}.locale.en-US.yaml`]: `${header('defaultLocale')}${common}PackageLocale: en-US\n` +
       `Publisher: ThienNg65\nPublisherUrl: https://github.com/ThienNg65\n` +
       `PublisherSupportUrl: https://github.com/ThienNg65/ferry-release/issues\nPackageName: Ferry\n` +
-      `PackageUrl: https://github.com/ThienNg65/ferry-release\nLicense: MIT\n` +
+      `PackageUrl: https://github.com/ThienNg65/ferry-release\nLicense: ${isLegacyMitVersion(version) ? 'MIT' : 'Proprietary'}\n` +
       `LicenseUrl: https://github.com/ThienNg65/ferry-release/blob/main/LICENSE\n` +
       `ShortDescription: Lightweight Windows SSH/SFTP client for file transfers, terminal access, and live logs.\n` +
       `Tags:\n  - sftp\n  - ssh\n  - terminal\n  - file-transfer\n${suffix('defaultLocale')}`

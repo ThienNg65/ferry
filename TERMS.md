@@ -3,17 +3,19 @@
 **Effective Date:** 2026-12-04  
 **Terms Version:** 1.3  
 **Maintainer:** ThienNg65  
-**Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry/security)
+**Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
 
-By downloading, installing, or using **Ferry**, you agree to these Terms of Service and the [MIT License](LICENSE).
+By downloading, installing, or using **Ferry**, you agree to these Terms of Service.
 
-## 1. Open-Source License, Starter Tier & Optional Pro Services
+## 1. License Grant & Tiers
 
-Ferry's desktop client (the **Starter (Free)** tier) is free, open-source software distributed under the **MIT License**, including all local SSH/SFTP features, local Companion snippets, offline diagnostics, and Bring-Your-Own-Key (BYO) Google Gemini API integration. Optional managed services (such as a hosted **Ferry Pro** AI proxy) may be offered separately under their own subscription or service terms; using Ferry does not require a paid tier or account. When you configure a third-party AI provider (such as Google AI Studio / Gemini API) with your own API key, your use of that API is governed by the respective provider's terms. Third-party open-source components bundled with Ferry remain subject to their respective licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+Ferry is proprietary software owned by **ThienNg65**. Subject to your compliance with these Terms, ThienNg65 grants you a personal, non-exclusive, non-transferable, revocable license to install and use Ferry under the **Free**, **Pro Personal**, or **Pro Commercial** tier (Commercial licenses may reassign seats between staff within the purchasing organization). You may not redistribute, resell, rent, sublicense, or remove or bypass license checks or technical limitations in Ferry. Releases of Ferry up to and including v1.9.1 were published under the MIT License; that license remains in effect for those versions only.
+
+All local SSH/SFTP features, local Companion snippets, offline diagnostics, and Bring-Your-Own-Key (BYO) Google Gemini API integration (up to 10 AI chats/day on Free, unlimited on Pro) work locally without creating an account. If a legacy Ferry Pro Managed AI proxy setting was previously configured, prompts redacted locally are sent only to that configured endpoint. When you configure a third-party AI provider (such as Google AI Studio / Gemini API) with your own API key, your use of that API is governed by the respective provider's terms. Third-party open-source components bundled with Ferry remain subject to their respective licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 
 ### Ferry Pro licensing, plans & ownership
 
-- **Free ($0):** may be used anywhere, including at work, with up to 3 saved sites and 2 simultaneous session tabs. Full SFTP and the SSH Terminal are included.
+- **Free ($0):** may be used anywhere, including at work, with up to 3 saved sites, 2 simultaneous session tabs, 3 concurrent live logs, and 10 Companion AI chats per day. Saved tunnel rules remain viewable and editable, and full SFTP and the SSH Terminal are included.
 - **Ferry Pro Personal:** bought and owned by an individual. The license stays with that person and may be used anywhere, including at work, on up to 3 of their devices (the same ownership model as JetBrains and Sublime individual licenses).
 - **Ferry Pro Commercial:** bought and owned by a company, priced per seat, with a VAT invoice. Each seat may be reassigned between staff and includes 3 device activations.
 - **Updates:** a Pro license includes one year of updates and keeps working on every version you have installed. A discounted renewal may be offered later.
@@ -34,10 +36,10 @@ Ferry stores site credentials locally, encrypted with a master key protected by 
 
 ## 4. Disclaimer of Warranties & Limitation of Liability
 
-Consistent with the MIT License:
+To the maximum extent permitted by applicable law:
 - **Ferry is provided "AS IS", without warranty of any kind**, express or implied, including but not limited to merchantability, fitness for a particular purpose, uptime, or non-infringement.
 - In no event shall the authors or copyright holders be liable for any claim, damages, data loss, or other liability arising from your use of Ferry, including file transfers, remote edits, deletions, or directory synchronization. Always maintain backups of critical files.
 
 ## 5. Copyright & Contact
 
-If you have copyright, licensing, or legal questions regarding Ferry, please contact the maintainer via [GitHub Issues](https://github.com/ThienNg65/ferry/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry/security).
+If you have copyright, licensing, or legal questions regarding Ferry, please contact the maintainer via [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new).

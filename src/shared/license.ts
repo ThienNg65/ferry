@@ -9,6 +9,9 @@
 
 export const FREE_MAX_SAVED_SITES = 3
 export const FREE_MAX_ACTIVE_TABS = 2
+export const FREE_MAX_ACTIVE_TAILS = 3
+export const FREE_MAX_AI_CHATS_PER_DAY = 10
+export const FREE_MONITOR_INTERVAL_MS = 30_000
 export const LICENSE_TOKEN_PREFIX = 'ferry1'
 
 export type ProFeatureId =
@@ -20,6 +23,8 @@ export type ProFeatureId =
   | 'jump_host'
   | 'proxy_profile'
   | 'file_filters'
+  | 'port_forwarding'
+  | 'companion_ai'
 
 export type LicenseTier = 'free' | 'trial' | 'personal' | 'commercial'
 
@@ -49,6 +54,9 @@ export interface LicenseStatus {
   updatesUntil: string | null
   maskedKey: string | null
   machineHash: string
+  aiChatsUsedToday?: number
+  aiChatsDailyLimit?: number
+  aiChatsDay?: string
 }
 
 export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description: string }> = {
@@ -66,11 +74,11 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
   },
   resource_monitor: {
     title: 'Remote resource monitor',
-    description: 'Live CPU, memory, disk and process view of the remote host.'
+    description: 'Free refreshes CPU, memory and storage every 30s. Pro unlocks live 1s-10s refresh, process details and spike diagnostics.'
   },
   log_tail: {
-    title: 'Live log tailing',
-    description: 'Follow remote log files in real time with tail -F.'
+    title: 'Unlimited live log tailing',
+    description: `Free includes ${FREE_MAX_ACTIVE_TAILS} concurrent live logs. Pro removes the limit.`
   },
   jump_host: {
     title: 'Jump hosts (bastion)',
@@ -83,6 +91,14 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
   file_filters: {
     title: 'File visibility filters',
     description: 'Hide files by pattern in the file browser.'
+  },
+  port_forwarding: {
+    title: 'SSH port forwarding',
+    description: 'Start local and remote SSH tunnels.'
+  },
+  companion_ai: {
+    title: 'Unlimited Companion AI',
+    description: `Free includes ${FREE_MAX_AI_CHATS_PER_DAY} AI chats per day. Pro unlocks unlimited AI chats.`
   }
 }
 

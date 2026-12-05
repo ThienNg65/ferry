@@ -18,6 +18,7 @@ import { AppSettingsStore } from '../app/AppSettingsStore'
 import { AiCompanionService, validateAiEndpoint } from '../companion/AiCompanionService'
 import { ReleaseNotesService } from '../companion/ReleaseNotesService'
 import { host } from '../host/host'
+import { LicenseService } from '../license/LicenseService'
 import { handle } from './envelope'
 import {
   failValidation,
@@ -165,35 +166,52 @@ export function registerCompanionHandlers(): void {
       : undefined
 
     const requestId = sanitizeSignalLine(req.requestId, 128)
+    const isConnected = optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false
 
-    return AiCompanionService.getInstance().chat(
-      {
-        requestId,
-        prompt,
-        history: sanitizeHistory(req.history),
-        intent,
-        workspaceSignal: sanitizeWorkspaceSignal(req.workspaceSignal),
-        context: {
-          appVersion: safeSingleLine(ctx?.appVersion, 32),
-          isConnected: optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false,
-          theme: safeSingleLine(ctx?.theme, 32)
-        }
-      },
-      undefined,
-      requestId
-        ? {
-            stream: true,
-            onStreamSummary: (summaryText) => {
-              try {
-                const payload: CompanionAiStreamEvent = { requestId, summaryText }
-                host().broadcast(EVENT_CHANNELS.companionAiStream, payload)
-              } catch {
-                // Non-fatal in isolated unit tests without an initialized host.
+    const savedConfig = AppSettingsStore.getInstance().getCompanionAiConfig()
+    const reservedDay = savedConfig && savedConfig.provider !== 'none'
+      ? LicenseService.getInstance().reserveFreeAiChat()
+      : null
+
+    try {
+      const result = await AiCompanionService.getInstance().chat(
+        {
+          requestId,
+          prompt,
+          history: sanitizeHistory(req.history),
+          intent,
+          workspaceSignal: sanitizeWorkspaceSignal(req.workspaceSignal),
+          context: {
+            appVersion: safeSingleLine(ctx?.appVersion, 32),
+            isConnected,
+            theme: safeSingleLine(ctx?.theme, 32)
+          }
+        },
+        undefined,
+        requestId
+          ? {
+              stream: true,
+              onStreamSummary: (summaryText) => {
+                try {
+                  const payload: CompanionAiStreamEvent = { requestId, summaryText }
+                  host().broadcast(EVENT_CHANNELS.companionAiStream, payload)
+                } catch {
+                  // Non-fatal in isolated unit tests without an initialized host.
+                }
               }
             }
-          }
-        : undefined
-    )
+          : undefined
+      )
+      if (reservedDay && !result.ok) {
+        LicenseService.getInstance().refundFreeAiChat(reservedDay)
+      }
+      return result
+    } catch (err) {
+      if (reservedDay) {
+        LicenseService.getInstance().refundFreeAiChat(reservedDay)
+      }
+      throw err
+    }
   })
 
   handle<CompanionAiCancelResult>(INVOKE_CHANNELS.companionAiCancel, (payload: unknown) => {

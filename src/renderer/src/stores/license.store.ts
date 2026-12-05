@@ -1,7 +1,22 @@
 import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type LicenseStatus } from '@shared/contract'
-import type { ProFeatureId } from '@shared/license'
+import { FREE_MAX_AI_CHATS_PER_DAY, type ProFeatureId } from '@shared/license'
 import { invoke, onEvent } from '../api'
+
+export function localCalendarDay(now = new Date()): string {
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function effectiveAiChatsUsedToday(status: LicenseStatus, now = new Date()): number {
+  if (status.aiChatsDay && status.aiChatsDay !== localCalendarDay(now)) {
+    return 0
+  }
+  const used = status.aiChatsUsedToday
+  return typeof used === 'number' && Number.isFinite(used) && used >= 0 ? Math.trunc(used) : 0
+}
 
 const FREE_STATUS: LicenseStatus = {
   tier: 'free',
@@ -13,7 +28,9 @@ const FREE_STATUS: LicenseStatus = {
   trialUsed: false,
   updatesUntil: null,
   maskedKey: null,
-  machineHash: ''
+  machineHash: '',
+  aiChatsUsedToday: 0,
+  aiChatsDailyLimit: FREE_MAX_AI_CHATS_PER_DAY
 }
 
 /** Renderer mirror of the sidecar's license status. The sidecar stays authoritative; this only drives friendly soft gates. */

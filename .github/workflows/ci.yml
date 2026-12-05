@@ -1,24 +1,28 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   changes:
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
       macos: ${{ steps.filter.outputs.macos }}
+      windows: ${{ steps.filter.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,11 +37,20 @@ jobs:
               - 'src/renderer/src/main.ts'
               - 'scripts/pack-macos.mjs'
               - 'scripts/smoke-macos-external-url.mjs'
-              - '.github/workflows/ci.yml'
+            windows:
+              - 'src/main/host/**'
+              - 'src/main/fs/**'
+              - 'scripts/pack-neutralino.mjs'
+              - 'scripts/smoke-neutralino-package.mjs'
+              - 'build/neutralino-installer.nsi'
+              - 'neutralino.config.json'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.github/actions/setup-node-deps/**'
 
   verify-macos-external-links:
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:')) && (needs.changes.outputs.macos == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:macos'))
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -58,6 +71,7 @@ jobs:
         run: node scripts/smoke-macos-external-url.mjs
 
   checks:
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +90,19 @@ jobs:
       - name: Test repository automation scripts
         run: node --test .github/scripts/*.test.mjs
 
+      - name: Build renderer and sidecar
+        run: npm run build
+
+      # The in-process SSH server needs no Docker. Linux has no secret-tool, so the master key falls
+      # back to a key file (src/main/host/masterKey.ts), which is opt-in and meant for this CI case.
+      - name: Smoke test bundled sidecar
+        env:
+          FERRY_ALLOW_INSECURE_KEYFILE: '1'
+        run: npm run smoke:sidecar
+
   verify:
+    needs: changes
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:')) && (needs.changes.outputs.windows == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:full'))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,6 +153,7 @@ jobs:
         run: npm run smoke:neutralino
 
   remote-shell-integration:
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -200,6 +227,11 @@ jobs:
         env:
           FERRY_REQUIRE_SSH_INTEGRATION: '1'
         run: npm test -- src/main/ssh/RemoteShell.integration.test.ts
+
+      - name: Run required real SSH/SFTP read integration suite
+        env:
+          FERRY_REQUIRE_SSH_INTEGRATION: '1'
+        run: npm test -- src/main/ssh/RemoteShell.read.integration.test.ts
 
       - name: Remove disposable SSH/SFTP server
         if: always()

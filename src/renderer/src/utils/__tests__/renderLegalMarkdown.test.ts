@@ -20,7 +20,12 @@ describe('renderLegalMarkdown', () => {
     expect(html).toContain('<ol><li><strong>Your SSH / SFTP / Proxy Connections:</strong>')
     expect(html).toContain('<code>https://github.com/ThienNg65/ferry-release</code>')
     expect(html).toContain(
-      '<a href="https://github.com/ThienNg65/ferry/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>'
+      '<a href="https://github.com/ThienNg65/ferry-release/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>'
+    )
+    expect(html).toContain('<h2>5. Ferry Pro Plans, Trials &amp; Licensing</h2>')
+    expect(html).toContain('<h2>6. Changes to This Policy</h2>')
+    expect(html.indexOf('<h2>5. Ferry Pro Plans, Trials &amp; Licensing</h2>')).toBeLessThan(
+      html.indexOf('<h2>6. Changes to This Policy</h2>')
     )
   })
 
@@ -28,11 +33,11 @@ describe('renderLegalMarkdown', () => {
     const html = renderLegalMarkdown(termsMd)
 
     expect(html).toContain('<h1>Terms of Service for Ferry</h1>')
-    expect(html).toContain(
-      `<a href="${LEGAL_RELATIVE_LINKS.LICENSE.href}" target="_blank" rel="noopener noreferrer">MIT License</a>`
+    expect(html).not.toContain(
+      '<a href="https://github.com/ThienNg65/ferry/blob/main/LICENSE"'
     )
     expect(html).toContain(
-      `<a href="${LEGAL_RELATIVE_LINKS['THIRD_PARTY_LICENSES.txt'].href}" target="_blank" rel="noopener noreferrer" data-legal-doc="licenses">THIRD_PARTY_LICENSES.txt</a>`
+      `<a href="${LEGAL_RELATIVE_LINKS['THIRD_PARTY_LICENSES.txt'].href}" data-legal-doc="licenses">THIRD_PARTY_LICENSES.txt</a>`
     )
     expect(html).toContain('<p>You are solely responsible for how you use Ferry and for all data you transfer or modify using it. You agree to:</p>\n<ul>')
   })

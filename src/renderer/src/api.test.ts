@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import { invoke } from './api'
+import { useUpgradeDialog } from './composables/useUpgradeDialog'
+import { useTailLimitDialog } from './composables/useTailLimitDialog'
 
 describe('api invoke toCloneable', () => {
   it('preserves Uint8Array payloads while stripping Vue reactive proxies', async () => {
@@ -28,5 +30,34 @@ describe('api invoke toCloneable', () => {
     const forwarded = invokeSpy.mock.calls[0]?.[1] as unknown as { entries: Array<{ data: unknown }> }
     expect(forwarded.entries[0].data).toBeInstanceOf(Uint8Array)
     expect(Array.from(forwarded.entries[0].data as Uint8Array)).toEqual([1, 2, 255])
+  })
+
+  it('routes PRO_REQUIRED errors by proFeature (log_tail -> TailLimitDialog, companion_ai -> none, others -> UpgradeProDialog)', async () => {
+    setActivePinia(createPinia())
+    const upgrade = useUpgradeDialog()
+    const tailLimit = useTailLimitDialog()
+    upgrade.close()
+    tailLimit.close()
+
+    const mockInvoke = vi.fn()
+    Object.assign(globalThis, {
+      window: { api: { invoke: mockInvoke, on: vi.fn(), off: vi.fn(), send: vi.fn() } }
+    })
+
+    mockInvoke.mockResolvedValueOnce({ ok: false, code: 'PRO_REQUIRED', message: 'limit', proFeature: 'log_tail' })
+    await expect(invoke(INVOKE_CHANNELS.tailStart, {})).rejects.toMatchObject({ code: 'PRO_REQUIRED', proFeature: 'log_tail' })
+    expect(tailLimit.isOpen.value).toBe(true)
+    expect(upgrade.isOpen.value).toBe(false)
+
+    tailLimit.close()
+    mockInvoke.mockResolvedValueOnce({ ok: false, code: 'PRO_REQUIRED', message: 'quota', proFeature: 'companion_ai' })
+    await expect(invoke(INVOKE_CHANNELS.companionAiChat, {})).rejects.toMatchObject({ code: 'PRO_REQUIRED', proFeature: 'companion_ai' })
+    expect(tailLimit.isOpen.value).toBe(false)
+    expect(upgrade.isOpen.value).toBe(false)
+
+    mockInvoke.mockResolvedValueOnce({ ok: false, code: 'PRO_REQUIRED', message: 'sync', proFeature: 'folder_sync' })
+    await expect(invoke(INVOKE_CHANNELS.syncPreview, {})).rejects.toMatchObject({ code: 'PRO_REQUIRED', proFeature: 'folder_sync' })
+    expect(upgrade.isOpen.value).toBe(true)
+    expect(upgrade.feature.value).toBe('folder_sync')
   })
 })

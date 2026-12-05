@@ -215,7 +215,7 @@ async function importSelected(): Promise<void> {
               <UBadge color="neutral" variant="subtle" size="sm">{{ row.candidate.source }}</UBadge>
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-medium text-highlighted">{{ row.candidate.name }}</div>
-                <div class="truncate text-xs text-muted">
+                <div class="truncate text-meta text-toned">
                   {{ row.candidate.username }}@{{ row.candidate.host }}:{{ row.candidate.port }}
                   <span v-if="row.alreadySaved">(already saved)</span>
                 </div>

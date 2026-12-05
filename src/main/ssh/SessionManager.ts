@@ -1,5 +1,5 @@
 import { TransferQueue } from '../transfer/TransferQueue'
-import { requirePro } from '../license/LicenseService'
+import { LicenseService, requirePro } from '../license/LicenseService'
 import { FREE_MAX_ACTIVE_TABS } from '../../shared/license'
 import type { Client, ClientChannel, ConnectConfig, HostVerifier } from 'ssh2'
 import type { Duplex } from 'stream'
@@ -392,8 +392,17 @@ export class SessionManager {
       trustedHostKey
     )
     if (site.tunnels && site.tunnels.some((rule) => rule.autoStart)) {
-      const activeClient = this.client(sessionId) as unknown as PortForwardingSshClient | null
-      void PortForwardingManager.getInstance().startAutoTunnels(sessionId, activeClient, site.tunnels)
+      if (LicenseService.getInstance().isPro()) {
+        const activeClient = this.client(sessionId) as unknown as PortForwardingSshClient | null
+        void PortForwardingManager.getInstance().startAutoTunnels(sessionId, activeClient, site.tunnels)
+      } else {
+        const pfm = PortForwardingManager.getInstance()
+        for (const rule of site.tunnels) {
+          if (rule.autoStart) {
+            pfm.emitSkipped(sessionId, rule)
+          }
+        }
+      }
     }
     return site.localInitialPath ? { ...result, localInitialPath: site.localInitialPath } : result
   }

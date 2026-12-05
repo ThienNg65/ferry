@@ -18,7 +18,21 @@ export default defineConfig({
       router: false,
       ui: {
         colors: { primary: 'brand', neutral: 'slate' },
-        checkbox: { slots: { base: 'rounded-[3px]' } }
+        checkbox: { slots: { base: 'rounded-[3px]' } },
+        // Overlay layer scale. Nuxt UI sets no z-index, so portals stack by DOM order and anything
+        // opened from inside a z-indexed ancestor lands behind it. Scale: Companion panel and
+        // notice 40 < modal 50 < globally mounted dialogs 55 (Upgrade, TailLimit, Connection, Legal) < popover/menu/select 60 < tooltip 70 < toast 100 (Nuxt UI default).
+        // A dialog mounted at App root must use 55: its portal precedes later-mounted modals in body, so at equal z it would render behind them.
+        modal: { slots: { overlay: 'z-[50]', content: 'z-[50]' } },
+        slideover: { slots: { overlay: 'z-[50]', content: 'z-[50]' } },
+        drawer: { slots: { overlay: 'z-[50]', content: 'z-[50]' } },
+        popover: { slots: { content: 'z-[60]' } },
+        dropdownMenu: { slots: { content: 'z-[60]' } },
+        contextMenu: { slots: { content: 'z-[60]' } },
+        select: { slots: { content: 'z-[60]' } },
+        selectMenu: { slots: { content: 'z-[60]' } },
+        inputMenu: { slots: { content: 'z-[60]' } },
+        tooltip: { slots: { content: 'z-[70]' } }
       }
     })
   ],

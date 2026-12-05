@@ -10,8 +10,10 @@ import { useDockState } from '../../composables/useDockState'
 import { useGlobalActivity } from '../../composables/useGlobalActivity'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { useNotify } from '../../composables/useNotify'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
+import { useLicenseStore } from '../../stores/license.store'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore, type SessionTab } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
@@ -21,6 +23,7 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL, ENVIRONMENT_TAB_BORDER } from '../../utils/environment'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import FerryLogo from './FerryLogo.vue'
+import ProBadge from './ProBadge.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
 
@@ -33,6 +36,8 @@ const sites = useSitesStore()
 const updateStore = useUpdateStore()
 const companion = useCompanionStore()
 const settingsDialog = useSettingsDialog()
+const upgradeDialog = useUpgradeDialog()
+const license = useLicenseStore()
 const historyDialog = useHistoryDialog()
 const commandPalette = useCommandPalette()
 const notify = useNotify()
@@ -267,6 +272,39 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         aria-label="Open command palette"
         @click="commandPalette.open()"
       />
+      <UButton
+        v-if="!license.isPro"
+        icon="i-lucide-crown"
+        class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
+        size="sm"
+        variant="soft"
+        color="warning"
+        aria-label="Upgrade to Ferry Pro"
+        data-compact-upgrade
+        @click="upgradeDialog.open()"
+      />
+      <UButton
+        v-else-if="license.status.tier === 'trial'"
+        icon="i-lucide-sparkles"
+        class="min-h-11 min-w-11 shrink-0 justify-center"
+        size="sm"
+        variant="soft"
+        color="primary"
+        aria-label="Pro Trial status, open upgrade"
+        data-compact-trial
+        @click="upgradeDialog.open()"
+      />
+      <UButton
+        v-else
+        icon="i-lucide-crown"
+        class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
+        size="sm"
+        variant="ghost"
+        color="neutral"
+        aria-label="Ferry Pro license settings"
+        data-compact-pro
+        @click="settingsDialog.open('license')"
+      />
     </div>
     <div v-else class="flex min-w-0 flex-1 items-center gap-1">
       <UTooltip v-if="!ui.showActivityRail && ui.sitesSidebarEnabled" text="Toggle Sites sidebar (Ctrl+B)">
@@ -458,6 +496,51 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <kbd class="rounded bg-muted px-1 py-0.5 font-mono text-2xs text-muted">Ctrl+K</kbd>
         </button>
       </FeatureTooltip>
+      <UTooltip v-if="!license.isPro" text="Upgrade to Ferry Pro">
+        <button
+          type="button"
+          aria-label="Upgrade to Ferry Pro"
+          data-topbar-upgrade
+          class="ferry-pressable flex min-h-6 cursor-pointer items-center gap-1.5 border border-warning/50 bg-warning/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300 transition-colors hover:border-warning/70 hover:bg-warning/25 focus-visible:outline-2 focus-visible:outline-primary"
+          :class="ui.glassUiEnabled ? 'rounded-lg' : 'rounded-md'"
+          @click="upgradeDialog.open()"
+        >
+          <ProBadge />
+          <span class="hidden lg:inline">Upgrade</span>
+        </button>
+      </UTooltip>
+      <UTooltip
+        v-else-if="license.status.tier === 'trial'"
+        :text="`Pro Trial active${license.status.trialDaysLeft ? `, ${license.status.trialDaysLeft}d left` : ''}. Click to upgrade`"
+      >
+        <button
+          type="button"
+          aria-label="Pro Trial status, open upgrade"
+          data-topbar-trial
+          class="ferry-pressable flex min-h-6 cursor-pointer items-center gap-1.5 border border-primary/35 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
+          :class="ui.glassUiEnabled ? 'rounded-lg' : 'rounded-md'"
+          @click="upgradeDialog.open()"
+        >
+          <UIcon name="i-lucide-sparkles" class="size-3.5 shrink-0" />
+          <span class="hidden lg:inline">Trial</span>
+          <span v-if="license.status.trialDaysLeft" class="font-mono text-2xs tabular-nums">
+            {{ license.status.trialDaysLeft }}d<span class="hidden lg:inline"> left</span>
+          </span>
+        </button>
+      </UTooltip>
+      <UTooltip v-else text="Ferry Pro active. Open license settings">
+        <button
+          type="button"
+          aria-label="Ferry Pro license settings"
+          data-topbar-pro
+          class="ferry-pressable flex min-h-6 cursor-pointer items-center gap-1 border border-default/60 bg-default/40 px-2 py-0.5 text-xs font-medium text-muted transition-colors hover:border-accented hover:bg-default hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          :class="ui.glassUiEnabled ? 'rounded-lg' : 'rounded-md'"
+          @click="settingsDialog.open('license')"
+        >
+          <UIcon name="i-lucide-crown" class="size-3 shrink-0 text-warning" />
+          <span class="hidden lg:inline">Pro</span>
+        </button>
+      </UTooltip>
       <CompanionTrigger
         v-if="!ui.showActivityRail"
         placement="header"

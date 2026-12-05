@@ -165,8 +165,7 @@ function onKeydown(e: KeyboardEvent): void {
   <UModal
     :open="open"
     :ui="{
-      overlay: 'z-[70]',
-      content: 'z-[70] sm:max-w-lg p-0 overflow-hidden',
+      content: 'sm:max-w-lg p-0 overflow-hidden',
       body: 'p-0 sm:p-0'
     }"
     @update:open="emit('update:open', $event)"

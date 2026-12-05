@@ -10,7 +10,7 @@ import { INVOKE_CHANNELS, type IpcResult } from '../../shared/contract'
 import type { LicenseTokenPayload } from '../../shared/license'
 
 vi.mock('../license/machineId', () => ({ getMachineHash: () => 'a'.repeat(64) }))
-const tailMock = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }))
+const tailMock = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), activeCount: vi.fn(() => 0) }))
 const monitorMock = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }))
 const syncMock = vi.hoisted(() => ({
   previewSync: vi.fn(async () => ({ toTransfer: [], toDelete: [] })),
@@ -81,8 +81,10 @@ beforeEach(async () => {
   SiteStore.getInstance().clear()
   const { AppSettingsStore } = await import('../app/AppSettingsStore')
   AppSettingsStore.getInstance().setDefaultProxy(null)
+  AppSettingsStore.getInstance().setCompanionAiConfig({ provider: 'none', endpoint: '', model: '' })
   writeFileSync(join(host().dataDir, 'license.json'), '{"schemaVersion":1,"trialUsed":false,"lastSeenAtMs":0}')
   vi.clearAllMocks()
+  tailMock.activeCount.mockReturnValue(0)
   const sm = SessionManager.getInstance() as any
   sm.sessions.clear()
   sm.pendingConnects.clear()
@@ -121,16 +123,26 @@ describe('Free-tier gates (authoritative sidecar enforcement)', () => {
     expect((await invoke(INVOKE_CHANNELS.sessionOpen, { sessionId: 's1', quickConnect: qc })).ok).toBe(true)
   })
 
-  it('gates tail, monitor, sync preview/compare/run and setting a default proxy', async () => {
-    expectPro(await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/x' }), 'log_tail')
-    expectPro(await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's' }), 'resource_monitor')
+  it('gates sync preview/compare/run, tunnels:start, 4th tail, and setting a default proxy, and clamps monitor:start on Free to 30s summary mode', async () => {
+    tailMock.activeCount.mockReturnValue(3)
+    const tailRes = await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/x' })
+    expectPro(tailRes, 'log_tail')
+    expect((tailRes as { message: string }).message).toContain('3 of 3')
+
+    const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
+    expectPro(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule }), 'port_forwarding')
+    expect((await invoke(INVOKE_CHANNELS.tunnelsList)).ok).toBe(true)
+    expect(await invoke(INVOKE_CHANNELS.tunnelsStop, { sessionId: 's', ruleId: 't1' })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+
+    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 1000 })).ok).toBe(true)
+    expect(monitorMock.start).toHaveBeenCalledWith('s', 30_000, { includeProcesses: false })
+
     const opts = { sessionId: 's', localPath: 'C:\\a', remotePath: '/a', direction: 'push', deleteExtras: false }
     expectPro(await invoke(INVOKE_CHANNELS.syncPreview, opts), 'folder_sync')
     expectPro(await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\\a', remotePath: '/a' }), 'folder_sync')
     expectPro(await invoke(INVOKE_CHANNELS.syncRun, { requestId: 'r', options: opts, approvedPlan: { toTransfer: [], toDelete: [] } }), 'folder_sync')
     expectPro(await invoke(INVOKE_CHANNELS.settingsSetDefaultProxy, proxy), 'proxy_profile')
     expect(tailMock.start).not.toHaveBeenCalled()
-    expect(monitorMock.start).not.toHaveBeenCalled()
   })
 
   it('allows a third session tab only with Pro (reconnecting an existing tab stays free)', async () => {
@@ -154,8 +166,12 @@ describe('Pro unlocks every gate', () => {
     for (let i = 1; i <= 5; i++) expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(i))).ok).toBe(true)
     expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(6, { jumpHosts: [hop], proxyMode: 'custom', proxy }))).ok).toBe(true)
     expect((await invoke(INVOKE_CHANNELS.settingsSetDefaultProxy, proxy)).ok).toBe(true)
+    tailMock.activeCount.mockReturnValue(5)
     expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/x' })).ok).toBe(true)
-    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's' })).ok).toBe(true)
+    const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
+    expect(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
+    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 2000 })).ok).toBe(true)
+    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true })
     expect((await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\\a', remotePath: '/a' })).ok).toBe(true)
     expect(
       (await invoke(INVOKE_CHANNELS.sessionOpen, {
@@ -270,5 +286,69 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
     expectPro(await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath), feature as string)
     expectPro(await invoke(INVOKE_CHANNELS.sitesImportVault, { passphrase: 'correct horse', filePath: vaultPath }), feature as string)
     expect(SiteStore.getInstance().list()).toHaveLength(0)
+  })
+})
+
+describe('Tail 3-log cap and Companion AI 10/day quota', () => {
+  it('allows 3 active tails on Free, gates the 4th, and frees a slot on stop', async () => {
+    let active = 0
+    tailMock.activeCount.mockImplementation(() => active)
+    tailMock.start.mockImplementation(() => {
+      active += 1
+    })
+    tailMock.stop.mockImplementation(() => {
+      active = Math.max(0, active - 1)
+    })
+
+    for (let i = 0; i < 3; i++) {
+      expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: `/var/log/${i}` })).ok).toBe(true)
+    }
+    expectPro(await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/3' }), 'log_tail')
+
+    await invoke(INVOKE_CHANNELS.tailStop, 'tail-1')
+    expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/3' })).ok).toBe(true)
+  })
+
+  it('allows 10 AI chats/day on Free, refunds failures, skips quota when provider is none, and is unlimited on Pro', async () => {
+    const { AppSettingsStore } = await import('../app/AppSettingsStore')
+    const { AiCompanionService } = await import('../companion/AiCompanionService')
+
+    // Provider 'none' never consumes quota.
+    const chatSpy = vi.spyOn(AiCompanionService.getInstance(), 'chat').mockResolvedValue({ ok: false, error: 'AI provider is disabled' })
+    for (let i = 0; i < 12; i++) {
+      await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'hi' })
+    }
+    expect(license().getStatus().aiChatsUsedToday).toBe(0)
+
+    // Configure Gemini; failures and throws refund the reservation.
+    AppSettingsStore.getInstance().setCompanionAiConfig({
+      provider: 'gemini',
+      endpoint: 'https://generativelanguage.googleapis.com',
+      model: 'gemini-2.5-flash',
+      apiKey: 'secret-key'
+    })
+    chatSpy.mockResolvedValueOnce({ ok: false, provider: 'gemini', error: 'timeout' })
+    await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'fail-return' })
+    expect(license().getStatus().aiChatsUsedToday).toBe(0)
+
+    chatSpy.mockRejectedValueOnce(new Error('boom'))
+    await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'fail-throw' })
+    expect(license().getStatus().aiChatsUsedToday).toBe(0)
+
+    // 10 successful chats succeed; 11th returns PRO_REQUIRED without calling chat().
+    chatSpy.mockResolvedValue({ ok: true, provider: 'gemini', text: 'ok' })
+    for (let i = 0; i < 10; i++) {
+      expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: `msg-${i}` })).ok).toBe(true)
+    }
+    expect(license().getStatus().aiChatsUsedToday).toBe(10)
+    chatSpy.mockClear()
+    expectPro(await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-11' }), 'companion_ai')
+    expect(chatSpy).not.toHaveBeenCalled()
+
+    // Pro unlocks unlimited AI chats.
+    goPro()
+    expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-pro' })).ok).toBe(true)
+    expect(chatSpy).toHaveBeenCalledOnce()
+    chatSpy.mockRestore()
   })
 })

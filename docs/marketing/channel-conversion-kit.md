@@ -1,9 +1,9 @@
 # Ferry Channel Conversion & Copy Overhaul Kit
 
-**Target Product Version:** `v1.3.2`  
+**Target Product Version:** `v1.9.1+`  
 **Microsoft Store ID:** [`9PJPWK568P53`](https://apps.microsoft.com/detail/9PJPWK568P53) (`ms-windows-store://pdp/?productid=9PJPWK568P53`)  
 **Public Releases Repo:** [`ThienNg65/ferry-release`](https://github.com/ThienNg65/ferry-release)  
-**Official Website:** [`www.ferryssh.com`](https://www.ferryssh.com)
+**Official Website:** [`ferryssh.com`](https://ferryssh.com)
 
 This kit has ready-to-paste copy and implementation specs to fix the conversion leaks in Ferry's Microsoft Store listing and landing page (`ferry-website`).
 
@@ -88,7 +88,7 @@ Rendered outputs live in `docs/marketing/posters/out/` across 4 aspect ratios (`
 ## 2. Landing Page (`ferry-website`) Conversion Fixes
 
 ### Bugs to fix
-1. **Stale version (`0.28.1` vs `1.3.2`):** The page hardcodes `Ferry-Setup-0.28.1.exe` (Nov 16, 2026) while live releases are at `v1.3.2` (Nov 21, 2026).
+1. **Stale version (`0.28.1`):** The page hardcodes `Ferry-Setup-0.28.1.exe` instead of reading the latest release dynamically.
 2. **No Microsoft Store CTA:** Directly beneath the primary download button, visitors read *"The installer is currently unsigned, so Windows may show a SmartScreen warning"*, which sends them away. Ferry is already live and signed on the Microsoft Store (`9PJPWK568P53`).
 3. **"MIT / View Source" contradiction:** Hero badges say `Free · MIT licensed` and the footer CTA says `Ferry on GitHub — View source & releases`, which links to `ThienNg65/ferry-release` (binary releases only, no source tree).
 4. **No Termius comparison:** Ferry's pricing and local-first model compete directly with Termius ($120/yr subscription), yet the comparison table only lists WinSCP and MobaXterm.
@@ -128,10 +128,10 @@ Replace every misleading source or license badge with accurate copy about securi
 
 | Location | Old Copy (Remove) | New Copy (Use This) |
 |---|---|---|
-| Hero badge | `Free · MIT licensed · No account required` | `Free · Verified on Microsoft Store · No account required` |
+| Hero badge | `Free · MIT licensed · No account required` | `Free tier + Pro · Verified on Microsoft Store · No account required` |
 | Feature pill strip | `MIT licence` | `DPAPI encrypted locally` |
-| Download section card | `Ready to install — Free & MIT` | `Free for Windows · Store or Portable` |
-| Download FAQ (`Is Ferry free?`) | `Yes. Ferry is released under the MIT licence...` | `Yes. Ferry is free to download and use on Windows via the Microsoft Store or GitHub Releases, with no mandatory account or telemetry. See LICENSE in the release repository for historical source terms.` |
+| Download section card | `Ready to install — Free & MIT` | `Free + Pro for Windows · Store or Portable` |
+| Download FAQ (`Is Ferry free?`) | `Yes. Ferry is released under the MIT licence...` | `Ferry has a Free tier (3 sites, 2 tabs, 3 live logs, full SFTP & SSH terminal, usable at work) and a one-time Ferry Pro upgrade ($29 Personal / $59 per seat Commercial) with a 14-day trial. Releases up to v1.9.1 remain under MIT; current releases ship under TERMS.md.` |
 | Footer GitHub button | `Ferry on GitHub — View source & releases` | `Ferry on GitHub — Releases & issue tracker` |
 | Footer copyright line | `© 2026 Ferry. Released under the MIT licence.` | `© 2026 Ferry. Local-first Windows SSH/SFTP workspace.` *(with a subtle `Release notes & Terms` link)* |
 
@@ -150,18 +150,18 @@ Update `#compare` to include **Termius** alongside Ferry, WinSCP, and MobaXterm.
 | **1-click import from WinSCP / PuTTY / `~/.ssh/config`** | **Yes** | PuTTY import | Session import | `~/.ssh/config` import |
 | **Account & cloud lock-in** | **None (local DPAPI storage)** | None | None | **Account required** for Pro sync/vault |
 | **Protocols** | SSH & SFTP only | SFTP, SCP, FTP/FTPS, WebDAV, S3 | SSH, SFTP, FTP, RDP, VNC, X11, Telnet | SSH, SFTP, Mosh, Telnet |
-| **Price** | **Free** | Free | Home free (12 sessions); Pro $69 | Free (limited); **Pro ~$10/mo (~$120/yr)** |
+| **Price** | **Free tier** ($29 Personal / $59 Commercial Pro one-time) | Free | Home free (12 sessions); Pro $69 | Free (limited); **Pro ~$10/mo (~$120/yr)** |
 
 **Updated "When another tool fits better" blurb:**
 > Need FTP, WebDAV, S3, or scripted transfers? Use **WinSCP**. Need RDP, VNC, or an X11 server? **MobaXterm** covers them. Need cross-platform mobile + team cloud sync? **Termius** fits well. **Ferry** is for Windows developers who want fast SFTP, terminal, live `tail -F` logs, and server monitoring in one local-first window, without paying $120/year.
 
-### D. Custom domain migration checklist (`www.ferryssh.com`)
+### D. Custom domain migration checklist (`ferryssh.com`)
 
-Moving off the `*-gamma.vercel.app` staging URL onto `https://www.ferryssh.com` should build developer trust. Track each surface below:
+Moving off the `*-gamma.vercel.app` staging URL onto `https://ferryssh.com` should build developer trust. Track each surface below:
 
 - [x] **1. Register domain:** `ferryssh.com` registered on Hostinger.
 - [x] **2. Bind domain in Vercel:** `ferryssh.com` and `www.ferryssh.com` bound in Vercel with SSL.
-- [x] **3. Update Nuxt runtime config:** Set `siteUrl: 'https://www.ferryssh.com'` in `ferry-website` (`nuxt.config.ts`) so `<link rel="canonical">` and Open Graph `og:url` / `og:image` tags resolve to `https://www.ferryssh.com`.
-- [ ] **4. Update GitHub `ferry-release` metadata:** Set the repository **Website / Homepage** URL in GitHub Settings to `https://www.ferryssh.com`.
-- [ ] **5. Update Microsoft Partner Center:** Set Website URL and Support/Privacy Policy URLs on listing `9PJPWK568P53` to `https://www.ferryssh.com`.
+- [x] **3. Update Nuxt runtime config:** Set `siteUrl: 'https://ferryssh.com'` in `ferry-website` (`nuxt.config.ts`) so `<link rel="canonical">` and Open Graph `og:url` / `og:image` tags resolve to `https://ferryssh.com`.
+- [ ] **4. Update GitHub `ferry-release` metadata:** Set the repository **Website / Homepage** URL in GitHub Settings to `https://ferryssh.com`.
+- [ ] **5. Update Microsoft Partner Center:** Set Website URL and Support/Privacy Policy URLs on listing `9PJPWK568P53` to `https://ferryssh.com`.
 - [ ] **6. Update WinGet manifest template:** Add/update `PackageUrl` in `scripts/generate-winget-manifest.mjs` if desired on the next release.

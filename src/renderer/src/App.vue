@@ -29,6 +29,7 @@ import { useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
 import { useLicenseStore } from './stores/license.store'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
+import TailLimitDialog from './components/shell/TailLimitDialog.vue'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
 import ActivityRail from './components/shell/ActivityRail.vue'
@@ -778,6 +779,7 @@ watch(
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
     <UpgradeProDialog />
+    <TailLimitDialog />
     <LayoutPickerDialog v-model:open="layoutPickerDialog.isOpen.value" :first-run="!ui.layoutPickerSeen" />
     <EditorDialog
       v-model:open="editorDialog.isOpen.value"

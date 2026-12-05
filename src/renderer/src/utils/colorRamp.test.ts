@@ -48,6 +48,14 @@ describe('generateShadeRamp', () => {
       expect(contrastRatio(ramp[400], '#18181b')).toBeGreaterThanOrEqual(4.5)
     }
   })
+
+  it('keeps 4.5:1 for extreme custom hexes, including white text on primary 600', () => {
+    for (const hex of ['#ffff00', '#00ffff', '#ffffff', '#000000', '#808080']) {
+      const ramp = generateShadeRamp(hex)
+      expect(contrastRatio(ramp[600], '#ffffff')).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(ramp[400], '#0f172a')).toBeGreaterThanOrEqual(4.5)
+    }
+  })
 })
 
 describe('isWarmAccent', () => {

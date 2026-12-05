@@ -62,7 +62,7 @@ Written 2026-12-04 for the main planning session. Branch: `add-marketing-docs`.
 | A5 | The MachineGuid hash is disclosed as a stable device ID. |
 | A6 | VPN country-switching can game PPP pricing. |
 | A7 (new) | The trial email is not verified. |
-| F8 | Release CI no longer smoke-tests live tail. A manual pre-release smoke run with a minted token covers it. |
+| ~~F8~~ *(superseded)* | Release CI no longer smoke-tests live tail. Superseded: Free now allows up to 3 concurrent live logs, so `smoke-neutralino-package.mjs` verifies live tail and 30s summary monitor on Free directly and checks `tunnels:start` for `PRO_REQUIRED`. |
 
 ## Deferred work that already has a date or a trigger
 

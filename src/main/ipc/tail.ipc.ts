@@ -2,8 +2,10 @@ import { randomUUID } from 'crypto'
 import { handle } from './envelope'
 import { failValidation, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type TailStartRequest, type TailStartResult } from '../../shared/contract'
+import { FREE_MAX_ACTIVE_TAILS } from '../../shared/license'
 import { TailManager } from '../tail/TailManager'
-import { requirePro } from '../license/LicenseService'
+import { SshError } from '../ssh/errors'
+import { LicenseService } from '../license/LicenseService'
 
 /** Registers handlers for starting/stopping a remote `tail -F` stream. */
 export function registerTailHandlers(): void {
@@ -14,9 +16,19 @@ export function registerTailHandlers(): void {
     if (request.historyLines !== undefined && (typeof request.historyLines !== 'number' || !Number.isFinite(request.historyLines))) {
       failValidation(INVOKE_CHANNELS.tailStart, `${INVOKE_CHANNELS.tailStart} requires "historyLines" to be a finite number`)
     }
-    requirePro('log_tail')
+    const tailManager = TailManager.getInstance()
+    const active = tailManager.activeCount()
+    if (!LicenseService.getInstance().isPro() && active >= FREE_MAX_ACTIVE_TAILS) {
+      throw new SshError(
+        'PRO_REQUIRED',
+        `${active} of ${FREE_MAX_ACTIVE_TAILS} free live logs are running. Stop one or unlock Ferry Pro.`,
+        false,
+        undefined,
+        'log_tail'
+      )
+    }
     const tailId = randomUUID()
-    TailManager.getInstance().start(tailId, sessionId, remotePath, request.historyLines)
+    tailManager.start(tailId, sessionId, remotePath, request.historyLines)
     return { tailId }
   })
 

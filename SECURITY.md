@@ -10,7 +10,7 @@ Security fixes target the latest stable release. Update through the channel you 
 
 ## Reporting a vulnerability
 
-Use GitHub to [report a vulnerability privately](https://github.com/ThienNg65/ferry/security/advisories/new). Keep vulnerability details out of public issues, discussions, and pull requests.
+Use GitHub to [report a vulnerability privately](https://github.com/ThienNg65/ferry-release/security/advisories/new). Keep vulnerability details out of public issues, discussions, and pull requests.
 
 Include as much of the following as you can:
 
@@ -22,4 +22,4 @@ Remove credentials, private keys, tokens, and sensitive host details from the re
 
 ## Coordinated disclosure
 
-Maintainers use the private report to discuss findings, fixes, and disclosure with you. Please coordinate public disclosure through that report so users have a chance to update or apply a mitigation. Published [security advisories](https://github.com/ThienNg65/ferry/security/advisories) describe the impact, affected versions, and any available fixes or mitigations.
+Maintainers use the private report to discuss findings, fixes, and disclosure with you. Please coordinate public disclosure through that report so users have a chance to update or apply a mitigation. Published [security advisories](https://github.com/ThienNg65/ferry-release/security/advisories) describe the impact, affected versions, and any available fixes or mitigations.
