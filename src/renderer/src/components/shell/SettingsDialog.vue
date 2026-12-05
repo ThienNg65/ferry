@@ -160,11 +160,10 @@ const allAiProviderOptions: { label: string; value: CompanionAiProvider }[] = [
   { label: 'Google Gemini (BYO Key · Free)', value: 'gemini' },
   { label: 'Ferry Pro Managed AI', value: 'ferry-pro' }
 ]
-// The sidecar lists the providers this build offers (the Mac App Store build has no Ferry Pro).
-const aiProviderOptions = computed(() => {
-  const available = companion.aiConfig.availableProviders
-  return available ? allAiProviderOptions.filter((o) => available.includes(o.value)) : allAiProviderOptions
-})
+// Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
+const aiProviderOptions = computed(() =>
+  allAiProviderOptions.filter((o) => companion.availableAiProviders.includes(o.value))
+)
 const aiProvider = ref<CompanionAiProvider>('none')
 const aiEndpoint = ref('')
 const aiModel = ref('')
