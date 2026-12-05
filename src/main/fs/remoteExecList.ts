@@ -65,11 +65,10 @@ interface RawExecOutput {
 
 export function parseRemoteListOutput(stdout: string): FileListResult | null {
   const marker = 'FERRY_LIST_JSON:'
-  const markerIndex = stdout.lastIndexOf(marker)
-  if (markerIndex === -1) return null
+  const markerLine = stdout.split(/\r?\n/).find((line) => line.startsWith(marker))
+  if (!markerLine) return null
 
-  const payload = stdout.slice(markerIndex + marker.length).trim()
-  const jsonLine = payload.split(/\r?\n/, 1)[0]
+  const jsonLine = markerLine.slice(marker.length)
 
   try {
     const parsed = JSON.parse(jsonLine) as Partial<RawExecOutput>
