@@ -7,12 +7,12 @@
 #   bash scripts/mas/rehearse-signing.sh [pack-macos args, e.g. --skip-build]
 # Output goes to dist/macos-rehearsal, never dist/macos, so it cannot replace a real build.
 #
-# MAS_REHEARSAL_TRUST=1 trusts the throwaway certificates for the run (sudo, admin trust domain) and
-# removes that trust afterwards; a failed removal fails the run. It is accepted only on GitHub Actions,
-# whose hosted runners are discarded after the job, so an interrupted run cannot leave trust behind on
-# a developer Mac. Without it macOS does not trust the identities, so the import accepts untrusted
-# identities and productbuild, which insists on a trusted installer identity, builds an unsigned .pkg
-# instead; the .pkg signing checks are then skipped.
+# MAS_REHEARSAL_TRUST=1 trusts the throwaway certificates (sudo, admin trust domain) so the installer
+# signature is exercised too. It is accepted only on GitHub Actions, whose hosted runners are discarded
+# after the job: the trust is never removed, because `security remove-trusted-cert` waits for an
+# authorization dialog that a headless runner cannot show. Without it macOS does not trust the
+# identities, so the import accepts untrusted identities and productbuild, which insists on a trusted
+# installer identity, builds an unsigned .pkg instead; the .pkg signing checks are then skipped.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -33,16 +33,6 @@ fi
 
 cleanup() {
   local status=$?
-  if [ -n "$trusted" ]; then
-    for name in app installer; do
-      # Only certificates that were trusted have a marker; their removal must succeed.
-      [ -f "$work/$name.trusted" ] || continue
-      if ! sudo security remove-trusted-cert -d "$work/$name.crt"; then
-        echo "FAIL  could not remove trust for the rehearsal $name certificate" >&2
-        status=1
-      fi
-    done
-  fi
   security delete-keychain "$keychain" 2>/dev/null || true
   rm -rf "$work"
   exit "$status"
@@ -76,7 +66,6 @@ EOF
       -out "$work/$name.p12"
   if [ -n "$trusted" ]; then
     sudo security add-trusted-cert -d -r trustRoot -p "$policy" -p basic -k /Library/Keychains/System.keychain "$work/$name.crt"
-    touch "$work/$name.trusted"
   fi
 }
 # Common names stay under X.509's 64-character limit.

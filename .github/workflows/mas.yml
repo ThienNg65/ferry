@@ -98,7 +98,7 @@ jobs:
   rehearse-signing:
     if: github.event_name != 'release'
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     env:
       MAS_REHEARSAL_TRUST: '1'
     steps:
