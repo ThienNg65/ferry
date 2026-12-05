@@ -60,4 +60,10 @@ fi
 # altool finds the key as AuthKey_<key id>.p8 in API_PRIVATE_KEYS_DIR; the work dir is deleted on exit.
 mkdir -m 700 "$work/private_keys"
 (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$work/private_keys/AuthKey_$ASC_KEY_ID.p8")
-API_PRIVATE_KEYS_DIR="$work/private_keys" "${cmd[@]}"
+# A failed or interrupted upload may still have reached Apple. Re-running only the upload job sends
+# the same package and build number again, which App Store Connect rejects if it already has it.
+if ! API_PRIVATE_KEYS_DIR="$work/private_keys" "${cmd[@]}"; then
+  msg="Upload of $short_version ($build_version) failed. Before retrying, check App Store Connect > TestFlight for build $build_version: if it is there, do not upload again; if not, re-run the upload job; to get a new build number, re-run the whole workflow."
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error::$msg"; else echo "$msg" >&2; fi
+  exit 1
+fi
