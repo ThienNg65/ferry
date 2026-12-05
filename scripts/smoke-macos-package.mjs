@@ -63,7 +63,7 @@ const signatureDetails = sh('codesign', ['-dv', '--verbose=4', app])
 const isAdHocSigned = /Signature=adhoc/.test(signatureDetails)
 if (!isAdHocSigned) {
   // Do not use sh(): a failed inspection must fail closed, never look like an empty scan.
-  const binStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const binStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
   for (const marker of ['FERRY_SELFTEST', 'FERRY_SELFTEST_JS', 'FERRY_SELFTEST_LIST', 'FERRY_SELFTEST_PICK', 'FERRY_OUT', 'FERRY_NODE', 'FERRY_KEYCHAIN_SERVICE']) {
     check(`release binary omits ${marker}`, !binStrings.includes(marker))
   }
