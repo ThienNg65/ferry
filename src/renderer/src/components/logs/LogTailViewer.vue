@@ -49,6 +49,7 @@ import LogRail from './LogRail.vue'
 import { tailControls } from '../../composables/useTailControls'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { KEYWORD_CLASSES, buildKeywordRegex } from '../../utils/keywordHighlight'
+import { formatCount } from '../../utils/format'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const MAX_REGEX_LINE_LENGTH = 16_384
@@ -836,8 +837,9 @@ watchEffect(() => {
                     ? 'bg-warning/20 text-default'
                     : 'bg-default/80 text-default/80 ring-1 ring-muted'
               "
+              :title="opt.count.toLocaleString()"
             >
-              {{ opt.count }}
+              {{ formatCount(opt.count) }}
             </span>
           </button>
         </div>
@@ -855,8 +857,8 @@ watchEffect(() => {
             "
             @click="pinnedOnly = !pinnedOnly"
           >
-            <UIcon name="i-lucide-bookmark" class="size-3" />
-            <span class="font-bold tabular-nums">{{ pinnedCount }}</span>
+            <UIcon name="i-lucide-bookmark" class="size-3.5" />
+            <span class="font-bold tabular-nums" :title="pinnedCount.toLocaleString()">{{ formatCount(pinnedCount) }}</span>
           </button>
         </FeatureTooltip>
       </div>
@@ -1139,7 +1141,7 @@ watchEffect(() => {
     >
       <template v-if="!autoScroll && streamStatus === 'streaming'">
         <span class="font-medium">
-          Paused<template v-if="newLinesCount > 0"> · {{ newLinesCount.toLocaleString() }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
+          Paused<template v-if="newLinesCount > 0"> · {{ formatCount(newLinesCount) }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
         </span>
         <button
           type="button"
@@ -1152,8 +1154,8 @@ watchEffect(() => {
       <template v-else>
         <span>
           <template v-if="streamStatus === 'streaming'">{{ linesPerSec.toLocaleString() }}/s · </template>
-          <span class="font-semibold text-default">{{ filteredLines.length.toLocaleString() }}</span>
-          <template v-if="filteredLines.length !== lines.length"> of {{ lines.length.toLocaleString() }}</template>
+          <span class="font-semibold text-default" :title="filteredLines.length.toLocaleString()">{{ formatCount(filteredLines.length) }}</span>
+          <template v-if="filteredLines.length !== lines.length"> of <span :title="lines.length.toLocaleString()">{{ formatCount(lines.length) }}</span></template>
           lines
         </span>
         <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
@@ -1175,7 +1177,7 @@ watchEffect(() => {
       class="flex items-center justify-between gap-2 border-t border-muted bg-error/10 px-3 py-1.5 text-xs text-error"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <UIcon name="i-lucide-alert-circle" class="size-4 shrink-0 text-error" />
+        <UIcon name="i-lucide-alert-circle" class="size-3.5 shrink-0 text-error" />
         <span class="truncate" :title="error">{{ error }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-1">

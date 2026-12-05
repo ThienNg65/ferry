@@ -286,7 +286,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
             <UIcon
               v-if="sortColumn === 'name'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom text-primary"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -307,7 +307,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
             <UIcon
               v-if="sortColumn === 'size'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom text-primary"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -328,7 +328,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
             <UIcon
               v-if="sortColumn === 'modified'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom text-primary"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -431,7 +431,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </div>
       </div>
       <div v-else-if="directoryPath && (visibilityFiltered || searchFiltered || filtered)" class="flex flex-col items-center gap-2 px-3 py-8 text-center">
-        <UIcon name="i-lucide-search-x" class="size-5 text-muted" />
+        <UIcon name="i-lucide-search-x" class="size-8 text-muted" />
         <p class="text-xs text-muted">
           <template v-if="visibilityFiltered && searchFiltered">No files match the active visibility filters and search</template>
           <template v-else-if="visibilityFiltered">No files match the active visibility filters</template>
@@ -450,7 +450,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </div>
       </div>
       <div v-else-if="directoryPath" class="flex flex-col items-center gap-1 px-3 py-6 text-center">
-        <UIcon name="i-lucide-folder-open" class="size-5 text-muted" />
+        <UIcon name="i-lucide-folder-open" class="size-8 text-muted" />
         <p class="text-xs text-muted">Empty folder</p>
       </div>
     </div>

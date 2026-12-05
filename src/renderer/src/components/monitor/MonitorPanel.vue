@@ -244,7 +244,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           </FeatureTooltip>
           <span class="hidden h-3 w-px bg-default/40 md:inline-block" />
           <div class="hidden items-center gap-1 text-2xs md:flex">
-            <UIcon name="i-lucide-clock" class="size-3 text-muted" />
+            <UIcon name="i-lucide-clock" class="size-3.5 text-muted" />
             <span class="text-muted">Up</span>
             <span class="font-mono text-default tabular-nums">{{ formatUptime(monitor.latest.uptimeSec) }}</span>
           </div>

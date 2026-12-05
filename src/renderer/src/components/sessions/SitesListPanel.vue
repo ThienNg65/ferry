@@ -680,7 +680,7 @@ defineExpose({
     </div>
     <div v-else-if="sites.sites.length === 0" class="flex flex-col items-center gap-3 py-7 text-center">
       <div class="rounded-full bg-muted/60 p-3 ring-1 ring-default/15">
-        <UIcon name="i-lucide-server" class="size-5 text-muted" aria-hidden="true" />
+        <UIcon name="i-lucide-server" class="size-8 text-muted" aria-hidden="true" />
       </div>
       <div class="space-y-1">
         <p class="text-balance text-sm font-medium text-default">No saved sites yet</p>

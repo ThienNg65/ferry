@@ -136,7 +136,7 @@ async function copyText(label: string, value: string): Promise<void> {
         @click="toggleSort('name')"
       >
         <span>Process</span>
-        <UIcon v-if="sortIcon('name')" :name="sortIcon('name')" class="size-3 text-primary" />
+        <UIcon v-if="sortIcon('name')" :name="sortIcon('name')" class="size-3.5 text-primary" />
       </button>
       <button
         type="button"
@@ -144,7 +144,7 @@ async function copyText(label: string, value: string): Promise<void> {
         :class="sortKey === 'pid' ? 'text-highlighted' : ''"
         @click="toggleSort('pid')"
       >
-        <UIcon v-if="sortIcon('pid')" :name="sortIcon('pid')" class="size-3 text-primary" />
+        <UIcon v-if="sortIcon('pid')" :name="sortIcon('pid')" class="size-3.5 text-primary" />
         <span>PID</span>
       </button>
       <button
@@ -154,7 +154,7 @@ async function copyText(label: string, value: string): Promise<void> {
         @click="toggleSort('rssBytes')"
       >
         <span class="flex items-center gap-0.5">
-          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" aria-hidden="true" />
+          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3.5 text-primary" aria-hidden="true" />
           <span>RAM</span>
         </span>
         <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right @[480px]:inline" aria-hidden="true">%</span>
@@ -167,7 +167,7 @@ async function copyText(label: string, value: string): Promise<void> {
         @click="toggleSort('cpuPct')"
       >
         <span class="flex items-center gap-0.5">
-          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" aria-hidden="true" />
+          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3.5 text-primary" aria-hidden="true" />
           <span>CPU%</span>
         </span>
         <span class="hidden w-8 shrink-0 @[480px]:inline" aria-hidden="true" />

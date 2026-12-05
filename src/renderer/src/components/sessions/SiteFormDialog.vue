@@ -832,7 +832,7 @@ async function save(andConnect = false): Promise<void> {
             v-if="tunnelRules.length === 0"
             class="flex flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-default px-4 py-6 text-center"
           >
-            <UIcon name="i-lucide-network" class="size-5 text-muted" />
+            <UIcon name="i-lucide-network" class="size-8 text-muted" />
             <p class="text-xs font-medium text-default">No tunnels configured</p>
             <p class="text-2xs text-muted">Add a rule to forward local or remote ports when connected.</p>
           </div>
