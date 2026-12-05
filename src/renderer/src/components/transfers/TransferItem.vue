@@ -130,7 +130,7 @@ const progressRightLabel = computed(() => {
       </div>
     </div>
     <UProgress :model-value="percent" :color="statusColor" size="xs" />
-    <div class="flex items-center justify-between text-2xs text-muted">
+    <div class="flex items-center justify-between text-meta text-toned">
       <span v-if="error" class="text-error truncate">{{ error }}</span>
       <span v-else class="tabular-nums">{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
       <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>

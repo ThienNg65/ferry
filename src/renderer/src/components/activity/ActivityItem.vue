@@ -116,7 +116,7 @@ const statusIcon = computed(() => {
     <!-- Determinate when the op reports totals; indeterminate (animated) otherwise. -->
     <UProgress v-if="determinate" :model-value="percent" :color="statusColor" size="xs" />
     <UProgress v-else-if="running" :model-value="null" color="primary" size="xs" />
-    <div class="flex items-center justify-between text-2xs text-muted">
+    <div class="flex items-center justify-between text-meta text-toned">
       <span v-if="error" :class="kind === 'sync' ? 'max-h-32 overflow-auto whitespace-pre-wrap break-words' : 'truncate'" class="text-error">{{ error }}</span>
       <span v-else-if="summary">{{ summary }}</span>
       <span v-else-if="progressText">{{ progressText }}</span>
