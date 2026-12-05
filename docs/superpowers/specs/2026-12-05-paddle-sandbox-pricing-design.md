@@ -92,11 +92,30 @@ Later, live = `NUXT_PUBLIC_PADDLE_ENV=production` plus the live values. No code 
 
 **Behaviour**
 - When `PADDLE_ENV` is unset (or any required value is missing), the section and any nav link to it are **not rendered**, and Paddle.js is **not loaded**. Production output stays byte-for-byte equivalent in what it shows.
-- When set: a `PricingSection` component with `id="pricing"` sits in `index.vue` (my call: after `CompareTable`, before `FaqList`), with three cards built from `pricing-feature-matrix.json` (copied into the website repo as data; it is the single source of strings):
-  - **Free:** $0, the main Free limits, CTA = the existing download link (`useLatestRelease`). Copy notes that the 14-day Pro trial starts inside the app.
-  - **Pro Personal:** price from Paddle price preview (shows the PPP price where it applies, with the struck-through $29), CTA "Buy Personal" → `Paddle.Checkout.open({ items: [{ priceId, quantity: 1 }] })`.
-  - **Pro Commercial:** price per seat from price preview, a seat stepper (my call: 1–50, default 1; the Worker allows up to 1000), CTA "Buy Commercial" → checkout with that quantity.
-  - A short feature comparison under the cards, from the matrix categories (my call: collapsed by default to keep the page short).
+- When set: a `PricingSection` component with `id="pricing"` sits in `index.vue` after `CompareTable`, before `DownloadPanel` (on `main` the order is CompareTable → DownloadPanel → FaqList).
+
+**Layout (owner direction, 2026-12-05): the upgrade-dialog card pattern ChatGPT uses**, in Ferry's own colours and type, no copied brand assets:
+- Section title, then a segmented **Personal | Business** switch (default Personal).
+- Two cards side by side, centred (stacked below `md`): **Free** + one Pro card. Personal shows Pro Personal; Business shows Pro Commercial.
+- Each card, top to bottom: plan name (small) with an optional badge on the right; a headline; a one-line subline; a full-width CTA button; the large price with its suffix; an icon + text feature list; a small footnote pinned to the bottom of the card.
+- The Pro card is highlighted (accent border and a subtle tinted background) and carries a "Recommended" badge.
+- Pro Commercial puts its seat control (stepper, 1–50, default 1; the Worker allows up to 1000) in the badge slot at the top right, the way the reference puts its usage selector there.
+- Under the cards, a "Compare every feature" link expands the full matrix table (collapsed by default).
+
+**Copy (English, humanized; facts from `pricing-feature-matrix.json`).** The builder uses it as written:
+
+| | Free | Pro Personal | Pro Commercial |
+|---|---|---|---|
+| Name / badge | Free | Pro · Recommended | Pro for business · seat stepper |
+| Headline | Everyday SFTP and SSH | No limits on your servers | Pro for your company |
+| Subline | Transfers, a terminal and live logs for a few servers. | For people who spend the workday in SSH. | Seats the company owns and can move between people. |
+| CTA | Download for Windows (existing `useLatestRelease` link) | Buy Pro | Buy for your team |
+| Price | $0 · free for as long as you use it | $29 · one time, includes 1 year of updates | $59 · per seat, one time, includes 1 year of updates |
+| Features | Up to 3 saved sites and 2 open tabs · Dual-pane SFTP with drag and drop · SSH terminal in every tab · Follow up to 3 live logs at once · 10 Companion AI chats a day with your own Gemini key · Fine to use at work | Unlimited sites and tabs · Unlimited live logs · One-way folder sync with preview and diff · Live CPU, memory and disk monitor · SSH tunnels and multi-hop jump hosts · Proxy profiles and custom file filters · Unlimited Companion AI chats · Activate on 3 of your PCs | Everything in Pro Personal · Seats you can reassign when people leave · 3 PCs per seat · A VAT invoice with every purchase |
+| Footnote | Sites you saved before reaching the limit keep working. The 14-day Pro trial starts inside the app. | Your price may be lower depending on where you live. Refunds within 14 days. | Paddle handles checkout, tax and invoices. Refunds within 14 days. |
+
+- Prices come from Paddle price preview when it answers (the PPP price for Personal, with `$29` struck through when it differs) and fall back to `$29` / `$59`.
+- Buy Pro → `Paddle.Checkout.open({ items: [{ priceId: personal, quantity: 1 }] })`; Buy for your team → the commercial price with the stepper's quantity.
 - **Paddle.js:** loaded client-side only, from Paddle's CDN (`https://cdn.paddle.com/paddle/v2/paddle.js`), only when the flag is on. `Paddle.Environment.set('sandbox')` when `PADDLE_ENV=sandbox`, then `Paddle.Initialize({ token, eventCallback })`. When to load it (on mount, idle, or when the section nears the viewport) is the builder's call, keeping CWV in mind.
 - **Price preview fallback:** if preview fails or is slow, show the static matrix prices ($29, $59/seat) and keep the Buy buttons working.
 - **After checkout:** on `checkout.completed`, show an inline confirmation next to the cards: "Payment received. Your license key is on its way to <email>. Open Ferry → Settings → License to activate." (Paddle's overlay also shows its own success screen.)

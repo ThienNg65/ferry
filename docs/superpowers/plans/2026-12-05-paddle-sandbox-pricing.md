@@ -21,6 +21,7 @@
 - Section anchor id is exactly `pricing` (the app opens `https://ferryssh.com/#pricing`).
 - Prices: Personal `$29` one-time, Commercial `$59` per seat one-time; seat stepper `1`–`50`, default `1`.
 - Resend form copy (fixed): success/any 2xx → `If that address has a purchase, the key is on its way.`; 429 → `Too many requests. Try again in an hour.`; anything else → `Something went wrong. Try again later.`
+- Card layout and copy are fixed by the spec's §5.3 "Layout" and "Copy" table (ChatGPT-style upgrade cards, Personal | Business switch, Ferry's own colours). Copy lives in one file, `app/data/pricing-cards.ts`, word for word from that table.
 - Sandbox banner copy (fixed): `Test mode: payments use Paddle's sandbox. Use a Paddle test card.`
 - Paddle.js API names in this plan (`Paddle.Environment.set`, `Paddle.Initialize({ token, eventCallback })`, `Paddle.Checkout.open({ items })`, `Paddle.PricePreview({ items })`, event `checkout.completed`) are from memory: **check them against Paddle's docs (the Paddle docs MCP if installed) before Task 3**, and adjust names only, not behaviour.
 - Claude never enters tokens, secrets or keys; owner-only values appear in the runbook as `<placeholders>`.
@@ -80,11 +81,21 @@ it('accepts production', () => expect(readPaddleConfig({ ...full, paddleEnv: 'pr
 ### Task 2: Pricing helpers and data (ferry-website)
 
 **Files:**
-- Create: `app/data/pricing-feature-matrix.json` (copy of `ferry/docs/superpowers/specs/pricing-feature-matrix.json`, unchanged)
+- Create: `app/data/pricing-feature-matrix.json` (copy of `ferry/docs/superpowers/specs/pricing-feature-matrix.json`, unchanged; feeds the "Compare every feature" table)
+- Create: `app/data/pricing-cards.ts` (card copy from the spec's Copy table)
 - Modify: `app/utils/paddle.ts`
 - Test: `app/utils/paddle.test.ts`
 
 **Interfaces:**
+- Produces (`app/data/pricing-cards.ts`):
+  ```ts
+  export type Audience = 'personal' | 'business'
+  export type CardId = 'free' | 'personal' | 'commercial'
+  export interface PricingCard { id: CardId; name: string; badge?: string; headline: string; subline: string; cta: string; price: string; priceSuffix: string; features: { icon: string; text: string }[]; footnote: string; highlighted: boolean }
+  export const PRICING_CARDS: Record<CardId, PricingCard>
+  export function cardsFor(audience: Audience): PricingCard[]
+  ```
+  `icon` is a Nuxt UI `i-lucide-*` name chosen per feature by the implementer.
 - Produces (all in `app/utils/paddle.ts`):
   ```ts
   export const MAX_SEATS = 50
@@ -109,13 +120,22 @@ it('resend 429', () => expect(resendMessage({ status: 429 })).toBe('Too many req
 it.each([400, 403, 500])('resend %i is a generic failure', s => expect(resendMessage({ status: s })).toBe('Something went wrong. Try again later.'))
 it('resend network error', () => expect(resendMessage('network-error')).toBe('Something went wrong. Try again later.'))
 it('matrix has the three tiers', () => expect(matrix.tiers.map(t => t.id)).toEqual(['free', 'personal', 'commercial']))
+it('personal shows Free and Pro Personal', () => expect(cardsFor('personal').map(c => c.id)).toEqual(['free', 'personal']))
+it('business shows Free and Pro Commercial', () => expect(cardsFor('business').map(c => c.id)).toEqual(['free', 'commercial']))
+it('only Pro cards are highlighted', () => expect(Object.values(PRICING_CARDS).filter(c => c.highlighted).map(c => c.id)).toEqual(['personal', 'commercial']))
+it('copy matches the spec', () => {
+  expect(PRICING_CARDS.personal.headline).toBe('No limits on your servers')
+  expect(PRICING_CARDS.commercial.cta).toBe('Buy for your team')
+  expect(PRICING_CARDS.free.price).toBe('$0')
+})
+it('card copy has no em or en dashes', () => expect(JSON.stringify(PRICING_CARDS)).not.toMatch(/[–—]/))
 ```
 
 (`matrix` is `import matrix from '../data/pricing-feature-matrix.json'`.)
 
 - [ ] **Step 3: Run** `npx vitest run app/utils/paddle.test.ts`. Expected: new tests FAIL.
 
-- [ ] **Step 4: Implement** the three functions and constants. `clampSeats`: `Math.trunc(Number(input))`, non-finite → 1, then clamp to `1..MAX_SEATS`.
+- [ ] **Step 4: Implement** `pricing-cards.ts` with the spec's copy word for word, then the three functions and constants. `clampSeats`: `Math.trunc(Number(input))`, non-finite → 1, then clamp to `1..MAX_SEATS`.
 
 - [ ] **Step 5: Run** `npx vitest run`. Expected: all website tests PASS.
 
@@ -160,22 +180,24 @@ it('matrix has the three tiers', () => expect(matrix.tiers.map(t => t.id)).toEqu
 **Interfaces:**
 - Consumes: `readPaddleConfig`, `usePaddle`, `clampSeats`, `buyButtonState`, `resendMessage`, `MAX_SEATS`, matrix JSON, `useLatestRelease().href` for the Free CTA.
 
-- [ ] **Step 1: Build the section** (`id="pricing"`), styled with `main`'s Nuxt UI + `main.css` conventions (`DESIGN.md`, `docs/STYLING_GUIDE.md`, `docs/COMPONENT_GUIDE.md`), light and dark:
-  - sandbox banner (fixed copy) when `config.env === 'sandbox'`;
-  - Free card: `$0`, Free limits from the matrix, CTA = download link, a line that the 14-day Pro trial starts inside the app;
-  - Personal card: `prices.personal` (struck-through `$29` when the preview price differs), `Buy Personal` → `openCheckout(pricePersonal, 1)`;
-  - Commercial card: `prices.commercial` per seat, labelled seat number input (`min=1`, `max=50`), `Buy Commercial` → `openCheckout(priceCommercial, clampSeats(seats))`;
-  - Buy buttons use `buyButtonState(status)` for `disabled` and show its `error` text;
+- [ ] **Step 1: Build the section** (`id="pricing"`) following the spec's §5.3 Layout, styled with `main`'s Nuxt UI + `main.css` conventions (`DESIGN.md`, `docs/STYLING_GUIDE.md`, `docs/COMPONENT_GUIDE.md`) in Ferry's own colours, light and dark:
+  - sandbox banner (fixed copy) above the cards when `config.env === 'sandbox'`;
+  - section title, then a segmented Personal | Business switch (`role="tablist"`, arrow-key navigation, default `personal`); the cards come from `cardsFor(audience)`;
+  - two cards side by side and centred, stacked below `md`; each card renders name + badge row, headline, subline, full-width CTA, large price + suffix, icon feature list, footnote pinned to the card bottom (cards stretch to equal height); `highlighted` cards get the accent border and tint;
+  - Free CTA = the `useLatestRelease().href` link; Pro CTA `Buy Pro` → `openCheckout(pricePersonal, 1)`; Commercial CTA `Buy for your team` → `openCheckout(priceCommercial, clampSeats(seats))`;
+  - Commercial seat control in the badge slot: labelled stepper (`-` / number / `+`, `min=1`, `max=50`), value through `clampSeats`;
+  - Pro prices show `prices.personal` / `prices.commercial`; when the preview price differs from the fallback, show the fallback struck through next to it;
+  - Buy buttons use `buyButtonState(status)` for `disabled` and show its `error` text under the button;
   - after `completedEmail` is set (or completed with no email): `Payment received. Your license key is on its way to <email>. Open Ferry → Settings → License to activate.` (drop "to <email>" when null);
-  - collapsed feature comparison (`<details>` or `UAccordion`) rendered from the matrix categories;
-  - Resend form: labelled email input, POST `{ email }` JSON to `${config.licenseApiUrl}/license/resend`, show `resendMessage(...)`.
+  - "Compare every feature" link under the cards toggles the full matrix table (`aria-expanded`), collapsed by default;
+  - Resend form under the comparison link: labelled email input, POST `{ email }` JSON to `${config.licenseApiUrl}/license/resend`, show `resendMessage(...)`.
 
 - [ ] **Step 2: Production-safety check (flag off).** Run `npm run generate` with no `NUXT_PUBLIC_PADDLE_*` vars, then:
   `grep -c 'id="pricing"' .output/public/index.html` → `0`; `grep -c 'cdn.paddle.com' -r .output/public` → no matches.
 
 - [ ] **Step 3: Flag-on check.** In PowerShell set `$env:NUXT_PUBLIC_PADDLE_ENV='sandbox'`, `$env:NUXT_PUBLIC_PADDLE_CLIENT_TOKEN='test_dummy'`, `$env:NUXT_PUBLIC_PADDLE_PRICE_PERSONAL='pri_dummy_p'`, `$env:NUXT_PUBLIC_PADDLE_PRICE_COMMERCIAL='pri_dummy_c'`, `$env:NUXT_PUBLIC_LICENSE_API_URL='https://example.invalid'`, run `npm run generate`, then `grep -c 'id="pricing"' .output/public/index.html` → `1`. Clear the vars afterwards.
 
-- [ ] **Step 4: Browser check (flag on, dummy values).** `npm run dev` with the Step 3 vars; open `http://localhost:3000/#pricing` in the built-in browser. Expected: banner, three cards with `$29`/`$59` fallback prices, Buy buttons show the "couldn't load" state or Paddle's invalid-token error (dummy token), seat input clamps, layout fine at 375 px and desktop in light and dark. Paste no real tokens.
+- [ ] **Step 4: Browser check (flag on, dummy values).** `npm run dev` with the Step 3 vars; open `http://localhost:3000/#pricing` in the built-in browser. Expected: banner, the Personal | Business switch swapping the second card, `$29`/`$59` fallback prices, equal-height cards with footnotes aligned, Buy buttons show the "couldn't load" state or Paddle's invalid-token error (dummy token), seat input clamps, layout fine at 375 px and desktop in light and dark. Paste no real tokens.
 
 - [ ] **Step 5: Run** `npx vitest run` and the repo's typecheck. Expected: PASS, no errors.
 
