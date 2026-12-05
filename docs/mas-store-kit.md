@@ -170,13 +170,20 @@ comes from the OpenSSL in the bundled Node.js runtime and the `ssh2` library. Ap
 encryption declaration for an app that uses standard algorithms not provided by the operating system,
 if the app is available in France. Choose one before submitting:
 
-- file the declaration with ANSSI and upload it in App Store Connect (App Information > App
-  Encryption Documentation), then keep France in availability; or
-- remove France from the app's availability until the declaration is done.
+- **Remove France** from the app's availability. Nothing in the build changes: `false` stays
+  correct.
+- **Keep France.** File the declaration with ANSSI and upload it in App Store Connect (App
+  Information > App Encryption Documentation). Once Apple approves it, App Store Connect gives an
+  export compliance code. Then, in one PR, change the build to declare it:
+  - in `build/mas/Info.plist.template`, set `ITSAppUsesNonExemptEncryption` to `<true/>` and add
+    `<key>ITSEncryptionExportComplianceCode</key><string>…</string>` with that code;
+  - in `scripts/smoke-macos-package.mjs`, change the encryption check to expect `true` and the code.
 
-If Apple's questionnaire appears, answer that the app uses encryption, that it uses standard
-algorithms instead of, or in addition to, the encryption in Apple's operating system, and that it is
-available in France only if the declaration above is uploaded. Revisit this if custom cryptography is
+  Do not set `true` before the code exists: every uploaded build would then wait on the export
+  compliance questions in App Store Connect.
+
+If Apple's questionnaire appears, answer that the app uses encryption, and that it uses standard
+algorithms instead of, or in addition to, the encryption in Apple's operating system. Revisit this if custom cryptography is
 ever added; Ed25519 license verification (PR #347) is a standard algorithm and does not change the
 answer.
 
@@ -208,9 +215,14 @@ Ferry has no account and no in-app purchases, and the developer collects no data
 ```
 
 Before pasting, check that the labels in steps 1–4 ("Add site", "Save & Connect", the Terminal, Monitor and Log Tail docks, "Tail this file live") still match the build, that
-`/var/log/demo.log` exists on the test server, and that the last line still holds: it is only true if the licensing (blocker 1) and Companion AI
-(blocker 5) decisions leave the App Privacy answer at **Data Not Collected**. If either adds a
-collected data type, rewrite the line to match the App Privacy answers.
+`/var/log/demo.log` exists on the test server, and that the last line still holds. Check its two claims separately:
+
+- **No in-app purchases:** false as soon as the build sells anything, including Pro through StoreKit
+  (blocker 1), even if no data is collected. Then describe the purchases and how the reviewer can
+  test them (sandbox account, or Pro unlocked for review).
+- **The developer collects no data:** true only while the App Privacy answer is **Data Not
+  Collected**. If licensing (blocker 1) or Companion AI (blocker 5) adds a collected data type,
+  rewrite it to match the App Privacy answers.
 
 ## What's New (first release)
 
