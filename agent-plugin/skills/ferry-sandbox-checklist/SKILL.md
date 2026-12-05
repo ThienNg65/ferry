@@ -17,7 +17,7 @@ Create `scratch/sandbox-run-<date>.md` (git-ignored scratch) with one line per s
 
 ## Phase 1: Paddle sandbox (OWNER)
 
-Stop and hand over. The owner creates: Pro Personal $29 one-time (with PPP price overrides), Pro Commercial $59 one-time per unit, a client-side token, and a notification destination `https://<sandbox-worker>/paddle/webhook` for `transaction.completed`, `adjustment.created` and `adjustment.updated`. Ask for the two price ids (they are not secret) to put in config.
+Stop and hand over. The owner creates: Pro Personal $29 one-time, quantity 1–1 (with PPP price overrides), Pro Commercial $59 one-time per unit, quantity 1–50, both with tax category `standard`; a client-side token; an API key with only customer read permission; and a notification destination (**Events → Notifications**) `https://<sandbox-worker>/paddle/webhook` for `transaction.completed`, `adjustment.created` and `adjustment.updated` only. The owner also sets: automatic currency conversion on, balance currency USD, sales tax inclusive, PayPal on. Ask for the two price ids (they are not secret) to put in config.
 
 ## Phase 2: Sandbox Worker
 
@@ -29,7 +29,7 @@ Stop and hand over. The owner creates: Pro Personal $29 one-time (with PPP price
 
 ## Phase 3: Website preview (OWNER for env vars)
 
-OWNER sets Vercel Preview env vars scoped to the pricing branch: `NUXT_PUBLIC_PADDLE_ENV=sandbox`, `NUXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `NUXT_PUBLIC_PADDLE_PRICE_PERSONAL`, `NUXT_PUBLIC_PADDLE_PRICE_COMMERCIAL`, `NUXT_PUBLIC_LICENSE_API_URL`. After the push, note the stable branch alias (`ferry-website-git-<branch>-<team>.vercel.app`), set it as the sandbox `RESEND_ORIGIN_ALLOW`, and redeploy the Worker.
+OWNER sets Vercel Preview env vars scoped to the pricing branch: `NUXT_PUBLIC_PADDLE_ENV=sandbox`, `NUXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `NUXT_PUBLIC_PADDLE_PRICE_PERSONAL`, `NUXT_PUBLIC_PADDLE_PRICE_COMMERCIAL`, `NUXT_PUBLIC_LICENSE_API_URL`. After the push, note the stable branch alias (`ferry-website-git-<branch>-<team>.vercel.app`), set it as the sandbox `RESEND_ORIGIN_ALLOW`, and redeploy the Worker. OWNER then sets Paddle's Default payment link (Checkout → Checkout settings) to `https://<alias>/`; without it every checkout fails with "Something went wrong."
 
 ## Phase 4: Ferry sandbox build
 
@@ -50,7 +50,7 @@ Each item: do it, compare with the expected result, log it.
 
 | # | Check | Expected |
 |---|---|---|
-| 1 | Buy Pro Personal with a Paddle test card | Webhook 200; key email arrives; activating in the sandbox build shows Pro Personal |
+| 1 | Buy Pro Personal with test card `4242 4242 4242 4242`, any future expiry, CVV `100` | Webhook 200; key email arrives; activating in the sandbox build shows Pro Personal |
 | 2 | Buy Pro Commercial, 2 seats | Key with `maxDevices` 6 |
 | 3 | Device limit, no VM: after activating on this PC, call `POST <sandbox-url>/license/activate` with `{"licenseKey":"<key>","machineHash":"<made-up 64 hex>"}` twice with two different hashes, then a third time with a new hash | First two return tokens; the third returns `403 {"error":"DEVICE_LIMIT"}`; `reset-devices.mjs --reset` (owner runs it) then shows `activations:0` |
 | 4 | Refund the Personal purchase in Paddle | `adjustment.*` webhook; key revoked for new activations |
@@ -59,7 +59,9 @@ Each item: do it, compare with the expected result, log it.
 | 7 | "Resend my key" on the preview site | Generic message; email arrives for an address with a purchase |
 | 8 | Offline token paste | Token from `mint-offline-token.mjs` (sandbox key, owner runs it) activates |
 | 9 | `reset-devices.mjs --api <sandbox-url> --txn <id> --resend-key` (owner runs it) | `200`, `emailed:true` |
-| 10 | Replay a webhook from Paddle | No duplicate key issued |
+| 10 | Replay a webhook from Paddle | `duplicate:true`; no new key or email |
+| 11 | Close an unpaid checkout, then open `https://<alias>/?_ptxn=<its txn id>` | Checkout opens without clicking Buy (proves the default payment link) |
+| 12 | Break the destination URL, send a simulated `adjustment.created`, fix the URL before Paddle's sandbox retry (about 20 s and 1 min) | A retry is delivered with 200; a `401 INVALID_SIGNATURE` means retries keep the old timestamp: FAIL and report |
 
 Finish with a summary: passed, failed (with the log line), and anything skipped and why.
 

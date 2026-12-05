@@ -1,6 +1,16 @@
 # Paddle sandbox end-to-end runbook
 
-Runs real Paddle sandbox purchases through the website pricing section, a separate sandbox Worker and a local Ferry build, without touching production. Design: [2026-12-05-paddle-sandbox-pricing-design.md](../superpowers/specs/2026-12-05-paddle-sandbox-pricing-design.md). The `ferry-sandbox-checklist` agent skill follows this file for commands; keep the step order and the 10 checks in step with its Phase 5 table.
+Runs real Paddle sandbox purchases through the website pricing section, a separate sandbox Worker and a local Ferry build, without touching production. Design: [2026-12-05-paddle-sandbox-pricing-design.md](../superpowers/specs/2026-12-05-paddle-sandbox-pricing-design.md). The `ferry-sandbox-checklist` agent skill follows this file for commands; keep the step order and the 12 checks in step with its Phase 5 table.
+
+Following this runbook also completes the three steps of Paddle's dashboard guide (Integrate with Paddle):
+
+| Paddle dashboard step | Covered by |
+|---|---|
+| 01 Create your catalog | Step 1 (products, prices, tax category, quantity, currency conversion, PPP overrides) |
+| 02 Build your pricing page and checkout | Step 1 (client token, sales tax, balance currency, payment methods), step 4 (default payment link), the website pricing section, checks 1, 2 and 11 |
+| 03 Handle fulfillment and provisioning | Step 1 (notification destination, API key), the Worker's `/paddle/webhook`, checks 4, 5, 10 and 12 |
+
+Left out on purpose: Paddle's `subscription.*` and `customer.*` events, subscription status mirroring and the customer portal, because Ferry sells one-time licenses. Apple Pay and Google Pay wait for go-live.
 
 Values in `<angle brackets>` are yours to fill in. Secrets never go into this repo, a chat or a log. Run every command in PowerShell 7 unless it says otherwise. Paths are relative to the `ferry` repo root.
 
@@ -10,13 +20,18 @@ Keep a run log in `scratch/sandbox-run-<date>.md` (git-ignored): step, expected,
 
 In the Paddle **sandbox** dashboard (`sandbox-vendors.paddle.com`):
 
-1. **Catalog → Products → New product** `Ferry Pro Personal`, one-time price **$29 USD**. Add country price overrides (`unit_price_overrides`) for the PPP countries you want to test. Copy the price id (`pri_…`).
-2. **New product** `Ferry Pro Commercial`, one-time price **$59 USD** per unit, quantity allowed 1–50 (the website stepper sends 1–50; the Worker accepts up to 1000). Copy the price id.
-3. **Developer tools → Authentication → Client-side tokens → New**. Copy the token (starts with `test_`).
-4. **Developer tools → Notifications → New destination**: URL `https://<sandbox-worker>/paddle/webhook` (fill in after step 3 below), events `transaction.completed`, `adjustment.created`, `adjustment.updated`. Copy its secret key for `PADDLE_WEBHOOK_SECRET`.
-5. **Developer tools → Authentication → API keys → New** for `PADDLE_API_KEY` (the Worker reads the customer's email with it).
+1. **Catalog → Products → New product** `Ferry Pro Personal`, tax category **Standard digital goods** (`standard`, not SaaS), one-time price **$29 USD**, quantity min 1, max 1. Add country price overrides (`unit_price_overrides`) for the PPP countries you want to test. Copy the price id (`pri_…`).
+2. **New product** `Ferry Pro Commercial`, tax category **Standard digital goods**, one-time price **$59 USD** per unit, quantity allowed 1–50 (the website stepper sends 1–50; the Worker accepts up to 1000). Copy the price id.
+3. **My account → Settings → Authentication → Client-side tokens → New**. Copy the token (starts with `test_`).
+4. **Events → Notifications → New destination**: URL `https://<sandbox-worker>/paddle/webhook` (fill in after step 3 below), events `transaction.completed`, `adjustment.created`, `adjustment.updated`, nothing else (no `subscription.*`, no `customer.*`). Copy its secret key for `PADDLE_WEBHOOK_SECRET`.
+5. **My account → Settings → Authentication → API keys → New** for `PADDLE_API_KEY`, with only the **Customers: read** permission (the Worker only calls `GET /customers/{id}` to read the buyer's email).
+6. **My account → Settings → Currencies**: turn on automatic currency conversion for all currencies (countries without an override then see a local price), and set the balance currency to **USD**.
+7. **My account → Settings → Sales tax**: prices are **inclusive** of tax. The website shows Paddle's tax-inclusive total, so the price on the card is what the buyer pays.
+8. **Checkout → Checkout settings → Payment methods**: turn on **PayPal**. Card is always on.
 
-Expected: two `pri_` ids, one `test_` client token, a destination secret and an API key, all from the sandbox account.
+The default payment link is set in step 4, once the website's branch alias exists.
+
+Expected: two `pri_` ids, one `test_` client token, a destination secret and an API key, all from the sandbox account; sales tax inclusive, currency conversion on, balance currency USD, PayPal on.
 
 ## 2. Keys
 
@@ -93,6 +108,8 @@ Expected: a Preview deployment whose home page shows the test-mode banner and th
 npx --registry=https://registry.npmjs.org wrangler@4 deploy --env sandbox
 ```
 
+In Paddle, **Checkout → Checkout settings → Default payment link**: `https://<alias>/`. Without it, every checkout fails with "Something went wrong." (Checkout still opens on `localhost` in sandbox.) Check 11 proves the link works.
+
 Previews are behind Vercel Deployment Protection by default. Turn it off for this preview only if someone without a Vercel login must test.
 
 ## 5. Sandbox Ferry build
@@ -113,7 +130,7 @@ The sandbox public key differs from production, so sandbox tokens fail in releas
 
 ## 6. Checklist
 
-Pay only with Paddle's published sandbox test card numbers (search "test card" on developer.paddle.com). Log each result.
+Pay only with Paddle's sandbox test cards: `4242 4242 4242 4242` (valid, no 3DS), `4000 0038 0000 0446` (valid, with 3DS), `4000 0000 0000 0002` (declined). Any name, any future expiry, CVV `100`. Log each result.
 
 For the admin script, set the secret in your own shell without echoing it (repeat in each new window):
 
@@ -127,12 +144,14 @@ $env:ADMIN_API_SECRET = Read-Host 'ADMIN_API_SECRET' -MaskInput
 | 2 | **Business → Buy for your team** with 2 seats. | Key email reads `(commercial, up to 6 devices)`. Log `<txn-commercial>`. |
 | 3 | Device limit with the Personal key (already active on this PC): run the activate call below with hash `a…a`, then `b…b`, then `c…c`. Then reset. | `a` and `b` return `{"token":…}`; `c` returns `403 {"error":"DEVICE_LIMIT"}`; reset prints `200 {"ok":true,…,"activations":0,"maxDevices":3}`. |
 | 4 | In Paddle, refund `<txn-personal>` in full and approve it. Then run the activate call with hash `d…d`. | `adjustment.created`/`adjustment.updated` delivered with 200; activate returns `403 {"error":"REVOKED"}`. The sandbox app that is already activated stays Pro (accepted: tokens are offline-verified). |
-| 5 | Chargeback then reversal on `<txn-commercial>`: **Developer tools → Notifications → Simulations**, send `adjustment.created` to the sandbox destination with the payload edited to `transaction_id` = `<txn-commercial>`, a fresh `id`, `action` = `chargeback`; activate with the commercial key → then send another with a new `id` and `action` = `chargeback_reverse`; activate again. | First activate `403 {"error":"REVOKED"}`, second returns a token. If the simulator does not let you edit the payload, log SKIPPED (the Worker's unit tests cover both actions). |
+| 5 | Chargeback then reversal on `<txn-commercial>`: **Events → Simulations**, send `adjustment.created` to the sandbox destination with the payload edited to `transaction_id` = `<txn-commercial>`, a fresh `id`, `action` = `chargeback`; activate with the commercial key → then send another with a new `id` and `action` = `chargeback_reverse`; activate again. | First activate `403 {"error":"REVOKED"}`, second returns a token. If the simulator does not let you edit the payload, log SKIPPED (the Worker's unit tests cover both actions). |
 | 6 | Trial, in a **second** throwaway folder: same window, `$env:APPDATA = 'C:\ferry-sandbox\AppData-trial'`, `npm run dev`, start the 14-day trial with the Resend owner's address. Then buy Pro Personal again on the preview with that address. | Trial active in the app; Resend dashboard → Emails lists "Your Ferry Pro trial ends in 2 days" scheduled for day 12; after the purchase that email shows as canceled. |
 | 7 | On the preview opened at the **branch alias** URL from step 4 (not a per-commit URL from Vercel's bot comment: the Worker accepts only that one origin, anything else shows "Something went wrong"), **Resend my key** with the Resend owner's address. | "If that address has a purchase, the key is on its way."; an email with every active key for that address arrives. A 4th try with the same address within the hour shows "Too many requests. Try again in an hour." |
 | 8 | Offline token, in a **fresh** folder so the app starts on Free: close Ferry, `$env:APPDATA = 'C:\ferry-sandbox\AppData-offline'`, `npm run dev`. Copy the machine hash from Ferry → Settings → License, mint (below) and paste the token into "Paste offline activation token". | Before the paste the app shows Free; after it, Pro Personal. |
 | 9 | `reset-devices.mjs --resend-key` on `<txn-commercial>` (below). | `200 {"ok":true,…,"maxDevices":6,"emailed":true}` and the key email arrives again. |
-| 10 | In Paddle's notification log, replay the `transaction.completed` event of `<txn-commercial>`. | Delivered with 200 and `{"ok":true,"duplicate":true}` (same event id) or `{"ok":true}` (Paddle sent a new event id; the `txn:` record still stops a second key); either way no new key and no new email. |
+| 10 | In Paddle's notification log, replay the `transaction.completed` event of `<txn-commercial>`. | Delivered with 200 and `{"ok":true,"duplicate":true}` (a replay keeps the same event id); no new key and no new email. |
+| 11 | Default payment link: on the alias, open **Buy Pro**, enter the Resend owner's address, then close the overlay without paying. In Paddle → **Transactions**, copy that unpaid transaction's `txn_` id. Open `https://<alias>/?_ptxn=<that id>`. | The checkout overlay opens for Pro Personal without clicking Buy. If nothing opens, log FAIL: the site must handle `_ptxn` before go-live. |
+| 12 | Webhook retry: in **Events → Notifications**, edit the destination URL to `https://<sandbox-worker>/paddle/webhook-retry-test`. Send `adjustment.created` from **Events → Simulations** to it. When the log shows the first attempt failed (404), change the URL back within 40 seconds; Paddle sandbox retries at about 20 s and 1 min. If the simulator does not retry, repeat with a real Personal purchase (test card) instead and refund it afterwards. | A later attempt is delivered with 200 (`{"ok":true}`). A `401 INVALID_SIGNATURE` on the retry means retries keep the original timestamp: log FAIL and raise it, since the Worker's 60 s window would then reject live retries. |
 
 Activate call (checks 3–5; `<key>` is the full `FERRY-…` key from the email):
 
