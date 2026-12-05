@@ -95,7 +95,7 @@ const progressRightLabel = computed(() => {
           :name="kind === 'upload' ? 'i-lucide-upload' : 'i-lucide-download'"
           class="size-3.5 shrink-0 text-muted"
         />
-        <span class="min-w-0 shrink truncate font-medium text-highlighted" :title="fileName">{{ fileName }}</span>
+        <span class="min-w-0 shrink truncate font-medium text-highlighted">{{ fileName }}</span>
         <span v-if="dirPath" class="shrink-[2] truncate text-muted">in {{ dirPath }}</span>
       </span>
       <div class="flex shrink-0 items-center gap-1">
@@ -132,7 +132,7 @@ const progressRightLabel = computed(() => {
     <UProgress :model-value="percent" :color="statusColor" size="xs" />
     <div class="flex items-center justify-between text-meta text-toned">
       <span v-if="error" class="text-error truncate">{{ error }}</span>
-      <span v-else class="tabular-nums">{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
+      <span v-else class="whitespace-nowrap tabular-nums">{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
       <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>
       <span v-else class="font-mono tabular-nums">{{ progressRightLabel }}</span>
     </div>

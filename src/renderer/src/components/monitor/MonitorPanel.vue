@@ -403,7 +403,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             <span
               v-if="monitor.latest.cpu"
               class="text-2xl font-semibold tabular-nums"
-              :class="toneTextClass(usageTone(monitor.latest.cpu.aggregatePct))"
+              :class="toneTextClass(usageTone(Math.round(monitor.latest.cpu.aggregatePct)))"
             >
               {{ Math.round(monitor.latest.cpu.aggregatePct) }}%
             </span>
@@ -433,8 +433,10 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                   stroke-opacity="0.4"
                   stroke-dasharray="2 2"
                   stroke-width="1"
+                  vector-effect="non-scaling-stroke"
                 />
                 <polyline
+                  vector-effect="non-scaling-stroke"
                   :points="cpuSparkline.linePoints"
                   fill="none"
                   stroke="currentColor"
