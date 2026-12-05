@@ -2,12 +2,18 @@ name: Build Mac App Store package
 
 # PRs and manual runs without `sign` build an ad-hoc signed app and an unsigned .pkg, then run the
 # structure/launch smoke test. Manual runs with `sign` and published releases import the store
-# certificates from repository secrets and produce a signed, uploadable Ferry.pkg.
+# certificates from repository secrets and produce a signed, uploadable Ferry.pkg. Published releases
+# and manual runs with `upload` then send it to App Store Connect (needs the ASC_* secrets; skipped
+# with a warning while they are missing).
 on:
   workflow_dispatch:
     inputs:
       sign:
         description: Sign with the Mac App Store certificates (needs the MAS_* secrets)
+        type: boolean
+        default: false
+      upload:
+        description: Upload the signed package to App Store Connect (implies sign; needs the ASC_* secrets)
         type: boolean
         default: false
   release:
@@ -30,8 +36,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     env:
-      SIGN: ${{ github.event_name == 'release' || inputs.sign == true }}
-      FERRY_BUILD_NUMBER: ${{ github.run_number }}
+      SIGN: ${{ github.event_name == 'release' || inputs.sign == true || inputs.upload == true }}
+      # CFBundleVersion must be new on every App Store upload. The run number grows with every run of
+      # this workflow (pull requests included) and the attempt with every re-run of one, so a re-run of
+      # a release build uploads as 123.2 after 123.1 instead of reusing 123.
+      FERRY_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
 
@@ -91,6 +100,27 @@ jobs:
           name: ${{ env.SIGN == 'true' && 'Ferry-mas-signed' || 'Ferry-mas-unsigned' }}
           path: dist/macos/*.pkg
           if-no-files-found: warn
+
+  upload:
+    needs: mas
+    if: github.event_name == 'release' || inputs.upload == true
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Ferry-mas-signed
+          path: dist/macos
+
+      - name: Upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_APP_ID: ${{ secrets.ASC_APP_ID }}
+        run: bash scripts/mas/upload-to-app-store.sh dist/macos/Ferry.pkg
 
   # Runs the signed path end to end with throwaway self-signed identities and a fake provisioning
   # profile, so the import, signing and .pkg steps are proven before the real certificates exist.
