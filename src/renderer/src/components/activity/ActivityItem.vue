@@ -65,7 +65,7 @@ const statusColor = computed(() => {
     case 'error':
       return 'error' as const
     case 'cancelled':
-      return 'warning' as const
+      return 'neutral' as const
     default:
       return 'primary' as const
   }
@@ -80,7 +80,7 @@ const statusIcon = computed(() => {
     case 'error':
       return { name: 'i-lucide-circle-alert', class: 'text-error' }
     case 'cancelled':
-      return { name: 'i-lucide-ban', class: 'text-warning' }
+      return { name: 'i-lucide-ban', class: 'text-muted' }
     default:
       return null
   }
