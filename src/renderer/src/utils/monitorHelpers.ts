@@ -147,3 +147,8 @@ export function formatHistoryWindow(ms: number): string {
   const s = ms / 1000
   return s < 60 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`
 }
+
+/** Text color for a label on a solid tone fill; amber and red (red-500 is only ~3.8:1 with white) take dark text. */
+export function toneOnClass(tone: MonitorTone): string {
+  return tone === 'primary' ? 'text-inverted' : 'text-neutral-950'
+}

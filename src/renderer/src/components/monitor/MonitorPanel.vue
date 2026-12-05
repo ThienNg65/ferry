@@ -9,6 +9,7 @@ import {
   buildSparklineGeometry,
   computeMemoryBreakdown,
   cpuVsAverage,
+  toneOnClass,
   formatHistoryWindow,
   loadTone,
   usageTone,
@@ -109,10 +110,6 @@ function toneBgClass(tone: MonitorTone): string {
   return 'bg-primary'
 }
 
-/** Text color for a label drawn on a solid tone fill; amber always takes dark text. */
-function toneOnClass(tone: MonitorTone): string {
-  return tone === 'warning' ? 'text-neutral-950' : 'text-inverted'
-}
 
 /** Narrower memory segments hide their in-bar label; the tooltip still names them. */
 const LABEL_MIN_PCT = 18

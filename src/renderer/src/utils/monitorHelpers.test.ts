@@ -3,6 +3,7 @@ import type { MonitorProcessSample } from '@shared/contract'
 import {
   buildSparklineGeometry,
   cpuVsAverage,
+  toneOnClass,
   computeMemoryBreakdown,
   filterAndSortProcesses,
   formatHistoryWindow,
@@ -140,5 +141,13 @@ describe('formatHistoryWindow', () => {
   it('uses seconds under a minute, minutes after', () => {
     expect(formatHistoryWindow(45_000)).toBe('45s')
     expect(formatHistoryWindow(178_000)).toBe('3m')
+  })
+})
+
+describe('toneOnClass', () => {
+  it('uses dark text on warning and error fills, light text on primary', () => {
+    expect(toneOnClass('warning')).toBe('text-neutral-950')
+    expect(toneOnClass('error')).toBe('text-neutral-950')
+    expect(toneOnClass('primary')).toBe('text-inverted')
   })
 })
