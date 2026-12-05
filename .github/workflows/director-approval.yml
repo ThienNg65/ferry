@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   record-director-decision:
-    if: github.actor == github.repository_owner
+    if: github.actor == github.repository_owner && (github.event_name == 'pull_request_review' || contains(github.event.comment.body, 'APR-'))
     runs-on: ubuntu-latest
     steps:
       - name: Validate the Director signature and release the exact gate
