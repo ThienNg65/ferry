@@ -43,7 +43,7 @@ The `upload` job in `mas.yml` runs after a signed build on published releases, o
 
 The script refuses unsigned packages. `MAS_UPLOAD_DRY_RUN=1` prints the upload command instead of running it and accepts an unsigned package, so the version extraction can be tried on the rehearsal output. An upload only succeeds with a package signed by the real certificates for an app record that exists in App Store Connect.
 
-If an upload fails or the job is interrupted, Apple may still have received the build. Before retrying, look for that build number in App Store Connect > TestFlight. If it is there, do not upload again. If not, **Re-run failed jobs** uploads the same package and build number. Re-running the whole workflow builds a new package with a new build number (`<run number>.<attempt>`).
+If an upload fails or the job is interrupted, Apple may still have received the build, and a received build can take a while to appear in App Store Connect, so not seeing it there proves nothing. To retry, re-run the whole workflow: it builds a new package with a new build number (`<run number>.<attempt>`), which is safe either way. **Re-run failed jobs** uploads the same package and build number again, so use it only when App Store Connect's upload status or Apple's processing email confirms the build was not received. If that stays unclear, ask Apple Developer Support.
 
 ## Sandbox behaviour
 
