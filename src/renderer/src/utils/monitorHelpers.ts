@@ -129,3 +129,21 @@ export function filterAndSortProcesses(
     return (av - bv) * dir
   })
 }
+
+/** Latest CPU sample vs the average of the earlier non-null samples; null until there is something to compare. */
+export function cpuVsAverage(
+  history: { timestamp: number; cpuPct: number | null }[]
+): { deltaPts: number; windowMs: number } | null {
+  const last = history[history.length - 1]
+  if (!last || last.cpuPct === null) return null
+  const earlier = history.slice(0, -1).filter((s) => s.cpuPct !== null)
+  if (earlier.length === 0) return null
+  const avg = earlier.reduce((sum, s) => sum + (s.cpuPct as number), 0) / earlier.length
+  return { deltaPts: Math.round(last.cpuPct - avg), windowMs: last.timestamp - earlier[0].timestamp }
+}
+
+/** "45s" under a minute, "3m" after. */
+export function formatHistoryWindow(ms: number): string {
+  const s = ms / 1000
+  return s < 60 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m`
+}
