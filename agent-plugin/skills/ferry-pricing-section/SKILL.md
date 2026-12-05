@@ -1,6 +1,6 @@
 ---
 name: ferry-pricing-section
-description: Build or change the #pricing section of the Ferry website (ferry-website repo, Nuxt 4 + Nuxt UI) with Paddle.js checkout, PPP price preview, seat stepper and the "Resend my key" form, hidden behind the NUXT_PUBLIC_PADDLE_* flag. Use for any work on Ferry pricing cards, Paddle checkout on ferryssh.com, or the website license resend form.
+description: 'Build or change the #pricing section of the Ferry website (ferry-website repo, Nuxt 4 + Nuxt UI) with Paddle.js checkout, PPP price preview, seat stepper and the "Resend my key" form, hidden behind the NUXT_PUBLIC_PADDLE_* flag. Use for any work on Ferry pricing cards, Paddle checkout on ferryssh.com, or the website license resend form.'
 ---
 
 # Ferry website pricing section
