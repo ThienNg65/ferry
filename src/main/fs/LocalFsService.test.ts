@@ -615,6 +615,41 @@ describe('LocalFsService.copyLocal', () => {
     }
   })
 
+  it.runIf(process.platform !== 'win32')('rejects copying into a symlink that resolves inside the source folder', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-symlink-'))
+    try {
+      const source = path.join(root, 'source')
+      const nested = path.join(source, 'nested')
+      const alias = path.join(root, 'alias')
+      mkdirSync(nested, { recursive: true })
+      writeFileSync(path.join(source, 'file.txt'), 'data')
+      await import('fs').then(({ promises }) => promises.symlink(nested, alias, 'dir'))
+
+      const result = await copyLocal([source], alias)
+      expect(result.copied).toEqual([])
+      expect(result.failures[0].error).toMatch(/itself or one of its subdirectories/i)
+      expect(readdirSync(nested)).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('allows a sibling directory whose name starts with two dots', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-dotname-'))
+    try {
+      const source = path.join(root, 'source')
+      const sibling = path.join(root, '..cache')
+      mkdirSync(source)
+      mkdirSync(sibling)
+      writeFileSync(path.join(source, 'item.txt'), 'ok')
+      const result = await copyLocal([source], sibling)
+      expect(result.failures).toEqual([])
+      expect(result.copied).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-guard-'))
     try {
@@ -641,6 +676,49 @@ describe('LocalFsService.copyLocal', () => {
 describe('LocalFsService.remove', () => {
   it('rejects an empty path with INVALID_TARGET', async () => {
     await expect(remove('', true)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+  })
+
+  it.runIf(process.platform !== 'win32')('preserves literal trailing backslashes in POSIX filenames', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-backslash-'))
+    try {
+      const original = path.join(root, 'item')
+      const selected = original + '\\'
+      writeFileSync(original, 'keep')
+      writeFileSync(selected, 'delete')
+      await remove(selected, false)
+      expect(existsSync(selected)).toBe(false)
+      expect(readFileSync(original, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('rejects a trailing-slash regular file when deleting as a file', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-file-slash-'))
+    try {
+      const file = path.join(root, 'item.txt')
+      writeFileSync(file, 'keep')
+      await expect(remove(file + '/', false)).rejects.toBeDefined()
+      expect(readFileSync(file, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('unlinks a trailing-slash directory symlink without deleting its target', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-'))
+    try {
+      const target = path.join(root, 'target')
+      const link = path.join(root, 'link')
+      mkdirSync(target)
+      writeFileSync(path.join(target, 'keep.txt'), 'safe')
+      await import('fs').then(({ promises }) => promises.symlink(target, link, 'dir'))
+      await remove(link + path.sep, true)
+      expect(existsSync(link)).toBe(false)
+      expect(readFileSync(path.join(target, 'keep.txt'), 'utf8')).toBe('safe')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

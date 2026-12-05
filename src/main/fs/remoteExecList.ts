@@ -34,7 +34,7 @@ try:
         })
       except OSError:
         sys.exit(3)
-  print(json.dumps({'path': p, 'entries': entries}))
+  print('FERRY_LIST_JSON:' + json.dumps({'path': p, 'entries': entries}))
 except Exception:
   sys.exit(2)
 `
@@ -48,7 +48,7 @@ export function buildRemoteListCommand(targetPath: string): string {
 
 interface RawExecEntry {
   name: string
-  path: string
+  path?: string
   isDir: boolean
   size?: number
   mtimeMs?: number
@@ -64,29 +64,27 @@ interface RawExecOutput {
 }
 
 export function parseRemoteListOutput(stdout: string): FileListResult | null {
-  const firstBrace = stdout.indexOf('{')
-  const lastBrace = stdout.lastIndexOf('}')
-  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    return null
-  }
+  const marker = 'FERRY_LIST_JSON:'
+  const markerLine = stdout.split(/\r?\n/).find((line) => line.startsWith(marker))
+  if (!markerLine) return null
 
-  const trimmed = stdout.slice(firstBrace, lastBrace + 1)
+  const jsonLine = markerLine.slice(marker.length)
 
   try {
-    const parsed = JSON.parse(trimmed) as Partial<RawExecOutput>
-    if (typeof parsed.path !== 'string' || !Array.isArray(parsed.entries)) {
+    const parsed = JSON.parse(jsonLine) as Partial<RawExecOutput>
+    if (typeof parsed.path !== 'string' || !parsed.path.startsWith('/') || parsed.path.includes('\0') || !Array.isArray(parsed.entries)) {
       return null
     }
 
     const entries: FileEntry[] = []
     for (const item of parsed.entries) {
-      if (!item || typeof item.name !== 'string' || typeof item.path !== 'string') {
+      if (!item || typeof item.name !== 'string' || !item.name || item.name === '.' || item.name === '..' || /[\/\\\0]/.test(item.name)) {
         continue
       }
       const mtimeMs = typeof item.mtimeMs === 'number' && item.mtimeMs > 0 ? item.mtimeMs : 0
       entries.push({
         name: item.name,
-        path: item.path,
+        path: parsed.path === '/' ? `/${item.name}` : `${parsed.path.replace(/\/$/, '')}/${item.name}`,
         isDir: Boolean(item.isDir),
         size: typeof item.size === 'number' ? item.size : 0,
         modifiedAt: mtimeMs > 0 ? new Date(mtimeMs).toISOString() : null,
