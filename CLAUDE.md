@@ -98,6 +98,9 @@ flowchart LR
 
 ## Development Rules
 
+### Code Comments
+- Do not add comments when implementing code (no inline, block, JSDoc, or explanatory comments). Leave existing comments untouched unless the change removes the code they describe.
+
 ### Layout & UI Performance
 - Never animate layout properties (`width`, `height`) on panels containing virtualized lists, `ResizeObserver`, terminals, or `backdrop-filter`. Use composited `transform`/`opacity` only, or update layout in 1 frame.
 - Split-pane resizers must use `PointerEvent` (`pointerdown`/`pointermove`/`pointerup`/`pointercancel`), throttle via `requestAnimationFrame`, measure the direct container's `getBoundingClientRect()` (never `window.innerWidth`), and commit to store/`localStorage` only on drag end.

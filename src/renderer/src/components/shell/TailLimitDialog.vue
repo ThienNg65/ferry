@@ -127,7 +127,7 @@ function unlockPro(): void {
         ? `Stop a live log below to open ${dialog.pendingTarget.value.remotePath}, or unlock Pro for unlimited logs.`
         : 'Stop a live log below to free a slot, or unlock Pro for unlimited logs.'
     "
-    :ui="{ content: 'max-w-lg' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55] max-w-lg' }"
     @update:open="(v: boolean) => { if (!v) dialog.close() }"
   >
     <template #body>

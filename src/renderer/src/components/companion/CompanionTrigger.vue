@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
           role="status"
           aria-live="polite"
           :style="bubbleStyle"
-          class="fixed z-50 rounded-lg border border-default p-3 text-left shadow-lg"
+          class="fixed z-40 rounded-lg border border-default p-3 text-left shadow-lg"
           :class="ui.glassUiEnabled ? 'ferry-glass-overlay' : 'bg-default'"
           data-companion-notice
         >

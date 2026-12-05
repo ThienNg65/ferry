@@ -94,7 +94,7 @@ async function onContinue(): Promise<void> {
     :close="false"
     title="Privacy Policy & Terms of Service"
     description="Review and accept Ferry's Privacy Policy and Terms of Service before continuing."
-    :ui="{ content: 'max-w-xl' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55] max-w-xl' }"
   >
     <template #title>
       <div class="flex items-center gap-2.5">

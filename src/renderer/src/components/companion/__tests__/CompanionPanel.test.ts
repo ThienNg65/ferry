@@ -297,14 +297,14 @@ describe('CompanionPanel', () => {
     wrapper.unmount()
   })
 
-  it('shows Stop button when aiBusy is true, calls cancelAiRequest, and elevates z-index above modals', async () => {
+  it('shows Stop button when aiBusy is true, calls cancelAiRequest, and sits on the panel layer (below modals, popovers and tooltips)', async () => {
     const s = useCompanionStore()
     const cancelSpy = vi.spyOn(s, 'cancelAiRequest').mockResolvedValue()
     s.openPanel('chat')
     s.aiBusy = true
     const wrapper = mount(CompanionPanel, { global: { stubs } })
 
-    expect(wrapper.find('[data-companion-panel]').classes()).toContain('z-[60]')
+    expect(wrapper.find('[data-companion-panel]').classes()).toContain('z-40')
     expect(wrapper.find('[data-stop-ai]').exists()).toBe(true)
     expect(wrapper.find('[data-stop-ai-footer]').exists()).toBe(true)
     await wrapper.find('[data-stop-ai]').trigger('click')

@@ -69,7 +69,7 @@ async function activateKey(): Promise<void> {
     :open="dialog.isOpen.value"
     title="Upgrade to Ferry Pro"
     :description="meta ? meta.description : 'Compare Free and Ferry Pro, start a 14-day trial, or activate your license key.'"
-    :ui="{ content: 'max-w-xl' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55] max-w-xl' }"
     @update:open="(v: boolean) => { if (!v) dialog.close() }"
   >
     <template #body>
