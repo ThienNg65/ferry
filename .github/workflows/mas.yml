@@ -21,7 +21,6 @@ on:
     types: [published]
   pull_request:
     paths:
-      - '.github/workflows/mas.yml'
       - 'build/mas/**'
       - 'macos/**'
       - 'scripts/pack-macos.mjs'
@@ -156,7 +155,7 @@ jobs:
   # profile, so the import, signing and .pkg steps are proven before the real certificates exist.
   # Proves the plumbing only: nothing here is trusted by Apple or uploadable.
   rehearse-signing:
-    if: github.event_name != 'release'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 20
     env:

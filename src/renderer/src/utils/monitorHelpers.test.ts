@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { MonitorProcessSample } from '@shared/contract'
 import {
   buildSparklineGeometry,
+  cpuVsAverage,
+  toneOnClass,
   computeMemoryBreakdown,
   filterAndSortProcesses,
+  formatHistoryWindow,
   loadTone,
   usageTone
 } from './monitorHelpers'
@@ -106,5 +109,45 @@ describe('filterAndSortProcesses', () => {
       'node',
       'postgres'
     ])
+  })
+})
+
+describe('cpuVsAverage', () => {
+  it('returns null with fewer than 2 samples', () => {
+    expect(cpuVsAverage([])).toBeNull()
+    expect(cpuVsAverage([{ timestamp: 0, cpuPct: 50 }])).toBeNull()
+  })
+  it('compares the latest sample to the earlier average and skips null gaps', () => {
+    const h = [
+      { timestamp: 0, cpuPct: 20 },
+      { timestamp: 2000, cpuPct: null },
+      { timestamp: 4000, cpuPct: 40 },
+      { timestamp: 6000, cpuPct: 60 }
+    ]
+    expect(cpuVsAverage(h)).toEqual({ deltaPts: 30, windowMs: 6000 })
+  })
+  it('returns null when the latest sample is null', () => {
+    expect(
+      cpuVsAverage([
+        { timestamp: 0, cpuPct: 10 },
+        { timestamp: 2000, cpuPct: 20 },
+        { timestamp: 4000, cpuPct: null }
+      ])
+    ).toBeNull()
+  })
+})
+
+describe('formatHistoryWindow', () => {
+  it('uses seconds under a minute, minutes after', () => {
+    expect(formatHistoryWindow(45_000)).toBe('45s')
+    expect(formatHistoryWindow(178_000)).toBe('3m')
+  })
+})
+
+describe('toneOnClass', () => {
+  it('uses dark text on warning and error fills, light text on primary', () => {
+    expect(toneOnClass('warning')).toBe('text-neutral-950')
+    expect(toneOnClass('error')).toBe('text-neutral-950')
+    expect(toneOnClass('primary')).toBe('text-inverted')
   })
 })

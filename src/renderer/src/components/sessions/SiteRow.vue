@@ -94,7 +94,7 @@ const emit = defineEmits<{
           Connected
         </span>
       </div>
-      <div class="truncate font-mono text-xs text-muted">{{ site.username }}@{{ site.host }}:{{ site.port }}</div>
+      <div class="truncate font-mono text-meta text-toned">{{ site.username }}@{{ site.host }}:{{ site.port }}</div>
       <span :id="`site-hint-${site.id}`" class="sr-only">
         {{ singleClickConnect ? 'Click or press Enter to connect, Delete to remove' : 'Press Enter or double-click to connect, Delete to remove' }}
       </span>

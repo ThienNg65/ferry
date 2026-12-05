@@ -245,7 +245,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
                 class="shrink-0 rounded p-0.5 text-muted opacity-60 transition-opacity hover:bg-muted hover:text-default group-hover/field:opacity-100 focus-visible:opacity-100 cursor-pointer"
                 @click="copyValue(field.value, `Copied ${field.key}`)"
               >
-                <UIcon name="i-lucide-copy" class="size-3" />
+                <UIcon name="i-lucide-copy" class="size-3.5" />
               </button>
             </UTooltip>
           </div>

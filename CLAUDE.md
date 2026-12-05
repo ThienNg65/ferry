@@ -22,6 +22,7 @@ npm run typecheck    # vue-tsc --build + tsc --build tsconfig.node.json, no emit
 npm run build        # build both renderer (out/renderer/) and sidecar (out/sidecar/index.cjs)
 npm run package      # build + package Neutralino portable zip, NSIS installer (Ferry-Setup-*.exe), and latest.yml
 npm run smoke:neutralino # packaged NSIS upgrade & live SSH/SFTP/PTY/Tail smoke test
+npm run smoke:sidecar # bundled out/sidecar/index.cjs smoke only, after build (Linux needs FERRY_ALLOW_INSECURE_KEYFILE=1)
 npm test             # vitest run (single pass)
 npm run test:watch   # vitest watch mode
 ```
@@ -81,14 +82,14 @@ For full architectural details, see [docs/ci-cd-release-workflow.md](docs/ci-cd-
   - `fix:` / `perf:` triggers a **patch** version bump (`0.0.x`).
   - Breaking changes (`feat!:` or `BREAKING CHANGE:`) trigger a **major** bump (`x.0.0`).
 - **Workflow Architecture**:
-  - `.github/workflows/ci.yml`: Runs on PRs and pushes to `main` for verification (`typecheck`, `test`, `build`).
+  - `.github/workflows/ci.yml`: Runs on non-draft PRs only (no CI on push to `main`; superseded runs cancel; the release-please branch is skipped). Linux `checks` always runs `typecheck`, `test`, `build` and the bundled-sidecar smoke (`npm run smoke:sidecar`). Windows `verify` (NSIS package + full smoke) runs only when host/fs/packaging/deps paths change or with the `ci:full` label; the macOS job runs for its paths or the `ci:macos` label. `publish-assets` is the always-on full gate on the release tag.
   - `.github/workflows/release.yml`: Runs Google `release-please` on `main`. It maintains a single accumulating Release PR (`chore: release X.Y.Z`) with updated `package.json`, `VERSION`, and `CHANGELOG.md`.
   - **Cutting a Release**: Merging the Release PR automatically cuts the GitHub release and triggers the Windows runner to build `Ferry-Setup-*.exe`, `Ferry-Portable-*-win-x64.zip`, and `latest.yml` and attach them to the release.
   - Do NOT manually hack versions in `package.json` on `main` or add ad-hoc version-bump loops. Releases are managed through the Release PR.
 
 ```mermaid
 flowchart LR
-    A["Feature PRs\n(Conventional Commits)"] --> B["CI Verify\n(Typecheck & Tests)"]
+    A["Feature PRs\n(Conventional Commits)"] --> B["CI (PR only)\nLinux: typecheck, test,\nbuild, sidecar smoke\nWindows/macOS: path-gated"]
     B --> C["Merge to main"]
     C --> D["Release-Please\nMaintains 1 Release PR"]
     D --> E["Maintainer Merges Release PR"]
