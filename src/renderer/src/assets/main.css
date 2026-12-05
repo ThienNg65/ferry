@@ -80,6 +80,7 @@
   --ferry-radius-container: var(--ferry-radius-card);
   --ui-primary: var(--ui-color-primary-600);
   --ui-text-muted: var(--ui-color-neutral-600);
+  --ui-text-toned: var(--ui-color-neutral-700);
   --ui-text-dimmed: var(--ui-color-neutral-600);
   --ferry-surface-bar: color-mix(in oklab, var(--ui-bg-muted) 55%, var(--ui-bg));
   --ferry-surface-subtle: color-mix(in oklab, var(--ui-bg-muted) 35%, var(--ui-bg));
@@ -89,6 +90,7 @@
   color-scheme: dark;
   --ui-primary: var(--ui-color-primary-400);
   --ui-text-muted: var(--ui-color-neutral-400);
+  --ui-text-toned: var(--ui-color-neutral-300);
   --ui-text-dimmed: var(--ui-color-neutral-400);
 }
 
@@ -573,6 +575,7 @@ html.dark.ferry-glass {
   /* Slightly lighter than neutral-400 so muted text clears 7:1 on dark content wells */
   --ui-text-muted: color-mix(in srgb, var(--ui-color-neutral-400) 70%, var(--ui-color-neutral-300));
   --ui-text-dimmed: var(--ui-text-muted);
+  --ui-text-toned: color-mix(in srgb, var(--ui-color-neutral-300) 70%, var(--ui-color-neutral-200));
   --ui-bg: var(--ferry-glass-well-bg);
   --ui-bg-muted: var(--ferry-glass-chrome-bg);
   --ui-bg-elevated: var(--ferry-glass-card-bg);

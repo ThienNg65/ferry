@@ -527,7 +527,7 @@ function riskBadgeLabel(risk: CompanionCommandRisk): string {
 
 function riskBadgeClass(risk: CompanionCommandRisk): string {
   if (risk === 'destructive') return 'bg-error/15 text-error ring-1 ring-error/30'
-  if (risk === 'mutating') return 'bg-warning/15 text-warning ring-1 ring-warning/30'
+  if (risk === 'mutating') return 'bg-warning/15 text-default ring-1 ring-warning/30'
   return 'bg-success/15 text-success ring-1 ring-success/30'
 }
 

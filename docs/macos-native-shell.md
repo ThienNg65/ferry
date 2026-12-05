@@ -22,9 +22,28 @@ node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 | `FERRY_MAS_INSTALLER_IDENTITY` | 3rd Party Mac Developer Installer identity. Unset: `Ferry-unsigned.pkg`, not uploadable. |
 | `FERRY_MAS_PROFILE` | Mac App Store `.provisionprofile`; embedded, and its application and team identifiers are added to the signing entitlements. |
 | `FERRY_MAS_KEYCHAIN` | Keychain that holds the identities (the CI temporary keychain). |
-| `FERRY_BUILD_NUMBER` | `CFBundleVersion`; must increase on every App Store upload (CI uses the run number). |
+| `FERRY_BUILD_NUMBER` | `CFBundleVersion`; must increase on every App Store upload (CI uses `<run number>.<run attempt>`, so a re-run never reuses one). |
 
-`.github/workflows/mas.yml` builds unsigned on pull requests and signed on releases or a manual run with `sign`. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
+`.github/workflows/mas.yml` builds unsigned on pull requests and signed on releases or a manual run with `sign`. Until the signing secrets exist, a release builds unsigned with a warning (and skips the upload) instead of failing; a manual run that asks for signing still fails if any is missing. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
+
+### Signing rehearsal
+
+`bash scripts/mas/rehearse-signing.sh [--skip-build]` runs the signed path without Apple certificates. It generates throwaway self-signed application and installer identities and a fake provisioning profile, imports them with the same `scripts/mas/import-identities.sh` the release build uses, then signs, packages and checks the result. Its output goes to `dist/macos-rehearsal`, so it never replaces a real build in `dist/macos`. The `rehearse-signing` job in `mas.yml` runs it on manual (`workflow_dispatch`) runs with `MAS_REHEARSAL_TRUST=1`, which trusts the certificates for the run so the installer signature is exercised too; the script accepts that only on GitHub Actions, whose runners are discarded with the trust still in place. Locally the `.pkg` is left unsigned and that check is skipped. A passing rehearsal proves the scripts and workflow, not App Store acceptance: `TeamIdentifier` stays unset and the profile is not signed by Apple.
+
+## App Store Connect upload (Phase 4)
+
+The `upload` job in `mas.yml` runs after a signed build on published releases, or on a manual run with `upload` (which also signs). It downloads the signed `Ferry.pkg` and runs `scripts/mas/upload-to-app-store.sh`, which reads the bundle ID and versions from the package and uploads it with `xcrun altool --upload-package`. It needs these secrets, and skips with a warning while any is missing:
+
+| Secret | Value |
+| --- | --- |
+| `ASC_KEY_ID` | App Store Connect API key ID (Users and Access > Integrations). |
+| `ASC_ISSUER_ID` | Issuer ID from the same page. |
+| `ASC_KEY_P8` | Contents of the downloaded `AuthKey_<key id>.p8`. |
+| `ASC_APP_ID` | The app's numeric Apple ID (the app's App Information page). |
+
+The script refuses unsigned packages. `MAS_UPLOAD_DRY_RUN=1` prints the upload command instead of running it and accepts an unsigned package, so the version extraction can be tried on the rehearsal output. An upload only succeeds with a package signed by the real certificates for an app record that exists in App Store Connect.
+
+If an upload fails or the job is interrupted, Apple may still have received the build, and a received build can take a while to appear in App Store Connect, so not seeing it there proves nothing. To retry, start a new run of the workflow (**Run workflow** with `upload`) and pick the release tag (for example `ferry-v1.9.1`) under **Use workflow from**. Do not start it from the default branch: a manual run builds the ref selected there, and if `main` has moved on since the release it would upload a different commit. The new run's build number (`<run number>.<attempt>`) is higher than any earlier run's, which is safe either way. Re-running an older run keeps its run number, so after a later build has been uploaded it would produce a lower build number, which App Store Connect rejects. **Re-run failed jobs** uploads the same package and build number again, so use it only when App Store Connect's upload status or Apple's processing email confirms the build was not received. If that stays unclear, ask Apple Developer Support.
 
 ## Sandbox behaviour
 

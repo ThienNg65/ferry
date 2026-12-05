@@ -244,18 +244,18 @@ function sizeText(size?: number): string {
           <table class="w-full text-xs">
             <thead class="sticky top-0 bg-muted text-muted">
               <tr>
-                <th class="px-2 py-1 text-left font-medium">Local</th>
+                <th class="px-2 py-1 text-right font-medium">Local</th>
                 <th class="px-2 py-1 text-left font-medium">Path</th>
-                <th class="px-2 py-1 text-left font-medium">Remote</th>
+                <th class="px-2 py-1 text-right font-medium">Remote</th>
                 <th class="px-2 py-1 text-left font-medium">Status</th>
                 <th class="w-28 px-2 py-1" />
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in visibleRows" :key="row.relPath" class="border-t border-muted">
-                <td class="px-2 py-1 tabular-nums text-muted">{{ sizeText(row.localSize) }}</td>
+                <td class="px-2 py-1 text-right tabular-nums text-muted">{{ sizeText(row.localSize) }}</td>
                 <td class="max-w-72 truncate px-2 py-1 text-default" :title="row.relPath">{{ row.relPath }}</td>
-                <td class="px-2 py-1 tabular-nums text-muted">{{ sizeText(row.remoteSize) }}</td>
+                <td class="px-2 py-1 text-right tabular-nums text-muted">{{ sizeText(row.remoteSize) }}</td>
                 <td class="px-2 py-1">
                   <UBadge :color="STATUS_COLORS[row.status]" variant="subtle" size="sm">{{ STATUS_LABELS[row.status] }}</UBadge>
                 </td>

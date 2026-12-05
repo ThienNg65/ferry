@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
 import { MONITOR_INTERVAL_OPTIONS, useMonitorStore } from '../../stores/monitor.store'
 import { useCompanionStore } from '../../stores/companion.store'
@@ -11,6 +11,9 @@ import { formatBytes, formatElapsed, formatUptime } from '../../utils/format'
 import {
   buildSparklineGeometry,
   computeMemoryBreakdown,
+  cpuVsAverage,
+  toneOnClass,
+  formatHistoryWindow,
   loadTone,
   usageTone,
   type MonitorTone
@@ -37,7 +40,6 @@ const PREVIEW_PROCESS_ROWS = [
 const hasActiveTailForSession = computed(() =>
   Boolean(sessions.activeSessionId && tailStreams.tabs.some((t) => t.sessionId === sessions.activeSessionId))
 )
-const cpuGradId = useId()
 
 /** Caps the per-core bar strip in the summary card — beyond this a "+N" badge stands in for the rest. */
 const MAX_CORE_BARS = 24
@@ -142,6 +144,10 @@ function toneBgClass(tone: MonitorTone): string {
   return 'bg-primary'
 }
 
+
+/** Narrower memory segments hide their in-bar label; the tooltip still names them. */
+const LABEL_MIN_PCT = 18
+
 const memPercent = computed(() => {
   const mem = monitor.latest?.memory
   return mem && mem.totalBytes > 0 ? Math.round((mem.usedBytes / mem.totalBytes) * 100) : 0
@@ -170,6 +176,13 @@ const cpuSparkline = computed(() =>
     SPARKLINE_H
   )
 )
+
+const cpuDeltaLabel = computed(() => {
+  const cmp = cpuVsAverage(monitor.history)
+  if (!cmp) return ''
+  const sign = cmp.deltaPts > 0 ? '+' : ''
+  return `${sign}${cmp.deltaPts} pts vs ${formatHistoryWindow(cmp.windowMs)} avg`
+})
 
 const hoveredIndex = ref<number | null>(null)
 
@@ -278,7 +291,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           </FeatureTooltip>
           <span class="hidden h-3 w-px bg-default/40 md:inline-block" />
           <div class="hidden items-center gap-1 text-2xs md:flex">
-            <UIcon name="i-lucide-clock" class="size-3 text-muted" />
+            <UIcon name="i-lucide-clock" class="size-3.5 text-muted" />
             <span class="text-muted">Up</span>
             <span class="font-mono text-default tabular-nums">{{ formatUptime(monitor.latest.uptimeSec) }}</span>
           </div>
@@ -422,8 +435,8 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
         />
       </div>
       <div class="grid shrink-0 grid-cols-1 gap-2 px-2.5 py-1.5 @[720px]:grid-cols-3">
-        <!-- CPU Card -->
-        <div class="flex flex-col justify-between gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+        <!-- CPU: the one primary number, with its baseline -->
+        <div class="flex min-w-0 flex-col gap-1.5 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-cpu" class="size-3.5 text-muted" />
@@ -436,24 +449,26 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 size="xs"
               />
             </div>
-            <div class="flex items-baseline gap-1.5">
-              <span v-if="hoveredCpu" class="font-mono text-2xs text-muted tabular-nums">
-                {{ Math.round(hoveredCpu.value) }}% ({{ hoveredCpu.agoLabel }})
-              </span>
-              <span
-                v-if="monitor.latest.cpu"
-                class="font-mono text-sm font-semibold tabular-nums"
-                :class="toneTextClass(usageTone(monitor.latest.cpu.aggregatePct))"
-              >
-                {{ `${monitor.latest.cpu.aggregatePct.toFixed(1)}%` }}
-              </span>
-              <UBadge v-else label="Sampling…" color="neutral" variant="soft" size="xs" />
-            </div>
+            <span v-if="hoveredCpu" class="font-mono text-2xs text-muted tabular-nums">
+              {{ Math.round(hoveredCpu.value) }}% ({{ hoveredCpu.agoLabel }})
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-baseline gap-x-2">
+            <span
+              v-if="monitor.latest.cpu"
+              class="text-2xl font-semibold tabular-nums"
+              :class="toneTextClass(usageTone(Math.round(monitor.latest.cpu.aggregatePct)))"
+            >
+              {{ Math.round(monitor.latest.cpu.aggregatePct) }}%
+            </span>
+            <UBadge v-else label="Sampling…" color="neutral" variant="soft" size="xs" />
+            <span v-if="cpuDeltaLabel" class="text-meta text-toned tabular-nums">{{ cpuDeltaLabel }}</span>
           </div>
 
           <!-- Interactive Area Sparkline & Per-core Utilization -->
           <div class="flex items-center gap-2">
-            <div class="relative h-6 min-w-0 flex-1 overflow-hidden rounded bg-default/40 px-1 py-0.5 ring-1 ring-default/20">
+            <div class="relative h-8 min-w-0 flex-1 overflow-hidden rounded bg-default/40 px-1 py-0.5 ring-1 ring-default/20">
               <svg
                 v-if="cpuSparkline.linePoints"
                 :viewBox="`0 0 ${SPARKLINE_W} ${SPARKLINE_H}`"
@@ -462,14 +477,21 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 @pointermove="onSparklineMove"
                 @pointerleave="hoveredIndex = null"
               >
-                <defs>
-                  <linearGradient :id="cpuGradId" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="currentColor" stop-opacity="0.28" />
-                    <stop offset="100%" stop-color="currentColor" stop-opacity="0.02" />
-                  </linearGradient>
-                </defs>
-                <polygon :points="cpuSparkline.areaPoints" :fill="`url(#${cpuGradId})`" />
+                <polygon :points="cpuSparkline.areaPoints" fill="currentColor" fill-opacity="0.12" />
+                <!-- 75% = where usageTone turns warning -->
+                <line
+                  x1="0"
+                  :y1="SPARKLINE_H * 0.25"
+                  :x2="SPARKLINE_W"
+                  :y2="SPARKLINE_H * 0.25"
+                  stroke="currentColor"
+                  stroke-opacity="0.4"
+                  stroke-dasharray="2 2"
+                  stroke-width="1"
+                  vector-effect="non-scaling-stroke"
+                />
                 <polyline
+                  vector-effect="non-scaling-stroke"
                   :points="cpuSparkline.linePoints"
                   fill="none"
                   stroke="currentColor"
@@ -517,7 +539,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
         </div>
 
         <!-- Memory & Swap Card -->
-        <div class="flex flex-col justify-between gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+        <div class="flex min-w-0 flex-col gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-memory-stick" class="size-3.5 text-muted" />
@@ -525,7 +547,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               <HelpTooltip tooltip-id="monitorMemory" />
             </div>
             <div class="flex items-baseline gap-1.5">
-              <span class="text-2xs text-muted tabular-nums">
+              <span class="text-meta text-toned tabular-nums">
                 {{ formatBytes(monitor.latest.memory.usedBytes) }} / {{ formatBytes(monitor.latest.memory.totalBytes) }}
               </span>
               <span class="font-mono text-sm font-semibold tabular-nums" :class="toneTextClass(usageTone(memPercent))">
@@ -534,57 +556,49 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             </div>
           </div>
 
-          <!-- Segmented Memory Breakdown Bar -->
-          <div v-if="memoryBreakdown" class="flex flex-col gap-1">
-            <div class="flex h-2 w-full overflow-hidden rounded-full bg-elevated ring-1 ring-default/20">
+          <!-- Segmented Memory Breakdown Bar: Used and Cache are labeled in place when wide enough, else tooltip only -->
+          <template v-if="memoryBreakdown">
+            <div class="relative flex h-4 w-full overflow-hidden rounded-full bg-elevated ring-1 ring-default/20">
               <UTooltip :text="`Active used: ${formatBytes(memoryBreakdown.activeBytes)} (${memoryBreakdown.activePct}%)`">
                 <div
-                  class="h-full transition-[width] duration-300"
-                  :class="toneBgClass(usageTone(memPercent))"
+                  class="flex h-full items-center justify-center overflow-hidden whitespace-nowrap text-2xs font-medium"
+                  :class="[toneBgClass(usageTone(memPercent)), toneOnClass(usageTone(memPercent))]"
                   :style="{ width: `${memoryBreakdown.activePct}%` }"
-                />
+                >
+                  <template v-if="memoryBreakdown.activePct >= LABEL_MIN_PCT">Used</template>
+                </div>
               </UTooltip>
               <UTooltip :text="`Cached: ${formatBytes(memoryBreakdown.cachedBytes)} (${memoryBreakdown.cachedPct}%)`">
                 <div
-                  class="h-full bg-primary/40 transition-[width] duration-300"
+                  class="flex h-full items-center justify-center overflow-hidden whitespace-nowrap bg-primary/40 text-2xs font-medium text-default"
                   :style="{ width: `${memoryBreakdown.cachedPct}%` }"
-                />
+                >
+                  <template v-if="memoryBreakdown.cachedPct >= LABEL_MIN_PCT">Cache</template>
+                </div>
               </UTooltip>
               <UTooltip :text="`Buffers: ${formatBytes(memoryBreakdown.buffersBytes)} (${memoryBreakdown.buffersPct}%)`">
                 <div
-                  class="h-full bg-primary/20 transition-[width] duration-300"
+                  class="h-full bg-primary/20"
                   :style="{ width: `${memoryBreakdown.buffersPct}%` }"
                 />
               </UTooltip>
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 75%" aria-hidden="true" />
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 90%" aria-hidden="true" />
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-2xs text-muted tabular-nums">
-              <span class="flex items-center gap-1">
-                <span class="size-1.5 rounded-full" :class="toneBgClass(usageTone(memPercent))" />
-                Used {{ formatBytes(monitor.latest.memory.usedBytes) }}
-              </span>
-              <span class="flex items-center gap-1">
-                <span class="size-1.5 rounded-full bg-primary/40" />
-                Cache {{ formatBytes(monitor.latest.memory.cachedBytes) }}
-              </span>
-              <span class="flex items-center gap-1">
-                <span class="size-1.5 rounded-full bg-elevated ring-1 ring-default/30" />
-                Avail {{ formatBytes(monitor.latest.memory.availableBytes) }}
-              </span>
-              <UTooltip
-                v-if="monitor.latest.swap.totalBytes > 0"
-                :text="`Swap: ${formatBytes(monitor.latest.swap.usedBytes)} / ${formatBytes(monitor.latest.swap.totalBytes)}`"
-              >
-                <span class="flex items-center gap-1">
-                  <span class="size-1.5 rounded-full" :class="toneBgClass(usageTone(swapPercent))" />
-                  Swap {{ swapPercent }}%
+            <p class="text-meta text-toned tabular-nums">
+              {{ formatBytes(monitor.latest.memory.availableBytes) }} avail
+              <template v-if="monitor.latest.swap.totalBytes > 0">
+                ·
+                <span :title="`Swap: ${formatBytes(monitor.latest.swap.usedBytes)} / ${formatBytes(monitor.latest.swap.totalBytes)}`">
+                  swap {{ swapPercent }}%
                 </span>
-              </UTooltip>
-            </div>
-          </div>
+              </template>
+            </p>
+          </template>
         </div>
 
         <!-- Storage (/) Card -->
-        <div class="flex flex-col justify-between gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+        <div class="flex min-w-0 flex-col gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-hard-drive" class="size-3.5 text-muted" />
@@ -601,17 +615,19 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           </div>
 
           <template v-if="monitor.latest.disk">
-            <div class="flex flex-col gap-1">
+            <div class="relative">
               <UProgress :model-value="diskPercent" :color="usageTone(diskPercent)" size="xs" />
-              <div class="flex items-center justify-between text-2xs text-muted tabular-nums">
-                <span>
-                  {{ formatBytes(monitor.latest.disk.usedBytes) }} / {{ formatBytes(monitor.latest.disk.totalBytes) }}
-                </span>
-                <span class="text-default">{{ formatBytes(monitor.latest.disk.availableBytes) }} free</span>
-              </div>
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 75%" aria-hidden="true" />
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 90%" aria-hidden="true" />
+            </div>
+            <div class="flex items-center justify-between text-meta text-toned tabular-nums">
+              <span>
+                {{ formatBytes(monitor.latest.disk.usedBytes) }} / {{ formatBytes(monitor.latest.disk.totalBytes) }}
+              </span>
+              <span class="text-default">{{ formatBytes(monitor.latest.disk.availableBytes) }} free</span>
             </div>
           </template>
-          <p v-else class="text-2xs text-muted">Disk usage unavailable on this host</p>
+          <p v-else class="text-meta text-toned">Disk usage unavailable on this host</p>
         </div>
       </div>
 
