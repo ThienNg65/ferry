@@ -253,7 +253,10 @@ export async function copyLocal(
           fs.realpath(resolvedTargetDir)
         ])
         const isSameOrDescendant = (relativePath: string) =>
-          relativePath === '' || relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)
+          relativePath === '' ||
+          (relativePath !== '..' &&
+            !relativePath.startsWith(`..${path.sep}`) &&
+            !path.isAbsolute(relativePath))
         const isWithinSource = (target: string) => isSameOrDescendant(path.relative(canonicalSource, target))
         const lexicalInside = isSameOrDescendant(path.relative(src, resolvedTargetDir))
         if (lexicalInside || isWithinSource(canonicalTarget)) {

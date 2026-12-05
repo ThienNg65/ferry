@@ -650,7 +650,7 @@ describe('LocalFsService.copyLocal', () => {
     }
   })
 
-  it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () =>
+  it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-guard-'))
     try {
       const folder = path.join(root, 'parent')
