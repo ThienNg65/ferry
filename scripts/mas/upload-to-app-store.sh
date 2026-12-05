@@ -64,7 +64,7 @@ mkdir -m 700 "$work/private_keys"
 # the same package and build number again, which App Store Connect rejects if it already has it.
 if ! API_PRIVATE_KEYS_DIR="$work/private_keys" "${cmd[@]}"; then
   # A received build can take a while to appear in App Store Connect, so its absence proves nothing.
-  msg="Upload of $short_version ($build_version) failed, but Apple may still have received it. To retry, start a new run of this workflow (Run workflow with upload): it builds a higher number than any earlier run, so it is safe either way. A re-run of this run keeps its run number and could fall below a build uploaded since. Re-run only this job (same build $build_version) only if App Store Connect's upload status or Apple's processing email confirms the build was not received; if that stays unclear, ask Apple Developer Support."
+  msg="Upload of $short_version ($build_version) failed, but Apple may still have received it. To retry, start a new run of this workflow (Run workflow with upload) from the release tag (Use workflow from > Tags, e.g. ferry-v$short_version), never the default branch, which may have moved on: it builds a higher number than any earlier run, so it is safe either way. A re-run of this run keeps its run number and could fall below a build uploaded since. Re-run only this job (same build $build_version) only if App Store Connect's upload status or Apple's processing email confirms the build was not received; if that stays unclear, ask Apple Developer Support."
   if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error::$msg"; else echo "$msg" >&2; fi
   exit 1
 fi
