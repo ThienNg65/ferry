@@ -28,9 +28,11 @@ much has changed since.
    has to provide one (host, port, username, password) with a few sample files and a log being written
    to. The host and port go in the review notes and the username and password in App Store Connect's
    sign-in fields; keep all of them out of this repository.
-5. **Companion AI.** It is off by default and only sends data after the user picks a provider. Decide
-   whether the store build keeps both options: **Google Gemini (BYO key)** and **Ferry Pro Managed
-   AI**. If Ferry Pro needs a paid token, item 1 applies to it as well.
+5. **Companion AI.** It is off by default and only sends data after the user picks a provider. The
+   store build offers only **Google Gemini (BYO key)**. **Ferry Pro Managed AI** is left out, because
+   its access token is bought outside In-App Purchase (item 1): the sidecar drops it from the
+   provider list and rejects it, and a Ferry Pro choice saved elsewhere reads as off (its key is
+   kept). Offering it again in the store build needs an In-App Purchase for the token.
 
 ## App information
 
@@ -146,13 +148,14 @@ Why this holds, against `PRIVACY.md` and the code:
   it.
 - The store build does not check GitHub for updates (`UpdateState.managedBy` disables the updater).
 - Companion AI is off by default. With **Google Gemini (BYO key)** the user's own key sends a redacted
-  prompt from the Mac directly to Google, and nothing reaches the developer.
+  prompt from the Mac directly to Google, and nothing reaches the developer. **Ferry Pro Managed AI**
+  is not offered in the store build.
 
 Answers change if any of these become true; re-answer before submitting:
 
 | Change | Effect on App Privacy |
 | --- | --- |
-| **Ferry Pro Managed AI** stays available and its proxy keeps or logs prompts | Collected: **User Content** (other user content), linked to the user if the access token identifies them, purpose **App Functionality** |
+| **Ferry Pro Managed AI** is offered in the store build again and its proxy keeps or logs prompts | Collected: **User Content** (other user content), linked to the user if the access token identifies them, purpose **App Functionality** |
 | PR #347 licensing ships in the store build | Collected at least: **Identifiers** (device ID bound to the license) and **Purchases**, linked to the user, purpose **App Functionality**; email too if keys are emailed |
 | Any crash reporting or analytics is added | **Diagnostics** or **Usage Data**, per the SDK |
 

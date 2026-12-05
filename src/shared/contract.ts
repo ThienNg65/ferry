@@ -1360,6 +1360,7 @@ export const INVOKE_CHANNELS = {
 } as const
 
 export type CompanionAiProvider = 'none' | 'gemini' | 'ferry-pro'
+export const COMPANION_AI_PROVIDERS: readonly CompanionAiProvider[] = ['none', 'gemini', 'ferry-pro']
 export type CompanionTier = 'free' | 'pro'
 export type CompanionCommandRisk = 'read_only' | 'mutating' | 'destructive'
 
@@ -1521,6 +1522,11 @@ export interface CompanionAiConfigInfo {
   endpoint: string
   model: string
   hasApiKey: boolean
+  /**
+   * Providers this build offers. The Mac App Store build leaves out `ferry-pro`, whose access token
+   * is sold outside Apple's In-App Purchase (App Review Guideline 3.1.1). Absent means all of them.
+   */
+  availableProviders?: CompanionAiProvider[]
 }
 
 export interface CompanionAiConfigInput {

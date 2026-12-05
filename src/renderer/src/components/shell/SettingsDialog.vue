@@ -155,11 +155,15 @@ const proxyTypeOptions: { label: string; value: ProxyType }[] = [
   { label: 'SOCKS5', value: 'socks5' },
   { label: 'HTTP CONNECT', value: 'http' }
 ]
-const aiProviderOptions: { label: string; value: CompanionAiProvider }[] = [
+const allAiProviderOptions: { label: string; value: CompanionAiProvider }[] = [
   { label: 'Off (Local engine)', value: 'none' },
   { label: 'Google Gemini (BYO Key · Free)', value: 'gemini' },
   { label: 'Ferry Pro Managed AI', value: 'ferry-pro' }
 ]
+// Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
+const aiProviderOptions = computed(() =>
+  allAiProviderOptions.filter((o) => companion.availableAiProviders.includes(o.value))
+)
 const aiProvider = ref<CompanionAiProvider>('none')
 const aiEndpoint = ref('')
 const aiModel = ref('')
@@ -1112,7 +1116,7 @@ async function saveNetwork(): Promise<void> {
                   <HelpTooltip tooltip-id="settingsAiProvider" />
                 </div>
                   <p class="mt-1 text-2xs text-muted">
-                    Bring your own Google AI Studio Gemini key, or use Ferry Pro for a managed proxy. Prompts are redacted locally before transit.
+                    Bring your own Google AI Studio Gemini key<template v-if="companion.availableAiProviders.includes('ferry-pro')">, or use Ferry Pro for a managed proxy</template>. Prompts are redacted locally before transit.
                   </p>
                 <div class="mt-2.5 flex flex-col gap-2">
                   <URadioGroup
