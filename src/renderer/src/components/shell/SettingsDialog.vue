@@ -1116,7 +1116,7 @@ async function saveNetwork(): Promise<void> {
                   <HelpTooltip tooltip-id="settingsAiProvider" />
                 </div>
                   <p class="mt-1 text-2xs text-muted">
-                    Bring your own Google AI Studio Gemini key, or use Ferry Pro for a managed proxy. Prompts are redacted locally before transit.
+                    Bring your own Google AI Studio Gemini key<template v-if="companion.availableAiProviders.includes('ferry-pro')">, or use Ferry Pro for a managed proxy</template>. Prompts are redacted locally before transit.
                   </p>
                 <div class="mt-2.5 flex flex-col gap-2">
                   <URadioGroup
