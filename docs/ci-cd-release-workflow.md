@@ -12,7 +12,7 @@ The pipeline follows these rules:
 - CI never pushes to `main`. CI workflows never commit or push back to it.
 - Google Release Please sets versions and changelogs before release, through an automated Release PR that accumulates changes.
 - A maintainer gates every release. Desktop installers (`.exe`) and portable archives (`.zip`) are packaged and published only when a maintainer merges the Release PR or triggers manual recovery (`workflow_dispatch`) for an existing `ferry-vX.Y.Z` tag. The release job checks that the checked-out commit matches the tag SHA before publishing.
-- Every PR and push to `main` runs typechecking, unit tests, automation script tests, Vite builds, NSIS packaging, canonical artifact checks, and the Neutralino smoke test.
+- Every non-draft PR runs typechecking, unit tests, automation script tests, the Vite build and a bundled-sidecar smoke test on Linux. Windows NSIS packaging and the full Neutralino smoke test run only for host/fs/packaging/dependency changes or the `ci:full` label. Nothing runs on push to `main`; `publish-assets` re-runs the full Windows gate on the release tag.
 
 ---
 
@@ -28,7 +28,7 @@ flowchart TD
     subgraph Phase1["1. Feature Development & PR"]
         A["Developer creates feature branch"]:::dev --> B["Commit with Conventional Commits"]:::dev
         B --> C["Open Pull Request to main"]:::dev
-        C --> D["ci.yml runs verify on windows-latest:\nTypecheck, Vitest, Script tests, Build,\nNSIS, Package, Artifact check, Smoke test"]:::ci
+        C --> D["ci.yml on non-draft PRs:\nLinux checks (typecheck, tests, build, sidecar smoke);\nWindows verify only for filtered paths or ci:full"]:::ci
         D -->|Checks pass & Review approved| E["Merge PR into main"]:::dev
     end
 
@@ -75,19 +75,90 @@ Release Please relies on [Conventional Commits](https://www.conventionalcommits.
 ## 4. Workflows Breakdown
 
 ### `ci.yml` (Validation Workflow)
-- **Triggers**: Every pull request targeting `main`, and every push to `main`.
+- **Triggers**: pull requests targeting `main` only (`opened`, `synchronize`, `reopened`, `ready_for_review`, `labeled`). There is **no CI run on push to `main`**: the PR already tested that code, and `publish-assets` re-checks the exact release tag.
+- **Skipped on purpose** (job-level `if:` on every job, never a workflow-level `paths`/`types` filter, so a skipped job counts as passed):
+  - draft PRs (they run again on `ready_for_review`);
+  - the Release Please branch (`release-please--*`), which only changes `CHANGELOG.md`, `package.json` and `VERSION`;
+  - `labeled` events for labels that do not start with `ci:`.
+- **Concurrency**: group `ci-<PR number>` with `cancel-in-progress: true`, so a newer push cancels the older run.
 - **Permissions**: Read-only (`contents: read`).
-- **Job `verify` (`windows-latest`)**:
-  1. `actions/checkout@v4`
-  2. `./.github/actions/setup-node-deps` (sets up Node `24.22.3` with npm cache and runs `npm ci`)
-  3. **Typecheck**: `npm run typecheck`
-  4. **Run tests**: `npm test`
-  5. **Test repository automation scripts**: `node --test .github/scripts/*.test.mjs`
-  6. **Build Neutralino & Sidecar**: `npm run build`
-  7. **Install and verify NSIS compiler**: installs `nsis.install` (`3.12.0`) via Chocolatey, verifies `makensis.exe /VERSION`, and sets `FERRY_MAKENSIS` and `FERRY_REQUIRE_NSIS=1` in `GITHUB_ENV`.
-  8. **Package Neutralino**: `npm run package`
-  9. **Verify canonical Neutralino-only distribution**: asserts exactly one `dist/Ferry-Setup-*.exe`, one `dist/Ferry-Portable-*-win-x64.zip`, a nonempty `dist/latest.yml`, and zero legacy `dist/Ferry-Neutralino-*` artifacts.
-  10. **Smoke test Neutralino package**: `npm run smoke:neutralino`
+
+```mermaid
+flowchart TD
+    A["Push to feature branch"] --> B{"PR open & not draft?"}
+    B -- no --> Z["Nothing runs"]
+    B -- yes --> C["CI (older run for same PR cancelled)"]
+    C --> D["Always (Linux): checks = typecheck + test + build + bundled-sidecar smoke\nremote-shell-integration (+ SFTP read test)\npr-title"]
+    C --> E{"host/fs/packaging/deps files changed\nor label ci:full?"}
+    E -- yes --> F["Windows verify: build + NSIS + package + full smoke"]
+    E -- no --> F2["verify skipped"]
+    C --> G{"macOS files changed\nor label ci:macos?"}
+    G -- yes --> H["macOS external-links smoke\n(+ mas.yml build if MAS paths)"]
+    G -- no --> H2["skipped"]
+    D --> M["Merge to main"]
+    M --> R["release.yml only: release-please updates Release PR\n(CI skipped on release-please branch)"]
+    R --> S["Maintainer merges Release PR"]
+    S --> T["publish-assets on exact tag (Windows):\ntypecheck + test + package + smoke + publish"]
+    T --> U["release: published -> mas.yml signed build + App Store upload"]
+```
+
+| Job | Runner | Runs when |
+|---|---|---|
+| `changes` | Linux | always (path filter outputs for the jobs below) |
+| `checks` | Linux | always |
+| `remote-shell-integration` | Linux + Docker | always |
+| `verify` | Windows | `windows` filter matches, or label `ci:full` |
+| `verify-macos-external-links` | macOS | `macos` filter matches, or label `ci:macos` |
+
+#### Job `checks` (`ubuntu-latest`)
+`setup-node-deps` (Node `24.22.3`, `npm ci`), then `npm run typecheck`, `npm test`, `node --test .github/scripts/*.test.mjs`, `npm run build` and `npm run smoke:sidecar`.
+
+`smoke:sidecar` runs `scripts/smoke-neutralino-package.mjs --sidecar-only`. It starts the bundled `out/sidecar/index.cjs` with the current Node and drives it over WebSocket RPC against an in-process SSH/SFTP/PTY server (no Docker), covering `fs:local:*`, `fs:remote:*`, transfers, `tail:*` and `terminal:*`. Nothing in that path needs Windows, so it runs on every PR, and a bundling or `vite build` break fails here instead of at release.
+
+It sets `FERRY_ALLOW_INSECURE_KEYFILE=1` because the sidecar's master key comes from `unwrapOrCreateMasterKey` (`src/main/host/masterKey.ts`). Linux runners have no `secret-tool`, and without that opt-in the Linux path fails closed. The variable exists for exactly this CI/headless case, so no app code changes.
+
+#### Job `remote-shell-integration` (`ubuntu-latest`)
+Starts a disposable OpenSSH/SFTP container, then runs `RemoteShell.integration.test.ts` and `RemoteShell.read.integration.test.ts` against it. The read test used to be its own `sftp-read-integration.yml` workflow, which duplicated this job's VM, container and `npm ci`.
+
+#### Job `verify` (`windows-latest`)
+Runs the Windows DPAPI tests, `npm run build`, installs NSIS, `npm run package`, checks the canonical distribution (one `Ferry-Setup-*.exe`, one `Ferry-Portable-*-win-x64.zip`, a nonempty `dist/latest.yml`, no legacy `dist/Ferry-Neutralino-*`) and runs `npm run smoke:neutralino` (artifact checks, PE icon/version, portable zip, NSIS install and upgrade, plus the same sidecar RPC smoke against the packaged `node.exe`).
+
+It runs only when the `windows` filter matches:
+
+| Path | What it protects |
+|---|---|
+| `src/main/host/**` | DPAPI master key, koffi/Win32 window FFI |
+| `src/main/fs/**` | Windows-only case-insensitive branches in `LocalFsService.ts` that touch the real filesystem |
+| `scripts/pack-neutralino.mjs`, `scripts/smoke-neutralino-package.mjs` | the packaging and smoke scripts themselves |
+| `build/neutralino-installer.nsi`, `neutralino.config.json` | installer and shell config |
+| `package.json`, `package-lock.json`, `.github/actions/setup-node-deps/**` | dependency and Node changes that alter what ships |
+
+`src/sidecar/**` is deliberately not listed: the Linux sidecar smoke covers it. When you add a Windows-only code path, add its folder to the `windows` filter in `ci.yml`. `ci.yml` is not in its own filters, so editing the workflow does not trigger the macOS job.
+
+#### Labels
+- `ci:full` forces the Windows `verify` job. Use it when a change outside the filter could behave differently under the packaged Windows `node.exe`.
+- `ci:macos` forces `verify-macos-external-links`.
+
+#### Manual runs and always-on gates
+- `mas.yml` `rehearse-signing` runs only through `workflow_dispatch`; run it by hand when `scripts/mas/**` changes. The unsigned `mas` build still runs on PRs that touch its paths. `msix.yml` is unchanged.
+- `publish-assets` (below) is the always-on full gate on the release tag: typecheck, tests, package and smoke on Windows before anything is published.
+- Only the release gate catches a change outside the Windows filter that breaks something only Windows does. Use `ci:full` when in doubt.
+
+#### Checking usage
+Settings → Billing → Actions usage report shows per-workflow minutes. Compare a week before and after a CI change.
+
+#### Before and after
+
+| Stage | Before | After |
+|---|---|---|
+| Build + bundled-sidecar smoke | Only inside Windows `verify` | Every non-draft PR push, on Linux |
+| Windows package + NSIS + full smoke on a PR | Every non-draft PR push | Only for filtered paths, or label `ci:full` |
+| Draft PR push | Full CI | Nothing |
+| Rapid pushes to a PR | Every run completes | Older run cancelled |
+| Merge to `main` | Full CI again + SFTP read + release-please | release-please (+ README sync) only |
+| Release PR updates | Full CI x2 per merge | CI jobs skipped |
+| Release (tag) | `publish-assets` builds, tests, packages, smokes, publishes | Unchanged |
+| macOS | Ran on edits to its own workflow file; `rehearse-signing` on PRs | Self-trigger removed; `rehearse-signing` manual; `ci:macos` to force |
 
 ### `release.yml` (Release & Recovery Workflow)
 - **Triggers**:

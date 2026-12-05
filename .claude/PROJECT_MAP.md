@@ -228,6 +228,9 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 26. **Remote edits are atomic and checked.** `uploadForEdit` writes `<path>.ferry-tmp-<rand>` then renames over the target (posix-rename extension, else unlink+rename). `EditSessionManager` compares remote mtime+size before each re-upload and emits `remote-changed` instead of overwriting; `edit:force-reupload` overrides. The save resolves symlinks first (`realpath`), swaps via a `.ferry-bak-*` backup when posix-rename is unavailable, and falls back to an in-place write only on "Permission denied" creating the temp file (read-only directory). One `remote-changed` is emitted per conflict until a successful upload. SFTP mtime has 1s granularity, so a same-size change within the same second is not detected.
 27. **File-list columns hide by container width, not JS.** `FileList` is an `@container`; `utils/paneColumns.ts` holds the `@max-[Npx]:hidden` classes shared by header and row (they must change together). The splitter clamps each pane to ≥320px.
 
+28. **A workflow must not list its own file in a macOS/Windows path filter.** Editing the workflow would then trigger the expensive runner on the very PR that edits it (this is why `ci.yml` and `mas.yml` are not in their own filters).
+29. **Gate expensive CI jobs with job-level `if:`, never workflow-level `paths`/`types`.** A skipped job counts as passed, so a future required status check cannot hang waiting for a workflow that never started. `ci.yml` applies one shared skip condition (draft, `release-please--*` branch, non-`ci:` label events) to every job.
+30. **Adding a Windows-only code path? Add its folder to the `windows` filter in `ci.yml`.** Windows `verify` only runs for those paths (or the `ci:full` label); Linux `checks` covers everything else, including `npm run smoke:sidecar`, which needs `FERRY_ALLOW_INSECURE_KEYFILE=1` there.
 
 ## Where to go for X
 
