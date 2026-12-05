@@ -54,6 +54,9 @@ jobs:
       - name: Build isolated ad-hoc macOS app with development hooks
         run: node scripts/pack-macos.mjs --dev-hooks
 
+      - name: Smoke test packaged renderer and sidecar RPC
+        run: node scripts/smoke-macos-package.mjs
+
       - name: Smoke test external HTTPS URL through Launch Services
         run: node scripts/smoke-macos-external-url.mjs
 
