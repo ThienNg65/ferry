@@ -6,11 +6,23 @@ On macOS Ferry runs as a native Swift app (`macos/`) that hosts the Vue UI in a 
 
 ## Build and check
 
+The default package excludes development and self-test hooks. Use the static smoke path for this release-like artifact:
+
 ```bash
-npm run pack:macos      # universal (arm64 + x86_64) Ferry.app and Ferry-unsigned.pkg in dist/macos, ad-hoc signed
-npm run smoke:macos     # structure, signature, entitlements, real launch
-node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
+npm run pack:macos
+npm run smoke:macos -- --skip-launch
 ```
+
+For local runtime smoke tests, explicitly build an ad-hoc artifact with isolated development hooks. Never distribute this artifact:
+
+```bash
+node scripts/pack-macos.mjs --dev-hooks
+npm run smoke:macos
+node scripts/smoke-macos-package.mjs --arch x86_64
+node scripts/smoke-macos-external-url.mjs
+```
+
+`--dev-hooks` is permitted only for ad-hoc builds without a provisioning profile. Signed builds reject it, and packaging verifies the compiled hook policy in both universal slices. The macOS CI external-link job uses this disposable ad-hoc path; the Mac App Store workflow does not enable development hooks.
 
 ## Store packaging (Phase 3)
 
@@ -29,7 +41,7 @@ node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 ## Sandbox behaviour
 
 | Area | Behaviour |
-|---|---|
+| --- | --- |
 | Folders and files | Only what you pick in a system dialog or drop on the window. Picks are stored as security-scoped bookmarks (`fs-access.json`) and restored at launch, before the sidecar starts, so the sidecar inherits access. |
 | SSH private keys | Pick the key file in the site form. Generated keys are written to the app container's `~/.ssh` (the real home is not writable). The built-in generator is used if `ssh-keygen` is unavailable. |
 | `~/.ssh/config` import | The sandbox hides the real file. Import sites shows **Choose ~/.ssh/config…**; the picked file is parsed. |
