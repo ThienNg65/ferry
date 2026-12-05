@@ -10,6 +10,13 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-05-paddle-sandbox-pricing-design.md](../specs/2026-12-05-paddle-sandbox-pricing-design.md)
 
+**Agent skills (Ferry plugin `ferry@ferry`, source `agent-plugin/`, installed in Claude Code):**
+- Tasks 1–4 (website): load `ferry:ferry-pricing-section` first. It carries the flag rule, the behaviour and the "never" list; this plan and the spec win if they disagree.
+- Tasks 5–6 (Worker config, runbook): load `ferry:ferry-sandbox-checklist`. It owns the run order, owner stops and the run log; the runbook from Task 6 becomes its source of exact commands.
+- Support commands in the runbook (`reset-devices.mjs`, `mint-offline-token.mjs`, `/license/resend`) must match `ferry:ferry-license-support`.
+- Paddle's own plugin skills or docs MCP, when connected, are the reference for Paddle.js names (Task 3, Step 1).
+- If a task changes a fact a skill states (paths, copy, commands), update that `SKILL.md` in the same commit, then run `npx vitest run agent-plugin/install.test.mjs` and, for Antigravity, `node agent-plugin/install.mjs --target antigravity` to refresh its copy.
+
 ## Global Constraints
 
 - Two repos: `C:\toys\ferry-dev\ferry-website` on a new branch **`pricing-sandbox` cut from `main`** (not `feat/redesign-tasteskill`); `C:\toys\ferry-dev\ferry` on the current branch `phase1-finish`.
@@ -255,7 +262,7 @@ RESEND_ORIGIN_ALLOW = "https://REPLACE_WITH_VERCEL_BRANCH_ALIAS"
   6. **Checklist** (each: action → expected): buy Personal with a Paddle test card → email with `FERRY-…` key → activate in the sandbox build → Pro; buy Commercial with 2 seats → `reset-devices.mjs --api https://<sandbox-worker> --txn <txn> --resend-key` prints `maxDevices: 6` (it also re-sends the key email; the script has no read-only mode); **device limit without a VM:** after activating on this PC, `curl -X POST https://<sandbox-worker>/license/activate -H "content-type: application/json" -d '{"licenseKey":"<key>","machineHash":"<64 hex>"}'` with two different made-up 64-hex hashes → tokens; a third made-up hash → `403 {"error":"DEVICE_LIMIT"}`; `ADMIN_API_SECRET=… node workers/license-api/scripts/reset-devices.mjs --api https://<sandbox-worker> --txn <txn> --reset` → `activations: 0`; refund in Paddle → new activation returns `REVOKED`, the already-activated sandbox app stays Pro (accepted A1); chargeback then reversal → revoked then restored; trial start in the sandbox app → day-12 reminder scheduled, a purchase with the same email cancels it; "Resend my key" on the preview → email arrives, generic message shown; offline token paste; `reset-devices.mjs --resend-key`; Paddle "resend webhook" on a completed transaction → no second key.
   7. **Cleanup:** sandbox KV can be wiped; never copy sandbox values into production secrets.
 
-  Take every endpoint, field and flag from `workers/license-api/src/index.ts` and `scripts/*.mjs`; fix this list where the code disagrees.
+  Take every endpoint, field and flag from `workers/license-api/src/index.ts` and `scripts/*.mjs`; fix this list where the code disagrees. Keep the runbook's step order and its 10 checks aligned with the Phase 5 table in `agent-plugin/skills/ferry-sandbox-checklist/SKILL.md`; the skill points at the runbook for commands, so the runbook must not contradict it.
 
 - [ ] **Step 2: Cross-check** each command in the runbook against the code it names (activate body fields `licenseKey`/`machineHash`; reset script flags `--api --txn --license --reset --max-devices --resend-key`; resend body `{ email }`). Expected: no mismatch.
 

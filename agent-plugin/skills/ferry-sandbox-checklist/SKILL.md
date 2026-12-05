@@ -52,7 +52,7 @@ Each item: do it, compare with the expected result, log it.
 |---|---|---|
 | 1 | Buy Pro Personal with a Paddle test card | Webhook 200; key email arrives; activating in the sandbox build shows Pro Personal |
 | 2 | Buy Pro Commercial, 2 seats | Key with `maxDevices` 6 |
-| 3 | Activate on more devices than allowed | Over-limit activation is refused (needs extra machines or a VM; otherwise show it with `reset-devices.mjs`) |
+| 3 | Device limit, no VM: after activating on this PC, call `POST <sandbox-url>/license/activate` with `{"licenseKey":"<key>","machineHash":"<made-up 64 hex>"}` twice with two different hashes, then a third time with a new hash | First two return tokens; the third returns `403 {"error":"DEVICE_LIMIT"}`; `reset-devices.mjs --reset` (owner runs it) then shows `activations:0` |
 | 4 | Refund the Personal purchase in Paddle | `adjustment.*` webhook; key revoked for new activations |
 | 5 | Chargeback, then reversal | Revoked, then restored |
 | 6 | Start a trial in the app | Trial active; day-12 reminder scheduled; buying cancels it |

@@ -4,6 +4,8 @@
 **Repos:** `ferry` (Worker, app build) and `ferry-website` (pricing section)
 **Builds on:** [2026-12-03-monetization-phase1-design.md](2026-12-03-monetization-phase1-design.md), [2026-12-04-monetization-phase1-flows.md](2026-12-04-monetization-phase1-flows.md), [2026-12-04-pricing-feature-matrix.md](2026-12-04-pricing-feature-matrix.md), [pricing-feature-matrix.json](pricing-feature-matrix.json)
 
+**Agent skills:** the Ferry plugin (`agent-plugin/`, design in [2026-12-05-ferry-agent-plugin-design.md](2026-12-05-ferry-agent-plugin-design.md)) carries this design as three skills: `ferry-pricing-section` (§5.3), `ferry-sandbox-checklist` (§5.1, §5.2, §5.4, §5.5) and `ferry-license-support`. This document wins where they differ; fix the skill when it drifts.
+
 ## 1. Intent
 
 Run real purchases through Paddle's **sandbox** (test cards, real webhooks, real emails) and watch the whole Phase 1 money path work before any live money moves:
