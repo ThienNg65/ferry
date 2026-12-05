@@ -200,9 +200,9 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     if (stats.isSymbolicLink()) {
       await fs.unlink(normalizedPath)
     } else if (isDir) {
-      await fs.rm(normalizedPath, { recursive: true })
+      await fs.rm(targetPath, { recursive: true })
     } else {
-      await fs.unlink(normalizedPath)
+      await fs.unlink(targetPath)
     }
   } catch (e) {
     throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${(e as Error).message}`)

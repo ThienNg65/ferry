@@ -678,6 +678,33 @@ describe('LocalFsService.remove', () => {
     await expect(remove('', true)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
   })
 
+  it.runIf(process.platform !== 'win32')('preserves literal trailing backslashes in POSIX filenames', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-backslash-'))
+    try {
+      const original = path.join(root, 'item')
+      const selected = original + '\\'
+      writeFileSync(original, 'keep')
+      writeFileSync(selected, 'delete')
+      await remove(selected, false)
+      expect(existsSync(selected)).toBe(false)
+      expect(readFileSync(original, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('rejects a trailing-slash regular file when deleting as a file', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-file-slash-'))
+    try {
+      const file = path.join(root, 'item.txt')
+      writeFileSync(file, 'keep')
+      await expect(remove(file + '/', false)).rejects.toBeDefined()
+      expect(readFileSync(file, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.runIf(process.platform !== 'win32')('unlinks a trailing-slash directory symlink without deleting its target', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-'))
     try {
