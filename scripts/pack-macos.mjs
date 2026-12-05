@@ -139,7 +139,10 @@ run('lipo', [
   shellBin
 ])
 
-// Verify the actual universal slices, including --skip-build artifacts, before signing.\nverifyDevHookPolicy(shellBin, enableDevHooks)\n\nconst app = join(outDir, 'Ferry.app')
+// Verify the actual universal slices, including --skip-build artifacts, before signing.
+verifyDevHookPolicy(shellBin, enableDevHooks)
+
+const app = join(outDir, 'Ferry.app')
 rmSync(app, { recursive: true, force: true })
 const macos = join(app, 'Contents', 'MacOS')
 const resources = join(app, 'Contents', 'Resources')
