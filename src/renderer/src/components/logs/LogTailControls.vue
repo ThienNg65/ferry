@@ -50,7 +50,7 @@ const statusLabel = computed(() => {
             : isStreaming
               ? tailControls.autoScroll
                 ? 'border-success/30 bg-success/10 text-success hover:bg-success/15'
-                : 'border-warning/30 bg-warning/10 text-warning hover:bg-warning/20'
+                : 'border-warning/30 bg-warning/10 text-default hover:bg-warning/20'
               : status === 'error'
                 ? 'border-error/30 bg-error/10 text-error'
                 : 'border-default bg-muted text-muted'

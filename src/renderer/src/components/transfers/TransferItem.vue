@@ -44,7 +44,7 @@ const statusColor = computed(() => {
     case 'error':
       return 'error' as const
     case 'cancelled':
-      return 'warning' as const
+      return 'neutral' as const
     default:
       return 'primary' as const
   }

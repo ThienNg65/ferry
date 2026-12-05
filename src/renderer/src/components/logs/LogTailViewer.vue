@@ -833,7 +833,7 @@ watchEffect(() => {
                 opt.id === 'error'
                   ? 'bg-error/20 text-error'
                   : opt.id === 'warn'
-                    ? 'bg-warning/20 text-warning'
+                    ? 'bg-warning/20 text-default'
                     : 'bg-default/80 text-default/80 ring-1 ring-muted'
               "
             >
@@ -993,7 +993,7 @@ watchEffect(() => {
                       :data-active-match="tTok.isActiveMatch ? 'true' : undefined"
                       :class="
                         tTok.isActiveMatch
-                          ? 'bg-warning text-inverted font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                          ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
                           : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
                       "
                     >{{ tTok.text }}</mark>
@@ -1007,7 +1007,7 @@ watchEffect(() => {
                     :data-active-match="rTok.isActiveMatch ? 'true' : undefined"
                     :class="
                       rTok.isActiveMatch
-                        ? 'bg-warning text-inverted font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                        ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
                         : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
                     "
                   >{{ rTok.text }}</mark>

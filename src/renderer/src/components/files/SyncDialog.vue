@@ -354,7 +354,7 @@ function close(): void {
                 </UButton>
                 <span
                   class="rounded px-1.5 py-0.5 text-2xs font-medium"
-                  :class="entry.action === 'overwrite' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'"
+                  :class="entry.action === 'overwrite' ? 'bg-warning/15 text-default' : 'bg-success/15 text-success'"
                 >
                   {{ entry.action === 'overwrite' ? 'Overwrite' : 'New' }}
                 </span>
