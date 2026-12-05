@@ -86,7 +86,7 @@ function verifyDevHookPolicy(binary, expectedEnabled) {
       const slice = join(scratch, `Ferry-${arch}`)
       run('lipo', ['-thin', arch, binary, '-output', slice], { stdio: 'ignore' })
       // A failed strings invocation must abort packaging rather than silently pass inspection.
-      const content = execFileSync('strings', ['-a', slice], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const content = execFileSync('strings', ['-a', slice], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
       for (const marker of markers) {
         const present = content.includes(marker)
         if (present !== expectedEnabled) {
