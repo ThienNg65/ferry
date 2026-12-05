@@ -22,13 +22,26 @@ node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 | `FERRY_MAS_INSTALLER_IDENTITY` | 3rd Party Mac Developer Installer identity. Unset: `Ferry-unsigned.pkg`, not uploadable. |
 | `FERRY_MAS_PROFILE` | Mac App Store `.provisionprofile`; embedded, and its application and team identifiers are added to the signing entitlements. |
 | `FERRY_MAS_KEYCHAIN` | Keychain that holds the identities (the CI temporary keychain). |
-| `FERRY_BUILD_NUMBER` | `CFBundleVersion`; must increase on every App Store upload (CI uses the run number). |
+| `FERRY_BUILD_NUMBER` | `CFBundleVersion`; must increase on every App Store upload (CI uses `<run number>.<run attempt>`, so a re-run never reuses one). |
 
 `.github/workflows/mas.yml` builds unsigned on pull requests and signed on releases or a manual run with `sign`. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
 
 ### Signing rehearsal
 
 `bash scripts/mas/rehearse-signing.sh [--skip-build]` runs the signed path without Apple certificates. It generates throwaway self-signed application and installer identities and a fake provisioning profile, imports them with the same `scripts/mas/import-identities.sh` the release build uses, then signs, packages and checks the result. Its output goes to `dist/macos-rehearsal`, so it never replaces a real build in `dist/macos`. The `rehearse-signing` job in `mas.yml` runs it on pull requests with `MAS_REHEARSAL_TRUST=1`, which trusts the certificates for the run so the installer signature is exercised too; the script accepts that only on GitHub Actions, whose runners are discarded with the trust still in place. Locally the `.pkg` is left unsigned and that check is skipped. A passing rehearsal proves the scripts and workflow, not App Store acceptance: `TeamIdentifier` stays unset and the profile is not signed by Apple.
+
+## App Store Connect upload (Phase 4)
+
+The `upload` job in `mas.yml` runs after a signed build on published releases, or on a manual run with `upload` (which also signs). It downloads the signed `Ferry.pkg` and runs `scripts/mas/upload-to-app-store.sh`, which reads the bundle ID and versions from the package and uploads it with `xcrun altool --upload-package`. It needs these secrets, and skips with a warning while any is missing:
+
+| Secret | Value |
+| --- | --- |
+| `ASC_KEY_ID` | App Store Connect API key ID (Users and Access > Integrations). |
+| `ASC_ISSUER_ID` | Issuer ID from the same page. |
+| `ASC_KEY_P8` | Contents of the downloaded `AuthKey_<key id>.p8`. |
+| `ASC_APP_ID` | The app's numeric Apple ID (the app's App Information page). |
+
+The script refuses unsigned packages. `MAS_UPLOAD_DRY_RUN=1` prints the upload command instead of running it and accepts an unsigned package, so the version extraction can be tried on the rehearsal output. An upload only succeeds with a package signed by the real certificates for an app record that exists in App Store Connect.
 
 ## Sandbox behaviour
 
