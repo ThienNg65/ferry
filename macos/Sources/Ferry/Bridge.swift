@@ -40,6 +40,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
   // MARK: renderer -> native
 
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard message.frameInfo.isMainFrame,
+          message.frameInfo.securityOrigin.protocol == "ferry",
+          message.frameInfo.securityOrigin.host == "app" else { return }
     guard let body = message.body as? [String: Any],
           let id = body["id"] as? Int, let op = body["op"] as? String else { return }
     let args = body["args"] as? [String: Any] ?? [:]

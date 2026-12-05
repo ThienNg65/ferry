@@ -30,6 +30,9 @@ const keychain = process.env.FERRY_MAS_KEYCHAIN || ''
 const adHoc = identity === '-'
 const outDir = resolve(root, argValue('--out', 'dist/macos'))
 const skipBuild = args.includes('--skip-build')
+const devHooksRequested = args.includes('--dev-hooks')
+const noDevHooks = args.includes('--no-dev-hooks')
+const enableDevHooks = devHooksRequested && adHoc && !profilePath && !noDevHooks
 
 // Official standalone Node (statically bundled deps). Homebrew's dynamic build crashes in the sandbox.
 const NODE_VERSION = '24.22.3'
@@ -66,6 +69,36 @@ async function nodeBinary(arch) {
   return bin
 }
 
+
+function verifyDevHookPolicy(binary, expectedEnabled) {
+  const markers = [
+    'FERRY_SELFTEST',
+    'FERRY_SELFTEST_JS',
+    'FERRY_SELFTEST_LIST',
+    'FERRY_SELFTEST_PICK',
+    'FERRY_OUT',
+    'FERRY_NODE',
+    'FERRY_KEYCHAIN_SERVICE'
+  ]
+  const scratch = mkdtempSync(join(tmpdir(), 'ferry-hook-check-'))
+  try {
+    for (const arch of ['arm64', 'x86_64']) {
+      const slice = join(scratch, `Ferry-${arch}`)
+      run('lipo', ['-thin', arch, binary, '-output', slice], { stdio: 'ignore' })
+      // A failed strings invocation must abort packaging rather than silently pass inspection.
+      const content = execFileSync('strings', ['-a', slice], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+      for (const marker of markers) {
+        const present = content.includes(marker)
+        if (present !== expectedEnabled) {
+          throw new Error(`${arch} binary has unexpected development-hook marker policy: ${marker}`)
+        }
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 function buildIcns(dest) {
   const iconset = join(outDir, 'Ferry.iconset')
   rmSync(iconset, { recursive: true, force: true })
@@ -82,12 +115,17 @@ function buildIcns(dest) {
 if (process.platform !== 'darwin') throw new Error('pack-macos must run on macOS')
 if (profilePath && !existsSync(profilePath)) throw new Error(`FERRY_MAS_PROFILE not found: ${profilePath}`)
 if (profilePath && adHoc) throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
+if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks is forbidden for signed release builds')
+// A reused Swift build has no trustworthy record of the compiler flags used to produce it.
+if (!adHoc && skipBuild) throw new Error('Signed release builds must compile fresh binaries; --skip-build is forbidden')
 
 if (!skipBuild) {
+  if (!adHoc) run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
   run('npm', ['run', 'build'])
   // One build per architecture (works with just the Command Line Tools), merged with lipo below.
   for (const triple of ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']) {
-    run('swift', ['build', '-c', 'release', '--triple', triple], { cwd: join(root, 'macos') })
+    const swiftFlags = enableDevHooks ? ['-Xswiftc', '-DFERRY_ENABLE_DEV_HOOKS'] : []
+    run('swift', ['build', '-c', 'release', '--triple', triple, ...swiftFlags], { cwd: join(root, 'macos') })
   }
 }
 
@@ -100,6 +138,9 @@ run('lipo', [
   '-output',
   shellBin
 ])
+
+// Verify the actual universal slices, including --skip-build artifacts, before signing.
+verifyDevHookPolicy(shellBin, enableDevHooks)
 
 const app = join(outDir, 'Ferry.app')
 rmSync(app, { recursive: true, force: true })

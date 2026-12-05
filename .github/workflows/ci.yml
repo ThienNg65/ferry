@@ -64,8 +64,11 @@ jobs:
           path: .cache/node
           key: macos-node-24.22.3
 
-      - name: Build sandboxed universal macOS app
-        run: npm run pack:macos
+      - name: Build isolated ad-hoc macOS app with development hooks
+        run: node scripts/pack-macos.mjs --dev-hooks
+
+      - name: Smoke test packaged renderer and sidecar RPC
+        run: node scripts/smoke-macos-package.mjs
 
       - name: Smoke test external HTTPS URL through Launch Services
         run: node scripts/smoke-macos-external-url.mjs
@@ -170,8 +173,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes ksh
           version="$(ksh --version 2>&1 || true)"
-          printf '%s\\n' "$version"
-          printf '%s\\n' "$version" | grep -q '93u+m'
+          printf '%s\n' "$version"
+          printf '%s\n' "$version" | grep -q '93u+m'
 
       - name: Verify ksh93 printf path decoding
         env:
