@@ -11,6 +11,10 @@ const exe = join(app, 'Contents', 'MacOS', 'Ferry')
 const nodeBin = join(app, 'Contents', 'Resources', 'node')
 const keychainService = `js.ferry.external-url.smoke.${process.pid}`
 
+if (!existsSync(exe)) {
+  throw new Error(`Missing ${exe}; run npm run pack:macos first`)
+}
+
 // Fail before launch unless this artifact explicitly contains the isolated self-test hooks.
 // Otherwise the app could access its normal production Keychain service during the smoke test.
 const executableStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -18,10 +22,6 @@ for (const marker of ['FERRY_SELFTEST_JS', 'FERRY_KEYCHAIN_SERVICE']) {
   if (!executableStrings.includes(marker)) {
     throw new Error(`macOS external URL smoke requires a dev-hook-enabled artifact; missing ${marker}`)
   }
-}
-
-if (!existsSync(exe)) {
-  throw new Error(`Missing ${exe}; run npm run pack:macos first`)
 }
 
 const selfTestJs = `return (async () => {
