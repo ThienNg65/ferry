@@ -36,6 +36,23 @@ describe('macOS release hardening', () => {
     expect(packScript).toContain('Signed release builds must compile fresh binaries; --skip-build is forbidden')
   })
 
+  it('verifies development-hook policy independently for both packaged architectures', () => {
+    const packScript = read('scripts/pack-macos.mjs')
+    expect(packScript).toContain('function verifyDevHookPolicy(binary, expectedEnabled)')
+    expect(packScript).toContain("run('lipo', ['-thin', arch, binary, '-output', slice]")
+    expect(packScript).toContain("execFileSync('strings', ['-a', slice]")
+    expect(packScript).toContain('verifyDevHookPolicy(shellBin, enableDevHooks)')
+  })
+
+  it('requires the temporary Keychain hook before either smoke harness launches the app', () => {
+    const packageSmoke = read('scripts/smoke-macos-package.mjs')
+    const externalSmoke = read('scripts/smoke-macos-external-url.mjs')
+    expect(packageSmoke).toContain('hasIsolatedKeychainHook')
+    expect(packageSmoke).toContain("executableStrings.includes('FERRY_KEYCHAIN_SERVICE')")
+    expect(externalSmoke).toContain("'FERRY_KEYCHAIN_SERVICE'")
+    expect(externalSmoke).toContain('macOS external URL smoke requires a dev-hook-enabled artifact')
+  })
+
   it('fails closed when inspecting signed binaries and checks all non-ad-hoc signatures', () => {
     const smokeScript = read('scripts/smoke-macos-package.mjs')
     expect(smokeScript).toContain("const isAdHocSigned = /Signature=adhoc/.test(signatureDetails)")
