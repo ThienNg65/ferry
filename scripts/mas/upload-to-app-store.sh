@@ -36,10 +36,7 @@ fi
 
 # The bundle ID and versions altool needs are recorded in the package's Distribution file.
 work="$(mktemp -d "${TMPDIR:-/tmp}/ferry-mas-upload.XXXXXX")"
-key_dir="$HOME/.appstoreconnect/private_keys"
-key_file="$key_dir/AuthKey_$ASC_KEY_ID.p8"
-wrote_key=''
-trap 'rm -rf "$work"; [ -z "$wrote_key" ] || rm -f "$key_file"' EXIT
+trap 'rm -rf "$work"' EXIT
 pkgutil --expand "$pkg" "$work/expanded"
 bundle() { xmllint --xpath "string(//bundle[@path='Ferry.app']/@$1)" "$work/expanded/Distribution"; }
 bundle_id="$(bundle id)"
@@ -50,20 +47,17 @@ for value in "$bundle_id" "$short_version" "$build_version"; do
 done
 echo "Uploading $bundle_id $short_version ($build_version) from $pkg"
 
-cmd=(xcrun altool --upload-package "$pkg" --type macos
+# Option names as listed by `xcrun altool --help` in Xcode 26.
+cmd=(xcrun altool --upload-package "$pkg" --platform macos
   --apple-id "$ASC_APP_ID" --bundle-id "$bundle_id"
   --bundle-short-version-string "$short_version" --bundle-version "$build_version"
-  --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID")
+  --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID")
 if [ "${MAS_UPLOAD_DRY_RUN:-}" = 1 ]; then
   echo "Dry run: ${cmd[*]}"
   exit 0
 fi
 
-# altool reads the key from this directory, found by its file name. A key already there (a developer's
-# own) is used as is and left in place.
-if [ ! -f "$key_file" ]; then
-  mkdir -p "$key_dir"
-  wrote_key=1
-  (umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$key_file")
-fi
-"${cmd[@]}"
+# altool finds the key as AuthKey_<key id>.p8 in API_PRIVATE_KEYS_DIR; the work dir is deleted on exit.
+mkdir -m 700 "$work/private_keys"
+(umask 077 && printf '%s\n' "$ASC_KEY_P8" > "$work/private_keys/AuthKey_$ASC_KEY_ID.p8")
+API_PRIVATE_KEYS_DIR="$work/private_keys" "${cmd[@]}"
