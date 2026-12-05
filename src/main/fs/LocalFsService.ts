@@ -188,14 +188,26 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     )
   }
   try {
-    if (isDir) {
-      await fs.rm(targetPath, { recursive: true })
+    // Remove only trailing separators; preserve POSIX backslashes and parent segments.
+    const separators = process.platform === 'win32' ? /[\\/]+$/ : /\/+$/
+    const root = path.parse(targetPath).root
+    let normalizedPath = targetPath
+    while (normalizedPath.length > root.length && separators.test(normalizedPath)) {
+      normalizedPath = normalizedPath.slice(0, -1)
+    }
+    const stats = await fs.lstat(normalizedPath)
+    if (stats.isSymbolicLink() || !isDir) {
+      await fs.unlink(normalizedPath)
     } else {
-      await fs.unlink(targetPath)
+      await fs.rm(normalizedPath, { recursive: true })
     }
   } catch (e) {
     throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${(e as Error).message}`)
   }
+}
+
+function isSameOrDescendant(relativePath: string): boolean {
+  return relativePath === '' || relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)
 }
 
 /** Copies local files/folders recursively into `targetDir` with non-destructive collision naming. */
@@ -220,6 +232,7 @@ export async function copyLocal(
   }
 
   const isWin = process.platform === 'win32'
+  const canonicalTargetDir = await fs.realpath(resolvedTargetDir)
   const existingNames = await fs.readdir(resolvedTargetDir)
   const taken = new Set(existingNames.map((n) => (isWin ? n.toLowerCase() : n)))
 
@@ -237,8 +250,9 @@ export async function copyLocal(
       const stats = await fs.lstat(src)
       const isDir = stats.isDirectory()
       if (isDir) {
-        const rel = path.relative(src, resolvedTargetDir)
-        if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+        const canonicalSource = await fs.realpath(src)
+        const rel = path.relative(canonicalSource, canonicalTargetDir)
+        if (isSameOrDescendant(rel)) {
           throw new SshError('VALIDATION', 'Cannot copy a folder into itself or one of its subdirectories.')
         }
       }
