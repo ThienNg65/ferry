@@ -24,6 +24,8 @@ Expected: two `pri_` ids, one `test_` client token, a destination secret and an 
 node workers/license-api/scripts/generate-keypair.mjs
 ```
 
+Run it in your own terminal, not in an agent session, and clear the scrollback afterwards (`Clear-Host`): it prints the private key and both secrets.
+
 Expected: four PEM/base64 blocks: `LICENSE_PRIVATE_KEY`, `LICENSE_PUBLIC_KEY`, `KEY_ENCRYPTION_SECRET`, `KEY_DERIVATION_SECRET`. Nothing is written to disk. Store all four in your password manager under a **sandbox** entry, separate from production. Save the public key (not secret) to `C:\ferry-sandbox\sandbox-public.pem` for step 5. Also generate an `ADMIN_API_SECRET` (any long random string) and store it with them.
 
 ## 3. Cloudflare sandbox Worker
@@ -36,10 +38,16 @@ npx --registry=https://registry.npmjs.org wrangler@4 kv namespace create LICENSE
 
 Expected: a namespace id. Put it in `wrangler.toml` under `[[env.sandbox.kv_namespaces]]` (replace `REPLACE_WITH_SANDBOX_KV_NAMESPACE_ID`), and the two sandbox price ids in `[env.sandbox.vars]`. Decline any offer from wrangler to edit the top-level config.
 
-Put each secret; wrangler prompts for the value, paste it from the password manager:
+Put each secret. The private key is a multi-line PEM, and wrangler's prompt reads only one line, so pipe it in: copy the sandbox `LICENSE_PRIVATE_KEY` PEM from the password manager, then run
 
 ```powershell
-npx --registry=https://registry.npmjs.org wrangler@4 secret put LICENSE_PRIVATE_KEY --env sandbox
+Get-Clipboard -Raw | npx --registry=https://registry.npmjs.org wrangler@4 secret put LICENSE_PRIVATE_KEY --env sandbox
+Set-Clipboard -Value ' '
+```
+
+For the other secrets (single-line values), wrangler prompts; paste each from the password manager:
+
+```powershell
 npx --registry=https://registry.npmjs.org wrangler@4 secret put KEY_ENCRYPTION_SECRET --env sandbox
 npx --registry=https://registry.npmjs.org wrangler@4 secret put KEY_DERIVATION_SECRET --env sandbox
 npx --registry=https://registry.npmjs.org wrangler@4 secret put PADDLE_WEBHOOK_SECRET --env sandbox
@@ -53,9 +61,10 @@ Deploy and check:
 ```powershell
 npx --registry=https://registry.npmjs.org wrangler@4 deploy --env sandbox
 curl.exe -s https://<sandbox-worker>/health
+curl.exe -s -w " %{http_code}" -X POST https://<sandbox-worker>/trial/start -H "content-type: application/json" --data-raw "{`"email`":`"smoke-test@example.com`",`"machineHash`":`"$('f' * 64)`"}"
 ```
 
-Expected: the deploy prints `ferry-license-api-sandbox` and its `*.workers.dev` URL (`<sandbox-worker>` from here on); `/health` returns `{"ok":true}`. Go back to Paddle step 1.4 and set the destination URL.
+Expected: the deploy prints `ferry-license-api-sandbox` and its `*.workers.dev` URL (`<sandbox-worker>` from here on); `/health` returns `{"ok":true}`. `/health` never touches the signing key, so the second call checks it: it returns `{"token":"…","expiresAt":"…"} 200`. A `500` means `LICENSE_PRIVATE_KEY` was stored wrongly (often only its first line): put it again with the pipe above. The smoke address and the `f…f` hash use up nothing that the checks below need. Go back to Paddle step 1.4 and set the destination URL.
 
 - `EMAIL_FROM` is Resend's test sender `onboarding@resend.dev`. It only delivers to the Resend account owner's address, so **buy with that address** in every check below.
 - Every `wrangler` command here carries `--env sandbox`. With `[env.sandbox]` in the file, a production deploy should say so explicitly: `wrangler deploy --env=""` (a bare `wrangler deploy` still targets production but now warns).
@@ -78,7 +87,7 @@ Then push the branch from `ferry-website`:
 git push -u origin pricing-sandbox
 ```
 
-Expected: a Preview deployment whose home page shows the test-mode banner and the pricing section at `/#pricing`. Copy the **stable branch alias** (`ferry-website-git-pricing-sandbox-<team>.vercel.app`, not the per-commit URL) into `RESEND_ORIGIN_ALLOW` under `[env.sandbox.vars]` as `https://<alias>`, then redeploy the Worker:
+Expected: a Preview deployment whose home page shows the test-mode banner and the pricing section at `/#pricing`. Copy the **stable branch alias** (`ferry-website-git-pricing-sandbox-<team>.vercel.app`, not the per-commit URL) into `RESEND_ORIGIN_ALLOW` under `[env.sandbox.vars]` as `https://<alias>`, then go back to the `ferry` repo's `workers/license-api/` folder and redeploy the Worker:
 
 ```powershell
 npx --registry=https://registry.npmjs.org wrangler@4 deploy --env sandbox
@@ -120,10 +129,10 @@ $env:ADMIN_API_SECRET = Read-Host 'ADMIN_API_SECRET' -MaskInput
 | 4 | In Paddle, refund `<txn-personal>` in full and approve it. Then run the activate call with hash `d…d`. | `adjustment.created`/`adjustment.updated` delivered with 200; activate returns `403 {"error":"REVOKED"}`. The sandbox app that is already activated stays Pro (accepted: tokens are offline-verified). |
 | 5 | Chargeback then reversal on `<txn-commercial>`: **Developer tools → Notifications → Simulations**, send `adjustment.created` to the sandbox destination with the payload edited to `transaction_id` = `<txn-commercial>`, a fresh `id`, `action` = `chargeback`; activate with the commercial key → then send another with a new `id` and `action` = `chargeback_reverse`; activate again. | First activate `403 {"error":"REVOKED"}`, second returns a token. If the simulator does not let you edit the payload, log SKIPPED (the Worker's unit tests cover both actions). |
 | 6 | Trial, in a **second** throwaway folder: same window, `$env:APPDATA = 'C:\ferry-sandbox\AppData-trial'`, `npm run dev`, start the 14-day trial with the Resend owner's address. Then buy Pro Personal again on the preview with that address. | Trial active in the app; Resend dashboard → Emails lists "Your Ferry Pro trial ends in 2 days" scheduled for day 12; after the purchase that email shows as canceled. |
-| 7 | On the preview, **Resend my key** with the Resend owner's address. | "If that address has a purchase, the key is on its way."; an email with every active key for that address arrives. A 4th try with the same address within the hour shows "Too many requests. Try again in an hour." |
-| 8 | Offline token: copy the machine hash from Ferry → Settings → License, then mint (below) and paste the token into "Paste offline activation token". | Sandbox build accepts it as Pro. |
+| 7 | On the preview opened at the **branch alias** URL from step 4 (not a per-commit URL from Vercel's bot comment: the Worker accepts only that one origin, anything else shows "Something went wrong"), **Resend my key** with the Resend owner's address. | "If that address has a purchase, the key is on its way."; an email with every active key for that address arrives. A 4th try with the same address within the hour shows "Too many requests. Try again in an hour." |
+| 8 | Offline token, in a **fresh** folder so the app starts on Free: close Ferry, `$env:APPDATA = 'C:\ferry-sandbox\AppData-offline'`, `npm run dev`. Copy the machine hash from Ferry → Settings → License, mint (below) and paste the token into "Paste offline activation token". | Before the paste the app shows Free; after it, Pro Personal. |
 | 9 | `reset-devices.mjs --resend-key` on `<txn-commercial>` (below). | `200 {"ok":true,…,"maxDevices":6,"emailed":true}` and the key email arrives again. |
-| 10 | In Paddle's notification log, replay the `transaction.completed` event of `<txn-commercial>`. | Delivered with 200 `{"ok":true,"duplicate":true}`; no new key, no new email. |
+| 10 | In Paddle's notification log, replay the `transaction.completed` event of `<txn-commercial>`. | Delivered with 200 and `{"ok":true,"duplicate":true}` (same event id) or `{"ok":true}` (Paddle sent a new event id; the `txn:` record still stops a second key); either way no new key and no new email. |
 
 Activate call (checks 3–5; `<key>` is the full `FERRY-…` key from the email):
 
@@ -138,9 +147,9 @@ node workers/license-api/scripts/reset-devices.mjs --api https://<sandbox-worker
 node workers/license-api/scripts/reset-devices.mjs --api https://<sandbox-worker> --txn <txn-commercial> --resend-key
 ```
 
-Always pass `--api`: the script's default is the production Worker. `401` means the secret is wrong, `404` means no license for that transaction in this KV.
+Always pass `--api`: without it the script uses `FERRY_LICENSE_API_URL` if set, otherwise the production Worker. `401` means the secret is wrong, `404` means no license for that transaction in this KV.
 
-Offline token (check 8): copy the **sandbox** `LICENSE_PRIVATE_KEY` PEM from the password manager, then pipe it in on stdin (never a file in the repo) and clear the clipboard:
+Offline token (check 8): copy the **sandbox** `LICENSE_PRIVATE_KEY` PEM from the password manager, then pipe it in on stdin (never a file in the repo) and clear the clipboard. Windows clipboard history (Win+V) keeps a copy; delete that entry or turn history off for the run.
 
 ```powershell
 Get-Clipboard -Raw | node workers/license-api/scripts/mint-offline-token.mjs --machine <64-hex machine hash> --tier personal
