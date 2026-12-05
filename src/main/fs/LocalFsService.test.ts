@@ -634,7 +634,23 @@ describe('LocalFsService.copyLocal', () => {
     }
   })
 
-  it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () => {
+  it.runIf(process.platform !== 'win32')('allows a sibling directory whose name starts with two dots', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-dotname-'))
+    try {
+      const source = path.join(root, 'source')
+      const sibling = path.join(root, '..cache')
+      mkdirSync(source)
+      mkdirSync(sibling)
+      writeFileSync(path.join(source, 'item.txt'), 'ok')
+      const result = await copyLocal([source], sibling)
+      expect(result.failures).toEqual([])
+      expect(result.copied).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () =>
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-guard-'))
     try {
       const folder = path.join(root, 'parent')
