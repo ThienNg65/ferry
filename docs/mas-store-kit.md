@@ -26,7 +26,8 @@ much has changed since.
    `ferry-release` Issues page (below).
 4. **Reviewer test server.** App Review needs an SSH/SFTP server it can log in to. The account owner
    has to provide one (host, port, username, password) with a few sample files and a log being written
-   to. Enter the login only in App Store Connect's sign-in fields, never in this repository.
+   to. The host and port go in the review notes and the username and password in App Store Connect's
+   sign-in fields; keep all of them out of this repository.
 5. **Companion AI.** It is off by default and only sends data after the user picks a provider. Decide
    whether the store build keeps both options: **Google Gemini (BYO key)** and **Ferry Pro Managed
    AI**. If Ferry Pro needs a paid token, item 1 applies to it as well.
@@ -102,11 +103,10 @@ Light and dark themes, accent colours and a command palette are included.
 so these avoid repeating `ssh`, `sftp`, `terminal`, `files` and `logs`.
 
 ```text
-server,client,remote,linux,devops,sysadmin,transfer,upload,monitor,tail,scp,putty,winscp,bastion
+server,client,remote,linux,devops,sysadmin,transfer,upload,monitor,tail,scp,bastion,admin,deploy
 ```
 
-That is 96 bytes. Apple may reject competitor names (`putty`, `winscp`) as keywords; if so, swap them
-for `admin,deploy`.
+Apple does not allow other apps' names in keywords, so `putty` and `winscp` are left out.
 
 ## Screenshots
 
@@ -161,23 +161,39 @@ Ferry never uses data for tracking, so **Used to track you** stays **No** in eve
 ## Export compliance
 
 `build/mas/Info.plist.template` sets `ITSAppUsesNonExemptEncryption` to `false`, so App Store Connect
-does not ask for export documents on each build. The basis: Ferry only uses standard encryption
-(SSH, TLS) from the operating system and open-source libraries, for authentication and to protect the
-user's own connections. It implements no proprietary or non-standard cryptography. If Apple's
-questionnaire appears anyway, answer that the app uses encryption, that it is limited to standard
-algorithms exempt under category 5 part 2, and that no documentation is required. Revisit this if
-custom cryptography is ever added; Ed25519 license verification (PR #347) is standard and does not
-change the answer.
+does not ask the export questions on each build. The basis: Ferry uses only standard algorithms (SSH,
+TLS), for authentication and to protect the user's own connections, and implements no proprietary or
+non-standard cryptography. That is exempt from US export documentation.
+
+**France is the exception.** Ferry's SSH encryption does not come from Apple's operating system: it
+comes from the OpenSSL in the bundled Node.js runtime and the `ssh2` library. Apple requires a French
+encryption declaration for an app that uses standard algorithms not provided by the operating system,
+if the app is available in France. Choose one before submitting:
+
+- file the declaration with ANSSI and upload it in App Store Connect (App Information > App
+  Encryption Documentation), then keep France in availability; or
+- remove France from the app's availability until the declaration is done.
+
+If Apple's questionnaire appears, answer that the app uses encryption, that it uses standard
+algorithms instead of, or in addition to, the encryption in Apple's operating system, and that it is
+available in France only if the declaration above is uploaded. Revisit this if custom cryptography is
+ever added; Ed25519 license verification (PR #347) is a standard algorithm and does not change the
+answer.
 
 ## App Review notes
 
-Paste into **App Review Information > Notes**. Put the server login in the **Sign-in information**
-fields, not here.
+Paste into **App Review Information > Notes**. The **Sign-in information** section only has username
+and password fields, so put the server's username and password there and fill in the host and port in
+the notes below.
 
 ```text
-Ferry is an SSH and SFTP client. To try it, connect to the test server in the sign-in fields:
+Ferry is an SSH and SFTP client. To try it, connect to our test server:
 
-1. Click "Add site", enter the host, port, username and password from the sign-in information, and click "Save & Connect".
+Host: <test server host>
+Port: <test server port>
+Username and password: in the sign-in information
+
+1. Click "Add site", enter the host and port above and the username and password from the sign-in information, and click "Save & Connect".
 2. Accept the server's host key when asked. Ferry verifies host keys on first use.
 3. The left pane shows folders on this Mac; the right pane shows the server. Drag a file between them to transfer it.
 4. In the bottom dock, open Terminal for a shell on the server and Monitor for CPU and memory. To follow a log, go to /var/log on the server, right-click demo.log and choose "Tail this file live"; it appears in the Log Tail dock.
@@ -188,11 +204,13 @@ The bundled Node.js runtime (Contents/Resources/node) runs Ferry's SSH engine as
 
 Updates come only from the Mac App Store; the app's own update checks are turned off in this build.
 
-Ferry has no account, no in-app purchases and collects no data.
+Ferry has no account and no in-app purchases, and the developer collects no data.
 ```
 
 Before pasting, check that the labels in steps 1–4 ("Add site", "Save & Connect", the Terminal, Monitor and Log Tail docks, "Tail this file live") still match the build, that
-`/var/log/demo.log` exists on the test server, and that the last line still holds (blocker 1).
+`/var/log/demo.log` exists on the test server, and that the last line still holds: it is only true if the licensing (blocker 1) and Companion AI
+(blocker 5) decisions leave the App Privacy answer at **Data Not Collected**. If either adds a
+collected data type, rewrite the line to match the App Privacy answers.
 
 ## What's New (first release)
 
