@@ -218,8 +218,10 @@ Before pasting, check that the labels in steps 1–4 ("Add site", "Save & Connec
 `/var/log/demo.log` exists on the test server, and that the last line still holds. Check its two claims separately:
 
 - **No in-app purchases:** false as soon as the build sells anything, including Pro through StoreKit
-  (blocker 1), even if no data is collected. Then describe the purchases and how the reviewer can
-  test them (sandbox account, or Pro unlocked for review).
+  (blocker 1), even if no data is collected. Then name each in-app purchase and say where the
+  reviewer finds it. Apple reviews purchases as part of the app, so each one must be visible and
+  buyable in the sandbox during review, and submitted together with the version. Unlocking Pro for
+  the reviewer does not replace that.
 - **The developer collects no data:** true only while the App Privacy answer is **Data Not
   Collected**. If licensing (blocker 1) or Companion AI (blocker 5) adds a collected data type,
   rewrite it to match the App Privacy answers.
