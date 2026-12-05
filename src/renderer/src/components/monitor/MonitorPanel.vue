@@ -379,9 +379,9 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           @click="sessions.activeSessionId && monitor.start(sessions.activeSessionId)"
         />
       </div>
-      <div class="flex shrink-0 flex-col gap-3 px-3 py-2 @[720px]:flex-row @[720px]:items-start @[720px]:gap-6">
+      <div class="grid shrink-0 grid-cols-1 gap-2 px-2.5 py-1.5 @[720px]:grid-cols-3">
         <!-- CPU: the one primary number, with its baseline -->
-        <div class="flex min-w-0 flex-col gap-1.5 @[720px]:flex-[3]">
+        <div class="flex min-w-0 flex-col gap-1.5 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-cpu" class="size-3.5 text-muted" />
@@ -481,97 +481,96 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           </div>
         </div>
 
-        <!-- Secondary: Memory and Storage as labeled bars, no card chrome -->
-        <div class="flex min-w-0 flex-col gap-3 @[720px]:flex-[2]">
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <UIcon name="i-lucide-memory-stick" class="size-3.5 text-muted" />
-                <span class="text-xs font-semibold text-default">Memory</span>
-                <HelpTooltip tooltip-id="monitorMemory" />
-              </div>
-              <div class="flex items-baseline gap-1.5">
-                <span class="text-meta text-toned tabular-nums">
-                  {{ formatBytes(monitor.latest.memory.usedBytes) }} / {{ formatBytes(monitor.latest.memory.totalBytes) }}
-                </span>
-                <span class="font-mono text-sm font-semibold tabular-nums" :class="toneTextClass(usageTone(memPercent))">
-                  {{ memPercent }}%
-                </span>
-              </div>
+        <!-- Memory & Swap Card -->
+        <div class="flex min-w-0 flex-col gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <UIcon name="i-lucide-memory-stick" class="size-3.5 text-muted" />
+              <span class="text-xs font-semibold text-default">Memory</span>
+              <HelpTooltip tooltip-id="monitorMemory" />
             </div>
-
-            <!-- Segmented Memory Breakdown Bar: Used and Cache are labeled in place when wide enough, else tooltip only -->
-            <template v-if="memoryBreakdown">
-              <div class="relative flex h-4 w-full overflow-hidden rounded-full bg-elevated ring-1 ring-default/20">
-                <UTooltip :text="`Active used: ${formatBytes(memoryBreakdown.activeBytes)} (${memoryBreakdown.activePct}%)`">
-                  <div
-                    class="flex h-full items-center justify-center overflow-hidden whitespace-nowrap text-2xs font-medium"
-                    :class="[toneBgClass(usageTone(memPercent)), toneOnClass(usageTone(memPercent))]"
-                    :style="{ width: `${memoryBreakdown.activePct}%` }"
-                  >
-                    <template v-if="memoryBreakdown.activePct >= LABEL_MIN_PCT">Used</template>
-                  </div>
-                </UTooltip>
-                <UTooltip :text="`Cached: ${formatBytes(memoryBreakdown.cachedBytes)} (${memoryBreakdown.cachedPct}%)`">
-                  <div
-                    class="flex h-full items-center justify-center overflow-hidden whitespace-nowrap bg-primary/40 text-2xs font-medium text-default"
-                    :style="{ width: `${memoryBreakdown.cachedPct}%` }"
-                  >
-                    <template v-if="memoryBreakdown.cachedPct >= LABEL_MIN_PCT">Cache</template>
-                  </div>
-                </UTooltip>
-                <UTooltip :text="`Buffers: ${formatBytes(memoryBreakdown.buffersBytes)} (${memoryBreakdown.buffersPct}%)`">
-                  <div
-                    class="h-full bg-primary/20"
-                    :style="{ width: `${memoryBreakdown.buffersPct}%` }"
-                  />
-                </UTooltip>
-                <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 75%" aria-hidden="true" />
-                <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 90%" aria-hidden="true" />
-              </div>
-              <p class="text-meta text-toned tabular-nums">
-                {{ formatBytes(monitor.latest.memory.availableBytes) }} avail
-                <template v-if="monitor.latest.swap.totalBytes > 0">
-                  ·
-                  <span :title="`Swap: ${formatBytes(monitor.latest.swap.usedBytes)} / ${formatBytes(monitor.latest.swap.totalBytes)}`">
-                    swap {{ swapPercent }}%
-                  </span>
-                </template>
-              </p>
-            </template>
-          </div>
-
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <UIcon name="i-lucide-hard-drive" class="size-3.5 text-muted" />
-                <span class="text-xs font-semibold text-default">Storage</span>
-                <UBadge label="/" color="neutral" variant="soft" size="xs" />
-              </div>
-              <span
-                v-if="monitor.latest.disk"
-                class="font-mono text-sm font-semibold tabular-nums"
-                :class="toneTextClass(usageTone(diskPercent))"
-              >
-                {{ diskPercent }}%
+            <div class="flex items-baseline gap-1.5">
+              <span class="text-meta text-toned tabular-nums">
+                {{ formatBytes(monitor.latest.memory.usedBytes) }} / {{ formatBytes(monitor.latest.memory.totalBytes) }}
+              </span>
+              <span class="font-mono text-sm font-semibold tabular-nums" :class="toneTextClass(usageTone(memPercent))">
+                {{ memPercent }}%
               </span>
             </div>
-
-            <template v-if="monitor.latest.disk">
-              <div class="relative">
-                <UProgress :model-value="diskPercent" :color="usageTone(diskPercent)" size="xs" />
-                <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 75%" aria-hidden="true" />
-                <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 90%" aria-hidden="true" />
-              </div>
-              <div class="flex items-center justify-between text-meta text-toned tabular-nums">
-                <span>
-                  {{ formatBytes(monitor.latest.disk.usedBytes) }} / {{ formatBytes(monitor.latest.disk.totalBytes) }}
-                </span>
-                <span class="text-default">{{ formatBytes(monitor.latest.disk.availableBytes) }} free</span>
-              </div>
-            </template>
-            <p v-else class="text-meta text-toned">Disk usage unavailable on this host</p>
           </div>
+
+          <!-- Segmented Memory Breakdown Bar: Used and Cache are labeled in place when wide enough, else tooltip only -->
+          <template v-if="memoryBreakdown">
+            <div class="relative flex h-4 w-full overflow-hidden rounded-full bg-elevated ring-1 ring-default/20">
+              <UTooltip :text="`Active used: ${formatBytes(memoryBreakdown.activeBytes)} (${memoryBreakdown.activePct}%)`">
+                <div
+                  class="flex h-full items-center justify-center overflow-hidden whitespace-nowrap text-2xs font-medium"
+                  :class="[toneBgClass(usageTone(memPercent)), toneOnClass(usageTone(memPercent))]"
+                  :style="{ width: `${memoryBreakdown.activePct}%` }"
+                >
+                  <template v-if="memoryBreakdown.activePct >= LABEL_MIN_PCT">Used</template>
+                </div>
+              </UTooltip>
+              <UTooltip :text="`Cached: ${formatBytes(memoryBreakdown.cachedBytes)} (${memoryBreakdown.cachedPct}%)`">
+                <div
+                  class="flex h-full items-center justify-center overflow-hidden whitespace-nowrap bg-primary/40 text-2xs font-medium text-default"
+                  :style="{ width: `${memoryBreakdown.cachedPct}%` }"
+                >
+                  <template v-if="memoryBreakdown.cachedPct >= LABEL_MIN_PCT">Cache</template>
+                </div>
+              </UTooltip>
+              <UTooltip :text="`Buffers: ${formatBytes(memoryBreakdown.buffersBytes)} (${memoryBreakdown.buffersPct}%)`">
+                <div
+                  class="h-full bg-primary/20"
+                  :style="{ width: `${memoryBreakdown.buffersPct}%` }"
+                />
+              </UTooltip>
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 75%" aria-hidden="true" />
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 90%" aria-hidden="true" />
+            </div>
+            <p class="text-meta text-toned tabular-nums">
+              {{ formatBytes(monitor.latest.memory.availableBytes) }} avail
+              <template v-if="monitor.latest.swap.totalBytes > 0">
+                ·
+                <span :title="`Swap: ${formatBytes(monitor.latest.swap.usedBytes)} / ${formatBytes(monitor.latest.swap.totalBytes)}`">
+                  swap {{ swapPercent }}%
+                </span>
+              </template>
+            </p>
+          </template>
+        </div>
+
+        <!-- Storage (/) Card -->
+        <div class="flex min-w-0 flex-col gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <UIcon name="i-lucide-hard-drive" class="size-3.5 text-muted" />
+              <span class="text-xs font-semibold text-default">Storage</span>
+              <UBadge label="/" color="neutral" variant="soft" size="xs" />
+            </div>
+            <span
+              v-if="monitor.latest.disk"
+              class="font-mono text-sm font-semibold tabular-nums"
+              :class="toneTextClass(usageTone(diskPercent))"
+            >
+              {{ diskPercent }}%
+            </span>
+          </div>
+
+          <template v-if="monitor.latest.disk">
+            <div class="relative">
+              <UProgress :model-value="diskPercent" :color="usageTone(diskPercent)" size="xs" />
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 75%" aria-hidden="true" />
+              <span class="pointer-events-none absolute top-0 h-full w-px bg-default/60" style="left: 90%" aria-hidden="true" />
+            </div>
+            <div class="flex items-center justify-between text-meta text-toned tabular-nums">
+              <span>
+                {{ formatBytes(monitor.latest.disk.usedBytes) }} / {{ formatBytes(monitor.latest.disk.totalBytes) }}
+              </span>
+              <span class="text-default">{{ formatBytes(monitor.latest.disk.availableBytes) }} free</span>
+            </div>
+          </template>
+          <p v-else class="text-meta text-toned">Disk usage unavailable on this host</p>
         </div>
       </div>
 
