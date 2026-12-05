@@ -189,7 +189,13 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
   }
   try {
     // Remove trailing separators before lstat: POSIX lstat("link/") follows the link.
-    const normalizedPath = path.normalize(targetPath).replace(/[\\/]+$/, '')
+    // Strip trailing separators without changing parent traversal or POSIX backslashes.
+    const separators = process.platform === 'win32' ? /[\\/]+$/ : /\/+$/
+    const root = path.parse(targetPath).root
+    let normalizedPath = targetPath
+    while (normalizedPath.length > root.length && separators.test(normalizedPath)) {
+      normalizedPath = normalizedPath.slice(0, -1)
+    }
     const stats = await fs.lstat(normalizedPath)
     if (stats.isSymbolicLink()) {
       await fs.unlink(normalizedPath)
@@ -246,12 +252,10 @@ export async function copyLocal(
           fs.realpath(src),
           fs.realpath(resolvedTargetDir)
         ])
-        const isWithinSource = (target: string) => {
-          const rel = path.relative(canonicalSource, target)
-          return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
-        }
-        const lexicalRel = path.relative(src, resolvedTargetDir)
-        const lexicalInside = lexicalRel === '' || (!lexicalRel.startsWith('..') && !path.isAbsolute(lexicalRel))
+        const isSameOrDescendant = (relativePath: string) =>
+          relativePath === '' || relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)
+        const isWithinSource = (target: string) => isSameOrDescendant(path.relative(canonicalSource, target))
+        const lexicalInside = isSameOrDescendant(path.relative(src, resolvedTargetDir))
         if (lexicalInside || isWithinSource(canonicalTarget)) {
           throw new SshError('VALIDATION', 'Cannot copy a folder into itself or one of its subdirectories.')
         }
