@@ -217,12 +217,23 @@ function cancelSync(): void {
   if (run.value.operationId) void sendCancel(run.value.operationId)
 }
 
-function deletionPath(relPath: string): string {
+const deletionBase = computed(() => {
   const options = approval.value?.options
-  if (!options) return relPath
-  const target = options.direction === 'push' ? options.remotePath : options.localPath
-  const separator = options.direction === 'pull' && target.includes('\\') ? '\\' : '/'
-  return `${target.replace(/[/\\]+$/, '')}${separator}${relPath.split('/').join(separator)}`
+  if (!options) return ''
+  return (options.direction === 'push' ? options.remotePath : options.localPath).replace(/[/\\]+$/, '')
+})
+
+function deletionSeparator(): string {
+  const options = approval.value?.options
+  return options?.direction === 'pull' && options.localPath.includes('\\') ? '\\' : '/'
+}
+
+function deletionRel(relPath: string): string {
+  return relPath.split('/').join(deletionSeparator())
+}
+
+function deletionPath(relPath: string): string {
+  return deletionBase.value ? `${deletionBase.value}${deletionSeparator()}${deletionRel(relPath)}` : relPath
 }
 
 function askCompanionAboutSync(): void {
@@ -367,8 +378,11 @@ function close(): void {
           <div v-if="deleteExtras" class="mt-2" :class="plan.toDelete.length > 0 ? 'text-error' : ''">
             {{ plan.toDelete.length }} item(s) will be deleted from destination-only top-level items
           </div>
-          <ul v-if="plan.toDelete.length" class="mt-2 max-h-48 space-y-1 overflow-y-auto rounded bg-muted p-2">
-            <li v-for="item in plan.toDelete.slice(0, 200)" :key="item" class="truncate" :title="deletionPath(item)">{{ deletionPath(item) }}</li>
+          <div v-if="plan.toDelete.length && deletionBase" class="mt-2 truncate font-mono text-xs text-muted" :title="deletionBase">
+            In {{ deletionBase }}
+          </div>
+          <ul v-if="plan.toDelete.length" class="mt-1 max-h-48 space-y-1 overflow-y-auto rounded bg-muted p-2">
+            <li v-for="item in plan.toDelete.slice(0, 200)" :key="item" class="truncate" :title="deletionPath(item)">{{ deletionRel(item) }}</li>
             <li v-if="plan.toDelete.length > 200" class="pt-1 text-xs text-muted">
               …and {{ plan.toDelete.length - 200 }} more item(s)
             </li>
