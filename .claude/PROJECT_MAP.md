@@ -316,3 +316,13 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 - **Single source of truth for Sites**: `SitesListPanel.vue` (`variant="sidebar" | "card"`) and `ConnectWorkspacePanel.vue` extracted from `SessionManagerView.vue` power both Workbench and Classic.
 - **Layout state (`ui.store.ts`)**: `layoutPreset` (`workbench | classic | custom`), `showActivityRail`, `sitesSidebarEnabled`, `sitesSidebarPinned`, `sitesSidebarWidth`, `toolPlacement` (`bottom | right | full`), `layoutPickerSeen`, `sitesSidebarOpen`, `compactSurface`, `compactFileSide`, `snapshotLayout()` / `restoreLayoutSnapshot()`, hydrated via `hydrateFromPrefs()`.
 - **One-time `LayoutPickerDialog.vue`**: Gated strictly after `settingsStore.loaded && !needsLegalConsent && !ui.layoutPickerSeen`, with inline SVG wireframes, live backdrop preview, Cancel rollback, and inline 4 Quick Toggles.
+
+## UI conventions from the UI audit (branch feat/ui-audit)
+
+- **State to color:** running = primary, done = success, failed = error, cancelled/skipped = neutral, attention = warning. `TransferItem` and `HistoryDialog` agree on this.
+- **Icon scale:** `size-3.5` inline with text, `size-4` toolbar/header buttons, `size-8` empty states. The activity rail (`size-4.5`), status bar, dialog close buttons and inline SVGs are deliberate exceptions.
+- **Subline style:** secondary text under a primary cell is `text-meta text-toned` (12px, 1rem line height, same as `text-2xs`, so virtualized row heights don't change). `--ui-text-toned` is overridden in `main.css` for light, dark and glass.
+- **Dark text on solid warning:** a solid `bg-warning` fill always carries `text-neutral-950`, never `text-inverted`. On a tinted `bg-warning/10-20` surface, `text-warning` fails 4.5:1 in light mode (amber on its own tint), so use `text-default` and keep the color on the tint, icon or dot.
+- **Table headers:** `border-b border-default text-meta font-medium text-muted`, background `bg-muted/20` (`bg-muted/60` in glass); the active sort chevron is `text-primary`. Numeric columns are right-aligned.
+- **Compact counts:** `formatCount` (`utils/format.ts`) gives 1.2K / 1.5M; put the exact `toLocaleString()` value in a `title`.
+- **Monitor:** CPU is the one `text-2xl` number, with `cpuVsAverage` ("+12 pts vs 3m avg") as its baseline. Memory and Storage are chrome-less labeled bars with ticks at 75% and 90% (the `usageTone` thresholds). Memory segments label themselves only at 18% or wider. Never animate width/height here.
