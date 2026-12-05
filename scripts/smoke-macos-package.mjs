@@ -73,8 +73,9 @@ const childEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', nodeBin])
 check('node inherits the sandbox', childEnt.includes('app-sandbox') && childEnt.includes('inherit'))
 check('node has no extra entitlements', !childEnt.includes('network.client') && !childEnt.includes('files.'))
 
-const executableStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-const hasSelfTestHooks = executableStrings.includes('FERRY_SELFTEST_JS')\nconst hasIsolatedKeychainHook = executableStrings.includes('FERRY_KEYCHAIN_SERVICE')
+const executableStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+const hasSelfTestHooks = executableStrings.includes('FERRY_SELFTEST_JS')
+const hasIsolatedKeychainHook = executableStrings.includes('FERRY_KEYCHAIN_SERVICE')
 
 if (skipLaunch) {
   console.log('SKIP  launch self-test (Mac App Store-signed build cannot be launched locally)')
