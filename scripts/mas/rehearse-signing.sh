@@ -5,11 +5,14 @@
 # real release build uses. It proves the scripts and workflow plumbing, not App Store acceptance: the
 # identities are self-signed and the profile is not signed by Apple.
 #   bash scripts/mas/rehearse-signing.sh [pack-macos args, e.g. --skip-build]
+# Output goes to dist/macos-rehearsal, never dist/macos, so it cannot replace a real build.
 #
 # MAS_REHEARSAL_TRUST=1 trusts the throwaway certificates for the run (sudo, admin trust domain) and
-# removes that trust afterwards. CI sets it. Without it macOS does not trust the identities, so the
-# import accepts untrusted identities and productbuild, which insists on a trusted installer identity,
-# builds an unsigned .pkg instead; the .pkg signing checks are then skipped.
+# removes that trust afterwards; a failed removal fails the run. It is accepted only on GitHub Actions,
+# whose hosted runners are discarded after the job, so an interrupted run cannot leave trust behind on
+# a developer Mac. Without it macOS does not trust the identities, so the import accepts untrusted
+# identities and productbuild, which insists on a trusted installer identity, builds an unsigned .pkg
+# instead; the .pkg signing checks are then skipped.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -17,14 +20,27 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/ferry-mas-rehearsal.XXXXXX")"
 keychain="$work/rehearsal.keychain-db"
 team='REHEARSAL0'
 bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$root/build/mas/Info.plist.template" 2>/dev/null || echo js.ferry.app)"
+out_dir="dist/macos-rehearsal"
 trusted=''
-[ "${MAS_REHEARSAL_TRUST:-}" = 1 ] && trusted=1
+if [ "${MAS_REHEARSAL_TRUST:-}" = 1 ]; then
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    echo "MAS_REHEARSAL_TRUST=1 is only for GitHub Actions runners; run without it locally" >&2
+    rm -rf "$work"
+    exit 1
+  fi
+  trusted=1
+fi
 
 cleanup() {
   local status=$?
   if [ -n "$trusted" ]; then
     for name in app installer; do
-      [ -f "$work/$name.crt" ] && sudo security remove-trusted-cert -d "$work/$name.crt" 2>/dev/null || true
+      # Only certificates that were trusted have a marker; their removal must succeed.
+      [ -f "$work/$name.trusted" ] || continue
+      if ! sudo security remove-trusted-cert -d "$work/$name.crt"; then
+        echo "FAIL  could not remove trust for the rehearsal $name certificate" >&2
+        status=1
+      fi
     done
   fi
   security delete-keychain "$keychain" 2>/dev/null || true
@@ -60,6 +76,7 @@ EOF
       -out "$work/$name.p12"
   if [ -n "$trusted" ]; then
     sudo security add-trusted-cert -d -r trustRoot -p "$policy" -p basic -k /Library/Keychains/System.keychain "$work/$name.crt"
+    touch "$work/$name.trusted"
   fi
 }
 # Common names stay under X.509's 64-character limit.
@@ -108,14 +125,15 @@ if [ -z "$trusted" ]; then
 fi
 
 # --- 4. The real signing and packaging. ---
-node "$root/scripts/pack-macos.mjs" "$@"
+# Our --out comes first, so it wins over any --out in the caller's arguments.
+node "$root/scripts/pack-macos.mjs" --out "$out_dir" "$@"
 
 # --- 5. The checks a signed release build runs, plus what this rehearsal can prove. ---
-app="$root/dist/macos/Ferry.app"
+app="$root/$out_dir/Ferry.app"
 fail=0
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; fi; }
 
-node "$root/scripts/smoke-macos-package.mjs" --skip-launch || fail=1
+node "$root/scripts/smoke-macos-package.mjs" --app "$app" --skip-launch || fail=1
 details="$(codesign -dvv "$app" 2>&1)"
 node_details="$(codesign -dvv "$app/Contents/Resources/node" 2>&1)"
 ents="$(codesign -d --entitlements - --xml "$app" 2>/dev/null)"
@@ -128,11 +146,11 @@ check 'application-identifier merged from the profile' 'grep -qF "$team.$bundle_
 check 'team-identifier merged from the profile' 'grep -q com.apple.developer.team-identifier <<<"$ents"'
 check 'sandbox entitlements kept' 'grep -q com.apple.security.app-sandbox <<<"$ents"'
 if [ -n "$trusted" ]; then
-  pkg="$root/dist/macos/Ferry.pkg"
+  pkg="$root/$out_dir/Ferry.pkg"
   pkg_sig="$(pkgutil --check-signature "$pkg" 2>&1 || true)"
   check '.pkg signed by the rehearsal installer identity' 'grep -qF "$FERRY_MAS_INSTALLER_IDENTITY" <<<"$pkg_sig"'
 else
-  pkg="$root/dist/macos/Ferry-unsigned.pkg"
+  pkg="$root/$out_dir/Ferry-unsigned.pkg"
   echo "SKIP  .pkg signature (installer identity untrusted)"
 fi
 check '.pkg payload holds Ferry.app' 'pkgutil --payload-files "$pkg" | grep -q "Ferry.app/Contents/MacOS/Ferry"'
