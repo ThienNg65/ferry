@@ -95,8 +95,8 @@ const progressRightLabel = computed(() => {
           :name="kind === 'upload' ? 'i-lucide-upload' : 'i-lucide-download'"
           class="size-3.5 shrink-0 text-muted"
         />
-        <span class="shrink-0 font-medium text-highlighted">{{ fileName }}</span>
-        <span v-if="dirPath" class="truncate text-muted">in {{ dirPath }}</span>
+        <span class="min-w-0 shrink truncate font-medium text-highlighted" :title="fileName">{{ fileName }}</span>
+        <span v-if="dirPath" class="shrink-[2] truncate text-muted">in {{ dirPath }}</span>
       </span>
       <div class="flex shrink-0 items-center gap-1">
         <UTooltip v-if="pausable" text="Pause transfer">

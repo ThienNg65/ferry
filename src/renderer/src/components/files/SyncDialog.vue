@@ -368,7 +368,7 @@ function close(): void {
             {{ plan.toDelete.length }} item(s) will be deleted from destination-only top-level items
           </div>
           <ul v-if="plan.toDelete.length" class="mt-2 max-h-48 space-y-1 overflow-y-auto rounded bg-muted p-2">
-            <li v-for="item in plan.toDelete.slice(0, 200)" :key="item" class="break-all">{{ deletionPath(item) }}</li>
+            <li v-for="item in plan.toDelete.slice(0, 200)" :key="item" class="truncate" :title="deletionPath(item)">{{ deletionPath(item) }}</li>
             <li v-if="plan.toDelete.length > 200" class="pt-1 text-xs text-muted">
               …and {{ plan.toDelete.length - 200 }} more item(s)
             </li>

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useMonitorStore } from '../../stores/monitor.store'
+import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import { formatBytes } from '../../utils/format'
 import {
@@ -12,6 +13,7 @@ import {
 } from '../../utils/monitorHelpers'
 
 const monitor = useMonitorStore()
+const ui = useUiStore()
 const notify = useNotify()
 
 const searchQuery = ref('')
@@ -124,7 +126,8 @@ async function copyText(label: string, value: string): Promise<void> {
 
     <!-- Sortable Table Header -->
     <div
-      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-2xs font-medium text-muted select-none"
+      class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-0.5 text-meta font-medium text-muted select-none"
+      :class="ui.glassUiEnabled ? 'bg-muted/60' : 'bg-muted/20'"
     >
       <button
         type="button"
