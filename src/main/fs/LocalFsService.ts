@@ -188,7 +188,13 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     )
   }
   try {
-    const normalizedPath = path.resolve(targetPath)
+    // Remove only trailing separators; preserve POSIX backslashes and parent segments.
+    const separators = process.platform === 'win32' ? /[\\/]+$/ : /\/+$/
+    const root = path.parse(targetPath).root
+    let normalizedPath = targetPath
+    while (normalizedPath.length > root.length && separators.test(normalizedPath)) {
+      normalizedPath = normalizedPath.slice(0, -1)
+    }
     const stats = await fs.lstat(normalizedPath)
     if (stats.isSymbolicLink() || !isDir) {
       await fs.unlink(normalizedPath)
@@ -198,6 +204,10 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
   } catch (e) {
     throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${(e as Error).message}`)
   }
+}
+
+function isSameOrDescendant(relativePath: string): boolean {
+  return relativePath === '' || relativePath === '..' || relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)
 }
 
 /** Copies local files/folders recursively into `targetDir` with non-destructive collision naming. */
@@ -242,7 +252,7 @@ export async function copyLocal(
       if (isDir) {
         const canonicalSource = await fs.realpath(src)
         const rel = path.relative(canonicalSource, canonicalTargetDir)
-        if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) {
+        if (isSameOrDescendant(rel)) {
           throw new SshError('VALIDATION', 'Cannot copy a folder into itself or one of its subdirectories.')
         }
       }
