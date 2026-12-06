@@ -33,7 +33,7 @@ describe('macOS release hardening', () => {
     expect(packScript).toContain('--dev-hooks is forbidden for signed release builds')
     expect(packScript).toContain('const enableDevHooks = devHooksRequested && adHoc && !profilePath && !noDevHooks')
     expect(packScript).toContain('-DFERRY_ENABLE_DEV_HOOKS')
-    expect(packScript).toContain('Signed release builds must compile fresh binaries; --skip-build is forbidden')
+    expect(packScript).toContain('--skip-build is forbidden because the cached Swift binaries have no verifiable development-hook provenance')
   })
 
   it('verifies development-hook policy independently for both packaged architectures', () => {
