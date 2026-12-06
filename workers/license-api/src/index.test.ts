@@ -31,6 +31,7 @@ let failCustomer = false
 let failResend = false
 let hangFetch = false
 let resendSeq = 0
+let onFetch: ((url: string) => void) | null = null
 
 beforeEach(() => {
   kv = makeKv()
@@ -55,10 +56,12 @@ beforeEach(() => {
   failResend = false
   hangFetch = false
   resendSeq = 0
+  onFetch = null
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     fetchLog.push({ url: String(url), method: init?.method ?? 'GET', body })
     if (hangFetch) return new Promise<Response>(() => {})
+    onFetch?.(String(url))
     if (String(url).includes('/customers/')) {
       return failCustomer ? new Response('{}', { status: 500 }) : Response.json({ data: { email: 'Buyer@Example.com' } })
     }
@@ -282,6 +285,25 @@ describe('body size caps (F10)', () => {
   })
 })
 
+describe('key delivery vs revocation', () => {
+  const revokeNow = () => {
+    const [[k, v]] = [...kv.store.entries()].filter(([key]) => key.startsWith('key:'))
+    kv.store.set(k, JSON.stringify({ ...JSON.parse(v), status: 'revoked' }))
+  }
+  it('keeps a revocation that lands during the customer lookup and skips the e-mail', async () => {
+    onFetch = (url) => url.includes('/customers/') && revokeNow()
+    await buy()
+    expect(keyRecords()[0].status).toBe('revoked')
+    expect(emails()).toHaveLength(0)
+  })
+  it('keeps a revocation that lands while the e-mail is being sent', async () => {
+    onFetch = (url) => url.endsWith('/emails') && revokeNow()
+    await buy()
+    expect(keyRecords()[0]).toMatchObject({ status: 'revoked', email: 'buyer@example.com' })
+    expect(keyRecords()[0].emailedAt).toBeTruthy()
+  })
+})
+
 describe('adjustments', () => {
   const status = () => keyRecords()[0].status
   beforeEach(async () => {
@@ -310,6 +332,11 @@ describe('adjustments', () => {
     await call(signed(adjustment('credit', 'approved', [{ type: 'full' }])))
     await call(signed(adjustment('chargeback_warning', 'approved', [{ type: 'full' }])))
     expect(status()).toBe('active')
+  })
+  it('answers 503 and writes no dedupe marker for an unknown transaction', async () => {
+    const ev = { ...adjustment('refund', 'approved', [{ type: 'full' }], 'adj_unknown'), data: { id: 'adj_unknown', action: 'refund', status: 'approved', transaction_id: 'txn_unknown', items: [{ type: 'full' }] } }
+    expect((await call(signed(ev))).status).toBe(503)
+    expect(kv.store.has('adjustment:adj_unknown:approved')).toBe(false)
   })
   it('dedupes a replayed adjustment on adjustment:<id>:<status>', async () => {
     const ev = adjustment('refund', 'approved', [{ type: 'full' }], 'adj_x')
@@ -341,6 +368,20 @@ describe('trial', () => {
     await call(post('/trial/start', { email: 'a@example.com', machineHash: MACHINE }))
     expect((await call(post('/trial/start', { email: 'b@example.com', machineHash: MACHINE }))).status).toBe(409)
     expect((await call(post('/trial/start', { email: 'A@example.com', machineHash: 'b'.repeat(64) }))).status).toBe(409)
+  })
+
+  it('leaves no trial markers when signing fails', async () => {
+    env.LICENSE_PRIVATE_KEY = 'not a key'
+    const res = await call(post('/trial/start', { email: 'd@example.com', machineHash: MACHINE })).catch(() => null)
+    expect(res?.status ?? 500).toBeGreaterThanOrEqual(500)
+    expect([...kv.store.keys()].filter((k) => k.startsWith('trial:'))).toEqual([])
+  })
+
+  it('returns the same expiry when the original claimant retries', async () => {
+    const first = (await (await call(post('/trial/start', { email: 'e@example.com', machineHash: MACHINE }))).json()) as { expiresAt: string }
+    const retry = await call(post('/trial/start', { email: 'E@example.com', machineHash: MACHINE }))
+    expect(retry.status).toBe(200)
+    expect(((await retry.json()) as { expiresAt: string }).expiresAt).toBe(first.expiresAt)
   })
 
   it('still grants the trial when scheduling the reminder fails', async () => {
