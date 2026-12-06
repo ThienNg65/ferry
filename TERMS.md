@@ -15,7 +15,7 @@ All local SSH/SFTP features, local Companion snippets, offline diagnostics, and 
 
 ### Ferry Pro licensing, plans & ownership
 
-- **Free ($0):** may be used anywhere, including at work, with up to 3 saved sites, 2 simultaneous session tabs, 3 concurrent live logs, and 10 Companion AI chats per day. Saved tunnel rules remain viewable and editable, and full SFTP and the SSH Terminal are included.
+- **Free ($0):** may be used anywhere, including at work, with up to 3 saved sites, 2 simultaneous session tabs, 3 concurrent live logs, and 10 Companion AI chats per day. Saved tunnel rules remain viewable and editable, and full SFTP and the SSH Terminal are included. Proxy profiles, jump hosts, port forwarding, folder sync, file visibility filters, live Resource Monitor refresh (1s-10s) and process details, and more than 3 concurrent live logs, saved sites, session tabs or daily Companion AI chats require Pro. The Mac App Store build includes all features and has no licensing.
 - **Ferry Pro Personal:** bought and owned by an individual. The license stays with that person and may be used anywhere, including at work, on up to 3 of their devices (the same ownership model as JetBrains and Sublime individual licenses).
 - **Ferry Pro Commercial:** bought and owned by a company, priced per seat, with a VAT invoice. Each seat may be reassigned between staff and includes 3 device activations.
 - **Updates:** a Pro license includes one year of updates and keeps working on every version you have installed. A discounted renewal may be offered later.

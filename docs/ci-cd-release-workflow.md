@@ -213,6 +213,8 @@ If `publish-assets` fails after Release Please has already created `ferry-vX.Y.Z
 - `secrets.PUBLIC_RELEASE_TOKEN`: Scoped token for `sync-public-readme` and publishing verified changelog commits and release assets to `ThienNg65/ferry-release`.
 - `secrets.SIGNPATH_API_TOKEN` & `vars.SIGNPATH_ORGANIZATION_ID`: Optional SignPath Authenticode signing (dormant when `SIGNPATH_ORGANIZATION_ID` is unset).
 - `secrets.VERCEL_DEPLOY_HOOK_URL`: Optional website rebuild trigger after public release publication.
+- `secrets.FERRY_LICENSE_PUBLIC_KEY`: Ed25519 SPKI public key embedded in the sidecar. Required when `FERRY_RELEASE_BUILD=1`; the build rejects private keys.
+- `secrets.FERRY_LICENSE_API_URL`: License service base URL embedded in the sidecar. Must use `https://` when `FERRY_RELEASE_BUILD=1`.
 - `vars.PUBLISH_LEGACY_FERRY`: Set to `'false'` only when disabling legacy bridge asset uploads to `ThienNg65/ferry`.
 
 ---
