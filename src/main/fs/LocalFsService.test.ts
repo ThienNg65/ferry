@@ -721,6 +721,26 @@ describe('LocalFsService.remove', () => {
     }
   })
 
+  it.runIf(process.platform !== 'win32')('rejects recursive trailing-slash symlinks to files and dangling targets', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-invalid-target-'))
+    try {
+      const file = path.join(root, 'target.txt')
+      const fileLink = path.join(root, 'file-link')
+      const danglingLink = path.join(root, 'dangling-link')
+      writeFileSync(file, 'keep')
+      await import('fs').then(({ promises }) => promises.symlink(file, fileLink))
+      await import('fs').then(({ promises }) => promises.symlink(path.join(root, 'missing'), danglingLink))
+
+      await expect(remove(fileLink + path.sep, true)).rejects.toBeDefined()
+      await expect(remove(danglingLink + path.sep, true)).rejects.toBeDefined()
+      expect(existsSync(fileLink)).toBe(true)
+      expect(existsSync(danglingLink)).toBe(true)
+      expect(readFileSync(file, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it.runIf(process.platform !== 'win32')('unlinks a trailing-slash directory symlink without deleting its target', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-'))
     try {
