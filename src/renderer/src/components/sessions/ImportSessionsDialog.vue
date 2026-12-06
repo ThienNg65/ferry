@@ -113,7 +113,7 @@ async function importSelected(): Promise<void> {
   // Free-slot pre-check so a batch never half-imports and then fails on the 4th site.
   const freeSlots = Math.max(0, FREE_MAX_SAVED_SITES - sites.sites.length)
   if (!license.isPro && targets.length > freeSlots) {
-    error.value = `Free includes  saved sites ( free). Deselect  or upgrade to import them all.`
+    error.value = `Free includes ${FREE_MAX_SAVED_SITES} saved sites (${freeSlots} free). Deselect ${targets.length - freeSlots} or upgrade to import them all.`
     license.guard('sites_limit')
     return
   }

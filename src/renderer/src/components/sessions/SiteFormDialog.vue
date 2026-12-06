@@ -159,10 +159,11 @@ watch(useJumpHost, (enabled) => {
 })
 
 const proxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+const seedProxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
 
 // Soft gate: choosing a custom proxy needs Pro (the sidecar re-checks); the dialog reverts to the previous mode.
 watch(proxyMode, (mode, prev) => {
-  if (mode === 'custom' && prev !== 'custom' && !license.guard('proxy_profile')) {
+  if (mode === 'custom' && prev !== 'custom' && mode !== seedProxyMode.value && !license.guard('proxy_profile')) {
     proxyMode.value = prev
   }
 })
@@ -230,7 +231,8 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
     password: '',
     passphrase: ''
   }))
-  proxyMode.value = seed?.proxyMode ?? 'inherit'
+  seedProxyMode.value = seed?.proxyMode ?? 'inherit'
+  proxyMode.value = seedProxyMode.value
   proxyType.value = seed?.proxy?.type ?? 'socks5'
   proxyHost.value = seed?.proxy?.host ?? ''
   proxyPort.value = seed?.proxy?.port ?? 1080
