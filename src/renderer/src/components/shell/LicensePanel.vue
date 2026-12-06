@@ -15,12 +15,11 @@ const key = ref('')
 const token = ref('')
 const busy = ref<'trial' | 'key' | 'token' | 'deactivate' | null>(null)
 
-async function run(kind: NonNullable<typeof busy.value>, fn: () => Promise<void>, done: string): Promise<void> {
+async function run(kind: NonNullable<typeof busy.value>, fn: () => Promise<void | boolean>, done: string): Promise<void> {
   if (busy.value) return
   busy.value = kind
   try {
-    await fn()
-    notify.success(done)
+    if ((await fn()) !== false) notify.success(done)
   } catch (e) {
     notify.error('License', e instanceof Error ? e.message : String(e))
   } finally {
@@ -34,7 +33,14 @@ const activate = (): Promise<void> =>
   run('key', async () => { await license.activate(key.value); key.value = '' }, 'Ferry Pro is activated on this device.')
 const importToken = (): Promise<void> =>
   run('token', async () => { await license.importOfflineToken(token.value); token.value = '' }, 'Activation token accepted.')
-const deactivate = (): Promise<void> => run('deactivate', () => license.deactivate(), 'This device was deactivated.')
+const deactivate = (): Promise<void> =>
+  run('deactivate', async () => {
+    if (!(await license.deactivate())) {
+      notify.error('License', 'This device switched to Free, but the slot may still be in use. Contact support to free it.')
+      return false
+    }
+    return true
+  }, 'This device was deactivated.')
 
 async function copyDeviceId(): Promise<void> {
   try {

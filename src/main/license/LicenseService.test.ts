@@ -211,12 +211,30 @@ describe('LicenseService network flows', () => {
     svc().importOfflineToken(token)
     const fetchMock = reply(200, { ok: true })
     vi.stubGlobal('fetch', fetchMock)
-    expect((await svc().deactivate()).tier).toBe('free')
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: true })
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token })
 
     svc().importOfflineToken(token)
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
-    expect((await svc().deactivate()).tier).toBe('free')
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
+
+    svc().importOfflineToken(token)
+    vi.stubGlobal('fetch', reply(400, { error: 'BAD_TOKEN' }))
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
+  })
+
+  it('keeps the clock floor in memory between throttled disk flushes', () => {
+    vi.useFakeTimers()
+    const t0 = new Date(2026, 11, 4, 10, 0, 0).getTime()
+    vi.setSystemTime(t0)
+    const s = svc()
+    s.importOfflineToken(trialToken(new Date(t0 + 40_000).toISOString()))
+    expect(s.getStatus().isPro).toBe(true)
+    vi.setSystemTime(t0 + 50_000)
+    expect(s.getStatus().isPro).toBe(false)
+    vi.setSystemTime(t0 + 10_000)
+    expect(s.getStatus().isPro).toBe(false)
+    vi.useRealTimers()
   })
 })
 

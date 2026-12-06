@@ -12,6 +12,7 @@ import {
   evaluateLicensePayload,
   FREE_MAX_AI_CHATS_PER_DAY,
   parseSignedToken,
+  type LicenseDeactivateResult,
   type LicenseStatus,
   type LicenseTokenPayload,
   type ProFeatureId,
@@ -91,6 +92,7 @@ export class LicenseService {
   private _publicKey: KeyObject | null | undefined
   private expiryTimer: ReturnType<typeof setTimeout> | null = null
   private lastFlushMs = 0
+  private maxSeenMs = 0
 
   static getInstance(): LicenseService {
     if (LicenseService.instance === null) {
@@ -150,13 +152,14 @@ export class LicenseService {
 
   private lastSeenMs(): number {
     const v = this.store.get('lastSeenAtMs')
-    return typeof v === 'number' && Number.isFinite(v) ? v : 0
+    return Math.max(this.maxSeenMs, typeof v === 'number' && Number.isFinite(v) ? v : 0)
   }
 
   /** Advances the monotonic clock floor, writing to disk at most once a minute unless forced. */
   private advanceLastSeen(force = false): void {
     const now = Date.now()
     if (now <= this.lastSeenMs()) return
+    this.maxSeenMs = now
     if (!force && now - this.lastFlushMs < LAST_SEEN_FLUSH_MS) return
     this.lastFlushMs = now
     this.store.set('lastSeenAtMs', now)
@@ -360,20 +363,22 @@ export class LicenseService {
   }
 
   /** Releases this device's slot (best effort, authenticated by the signed token) and returns to Free. */
-  async deactivate(): Promise<LicenseStatus> {
+  async deactivate(): Promise<LicenseDeactivateResult> {
     const token = this.store.get('signedToken')
     const payload = token ? this.verifyToken(token) : null
+    let deactivateConfirmed = true
     if (token && payload?.type === 'pro') {
       try {
-        await this.post('/license/deactivate', { token })
+        deactivateConfirmed = (await this.post('/license/deactivate', { token })).status < 300
       } catch {
+        deactivateConfirmed = false
         // Worker unreachable: the slot stays used until support resets it; local state still clears.
       }
     }
     this.store.delete('signedToken')
     this.store.delete('maskedKey')
     this.store.delete('activationId')
-    return this.publish()
+    return { ...this.publish(), deactivateConfirmed }
   }
 
   /** Arms the live trial-expiry timer for a trial token persisted by a previous run. */

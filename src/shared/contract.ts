@@ -17,7 +17,7 @@
 
 import type { LicenseStatus, ProFeatureId } from './license'
 
-export type { LicenseStatus, LicenseTier, LicenseTokenPayload, ProFeatureId } from './license'
+export type { LicenseDeactivateResult, LicenseStatus, LicenseTier, LicenseTokenPayload, ProFeatureId } from './license'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Result envelope

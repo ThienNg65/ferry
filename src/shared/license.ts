@@ -59,6 +59,8 @@ export interface LicenseStatus {
   aiChatsDay?: string
 }
 
+export type LicenseDeactivateResult = LicenseStatus & { deactivateConfirmed: boolean }
+
 export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description: string }> = {
   sites_limit: {
     title: 'Unlimited saved sites',

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { EVENT_CHANNELS, INVOKE_CHANNELS, type LicenseStatus } from '@shared/contract'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, type LicenseDeactivateResult, type LicenseStatus } from '@shared/contract'
 import { FREE_MAX_AI_CHATS_PER_DAY, type ProFeatureId } from '@shared/license'
 import { invoke, onEvent } from '../api'
 
@@ -84,8 +84,10 @@ export const useLicenseStore = defineStore('license', {
       this.status = await invoke<LicenseStatus>(INVOKE_CHANNELS.licenseImportToken, { token })
     },
 
-    async deactivate(): Promise<void> {
-      this.status = await invoke<LicenseStatus>(INVOKE_CHANNELS.licenseDeactivate)
+    async deactivate(): Promise<boolean> {
+      const { deactivateConfirmed, ...status } = await invoke<LicenseDeactivateResult>(INVOKE_CHANNELS.licenseDeactivate)
+      this.status = status
+      return deactivateConfirmed
     },
 
     /** Soft gate: returns true when allowed, otherwise opens the contextual upgrade dialog (no IPC sent). */
