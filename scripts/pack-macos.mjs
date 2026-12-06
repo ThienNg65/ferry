@@ -117,7 +117,7 @@ if (profilePath && !existsSync(profilePath)) throw new Error(`FERRY_MAS_PROFILE 
 if (profilePath && adHoc) throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
 if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks is forbidden for signed release builds')
 // A reused Swift build has no trustworthy record of the compiler flags used to produce it.
-if (!adHoc && skipBuild) throw new Error('Signed release builds must compile fresh binaries; --skip-build is forbidden')
+if (skipBuild) throw new Error('--skip-build is forbidden because the cached Swift binaries have no verifiable development-hook provenance')
 
 if (!skipBuild) {
   if (!adHoc) run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
