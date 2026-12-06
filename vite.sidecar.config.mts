@@ -9,9 +9,12 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_LICENSE_PUBLIC_KEY) {
   throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_PUBLIC_KEY (Ed25519 SPKI PEM) to be set')
 }
-if (process.env.FERRY_RELEASE_BUILD === '1') {
-  // A malformed key would make every purchased license fail to verify at runtime, so fail the build instead.
-  parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY)
+const licensePublicKeyPem = process.env.FERRY_LICENSE_PUBLIC_KEY
+  ? (parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY) as string)
+  : ''
+const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || 'https://api.ferryssh.com'
+if (process.env.FERRY_RELEASE_BUILD === '1' && new URL(licenseApiUrl).protocol !== 'https:') {
+  throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_API_URL to use https')
 }
 
 const externalNativeAddons: Plugin = {
@@ -30,8 +33,8 @@ export default defineConfig({
     __FERRY_APP_VERSION__: JSON.stringify(String(pkg.version || '0.0.0')),
     // Compiles the Vitest-only license override branch out of the shipped bundle.
     __FERRY_ALLOW_TEST_OVERRIDE__: 'false',
-    __FERRY_LICENSE_PUBLIC_KEY__: JSON.stringify(process.env.FERRY_LICENSE_PUBLIC_KEY || ''),
-    __FERRY_LICENSE_API_URL__: JSON.stringify(process.env.FERRY_LICENSE_API_URL || 'https://api.ferryssh.com')
+    __FERRY_LICENSE_PUBLIC_KEY__: JSON.stringify(licensePublicKeyPem),
+    __FERRY_LICENSE_API_URL__: JSON.stringify(licenseApiUrl)
   },
   plugins: [externalNativeAddons],
   publicDir: false,
