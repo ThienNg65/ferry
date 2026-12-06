@@ -16,9 +16,10 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     sidecar.onMessage = { [weak self] object, line in self?.forward(object, line) }
     sidecar.onTermination = { [weak self] status in
       guard let self else { return }
-      for id in self.pendingRPCs { self.reply(id, nil, "Sidecar exited (status: \\(status))") }
+      for id in self.pendingRPCs { self.reply(id, nil, "Sidecar exited (status: \(status))") }
       self.pendingRPCs.removeAll()
-      self.emit("sidecar:exit", json: Data("{\\"status\\":\\(status)}".utf8))
+      let payload = (try? JSONSerialization.data(withJSONObject: ["status": status])) ?? Data("{}".utf8)
+      self.emit("sidecar:exit", json: payload)
     }
   }
 
