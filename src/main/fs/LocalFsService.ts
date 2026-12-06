@@ -197,7 +197,7 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
       normalizedPath = normalizedPath.slice(0, -1)
     }
     const stats = await fs.lstat(normalizedPath)
-    if (stats.isSymbolicLink()) {
+    if (stats.isSymbolicLink() && isDir) {
       await fs.unlink(normalizedPath)
     } else if (isDir) {
       await fs.rm(targetPath, { recursive: true })
