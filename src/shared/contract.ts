@@ -1470,6 +1470,8 @@ function normalizeCommandForRiskCheck(command: string): string {
       finishToken()
       out += ch
       commandConsumed = false
+      wrapper = null
+      skipWrapperOperand = false
       i += 1
       continue
     }
