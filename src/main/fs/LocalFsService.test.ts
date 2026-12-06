@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -734,7 +734,7 @@ describe('LocalFsService.remove', () => {
       await expect(remove(fileLink + path.sep, true)).rejects.toBeDefined()
       await expect(remove(danglingLink + path.sep, true)).rejects.toBeDefined()
       expect(existsSync(fileLink)).toBe(true)
-      expect(existsSync(danglingLink)).toBe(true)
+      expect(lstatSync(danglingLink).isSymbolicLink()).toBe(true)
       expect(readFileSync(file, 'utf8')).toBe('keep')
     } finally {
       rmSync(root, { recursive: true, force: true })
