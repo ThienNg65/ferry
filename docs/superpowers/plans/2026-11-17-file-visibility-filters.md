@@ -79,7 +79,7 @@ Expected: FAIL because `fileVisibilityFilter.ts` does not exist yet.
 - [ ] **Step 3: Implement `src/renderer/src/utils/fileVisibilityFilter.ts`**
 
 Implementation notes:
-- `compileGlob(pattern)`: escape `[.*+?^${}()|[\]\\]` (minus `*` and `?`), replace `*` -> `.*` and `?` -> `.`, return `new RegExp(`^${body}$`)`.
+- `compileGlob(pattern)`: escape `[.*+?^${}()|[\]\\]` (minus `*` and `?`), replace `*` -> `[\s\S]*` and `?` -> `[\s\S]` (so names containing newlines still match), return `new RegExp(`^${body}$`)`.
 - `suggestPatternsFromFilename(input)`: extract basename by splitting on `/[/\\]/` and taking the last non-empty segment; detect `YYYY-MM-DD` -> `????-??-??`, 8+ digit dates (`YYYYMMDD`) -> `????????` (or `*` for longer timestamp runs), trailing `.N` numeric suffix -> `.*`, and extension (`*.tar.gz` / `*.ext`); emit up to 3 deduplicated `{ pattern, label }` items.
 - `composePaneEntries`: filter hidden dot-files when `!showHidden`, compute `totalFiles` across non-dir visible-baseline entries, apply `createVisibilityMatcher` (if active) and case-insensitive substring `searchQuery` (if non-empty) while always counting `visibleFiles` across non-dir output entries (and keeping directories visible to the visibility filter, though `searchQuery` filters all entries as today).
 
@@ -219,7 +219,7 @@ git commit -m "fix: scope bulk delete and range selection to visible filtered en
 - [ ] **Step 1: Consult `modern-web-guidance` for accessible popover & form patterns**
 
 Run:
-`npx.cmd --registry=https://registry.npmjs.org -y modern-web-guidance@latest search "popover form accessibility"`
+`npx --registry=https://registry.npmjs.org -y modern-web-guidance@latest search "popover form accessibility"`
 and `retrieve` matching guide IDs; apply any non-obvious accessibility/focus/popover rules and record the applied IDs + quotes for the final summary.
 
 - [ ] **Step 2: Create `src/renderer/src/components/files/FileVisibilityPopover.vue`**

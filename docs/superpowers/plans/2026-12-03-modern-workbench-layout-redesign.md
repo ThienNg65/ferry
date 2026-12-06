@@ -607,6 +607,7 @@ git commit -m "feat: add LayoutPickerDialog with SVG wireframes, live preview, a
           - Compact `< 768px` `[Local | Remote]` segmented bar rendered above `FilePane`s when `ui.compactSurface === 'files'` (`min-h-11` buttons).
           - `FilePane` container (`v-show="!isCompact || ui.compactSurface === 'files'"`): renders Local + Resizer + Remote (at `< 768px`, shows only `ui.compactFileSide`).
           - `<BottomDock />` (always mounted in same position inside the connected flex container).
+          - Compact `< 768px` with `ui.compactSurface === 'sites'`: a connected tab renders `SitesListPanel` (`isCompact && isConnected && ui.compactSurface === 'sites'`) instead of the file panes.
       - `<CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'split'" mode="split" />`
     - Bottom:
       - `<BottomStatusBar v-if="!isCompact && ui.showActivityRail" />`

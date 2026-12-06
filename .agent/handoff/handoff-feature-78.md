@@ -3,7 +3,7 @@
 **Date:** 2026-11-25  
 **Issue:** [ThienNg65/ferry#78](https://github.com/ThienNg65/ferry/issues/78) — *Ferry Companion: dock assistant, What's New conversations, contextual help & issue reporting*  
 **PR / Branch:** `feat/ferry-companion-78` (HEAD: `9074ec2`, ahead of `origin/feat/ferry-companion-78` by 1 commit — `9074ec2` is committed locally, not yet pushed)  
-**Design Specs:** [docs/companion.md](file:///c:/toys/ferry-dev/ferry/docs/companion.md), [2026-11-21-ferry-companion-tiers-and-gemini-design.md](file:///c:/toys/ferry-dev/ferry/docs/superpowers/specs/2026-11-21-ferry-companion-tiers-and-gemini-design.md)
+**Design Specs:** [docs/companion.md](../../docs/companion.md), [2026-11-21-ferry-companion-tiers-and-gemini-design.md](../../docs/superpowers/specs/2026-11-21-ferry-companion-tiers-and-gemini-design.md)
 
 ---
 
@@ -31,19 +31,19 @@ Ship **Ferry Companion** (*"A little friend who knows your workspace"*) cleanly 
 
 | File | Purpose & Specific Changes |
 | :--- | :--- |
-| [contract.ts](file:///c:/toys/ferry-dev/ferry/src/shared/contract.ts) | Added `sanitizeCompanionCommand()`; fixed `DESTRUCTIVE_COMMAND_RE` so `>/dev/null` is not flagged destructive. |
-| [companionMarkdown.ts](file:///c:/toys/ferry-dev/ferry/src/shared/companionMarkdown.ts) | Shared `IGNORED_RELEASE_SECTIONS` & `cleanReleaseMarkdownBullet()` for main & renderer. |
-| [httpJson.ts](file:///c:/toys/ferry-dev/ferry/src/main/companion/httpJson.ts) | Shared `readJsonWithLimit()` streaming byte-cap reader for `AiCompanionService` & `ReleaseNotesService`. |
-| [AiCompanionService.ts](file:///c:/toys/ferry-dev/ferry/src/main/companion/AiCompanionService.ts) | Bounded `history`/`workspaceSignal` on both Gemini & Ferry Pro, `/v1beta` URL fix, non-persisting `testConnection(override?)`, stream cancel on `!res.ok`. |
-| [ReleaseNotesService.ts](file:///c:/toys/ferry-dev/ferry/src/main/companion/ReleaseNotesService.ts) | Enforced 1 MB streaming cap via `readJsonWithLimit()`, reused shared markdown cleaner. |
-| [companion.ipc.ts](file:///c:/toys/ferry-dev/ferry/src/main/ipc/companion.ipc.ts) & [settings.ipc.ts](file:///c:/toys/ferry-dev/ferry/src/main/ipc/settings.ipc.ts) | Aligned `companion.ipc.ts` with `failValidation` & `validation.ts`, added `companion:ai:test` override support; raised `settings:setUiPref` cap to `131_072` for `companionSnippets` / `companionCmdHistory`. |
-| [companionPrivacy.ts](file:///c:/toys/ferry-dev/ferry/src/renderer/src/utils/companionPrivacy.ts) | Redacted JSON-quoted secrets, special-char natural-language passwords, truncated PEMs, quoted POSIX paths; eliminated false positives on `HH:MM:SS` & `utf-8`/`sha-256`. |
-| [companionEngine.ts](file:///c:/toys/ferry-dev/ferry/src/renderer/src/utils/companionEngine.ts) | Fixed `Permission denied (publickey).` ordering, `\bkey\b` boundary, transfer-error priority over snippets/bug/filters, and offline Sync/Mirror guidance. |
-| [companionSnippets.ts](file:///c:/toys/ferry-dev/ferry/src/renderer/src/utils/companionSnippets.ts) | POSIX single-quote escaping for `logPath` and optional `actionRemotePath` for local `tail-log` / `ls -la` cards. |
-| [companion.store.ts](file:///c:/toys/ferry-dev/ferry/src/renderer/src/stores/companion.store.ts) | `escalateCommandRisk` in `runCommandCard()`, unredacted local `tail-log` path, `MAX_CHAT_MESSAGES = 100`, `deliverAiOrLocalReply()` deduplication, sanitized snippets/history, `intro` onboarding & cooldown fixes, `aiBusy` status note. |
-| [useTransferIntents.ts](file:///c:/toys/ferry-dev/ferry/src/renderer/src/composables/useTransferIntents.ts) | Always run `evaluateTransferPreFlight()` regardless of `quietMode`. |
-| [CompanionPanel.vue](file:///c:/toys/ferry-dev/ferry/src/renderer/src/components/companion/CompanionPanel.vue), [BottomDock.vue](file:///c:/toys/ferry-dev/ferry/src/renderer/src/components/shell/BottomDock.vue), [SettingsDialog.vue](file:///c:/toys/ferry-dev/ferry/src/renderer/src/components/shell/SettingsDialog.vue), [App.vue](file:///c:/toys/ferry-dev/ferry/src/renderer/src/App.vue), [main.css](file:///c:/toys/ferry-dev/ferry/src/renderer/src/assets/main.css), [ui.store.ts](file:///c:/toys/ferry-dev/ferry/src/renderer/src/stores/ui.store.ts) | `Esc`/`Ctrl+Space` focus return to `[data-companion-trigger]`, Popover `Esc` fix, tab spacing, roving dock `tabindex`, non-persisting `testCompanionAi()`, promo toast deferral vs `[data-companion-notice]`, `font-display: swap`, `colorScheme` sync. |
-| Tests | Added [companion.ipc.test.ts](file:///c:/toys/ferry-dev/ferry/src/main/ipc/companion.ipc.test.ts) and regression assertions in `ReleaseNotesService.test.ts`, `AiCompanionService.test.ts`, `companionSnippets.test.ts`, `companionEngine.test.ts`, `companionPrivacy.test.ts`, and `companion.store.test.ts`. |
+| [contract.ts](../../src/shared/contract.ts) | Added `sanitizeCompanionCommand()`; fixed `DESTRUCTIVE_COMMAND_RE` so `>/dev/null` is not flagged destructive. |
+| [companionMarkdown.ts](../../src/shared/companionMarkdown.ts) | Shared `IGNORED_RELEASE_SECTIONS` & `cleanReleaseMarkdownBullet()` for main & renderer. |
+| [httpJson.ts](../../src/main/companion/httpJson.ts) | Shared `readJsonWithLimit()` streaming byte-cap reader for `AiCompanionService` & `ReleaseNotesService`. |
+| [AiCompanionService.ts](../../src/main/companion/AiCompanionService.ts) | Bounded `history`/`workspaceSignal` on both Gemini & Ferry Pro, `/v1beta` URL fix, non-persisting `testConnection(override?)`, stream cancel on `!res.ok`. |
+| [ReleaseNotesService.ts](../../src/main/companion/ReleaseNotesService.ts) | Enforced 1 MB streaming cap via `readJsonWithLimit()`, reused shared markdown cleaner. |
+| [companion.ipc.ts](../../src/main/ipc/companion.ipc.ts) & [settings.ipc.ts](../../src/main/ipc/settings.ipc.ts) | Aligned `companion.ipc.ts` with `failValidation` & `validation.ts`, added `companion:ai:test` override support; raised `settings:setUiPref` cap to `131_072` for `companionSnippets` / `companionCmdHistory`. |
+| [companionPrivacy.ts](../../src/renderer/src/utils/companionPrivacy.ts) | Redacted JSON-quoted secrets, special-char natural-language passwords, truncated PEMs, quoted POSIX paths; eliminated false positives on `HH:MM:SS` & `utf-8`/`sha-256`. |
+| [companionEngine.ts](../../src/renderer/src/utils/companionEngine.ts) | Fixed `Permission denied (publickey).` ordering, `\bkey\b` boundary, transfer-error priority over snippets/bug/filters, and offline Sync/Mirror guidance. |
+| [companionSnippets.ts](../../src/renderer/src/utils/companionSnippets.ts) | POSIX single-quote escaping for `logPath` and optional `actionRemotePath` for local `tail-log` / `ls -la` cards. |
+| [companion.store.ts](../../src/renderer/src/stores/companion.store.ts) | `escalateCommandRisk` in `runCommandCard()`, unredacted local `tail-log` path, `MAX_CHAT_MESSAGES = 100`, `deliverAiOrLocalReply()` deduplication, sanitized snippets/history, `intro` onboarding & cooldown fixes, `aiBusy` status note. |
+| [useTransferIntents.ts](../../src/renderer/src/composables/useTransferIntents.ts) | Always run `evaluateTransferPreFlight()` regardless of `quietMode`. |
+| [CompanionPanel.vue](../../src/renderer/src/components/companion/CompanionPanel.vue), [BottomDock.vue](../../src/renderer/src/components/shell/BottomDock.vue), [SettingsDialog.vue](../../src/renderer/src/components/shell/SettingsDialog.vue), [App.vue](../../src/renderer/src/App.vue), [main.css](../../src/renderer/src/assets/main.css), [ui.store.ts](../../src/renderer/src/stores/ui.store.ts) | `Esc`/`Ctrl+Space` focus return to `[data-companion-trigger]`, Popover `Esc` fix, tab spacing, roving dock `tabindex`, non-persisting `testCompanionAi()`, promo toast deferral vs `[data-companion-notice]`, `font-display: swap`, `colorScheme` sync. |
+| Tests | Added [companion.ipc.test.ts](../../src/main/ipc/companion.ipc.test.ts) and regression assertions in `ReleaseNotesService.test.ts`, `AiCompanionService.test.ts`, `companionSnippets.test.ts`, `companionEngine.test.ts`, `companionPrivacy.test.ts`, and `companion.store.test.ts`. |
 
 ---
 

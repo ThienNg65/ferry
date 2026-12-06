@@ -29,7 +29,7 @@
 
 - **Full Local-First Workspace:**
   - Dual-pane SFTP, Folder Sync, archive extract/compress, OS drag-and-drop
-  - Multi-tab SSH Terminal (`xterm.js`), Live Log Tail (`tail -F`), Resource Monitor
+  - Multi-tab SSH Terminal (`xterm.js`), Resource Monitor, Live Log Tail (`tail -F`; up to 3 concurrent logs on Free, unlimited on Pro)
   - **Unlimited Local Snippets & Command History** *(undercuts Termius Pro)*
   - **Local Encrypted Vault Export/Import** (DPAPI-encrypted backup file)
 - **Ferry Companion (Free):**

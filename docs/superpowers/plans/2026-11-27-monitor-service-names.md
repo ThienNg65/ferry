@@ -66,7 +66,7 @@
 
 - [ ] **Step 1: Write failing tests:** (a) `'names a java process outside the top 15 by score'` (20 processes, the java pid lowest score, second exec returns one `@C@` line; assert `service` set and `cmdline.length <= 180`); (b) `'leaves service undefined when the cmdline exec returns nothing'`; (c) a 10 KB `kafka.Kafka` cmdline gives `service === 'Kafka'` and a redacted, <=180-char `cmdline`.
 - [ ] **Step 2: Run** `npx vitest run src/main/monitor/MonitorManager.test.ts` — expect FAIL.
-- [ ] **Step 3: Implement.** Cache value becomes `{ comm; cmdline; service: string | null }`; enrichment set = top-15 ∪ processes whose `comm` is in `ENRICH_COMMS`, capped at `CMDLINE_ENRICH_MAX`; the exec's `head -c` uses `CMDLINE_MAX_CHARS`; `service` derived once when the cache entry is created; sent `cmdline` = `redactCmdline(full).slice(0, CMDLINE_UI_MAX_CHARS)`.
+- [ ] **Step 3: Implement.** Cache value becomes `{ comm; cmdline; service: string | null }`; enrichment set = top-15 ∪ processes whose `comm` is in `ENRICH_COMMS`, capped at `CMDLINE_ENRICH_MAX` after excluding pids already in the cache; the exec's `head -c` uses `CMDLINE_MAX_CHARS`; `service` derived once when the cache entry is created; sent `cmdline` = `redactCmdline(full).slice(0, CMDLINE_UI_MAX_CHARS)`.
 - [ ] **Step 4: Run** the same command — expect PASS (existing tests included).
 - [ ] **Step 5: Commit** `feat(monitor): enrich all java processes with service names`.
 

@@ -339,11 +339,11 @@ sequenceDiagram
     R->>S: license:deactivate
     S->>WK: POST /license/deactivate {token}
     alt Worker unreachable
-        Note over S: Best effort, slot stays used until next successful call
+        Note over S: Best effort, slot stays used until support runs reset-devices.mjs; the app warns that the release was not confirmed
     else Reached
         WK->>WK: Verify Ed25519 signature on token, read licenseId + activationId
         alt Signature bad
-            WK-->>S: 400
+            WK-->>S: 400 (slot stays used until support runs reset-devices.mjs; the app warns that the release was not confirmed)
         else Valid
             WK->>KV: remove activationId from key record
             WK-->>S: ok
