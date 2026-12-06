@@ -1420,10 +1420,47 @@ function normalizeCommandForRiskCheck(command: string): string {
   let i = 0
   let commandConsumed = false
   let token = ''
-  const wrappers = new Set(['sudo', 'env', 'xargs', '-exec', '-execdir'])
+  let wrapper: 'sudo' | 'env' | 'xargs' | null = null
+  let skipWrapperOperand = false
   const finishToken = () => {
-    if (token && !wrappers.has(token)) commandConsumed = true
+    if (!token) return
+    const current = token
     token = ''
+
+    if (commandConsumed) return
+    if (skipWrapperOperand) {
+      skipWrapperOperand = false
+      return
+    }
+
+    if (current === 'sudo' || current === 'env' || current === 'xargs') {
+      wrapper = current
+      return
+    }
+
+    if (wrapper === 'sudo') {
+      if (/^-(?:u|g|h|p|C|T|r|t)$/.test(current) ||
+          /^--(?:user|group|host|prompt|chdir|command-timeout)$/.test(current)) {
+        skipWrapperOperand = true
+        return
+      }
+      if (current.startsWith('-')) return
+    } else if (wrapper === 'env') {
+      if (/^(?:-S|--split-string|-u|--unset|-C|--chdir|--argv0)$/.test(current)) {
+        skipWrapperOperand = true
+        return
+      }
+      if (current.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(current)) return
+    } else if (wrapper === 'xargs') {
+      if (/^(?:-a|-d|-E|-I|-L|-n|-P|-s|--arg-file|--delimiter|--eof|--replace|--max-lines|--max-args|--max-procs|--max-chars)$/.test(current)) {
+        skipWrapperOperand = true
+        return
+      }
+      if (current.startsWith('-')) return
+    }
+
+    commandConsumed = true
+    wrapper = null
   }
   const len = command.length
 
