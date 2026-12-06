@@ -168,7 +168,8 @@ const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }
   if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
     opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
   }
-  return opts
+  // Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
+  return opts.filter((o) => companion.availableAiProviders.includes(o.value))
 })
 const aiProvider = ref<CompanionAiProvider>('none')
 const aiEndpoint = ref('')

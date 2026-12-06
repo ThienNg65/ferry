@@ -57,6 +57,7 @@ If an upload fails or the job is interrupted, Apple may still have received the 
 | Updates | Disabled; the store delivers updates. `UpdateState.managedBy` hides the controls. |
 | Keychain | Master key lives in the login Keychain under service `js.ferry.app`. |
 | Monitor | Needs a Linux `/proc` on the remote host (same as other platforms). |
+| Companion AI | Google Gemini (your own key) only. Ferry Pro Managed AI is left out, because its token is sold outside In-App Purchase (App Review Guideline 3.1.1); a saved Ferry Pro choice reads as off and its key is kept. |
 
 ## Keychain prompts on development builds
 

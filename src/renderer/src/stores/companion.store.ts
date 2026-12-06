@@ -10,6 +10,7 @@ import {
   type CompanionAiChatResult,
   type CompanionAiConfigInfo,
   type CompanionAiProvider,
+  COMPANION_AI_PROVIDERS,
   type CompanionAiConfigInput,
   type CompanionAiIntent,
   type CompanionAiStreamEvent,
@@ -297,6 +298,8 @@ interface CompanionState {
   tourStep: number | null
   aiConfig: CompanionAiConfigInfo
   aiConfigLoaded: boolean
+  /** True once the sidecar has answered a config request, so `aiConfig.availableProviders` is real. */
+  aiConfigFetched: boolean
   aiBusy: boolean
   aiGeneration: number
   activeAiRequestId: string | null
@@ -344,6 +347,7 @@ export const useCompanionStore = defineStore('companion', {
     tourStep: null,
     aiConfig: { provider: 'none', endpoint: '', model: '', hasApiKey: false },
     aiConfigLoaded: false,
+    aiConfigFetched: false,
     aiBusy: false,
     aiGeneration: 0,
     activeAiRequestId: null,
@@ -363,6 +367,15 @@ export const useCompanionStore = defineStore('companion', {
   }),
 
   getters: {
+    /**
+     * Providers to offer in Settings. Until the sidecar answers (or if it fails) only the ones every
+     * build has; the Mac App Store build leaves out Ferry Pro. An answer without the list comes from
+     * an older sidecar that offers them all.
+     */
+    availableAiProviders(state): readonly CompanionAiProvider[] {
+      if (!state.aiConfigFetched) return ['none', 'gemini']
+      return state.aiConfig.availableProviders ?? COMPANION_AI_PROVIDERS
+    },
     hasUnreadNotice: (state): boolean => state.notice !== null,
     unreadAnnouncementCount: (state): number => state.announcements.filter((a) => !a.read).length,
     allSnippets: (state): CompanionSnippet[] => [...state.customSnippets, ...BUILT_IN_SNIPPETS],
@@ -508,6 +521,7 @@ export const useCompanionStore = defineStore('companion', {
         const cfg = await invoke<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiGetConfig)
         if (cfg && cfg.provider) {
           this.aiConfig = cfg
+          this.aiConfigFetched = true
         }
       } catch {
         // Non-fatal in isolated tests or disconnected contexts.
@@ -521,6 +535,7 @@ export const useCompanionStore = defineStore('companion', {
       const saved = await invoke<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiSetConfig, input)
       this.aiConfig = saved
       this.aiConfigLoaded = true
+      this.aiConfigFetched = true
       return saved
     },
 
@@ -1899,6 +1914,7 @@ export const useCompanionStore = defineStore('companion', {
       this.tourStep = null
       this.aiConfig = { provider: 'none', endpoint: '', model: '', hasApiKey: false }
       this.aiConfigLoaded = false
+      this.aiConfigFetched = false
       this.aiBusy = false
       this.aiGeneration += 1
       this.activeAiRequestId = null

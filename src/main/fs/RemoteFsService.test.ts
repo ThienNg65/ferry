@@ -36,12 +36,12 @@ describe('RemoteFsService.listRemote', () => {
   it('uses exec result when exec command succeeds with valid json', async () => {
     mockShell.exec.mockResolvedValueOnce({
       code: 0,
-      stdout: JSON.stringify({
+      stdout: `FERRY_LIST_JSON:${JSON.stringify({
         path: '/var/log',
         entries: [
           { name: 'test.log', path: '/var/log/test.log', isDir: false, size: 10, mtimeMs: 1000, permissions: '0644' }
         ]
-      }),
+      })}`,
       stderr: ''
     })
 
@@ -84,10 +84,10 @@ describe('RemoteFsService.listRemote', () => {
   it('does not update session cwd when isPrefetch is true', async () => {
     mockShell.exec.mockResolvedValueOnce({
       code: 0,
-      stdout: JSON.stringify({
+      stdout: `FERRY_LIST_JSON:${JSON.stringify({
         path: '/var/log/nginx',
         entries: []
-      }),
+      })}`,
       stderr: ''
     })
 

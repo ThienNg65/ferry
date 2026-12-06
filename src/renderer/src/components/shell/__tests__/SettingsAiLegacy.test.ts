@@ -102,12 +102,33 @@ describe('SettingsDialog AI provider options', () => {
 
     const companion = useCompanionStore()
     companion.aiConfig = { provider: 'ferry-pro', endpoint: 'https://proxy.example.com', model: 'gemini-4-hydrogen', hasApiKey: true }
+    companion.aiConfigFetched = true
 
     const w = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
     await flushPromises()
     const legacy = w.find('#settings-panel-companion [data-provider-option="ferry-pro"]')
     expect(legacy.exists()).toBe(true)
     expect(legacy.text()).toBe('Ferry Pro Managed AI (legacy)')
+    w.unmount()
+  })
+
+  it('hides saved legacy ferry-pro when the build does not offer it', async () => {
+    const config = { provider: 'ferry-pro', endpoint: 'https://proxy.example.com', model: 'gemini-4-hydrogen', hasApiKey: true, availableProviders: ['none', 'gemini'] }
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.companionAiGetConfig) return config
+      if (channel === INVOKE_CHANNELS.updateGetStatus) return mockUpdateState
+      return undefined
+    })
+
+    const companion = useCompanionStore()
+    companion.aiConfig = config as typeof companion.aiConfig
+    companion.aiConfigFetched = true
+
+    const w = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
+    await flushPromises()
+    const options = w.find('#settings-panel-companion [data-ai-provider-options]')
+    expect(options.find('[data-provider-option="gemini"]').exists()).toBe(true)
+    expect(options.find('[data-provider-option="ferry-pro"]').exists()).toBe(false)
     w.unmount()
   })
 })
