@@ -308,3 +308,20 @@ describe('LicenseService daily Companion AI quota', () => {
     expect(svc().getAiChatsUsedToday()).toBe(0)
   })
 })
+
+describe('LicenseService in the Mac App Store build', () => {
+  it('reports a fixed unlocked status without a device id and rejects every license action before any fetch', async () => {
+    vi.stubEnv('FERRY_DISTRIBUTION', 'mas')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(svc().getStatus()).toMatchObject({ isPro: true, storeBuild: true, machineHash: '' })
+    expect(() => svc().requirePro('folder_sync')).not.toThrow()
+    expect(svc().reserveFreeAiChat()).toBeNull()
+    await expect(svc().startTrial('me@example.com')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    await expect(svc().activate('FERRY-AAAA-BBBB-CCCC-DDDD')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    expect(() => svc().importOfflineToken(mint({}))).toThrow(/Mac App Store/)
+    await expect(svc().deactivate()).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
+  })
+})

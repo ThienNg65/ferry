@@ -29,6 +29,7 @@ const FREE_STATUS: LicenseStatus = {
   updatesUntil: null,
   maskedKey: null,
   machineHash: '',
+  storeBuild: false,
   aiChatsUsedToday: 0,
   aiChatsDailyLimit: FREE_MAX_AI_CHATS_PER_DAY
 }
@@ -43,6 +44,7 @@ export const useLicenseStore = defineStore('license', {
 
   getters: {
     isPro: (state) => state.status.isPro,
+    storeBuild: (state) => state.status.storeBuild === true,
     tierLabel: (state): string =>
       state.status.tier === 'trial'
         ? `Pro Trial${state.status.trialDaysLeft ? ` · ${state.status.trialDaysLeft}d left` : ''}`

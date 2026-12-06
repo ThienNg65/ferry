@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from 'crypto'
 import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handlers } from './envelope'
 import { host, setHost } from '../host/host'
 import { testHost } from '../host/testHost.setup'
@@ -350,5 +350,36 @@ describe('Tail 3-log cap and Companion AI 10/day quota', () => {
     expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-pro' })).ok).toBe(true)
     expect(chatSpy).toHaveBeenCalledOnce()
     chatSpy.mockRestore()
+  })
+})
+
+describe('Mac App Store build is fully unlocked', () => {
+  beforeEach(() => {
+    vi.stubEnv('FERRY_DISTRIBUTION', 'mas')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('passes every gate a Free user would hit', async () => {
+    for (let i = 1; i <= 4; i++) expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(i))).ok).toBe(true)
+    const [first] = (await invoke(INVOKE_CHANNELS.sitesList)).data
+    expect((await invoke(INVOKE_CHANNELS.sitesDuplicate, first.id)).ok).toBe(true)
+    expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(6, { jumpHosts: [hop], proxyMode: 'custom', proxy }))).ok).toBe(true)
+    expect((await invoke(INVOKE_CHANNELS.settingsSetDefaultProxy, proxy)).ok).toBe(true)
+
+    const sm = SessionManager.getInstance() as any
+    const qc = { host: 'q.example.com', port: 22, username: 'u', authMethod: 'password', password: 'p' }
+    sm.sessions.set('a', { status: 'connected' })
+    sm.sessions.set('b', { status: 'connecting' })
+    expect((await invoke(INVOKE_CHANNELS.sessionOpen, { sessionId: 'new', quickConnect: qc })).ok).toBe(true)
+
+    tailMock.activeCount.mockReturnValue(5)
+    expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/x' })).ok).toBe(true)
+    expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 2000 })).ok).toBe(true)
+    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true })
+    expect((await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\a', remotePath: '/a' })).ok).toBe(true)
+    const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
+    expect(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule })).not.toMatchObject({ code: 'PRO_REQUIRED' })
   })
 })

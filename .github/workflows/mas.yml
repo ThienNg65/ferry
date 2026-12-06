@@ -1,11 +1,10 @@
 name: Build Mac App Store package
 
 # PRs and manual runs without `sign` build an ad-hoc signed app and an unsigned .pkg, then run the
-# structure/launch smoke test. Manual runs with `sign` and published releases import the store
-# certificates from repository secrets and produce a signed, uploadable Ferry.pkg; a release without
-# those secrets builds unsigned with a warning instead of failing. Published releases and manual runs
-# with `upload` then send a signed package to App Store Connect (needs the ASC_* secrets; skipped with
-# a warning while they are missing).
+# structure/launch smoke test. Manual runs with `sign` import the store certificates from repository
+# secrets and produce a signed, uploadable Ferry.pkg. Manual runs with `upload` then send a signed
+# package to App Store Connect (needs the ASC_* secrets; skipped with a warning while they are
+# missing). Published releases do not trigger this workflow until `release: [published]` is re-added.
 on:
   workflow_dispatch:
     inputs:

@@ -19,6 +19,7 @@ import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
 import LicensePanel from './LicensePanel.vue'
 import ProBadge from './ProBadge.vue'
+import { useLicenseStore } from '../../stores/license.store'
 import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
@@ -70,8 +71,9 @@ const confirm = useConfirm()
 const ui = useUiStore()
 const editorPrefs = useEditorPrefsStore()
 const editorDialog = useEditorDialog()
+const licenseStore = useLicenseStore()
 
-const tabs: { id: TabId; label: string; icon: string }[] = [
+const allTabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
   { id: 'companion', label: 'Companion & AI', icon: 'i-lucide-sparkles' },
   { id: 'terminal', label: 'Terminal', icon: 'i-lucide-square-terminal' },
@@ -80,6 +82,7 @@ const tabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'privacy', label: 'Privacy & Legal', icon: 'i-lucide-shield-check' },
   { id: 'updates', label: 'Updates & About', icon: 'i-lucide-refresh-cw' }
 ]
+const tabs = computed(() => allTabs.filter((t) => !(t.id === 'license' && licenseStore.storeBuild)))
 const activeTab = ref<TabId>('appearance')
 const showCustomPicker = ref(false)
 

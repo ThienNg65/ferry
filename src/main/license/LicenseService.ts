@@ -3,6 +3,7 @@ import { createPublicKey, verify, type KeyObject } from 'crypto'
 import * as os from 'os'
 import { openSafeConf } from '../host/storeHelpers'
 import { host } from '../host/host'
+import { isMacAppStoreBuild } from '../host/distribution'
 import { logAppEvent } from '../host/appLog'
 import { readJsonWithLimit } from '../companion/httpJson'
 import { SshError } from '../ssh/errors'
@@ -72,6 +73,10 @@ function apiUrl(): string {
 
 function licenseError(message: string): SshError {
   return new SshError('LICENSE_ERROR', message)
+}
+
+function rejectInStoreBuild(): void {
+  if (isMacAppStoreBuild()) throw licenseError('Licensing is not available in the Mac App Store build; all features are included.')
 }
 
 interface ActivationResponse {
@@ -166,6 +171,21 @@ export class LicenseService {
   }
 
   getStatus(): LicenseStatus {
+    if (isMacAppStoreBuild()) {
+      return {
+        tier: 'commercial',
+        isPro: true,
+        source: 'license',
+        trialActive: false,
+        trialDaysLeft: null,
+        trialExpiresAt: null,
+        trialUsed: false,
+        updatesUntil: null,
+        maskedKey: null,
+        machineHash: '',
+        storeBuild: true
+      }
+    }
     const machineHash = getMachineHash()
     const trialUsed = this.store.get('trialUsed') === true
     const maskedKey = this.store.get('maskedKey') ?? null
@@ -182,6 +202,7 @@ export class LicenseService {
       updatesUntil: null,
       maskedKey,
       machineHash,
+      storeBuild: false,
       aiChatsUsedToday,
       aiChatsDailyLimit: FREE_MAX_AI_CHATS_PER_DAY,
       aiChatsDay
@@ -308,6 +329,7 @@ export class LicenseService {
   }
 
   async startTrial(email: string): Promise<LicenseStatus> {
+    rejectInStoreBuild()
     const trimmed = typeof email === 'string' ? email.trim() : ''
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) || trimmed.length > 254) {
       throw new SshError('VALIDATION', 'Enter a valid email address to start the trial.')
@@ -325,6 +347,7 @@ export class LicenseService {
   }
 
   async activate(licenseKey: string): Promise<LicenseStatus> {
+    rejectInStoreBuild()
     const key = typeof licenseKey === 'string' ? licenseKey.trim().toUpperCase() : ''
     if (!/^FERRY(-[A-Z0-9]{4}){4}$/.test(key)) {
       throw new SshError('VALIDATION', 'Enter a license key in the form FERRY-XXXX-XXXX-XXXX-XXXX.')
@@ -352,6 +375,7 @@ export class LicenseService {
 
   /** Corporate-proxy fallback: paste a token minted by support (`mint-offline-token.mjs`). */
   importOfflineToken(token: string): LicenseStatus {
+    rejectInStoreBuild()
     if (typeof token !== 'string' || !parseSignedToken(token)) {
       throw new SshError('VALIDATION', 'That does not look like a Ferry activation token.')
     }
@@ -364,6 +388,7 @@ export class LicenseService {
 
   /** Releases this device's slot (best effort, authenticated by the signed token) and returns to Free. */
   async deactivate(): Promise<LicenseDeactivateResult> {
+    rejectInStoreBuild()
     const token = this.store.get('signedToken')
     const payload = token ? this.verifyToken(token) : null
     let deactivateConfirmed = true

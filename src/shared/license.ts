@@ -54,6 +54,7 @@ export interface LicenseStatus {
   updatesUntil: string | null
   maskedKey: string | null
   machineHash: string
+  storeBuild: boolean
   aiChatsUsedToday?: number
   aiChatsDailyLimit?: number
   aiChatsDay?: string
