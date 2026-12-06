@@ -198,7 +198,13 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
     }
     const stats = await fs.lstat(normalizedPath)
     if (stats.isSymbolicLink() && isDir) {
-      await fs.unlink(normalizedPath)
+      // Preserve trailing-slash semantics: only directory symlinks qualify for unlinking.
+      const targetStats = await fs.stat(normalizedPath).catch(() => null)
+      if (targetStats?.isDirectory()) {
+        await fs.unlink(normalizedPath)
+      } else {
+        await fs.rm(targetPath, { recursive: true })
+      }
     } else if (isDir) {
       await fs.rm(targetPath, { recursive: true })
     } else {
