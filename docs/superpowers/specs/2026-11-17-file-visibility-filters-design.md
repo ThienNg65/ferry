@@ -105,7 +105,7 @@ Users need a **non-destructive view filter** using simple filename globs (`*`, `
 
 - **Connection key resolution** (`getConnectionFilterKey(tab)`):
   - Saved site tab: `site:<siteId>`
-  - Quick Connect tab: `host:<hostLabel>` (e.g. `host:deploy@prod.example.com`)
+  - Quick Connect tab: `host:v2:<username>@<host>:<port>`, with each part URI-encoded (e.g. `host:v2:deploy@prod.example.com:22`)
   - Fallback if neither is set (should not happen while connected): `session:<sessionId>` (not persisted across restarts).
 - **Storage (`localStorage`)**:
   - Key prefix: `ferry:remoteVisibilityFilter:<connectionKey>` (or a single JSON map under `ferry:remoteVisibilityFilters` capped/cleaned cleanly, or per-key `localStorage` entries). Using a dedicated helper module (e.g. `loadConnectionFilter(key)` / `saveConnectionFilter(key, filter)` / `clearConnectionFilter(key)`) keeps it testable with stubbed `localStorage`, matching `ui.store.test.ts`.
@@ -119,7 +119,7 @@ Users need a **non-destructive view filter** using simple filename globs (`*`, `
 
 ### 5.3 Composition with Search, Sorting, Hidden Files & Selection
 
-In [FilePane.vue](file:///c:/toys/ferry-dev/ferry/src/renderer/src/components/files/FilePane.vue):
+In [FilePane.vue](../../../src/renderer/src/components/files/FilePane.vue):
 1. Pipeline order on `store.entries` (which `remoteFs.store.ts` already keeps sorted by `sortColumn`/`sortDirection`):
    - Step 1: `ui.showHidden` (`!e.name.startsWith('.')` when false)
    - Step 2 (remote pane only): File visibility filter (`createVisibilityMatcher(...)` — directories always pass)
@@ -156,7 +156,7 @@ In [FilePane.vue](file:///c:/toys/ferry-dev/ferry/src/renderer/src/components/fi
 
 ### 5.5 Documentation
 
-- Add a concise section in [README.md](file:///c:/toys/ferry-dev/ferry/README.md) (or a dedicated user guide linked from `README.md`, e.g. `docs/file-visibility-filters.md` linked from `README.md`) covering:
+- Add a concise section in [README.md](../../../README.md) (or a dedicated user guide linked from `README.md`, e.g. `docs/file-visibility-filters.md` linked from `README.md`) covering:
   - How include/exclude glob patterns work (`*`, `?`, case-sensitivity, OR semantics, excludes win, directories stay visible).
   - Common real-world pattern recipes for **rotated logs** (`*.log.????-??-??`, `*.log.*`, `*.gz`), **temporary files** (`*.tmp`, `*.swp`, `~*`, `*.part`), and **backups** (`*.bak`, `*.orig`, `*~`).
   - How to use the paste-a-filename Pattern Helper.

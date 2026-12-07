@@ -141,7 +141,7 @@ function onKeydown(e: KeyboardEvent): void {
             title="Clear search"
             @click="clearQuery"
           >
-            <UIcon name="i-lucide-x" class="size-3" />
+            <UIcon name="i-lucide-x" class="size-3.5" />
           </button>
           <FeatureTooltip tooltip-id="logMatchCase">
             <button
@@ -267,7 +267,7 @@ function onKeydown(e: KeyboardEvent): void {
     <!-- Keyword Highlight Chips Row -->
     <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
       <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
-        <UIcon name="i-lucide-highlighter" class="size-3" />
+        <UIcon name="i-lucide-highlighter" class="size-3.5" />
         Highlight
       </span>
       <span

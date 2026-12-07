@@ -47,7 +47,7 @@ typical flags: both rows show `java`. The cmdline Ferry stores is cut at 180 cha
   (cmdline cache stays: one exec per new pid).
 
 ## Approaches considered
-1. **Derive the name in the main process from the full cmdline (chosen).** Read up to 4096
+1. **Derive the name in the main process from the full cmdline (chosen).** Read up to 16384
    chars, run a pure `deriveServiceName()` once per pid, send `service` + the existing truncated
    `cmdline` over IPC. Cheap, unit-testable, no UI logic.
 2. Send the full cmdline to the renderer and derive there. Larger IPC payload every tick, logic
@@ -68,8 +68,10 @@ typical flags: both rows show `java`. The cmdline Ferry stores is cut at 180 cha
      (`Kafka`, `Elasticsearch`); skipped when the class token is not found.
   5. null (non-Java processes keep their `comm`).
   `redactCmdline` replaces the value of any `-D<key>=<value>` whose key contains
-  `password|secret|token|key|passwd` (case-insensitive) with `***`; applied to the 180-char
-  string sent to the renderer.
+  `password|secret|token|key|passwd` (case-insensitive) with `***`. Arguments are joined with
+  spaces, so a value containing spaces cannot be told apart from the next argument: the mask runs
+  from `=` to the end of the argument string. Applied before the string is cut to the 180 chars
+  sent to the renderer.
 - `MonitorManager.ts`: cmdline cache stores the derived `service` next to the cmdline. Enrichment
   set = top 15 (existing) ∪ every process whose `comm` is `java`, capped at 50 per tick. The
   `cmdline` sent to the renderer is still sliced to 180 chars.
@@ -88,7 +90,7 @@ typical flags: both rows show `java`. The cmdline Ferry stores is cut at 180 cha
 
 ## Tests
 - `procParse.test.ts`: `deriveServiceName` for each precedence case, version stripping, paths with
-  spaces, no match → null. `parseProcessCmdlines` keeps 4096 chars.
+  spaces, no match → null. `parseProcessCmdlines` keeps 16384 chars.
 - `MonitorManager.test.ts`: a `java` process outside the top 15 gets enriched and named.
 
 ## Left to the builder

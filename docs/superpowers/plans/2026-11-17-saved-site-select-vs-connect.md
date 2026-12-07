@@ -20,7 +20,7 @@ Stacking a second card above Quick Connect was rejected. It pushes the form belo
 - Main `<button data-site-row>`:
   - `@click`: `selectMode ? toggle : select`. It never connects.
   - `@dblclick`: emits `connect` only when not in `selectMode`. Clicks only select, so a double-click gives exactly one connect.
-  - `@keydown.enter.prevent`: emits `connect` when not in `selectMode`. Space still triggers the native click, which selects.
+  - `@keydown.enter.prevent`: emits `connect` when not in `selectMode`. In `selectMode` Enter does nothing (it is prevented); Space still triggers the native click, which selects or toggles.
   - `aria-current="true"` when selected, and `aria-describedby` pointing to an sr-only hint: "Press Enter or double-click to connect".
 - Visual states:
   - Hover stays as today.
@@ -37,11 +37,11 @@ Stacking a second card above Quick Connect was rejected. It pushes the form belo
   - Outline `Edit` button, which emits `edit` and reuses `openEditDialog`.
 - Presentational only. Emits `connect`, `edit` and `close`.
 
-### 3. `SessionManagerView.vue`
+### 3. `SessionManagerView.vue` and `SitesListPanel.vue`
 - `const selectedSiteId = ref<string | null>(null)`, with `selectedSite = computed(() => sites.sites.find(...) ?? null)`. If the selected site is deleted, the right column falls back to Quick Connect on its own.
 - Swap the right column with `<SiteDetailsPanel v-if="selectedSite" …/>` and `<UCard v-else>` (the Quick Connect card, unchanged).
-- On the list wrapper (`div.max-h-[52vh]`, line 578):
-  - `@keydown="onTablistKeydown($event, true, true, '[data-site-row]')"` handles Up/Down: move focus and select (reuses `next.click()`).
+- On the list wrappers in `SitesListPanel.vue` (not `SessionManagerView.vue`):
+  - `@keydown="onTablistKeydown($event, true, true, '[data-site-row]')"` handles Up/Down: always moves focus, and also selects the row when not in select mode (`activate = !selectMode`); in select mode arrow keys only move focus.
   - `@keydown.esc="selectedSiteId = null"`.
 - `onConnectSite`: add the guard `if (sessions.connecting) return` before the store call.
 - Add `isSiteConnecting(id)`, next to `isSiteOpenInTab` (line 228): `tabs.some(t => t.siteId === id && t.connecting)`.
@@ -51,7 +51,7 @@ Stacking a second card above Quick Connect was rejected. It pushes the form belo
 - Add an optional 4th parameter, `selector = '[role="tab"]'`. Existing callers are unchanged.
 
 ### 5. `src/renderer/src/stores/sessions.store.ts` `connectToSite` (line 504)
-- Add `if (this.activeTab.connecting) return` after the existing-tab switch. This stops a second request that would otherwise redirect the in-flight picker tab. The Command Palette and `reconnectAll` paths keep working, because their target tab is not connecting.
+- Add the guard as an `else if (this.activeTab.connecting) return` after the new-tab branch (`newTabIfBusy` / `forceNewTab`), so a forced new tab is never blocked. This stops a second request that would otherwise redirect the in-flight picker tab. The Command Palette and `reconnectAll` paths keep working, because their target tab is not connecting.
 
 ### 6. Test tooling (dev dependencies only)
 - `npm i -D @vue/test-utils happy-dom --registry=https://registry.npmjs.org`

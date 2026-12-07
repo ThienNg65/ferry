@@ -4,12 +4,15 @@ import type { TunnelRule } from '@shared/contract'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
 const sites = useSitesStore()
+const license = useLicenseStore()
 const notify = useNotify()
 
 onMounted(() => {
@@ -204,7 +207,9 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
               "
               :aria-label="row.status === 'active' ? `Stop ${row.name}` : `Start ${row.name}`"
               @click="toggleTunnel(row)"
-            />
+            >
+              <template v-if="row.status !== 'active' && !license.isPro" #trailing><ProBadge /></template>
+            </UButton>
           </UTooltip>
         </div>
       </div>
@@ -212,7 +217,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
 
     <div v-else class="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-6 text-center select-none">
       <div class="rounded-full bg-muted/50 p-2.5 ring-1 ring-default/15">
-        <UIcon name="i-lucide-network" class="size-5 text-muted" />
+        <UIcon name="i-lucide-network" class="size-8 text-muted" />
       </div>
       <p class="text-xs font-medium text-default">No port-forwarding tunnels configured</p>
       <p class="max-w-sm text-2xs text-muted">

@@ -7,7 +7,7 @@ const license = useLicenseStore()
 
 <template>
   <UIcon
-    v-if="!license.isPro"
+    v-if="!license.isPro && !license.storeBuild"
     name="i-lucide-crown"
     class="size-3 shrink-0 text-warning"
     role="img"

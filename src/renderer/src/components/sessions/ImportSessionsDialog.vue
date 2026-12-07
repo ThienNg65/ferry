@@ -113,7 +113,7 @@ async function importSelected(): Promise<void> {
   // Free-slot pre-check so a batch never half-imports and then fails on the 4th site.
   const freeSlots = Math.max(0, FREE_MAX_SAVED_SITES - sites.sites.length)
   if (!license.isPro && targets.length > freeSlots) {
-    error.value = `Free includes  saved sites ( free). Deselect  or upgrade to import them all.`
+    error.value = `Free includes ${FREE_MAX_SAVED_SITES} saved sites (${freeSlots} free). Deselect ${targets.length - freeSlots} or upgrade to import them all.`
     license.guard('sites_limit')
     return
   }
@@ -215,7 +215,7 @@ async function importSelected(): Promise<void> {
               <UBadge color="neutral" variant="subtle" size="sm">{{ row.candidate.source }}</UBadge>
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-medium text-highlighted">{{ row.candidate.name }}</div>
-                <div class="truncate text-xs text-muted">
+                <div class="truncate text-meta text-toned">
                   {{ row.candidate.username }}@{{ row.candidate.host }}:{{ row.candidate.port }}
                   <span v-if="row.alreadySaved">(already saved)</span>
                 </div>

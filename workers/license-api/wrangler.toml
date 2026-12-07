@@ -20,3 +20,20 @@ RESEND_ORIGIN_ALLOW = "https://ferryssh.com"
 # Secrets (wrangler secret put <NAME>), never commit:
 #   LICENSE_PRIVATE_KEY, KEY_ENCRYPTION_SECRET, KEY_DERIVATION_SECRET, PADDLE_WEBHOOK_SECRET,
 #   PADDLE_API_KEY, RESEND_API_KEY, ADMIN_API_SECRET
+
+[env.sandbox]
+name = "ferry-license-api-sandbox"
+
+[env.sandbox.triggers]
+crons = ["*/15 * * * *"]
+
+[[env.sandbox.kv_namespaces]]
+binding = "LICENSE_KV"
+id = "REPLACE_WITH_SANDBOX_KV_NAMESPACE_ID"
+
+[env.sandbox.vars]
+PADDLE_PERSONAL_PRICE_ID = "pri_REPLACE_SANDBOX_PERSONAL"
+PADDLE_COMMERCIAL_PRICE_ID = "pri_REPLACE_SANDBOX_COMMERCIAL"
+PADDLE_API_BASE = "https://sandbox-api.paddle.com"
+EMAIL_FROM = "Ferry Sandbox <onboarding@resend.dev>"
+RESEND_ORIGIN_ALLOW = "https://REPLACE_WITH_VERCEL_BRANCH_ALIAS"

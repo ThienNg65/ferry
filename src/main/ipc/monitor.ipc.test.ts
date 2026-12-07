@@ -9,7 +9,15 @@ const monitorManagerMock = {
   stop: vi.fn()
 }
 
-vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
+let isProMock = true
+vi.mock('../license/LicenseService', () => ({
+  requirePro: vi.fn(),
+  LicenseService: {
+    getInstance: () => ({
+      isPro: () => isProMock
+    })
+  }
+}))
 vi.mock('../monitor/MonitorManager', () => ({
   MonitorManager: {
     getInstance: () => monitorManagerMock
@@ -26,20 +34,28 @@ describe('monitor.ipc', () => {
   beforeEach(async () => {
     registered.clear()
     vi.clearAllMocks()
+    isProMock = true
     const { registerMonitorHandlers } = await import('./monitor.ipc')
     registerMonitorHandlers()
   })
 
   describe('monitor:start', () => {
-    it('forwards sessionId and intervalMs to MonitorManager.start', async () => {
+    it('forwards sessionId and intervalMs to MonitorManager.start with includeProcesses on Pro', async () => {
       const result = await invoke('monitor:start', { sessionId: 's1', intervalMs: 5000 })
-      expect(monitorManagerMock.start).toHaveBeenCalledWith('s1', 5000)
+      expect(monitorManagerMock.start).toHaveBeenCalledWith('s1', 5000, { includeProcesses: true })
       expect(result).toEqual({ ok: true, data: undefined })
     })
 
-    it('forwards an undefined intervalMs unchanged rather than substituting a default at the IPC layer — clamping/defaulting is MonitorManager\'s job', async () => {
+    it('forwards an undefined intervalMs unchanged on Pro rather than substituting a default at the IPC layer', async () => {
       const result = await invoke('monitor:start', { sessionId: 's1' })
-      expect(monitorManagerMock.start).toHaveBeenCalledWith('s1', undefined)
+      expect(monitorManagerMock.start).toHaveBeenCalledWith('s1', undefined, { includeProcesses: true })
+      expect(result).toEqual({ ok: true, data: undefined })
+    })
+
+    it('clamps intervalMs to 30s and disables processes on Free regardless of requested interval', async () => {
+      isProMock = false
+      const result = await invoke('monitor:start', { sessionId: 's1', intervalMs: 1000 })
+      expect(monitorManagerMock.start).toHaveBeenCalledWith('s1', 30_000, { includeProcesses: false })
       expect(result).toEqual({ ok: true, data: undefined })
     })
 

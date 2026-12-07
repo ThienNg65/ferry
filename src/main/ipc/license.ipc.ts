@@ -3,6 +3,7 @@ import { requireNonEmptyString, requireObject } from './validation'
 import {
   INVOKE_CHANNELS,
   type LicenseActivateRequest,
+  type LicenseDeactivateResult,
   type LicenseImportTokenRequest,
   type LicenseStartTrialRequest,
   type LicenseStatus
@@ -34,5 +35,5 @@ export function registerLicenseHandlers(): void {
     return service.importOfflineToken(requireNonEmptyString(token, 'token', channel))
   })
 
-  handle<LicenseStatus>(INVOKE_CHANNELS.licenseDeactivate, () => service.deactivate())
+  handle<LicenseDeactivateResult>(INVOKE_CHANNELS.licenseDeactivate, () => service.deactivate())
 }

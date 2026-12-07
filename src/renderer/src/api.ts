@@ -12,6 +12,7 @@ import {
 } from '@shared/contract'
 import { useIpcActivityStore } from './stores/ipcActivity.store'
 import { useUpgradeDialog } from './composables/useUpgradeDialog'
+import { useTailLimitDialog } from './composables/useTailLimitDialog'
 
 /** Thrown by {@link invoke} on `{ ok: false }` — carries the stable {@link IpcErrorCode} alongside the message, so callers can branch on failure kind instead of parsing text. */
 export class IpcError extends Error {
@@ -130,8 +131,14 @@ export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T>
   try {
     const res = (await window.api.invoke(channel, ...args.map(toCloneable))) as IpcResult<T>
     if (!res.ok) {
-      // The sidecar is authoritative: any gated call that slips past a soft gate lands on the contextual upgrade dialog.
-      if (res.code === 'PRO_REQUIRED') useUpgradeDialog().open(res.proFeature ?? null)
+      // The sidecar is authoritative: route PRO_REQUIRED to the matching dialog (Companion handles its own quota inline).
+      if (res.code === 'PRO_REQUIRED') {
+        if (res.proFeature === 'log_tail') {
+          useTailLimitDialog().open(undefined, res.message)
+        } else if (res.proFeature !== 'companion_ai') {
+          useUpgradeDialog().open(res.proFeature ?? null)
+        }
+      }
       throw new IpcError(res.code, res.message, res.hostKey, res.proFeature)
     }
     ok = true

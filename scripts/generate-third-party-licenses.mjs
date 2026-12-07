@@ -122,7 +122,7 @@ const lines = [
   'FERRY THIRD-PARTY LICENSES & ASSET NOTICES',
   '==========================================',
   '',
-  `Generated for Ferry v${rootPkg.version} (MIT License).`,
+  `Generated for Ferry v${rootPkg.version} (proprietary).`,
   '',
   '1. ASSET & FONT LICENSES',
   '------------------------',

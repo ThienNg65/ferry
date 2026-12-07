@@ -402,7 +402,14 @@ async function deliverKey(env: Env, licenseId: string): Promise<void> {
     if (!record.email) {
       if (!record.customerId) throw new Error('No customer id on transaction')
       record.email = normalizeEmail(await lookupCustomerEmail(env, record.customerId))
-      await putJson(env, `key:${licenseId}`, record)
+      // shortcut: KV has no compare-and-set, so this re-read narrows the revoke race without closing it; upgrade to a Durable Object if it matters.
+      const fresh = await getJson<KeyRecord>(env, `key:${licenseId}`)
+      if (!fresh || fresh.status !== 'active') {
+        await env.LICENSE_KV.delete(`pending:${licenseId}`)
+        return
+      }
+      fresh.email = record.email
+      await putJson(env, `key:${licenseId}`, fresh)
       const idx = `email:${await sha256Hex(record.email)}`
       const ids = (await getJson<string[]>(env, idx)) ?? []
       if (!ids.includes(licenseId)) await putJson(env, idx, [...ids, licenseId])
@@ -411,8 +418,9 @@ async function deliverKey(env: Env, licenseId: string): Promise<void> {
     await sendKeyEmail(env, record.email, [
       { key: await decryptKey(env, record.encryptedKey), tier: record.tier, maxDevices: record.maxDevices }
     ])
-    record.emailedAt = new Date().toISOString()
-    await putJson(env, `key:${licenseId}`, record)
+    const sentRecord = (await getJson<KeyRecord>(env, `key:${licenseId}`)) ?? record
+    sentRecord.emailedAt = new Date().toISOString()
+    await putJson(env, `key:${licenseId}`, sentRecord)
     await env.LICENSE_KV.delete(`pending:${licenseId}`)
   } catch (e) {
     const prev = await getJson<PendingMarker>(env, `pending:${licenseId}`)
@@ -449,6 +457,7 @@ async function handleAdjustment(env: Env, event: PaddleEvent): Promise<Response>
   const record = licenseId ? await getJson<KeyRecord>(env, `key:${licenseId}`) : null
   if (!record) {
     log('warn', 'adjustment_for_unknown_txn', { adjustmentId: adj.id, txn: adj.transaction_id })
+    if (adj.transaction_id) return json({ error: 'TXN_NOT_RECORDED' }, 503)
   } else {
     const items: any[] = Array.isArray(adj.items) ? adj.items : []
     if (adj.action === 'chargeback' || (adj.action === 'refund' && adj.status === 'approved' && items.length > 0 && items.every((i) => i.type === 'full'))) {
@@ -500,15 +509,22 @@ async function handleTrialStart(req: Request, env: Env): Promise<Response> {
   if (!EMAIL_RE.test(email) || email.length > 254 || !HEX64.test(machineHash)) return json({ error: 'BAD_REQUEST' }, 400)
 
   const machineKey = `trial:m:${machineHash}`
-  const emailKey = `trial:e:${await sha256Hex(email)}`
-  if ((await env.LICENSE_KV.get(machineKey)) || (await env.LICENSE_KV.get(emailKey))) {
+  const emailHash = await sha256Hex(email)
+  const emailKey = `trial:e:${emailHash}`
+  const existingMachine = await getJson<{ createdAt: string; expiresAt: string; emailHash?: string }>(env, machineKey)
+  if (existingMachine && existingMachine.emailHash === emailHash && (await env.LICENSE_KV.get(emailKey))) {
+    const token = await signToken(env, { type: 'trial', tier: 'trial', machineHash, issuedAt: existingMachine.createdAt, expiresAt: existingMachine.expiresAt })
+    return json({ token, expiresAt: existingMachine.expiresAt })
+  }
+  if (existingMachine || (await env.LICENSE_KV.get(emailKey))) {
     return json({ error: 'TRIAL_ALREADY_USED' }, 409)
   }
   const now = Date.now()
   const createdAt = new Date(now).toISOString()
   const expiresAt = new Date(now + TRIAL_DAYS * DAY_MS).toISOString()
   const trial: { createdAt: string; expiresAt: string; reminderEmailId?: string } = { createdAt, expiresAt }
-  await putJson(env, machineKey, { createdAt, expiresAt })
+  const token = await signToken(env, { type: 'trial', tier: 'trial', machineHash, issuedAt: createdAt, expiresAt })
+  await putJson(env, machineKey, { createdAt, expiresAt, emailHash })
   await putJson(env, emailKey, trial)
 
   try {
@@ -529,7 +545,6 @@ async function handleTrialStart(req: Request, env: Env): Promise<Response> {
     log('warn', 'trial_reminder_schedule_failed', { error: e instanceof Error ? e.message : String(e) })
   }
 
-  const token = await signToken(env, { type: 'trial', tier: 'trial', machineHash, issuedAt: createdAt, expiresAt })
   return json({ token, expiresAt })
 }
 

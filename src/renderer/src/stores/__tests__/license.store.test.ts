@@ -17,7 +17,7 @@ const { useLicenseStore } = await import('../license.store')
 
 const pro: LicenseStatus = {
   tier: 'personal', isPro: true, source: 'license', trialActive: false, trialDaysLeft: null,
-  trialExpiresAt: null, trialUsed: false, updatesUntil: '2027-12-03', maskedKey: 'FERRY-****', machineHash: 'a'
+  trialExpiresAt: null, trialUsed: false, updatesUntil: '2027-12-03', maskedKey: 'FERRY-****', machineHash: 'a', storeBuild: false
 }
 
 describe('license store', () => {
@@ -79,6 +79,16 @@ describe('license store', () => {
     useUpgradeDialog().close()
     s.status = pro
     expect(s.guard('log_tail')).toBe(true)
+    expect(useUpgradeDialog().isOpen.value).toBe(false)
+  })
+
+  it('in the Mac App Store build guard() passes and never opens the upgrade dialog', async () => {
+    invokeMock.mockResolvedValueOnce({ ...pro, storeBuild: true, tier: 'commercial' })
+    const s = useLicenseStore()
+    await s.load()
+    expect(s.storeBuild).toBe(true)
+    expect(s.guard('folder_sync')).toBe(true)
+    await Promise.resolve()
     expect(useUpgradeDialog().isOpen.value).toBe(false)
   })
 })

@@ -26,54 +26,60 @@ const zipPath = join(distDir, `Ferry-Portable-${version}-win-x64.zip`)
 const installerPath = join(distDir, `Ferry-Setup-${version}.exe`)
 const manifestPath = join(distDir, 'latest.yml')
 
+// `--sidecar-only` skips the Windows packaging checks and exercises out/sidecar/index.cjs with the current Node (Linux CI).
+const sidecarOnly = process.argv.includes('--sidecar-only')
+
 function assertExists(filePath, label) {
   if (!existsSync(filePath)) {
     throw new Error(`Missing packaged artifact (${label}): ${filePath}`)
   }
 }
 
-assertExists(join(protoDir, 'ferry-win_x64.exe'), 'Neutralino binary')
-assertExists(join(protoDir, 'resources.neu'), 'Neutralino resources')
-assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'node.exe'), 'Bundled Node runtime')
-assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'Bundled sidecar CJS')
-if (process.platform === 'win32') {
-  assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'koffi', 'win32_x64', 'koffi.node'), 'Bundled Win32 FFI addon')
-}
-assertExists(zipPath, 'Portable ZIP archive')
-if (process.platform === 'win32' && process.env.FERRY_REQUIRE_NSIS === '1') {
-  assertExists(installerPath, 'Required Ferry NSIS installer')
-  assertExists(manifestPath, 'Required Ferry update manifest')
-}
+function verifyWindowsArtifacts() {
+  assertExists(join(protoDir, 'ferry-win_x64.exe'), 'Neutralino binary')
+  assertExists(join(protoDir, 'resources.neu'), 'Neutralino resources')
+  assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'node.exe'), 'Bundled Node runtime')
+  assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'Bundled sidecar CJS')
+  if (process.platform === 'win32') {
+    assertExists(join(protoDir, 'extensions', 'js.ferry.sidecar', 'koffi', 'win32_x64', 'koffi.node'), 'Bundled Win32 FFI addon')
+  }
+  assertExists(zipPath, 'Portable ZIP archive')
+  if (process.platform === 'win32' && process.env.FERRY_REQUIRE_NSIS === '1') {
+    assertExists(installerPath, 'Required Ferry NSIS installer')
+    assertExists(manifestPath, 'Required Ferry update manifest')
+  }
 
-// Verify PE icon bytes match resources/icon.ico and version branding is set on the packaged Neutralino executable.
-{
-  const exe = NtExecutable.from(readFileSync(join(protoDir, 'ferry-win_x64.exe')), { ignoreCert: true })
-  const res = NtExecutableResource.from(exe)
-  const iconGroups = Resource.IconGroupEntry.fromEntries(res.entries)
-  if (iconGroups.length === 0) {
-    throw new Error('ferry-win_x64.exe is missing embedded PE icon resources')
-  }
-  const expectedIco = Data.IconFile.from(readFileSync(join(rootDir, 'resources', 'icon.ico')))
-  const embeddedIcons = iconGroups[0].icons.map((item) => res.entries.find((e) => e.type === 3 && e.id === item.iconID))
-  if (iconGroups[0].icons.length !== expectedIco.icons.length) {
-    throw new Error(`Expected ${expectedIco.icons.length} PE icon resolutions, got ${iconGroups[0].icons.length}`)
-  }
-  for (let i = 0; i < expectedIco.icons.length; i++) {
-    const actualEntry = embeddedIcons[i]
-    const expectedBytes = Buffer.from(expectedIco.icons[i].data.bin)
-    if (!actualEntry || !Buffer.from(actualEntry.bin).equals(expectedBytes)) {
-      throw new Error(`PE icon entry ${i} does not match resources/icon.ico`)
+  // Verify PE icon bytes match resources/icon.ico and version branding is set on the packaged Neutralino executable.
+  {
+    const exe = NtExecutable.from(readFileSync(join(protoDir, 'ferry-win_x64.exe')), { ignoreCert: true })
+    const res = NtExecutableResource.from(exe)
+    const iconGroups = Resource.IconGroupEntry.fromEntries(res.entries)
+    if (iconGroups.length === 0) {
+      throw new Error('ferry-win_x64.exe is missing embedded PE icon resources')
+    }
+    const expectedIco = Data.IconFile.from(readFileSync(join(rootDir, 'resources', 'icon.ico')))
+    const embeddedIcons = iconGroups[0].icons.map((item) => res.entries.find((e) => e.type === 3 && e.id === item.iconID))
+    if (iconGroups[0].icons.length !== expectedIco.icons.length) {
+      throw new Error(`Expected ${expectedIco.icons.length} PE icon resolutions, got ${iconGroups[0].icons.length}`)
+    }
+    for (let i = 0; i < expectedIco.icons.length; i++) {
+      const actualEntry = embeddedIcons[i]
+      const expectedBytes = Buffer.from(expectedIco.icons[i].data.bin)
+      if (!actualEntry || !Buffer.from(actualEntry.bin).equals(expectedBytes)) {
+        throw new Error(`PE icon entry ${i} does not match resources/icon.ico`)
+      }
+    }
+    const viList = Resource.VersionInfo.fromEntries(res.entries)
+    if (viList.length === 0) {
+      throw new Error('ferry-win_x64.exe is missing PE VersionInfo')
+    }
+    const strings = viList[0].getStringValues({ lang: 1033, codepage: 1200 })
+    if (strings.ProductName !== 'Ferry' || strings.FileDescription !== 'Ferry') {
+      throw new Error(`Unexpected PE VersionInfo branding: ${JSON.stringify(strings)}`)
     }
   }
-  const viList = Resource.VersionInfo.fromEntries(res.entries)
-  if (viList.length === 0) {
-    throw new Error('ferry-win_x64.exe is missing PE VersionInfo')
-  }
-  const strings = viList[0].getStringValues({ lang: 1033, codepage: 1200 })
-  if (strings.ProductName !== 'Ferry' || strings.FileDescription !== 'Ferry') {
-    throw new Error(`Unexpected PE VersionInfo branding: ${JSON.stringify(strings)}`)
-  }
 }
+if (!sidecarOnly) verifyWindowsArtifacts()
 
 const tempInstallRoot = mkdtempSync(join(os.tmpdir(), 'ferry-smoke-install-'))
 const tempAppData = mkdtempSync(join(os.tmpdir(), 'ferry-smoke-appdata-'))
@@ -285,48 +291,8 @@ async function startSmokeSshServer() {
   return { server, port: typeof addr === 'object' && addr ? addr.port : 0, vFiles }
 }
 
-try {
-  if (process.platform === 'win32' && existsSync(installerPath)) {
-    assertExists(manifestPath, 'latest.yml')
-    verifyUpdateYml({ distDir, expectedVersion: version })
-    const installDir = join(tempInstallRoot, 'FerryApp')
-
-    // Run silent NSIS install (/D= must be unquoted and last).
-    execFileSync(installerPath, ['/S', `/D=${installDir}`], { stdio: 'inherit' })
-    ranNsisInstaller = true
-
-    assertExists(join(installDir, 'ferry-win_x64.exe'), 'Installed Neutralino binary')
-    assertExists(join(installDir, 'resources.neu'), 'Installed Neutralino resources')
-    assertExists(join(installDir, 'Uninstall.exe'), 'Installed NSIS uninstaller')
-    assertExists(join(installDir, 'extensions', 'js.ferry.sidecar', 'node.exe'), 'Installed Node sidecar runtime')
-    assertExists(join(installDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'Installed Node sidecar bundle')
-
-    // Verify Neutralino -> Neutralino silent NSIS upgrade replaces existing Neutralino artifacts cleanly.
-    writeFileSync(join(installDir, 'ferry-win_x64.exe'), 'stale-neutralino-exe')
-    writeFileSync(join(installDir, 'resources.neu'), 'stale-neutralino-neu')
-    writeFileSync(join(installDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'stale-neutralino-sidecar')
-    execFileSync(installerPath, ['/S', `/D=${installDir}`], { stdio: 'inherit' })
-
-    if (existsSync(join(installDir, '_ferry_upgrade_backup'))) {
-      throw new Error('NSIS upgrade left behind _ferry_upgrade_backup directory')
-    }
-    for (const relPath of [
-      'ferry-win_x64.exe',
-      'resources.neu',
-      join('extensions', 'js.ferry.sidecar', 'index.cjs')
-    ]) {
-      if (!readFileSync(join(installDir, relPath)).equals(readFileSync(join(protoDir, relPath)))) {
-        throw new Error(`Neutralino -> Neutralino NSIS upgrade did not update ${relPath}`)
-      }
-    }
-
-    runtimeDir = installDir
-    console.log(`NSIS install & upgrade smoke verified at ${installDir} (${statSync(installerPath).size} bytes installer).`)
-  }
-
-  const nodeBin = join(runtimeDir, 'extensions', 'js.ferry.sidecar', 'node.exe')
-  const sidecarEntry = join(runtimeDir, 'extensions', 'js.ferry.sidecar', 'index.cjs')
-
+/** Spawns the sidecar with the given Node binary + bundle and drives it over WebSocket RPC against an in-process SSH server. */
+async function runSidecarSmoke({ nodeBin, sidecarEntry }) {
   const startedSsh = await startSmokeSshServer()
   sshServer = startedSsh.server
   const sshPort = startedSsh.port
@@ -405,7 +371,7 @@ try {
   })
 
   // Deliberately omit FERRY_APP_VERSION so smoke proves build-time version metadata is compiled in.
-  const childEnv = { ...process.env, APPDATA: tempAppData }
+  const childEnv = { ...process.env, APPDATA: tempAppData, XDG_CONFIG_HOME: tempAppData }
   delete childEnv.FERRY_APP_VERSION
 
   child = spawn(nodeBin, [sidecarEntry, '--nl-mode'], {
@@ -712,14 +678,38 @@ try {
   }
 
   const tailParams = { sessionId, remotePath: '/home/tester/app.log', historyLines: 20 }
-  const gatedTail = await rpcInvoke('tail:start', tailParams)
-  if (gatedTail?.ok !== false || gatedTail.code !== 'PRO_REQUIRED' || gatedTail.proFeature !== 'log_tail') {
-    throw new Error(`tail:start must be gated on an unlicensed build: ${JSON.stringify(gatedTail)}`)
+  const freeTailRes = await rpcInvoke('tail:start', tailParams)
+  if (!freeTailRes?.ok) {
+    throw new Error(`tail:start must succeed on Free (3-log cap): ${JSON.stringify(freeTailRes)}`)
   }
-  // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the live Pro tail path.
+  const freeTailLine = await waitForEvent(
+    'tail:line',
+    (e) => e?.tailId === freeTailRes.data.tailId && String(e.line).includes('service started')
+  )
+  if (!freeTailLine) throw new Error('tail:line not received from packaged sidecar on Free')
+  await rpcInvoke('tail:stop', freeTailRes.data.tailId)
+
+  const gatedTunnel = await rpcInvoke('tunnels:start', {
+    sessionId,
+    rule: { id: 'smoke-t1', type: 'local', bindPort: 15432, targetHost: '127.0.0.1', targetPort: 5432 }
+  })
+  if (gatedTunnel?.ok !== false || gatedTunnel.code !== 'PRO_REQUIRED' || gatedTunnel.proFeature !== 'port_forwarding') {
+    throw new Error(`tunnels:start must be gated on an unlicensed build: ${JSON.stringify(gatedTunnel)}`)
+  }
+
+  const freeMonitor = await rpcInvoke('monitor:start', { sessionId })
+  if (!freeMonitor?.ok) {
+    throw new Error(`monitor:start must succeed on Free (30s summary mode): ${JSON.stringify(freeMonitor)}`)
+  }
+  await rpcInvoke('monitor:stop', sessionId)
+
+  // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the Pro path.
   if (process.env.FERRY_SMOKE_LICENSE_TOKEN) {
     const imported = await rpcInvoke('license:importToken', { token: process.env.FERRY_SMOKE_LICENSE_TOKEN })
     if (!imported?.ok || !imported.data?.isPro) throw new Error(`license:importToken failed: ${JSON.stringify(imported)}`)
+    const proMonitor = await rpcInvoke('monitor:start', { sessionId, intervalMs: 2000 })
+    if (!proMonitor?.ok) throw new Error(`monitor:start failed with Pro: ${JSON.stringify(proMonitor)}`)
+    await rpcInvoke('monitor:stop', sessionId)
     const tailRes = await rpcInvoke('tail:start', tailParams)
     if (!tailRes?.ok) throw new Error(`tail:start failed with Pro: ${JSON.stringify(tailRes)}`)
     const tailLine = await waitForEvent(
@@ -767,6 +757,55 @@ try {
   console.log(
     `Packaged sidecar smoke passed in ${readyMs.toFixed(1)} ms (exit=${code ?? 'null'}, stderr=${stderrText.trim() || 'none'}).`
   )
+}
+
+try {
+  if (!sidecarOnly && process.platform === 'win32' && existsSync(installerPath)) {
+    assertExists(manifestPath, 'latest.yml')
+    verifyUpdateYml({ distDir, expectedVersion: version })
+    const installDir = join(tempInstallRoot, 'FerryApp')
+
+    // Run silent NSIS install (/D= must be unquoted and last).
+    execFileSync(installerPath, ['/S', `/D=${installDir}`], { stdio: 'inherit' })
+    ranNsisInstaller = true
+
+    assertExists(join(installDir, 'ferry-win_x64.exe'), 'Installed Neutralino binary')
+    assertExists(join(installDir, 'resources.neu'), 'Installed Neutralino resources')
+    assertExists(join(installDir, 'Uninstall.exe'), 'Installed NSIS uninstaller')
+    assertExists(join(installDir, 'extensions', 'js.ferry.sidecar', 'node.exe'), 'Installed Node sidecar runtime')
+    assertExists(join(installDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'Installed Node sidecar bundle')
+
+    // Verify Neutralino -> Neutralino silent NSIS upgrade replaces existing Neutralino artifacts cleanly.
+    writeFileSync(join(installDir, 'ferry-win_x64.exe'), 'stale-neutralino-exe')
+    writeFileSync(join(installDir, 'resources.neu'), 'stale-neutralino-neu')
+    writeFileSync(join(installDir, 'extensions', 'js.ferry.sidecar', 'index.cjs'), 'stale-neutralino-sidecar')
+    execFileSync(installerPath, ['/S', `/D=${installDir}`], { stdio: 'inherit' })
+
+    if (existsSync(join(installDir, '_ferry_upgrade_backup'))) {
+      throw new Error('NSIS upgrade left behind _ferry_upgrade_backup directory')
+    }
+    for (const relPath of [
+      'ferry-win_x64.exe',
+      'resources.neu',
+      join('extensions', 'js.ferry.sidecar', 'index.cjs')
+    ]) {
+      if (!readFileSync(join(installDir, relPath)).equals(readFileSync(join(protoDir, relPath)))) {
+        throw new Error(`Neutralino -> Neutralino NSIS upgrade did not update ${relPath}`)
+      }
+    }
+
+    runtimeDir = installDir
+    console.log(`NSIS install & upgrade smoke verified at ${installDir} (${statSync(installerPath).size} bytes installer).`)
+  }
+
+  if (sidecarOnly) {
+    await runSidecarSmoke({ nodeBin: process.execPath, sidecarEntry: join(rootDir, 'out', 'sidecar', 'index.cjs') })
+  } else {
+    await runSidecarSmoke({
+      nodeBin: join(runtimeDir, 'extensions', 'js.ferry.sidecar', 'node.exe'),
+      sidecarEntry: join(runtimeDir, 'extensions', 'js.ferry.sidecar', 'index.cjs')
+    })
+  }
 } finally {
   if (directSocket && directSocket.readyState !== WebSocket.CLOSED) {
     try {

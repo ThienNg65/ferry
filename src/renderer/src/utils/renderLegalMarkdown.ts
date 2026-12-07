@@ -4,9 +4,8 @@ export interface LegalRelativeLink {
 }
 
 export const LEGAL_RELATIVE_LINKS: Record<string, LegalRelativeLink> = {
-  LICENSE: { href: 'https://github.com/ThienNg65/ferry/blob/main/LICENSE' },
   'THIRD_PARTY_LICENSES.txt': {
-    href: 'https://github.com/ThienNg65/ferry/blob/main/THIRD_PARTY_LICENSES.txt',
+    href: '#licenses',
     doc: 'licenses'
   }
 }
@@ -48,7 +47,8 @@ function formatLinksAndBold(text: string): string {
       const resolved = resolveSafeLink(match[2])
       if (resolved) {
         const docAttr = resolved.doc ? ` data-legal-doc="${resolved.doc}"` : ''
-        out += `<a href="${escapeHtml(resolved.href)}" target="_blank" rel="noopener noreferrer"${docAttr}>${labelHtml}</a>`
+        const externalAttrs = resolved.href.startsWith('#') ? '' : ' target="_blank" rel="noopener noreferrer"'
+        out += `<a href="${escapeHtml(resolved.href)}"${externalAttrs}${docAttr}>${labelHtml}</a>`
       } else {
         out += labelHtml
       }

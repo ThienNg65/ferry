@@ -204,6 +204,7 @@ The connected subtree stays mounted in a single DOM tree (preserving `v-if="hasC
   - **Transfer auto-open behavior *(Design Call)*:**
     - In **Classic mode (`!showActivityRail && toolPlacement !== 'full'`)**: Keep existing auto-open of `BottomDock` on `Transfers` when a transfer starts while collapsed.
     - In **Workbench mode (`showActivityRail === true`)**, when **`toolPlacement === 'full'`**, or at **`< 768px`**: Do **not** force-open the `Transfers` panel over the user's active view when a transfer starts; instead, animate/highlight the live **`Transfers` speed & count pill** in `BottomStatusBar` (or floating pill above `MobileBottomNav`) so 1 click opens `TransferQueue` without interrupting file browsing.
+  - In **Classic mode with `toolPlacement === 'full'`** there is no `BottomStatusBar`, so show the live `Transfers` speed & count indicator in the maximized dock's header strip instead; it is clickable and never force-opens the panel.
   - **Header Chrome by mode:**
     - **Classic mode (`!ui.showActivityRail`):** Exact existing 7-tab dock strip (bottom bar or vertical right rail when collapsed).
     - **Workbench mode (`ui.showActivityRail`):**

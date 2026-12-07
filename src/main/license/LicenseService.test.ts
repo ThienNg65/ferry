@@ -211,11 +211,117 @@ describe('LicenseService network flows', () => {
     svc().importOfflineToken(token)
     const fetchMock = reply(200, { ok: true })
     vi.stubGlobal('fetch', fetchMock)
-    expect((await svc().deactivate()).tier).toBe('free')
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: true })
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token })
 
     svc().importOfflineToken(token)
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
-    expect((await svc().deactivate()).tier).toBe('free')
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
+
+    svc().importOfflineToken(token)
+    vi.stubGlobal('fetch', reply(400, { error: 'BAD_TOKEN' }))
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
+  })
+
+  it('keeps the clock floor in memory between throttled disk flushes', () => {
+    vi.useFakeTimers()
+    const t0 = new Date(2026, 11, 4, 10, 0, 0).getTime()
+    vi.setSystemTime(t0)
+    const s = svc()
+    s.importOfflineToken(trialToken(new Date(t0 + 40_000).toISOString()))
+    expect(s.getStatus().isPro).toBe(true)
+    vi.setSystemTime(t0 + 50_000)
+    expect(s.getStatus().isPro).toBe(false)
+    vi.setSystemTime(t0 + 10_000)
+    expect(s.getStatus().isPro).toBe(false)
+    vi.useRealTimers()
+  })
+})
+
+describe('LicenseService daily Companion AI quota', () => {
+  it('allows 10 chats per day on Free, gates the 11th with companion_ai, and exposes counts in getStatus', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
+
+    for (let i = 0; i < 10; i++) {
+      expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
+    }
+    expect(svc().getStatus()).toMatchObject({
+      aiChatsUsedToday: 10,
+      aiChatsDailyLimit: 10,
+      aiChatsDay: '2026-12-04'
+    })
+    expect(() => svc().reserveFreeAiChat()).toThrowError(
+      expect.objectContaining({ code: 'PRO_REQUIRED', proFeature: 'companion_ai' })
+    )
+  })
+
+  it('refunds a reserved chat without going below zero and ignores stale-day refunds across midnight', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 23, 59, 55))
+
+    svc().refundFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+
+    const day1 = svc().reserveFreeAiChat()
+    expect(day1).toBe('2026-12-04')
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+    svc().refundFreeAiChat(day1!)
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+
+    // Reserve right before midnight, then succeed on the next day before the old request fails.
+    const lateDay1 = svc().reserveFreeAiChat()
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 0, 5))
+    expect(svc().reserveFreeAiChat()).toBe('2026-12-05')
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+    svc().refundFreeAiChat(lateDay1!)
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+  })
+
+  it('resets the counter on local day rollover', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 23, 55, 0))
+
+    for (let i = 0; i < 10; i++) svc().reserveFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(10)
+
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 5, 0))
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+    expect(svc().reserveFreeAiChat()).toBe('2026-12-05')
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+  })
+
+  it.each([-5, 1.5, NaN, 'seven', null])('treats corrupt or negative stored count (%p) as 0', (bad) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 12, 0, 0))
+    writeFile({ aiChatDay: '2026-12-04', aiChatCount: bad })
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+    expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
+    expect(svc().getAiChatsUsedToday()).toBe(1)
+  })
+
+  it('does not meter Pro users', () => {
+    svc().importOfflineToken(mint({}))
+    for (let i = 0; i < 15; i++) {
+      expect(svc().reserveFreeAiChat()).toBeNull()
+    }
+    expect(svc().getAiChatsUsedToday()).toBe(0)
+  })
+})
+
+describe('LicenseService in the Mac App Store build', () => {
+  it('reports a fixed unlocked status without a device id and rejects every license action before any fetch', async () => {
+    vi.stubEnv('FERRY_DISTRIBUTION', 'mas')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(svc().getStatus()).toMatchObject({ isPro: true, storeBuild: true, machineHash: '' })
+    expect(() => svc().requirePro('folder_sync')).not.toThrow()
+    expect(svc().reserveFreeAiChat()).toBeNull()
+    await expect(svc().startTrial('me@example.com')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    await expect(svc().activate('FERRY-AAAA-BBBB-CCCC-DDDD')).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    expect(() => svc().importOfflineToken(mint({}))).toThrow(/Mac App Store/)
+    await expect(svc().deactivate()).rejects.toMatchObject({ code: 'LICENSE_ERROR' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.unstubAllEnvs()
   })
 })

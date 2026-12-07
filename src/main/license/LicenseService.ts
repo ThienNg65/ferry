@@ -3,6 +3,7 @@ import { createPublicKey, verify, type KeyObject } from 'crypto'
 import * as os from 'os'
 import { openSafeConf } from '../host/storeHelpers'
 import { host } from '../host/host'
+import { isMacAppStoreBuild } from '../host/distribution'
 import { logAppEvent } from '../host/appLog'
 import { readJsonWithLimit } from '../companion/httpJson'
 import { SshError } from '../ssh/errors'
@@ -10,7 +11,9 @@ import { getMachineHash } from './machineId'
 import { EVENT_CHANNELS } from '../../shared/contract'
 import {
   evaluateLicensePayload,
+  FREE_MAX_AI_CHATS_PER_DAY,
   parseSignedToken,
+  type LicenseDeactivateResult,
   type LicenseStatus,
   type LicenseTokenPayload,
   type ProFeatureId,
@@ -37,6 +40,15 @@ type StoreSchema = {
   activationId?: string
   trialUsed: boolean
   lastSeenAtMs: number
+  aiChatDay?: string
+  aiChatCount?: number
+}
+
+function localDayString(now = new Date()): string {
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
 }
 
 function publicKeyPem(): string {
@@ -63,6 +75,10 @@ function licenseError(message: string): SshError {
   return new SshError('LICENSE_ERROR', message)
 }
 
+function rejectInStoreBuild(): void {
+  if (isMacAppStoreBuild()) throw licenseError('Licensing is not available in the Mac App Store build; all features are included.')
+}
+
 interface ActivationResponse {
   token: string
   activationId?: string
@@ -81,6 +97,7 @@ export class LicenseService {
   private _publicKey: KeyObject | null | undefined
   private expiryTimer: ReturnType<typeof setTimeout> | null = null
   private lastFlushMs = 0
+  private maxSeenMs = 0
 
   static getInstance(): LicenseService {
     if (LicenseService.instance === null) {
@@ -140,22 +157,40 @@ export class LicenseService {
 
   private lastSeenMs(): number {
     const v = this.store.get('lastSeenAtMs')
-    return typeof v === 'number' && Number.isFinite(v) ? v : 0
+    return Math.max(this.maxSeenMs, typeof v === 'number' && Number.isFinite(v) ? v : 0)
   }
 
   /** Advances the monotonic clock floor, writing to disk at most once a minute unless forced. */
   private advanceLastSeen(force = false): void {
     const now = Date.now()
     if (now <= this.lastSeenMs()) return
+    this.maxSeenMs = now
     if (!force && now - this.lastFlushMs < LAST_SEEN_FLUSH_MS) return
     this.lastFlushMs = now
     this.store.set('lastSeenAtMs', now)
   }
 
   getStatus(): LicenseStatus {
+    if (isMacAppStoreBuild()) {
+      return {
+        tier: 'commercial',
+        isPro: true,
+        source: 'license',
+        trialActive: false,
+        trialDaysLeft: null,
+        trialExpiresAt: null,
+        trialUsed: false,
+        updatesUntil: null,
+        maskedKey: null,
+        machineHash: '',
+        storeBuild: true
+      }
+    }
     const machineHash = getMachineHash()
     const trialUsed = this.store.get('trialUsed') === true
     const maskedKey = this.store.get('maskedKey') ?? null
+    const aiChatsDay = localDayString()
+    const aiChatsUsedToday = this.getAiChatsUsedToday(aiChatsDay)
     const base: LicenseStatus = {
       tier: 'free',
       isPro: false,
@@ -166,7 +201,11 @@ export class LicenseService {
       trialUsed,
       updatesUntil: null,
       maskedKey,
-      machineHash
+      machineHash,
+      storeBuild: false,
+      aiChatsUsedToday,
+      aiChatsDailyLimit: FREE_MAX_AI_CHATS_PER_DAY,
+      aiChatsDay
     }
     const token = this.store.get('signedToken')
     let status = base
@@ -290,6 +329,7 @@ export class LicenseService {
   }
 
   async startTrial(email: string): Promise<LicenseStatus> {
+    rejectInStoreBuild()
     const trimmed = typeof email === 'string' ? email.trim() : ''
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) || trimmed.length > 254) {
       throw new SshError('VALIDATION', 'Enter a valid email address to start the trial.')
@@ -307,6 +347,7 @@ export class LicenseService {
   }
 
   async activate(licenseKey: string): Promise<LicenseStatus> {
+    rejectInStoreBuild()
     const key = typeof licenseKey === 'string' ? licenseKey.trim().toUpperCase() : ''
     if (!/^FERRY(-[A-Z0-9]{4}){4}$/.test(key)) {
       throw new SshError('VALIDATION', 'Enter a license key in the form FERRY-XXXX-XXXX-XXXX-XXXX.')
@@ -334,6 +375,7 @@ export class LicenseService {
 
   /** Corporate-proxy fallback: paste a token minted by support (`mint-offline-token.mjs`). */
   importOfflineToken(token: string): LicenseStatus {
+    rejectInStoreBuild()
     if (typeof token !== 'string' || !parseSignedToken(token)) {
       throw new SshError('VALIDATION', 'That does not look like a Ferry activation token.')
     }
@@ -345,20 +387,23 @@ export class LicenseService {
   }
 
   /** Releases this device's slot (best effort, authenticated by the signed token) and returns to Free. */
-  async deactivate(): Promise<LicenseStatus> {
+  async deactivate(): Promise<LicenseDeactivateResult> {
+    rejectInStoreBuild()
     const token = this.store.get('signedToken')
     const payload = token ? this.verifyToken(token) : null
+    let deactivateConfirmed = true
     if (token && payload?.type === 'pro') {
       try {
-        await this.post('/license/deactivate', { token })
+        deactivateConfirmed = (await this.post('/license/deactivate', { token })).status < 300
       } catch {
+        deactivateConfirmed = false
         // Worker unreachable: the slot stays used until support resets it; local state still clears.
       }
     }
     this.store.delete('signedToken')
     this.store.delete('maskedKey')
     this.store.delete('activationId')
-    return this.publish()
+    return { ...this.publish(), deactivateConfirmed }
   }
 
   /** Arms the live trial-expiry timer for a trial token persisted by a previous run. */
@@ -368,6 +413,40 @@ export class LicenseService {
 
   isPro(): boolean {
     return this.getStatus().isPro
+  }
+
+  getAiChatsUsedToday(today = localDayString()): number {
+    if (this.store.get('aiChatDay') !== today) return 0
+    const v = this.store.get('aiChatCount')
+    return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0
+  }
+
+  /**
+   * Synchronously reserves one Free daily AI chat before any async work.
+   * Returns the reserved local day (`YYYY-MM-DD`) on Free, or `null` on Pro/Trial (unmetered); throws `PRO_REQUIRED` at the cap.
+   */
+  reserveFreeAiChat(): string | null {
+    if (this.isPro()) return null
+    const today = localDayString()
+    const used = this.getAiChatsUsedToday(today)
+    if (used >= FREE_MAX_AI_CHATS_PER_DAY) {
+      this.requirePro('companion_ai')
+    }
+    this.store.set('aiChatDay', today)
+    this.store.set('aiChatCount', used + 1)
+    this.broadcast(this.getStatus())
+    return today
+  }
+
+  /** Refunds one previously reserved Free daily AI chat when a request fails or is cancelled. */
+  refundFreeAiChat(reservedDay?: string): void {
+    const today = localDayString()
+    if (reservedDay && reservedDay !== today) return
+    const used = this.getAiChatsUsedToday(today)
+    if (used <= 0) return
+    this.store.set('aiChatDay', today)
+    this.store.set('aiChatCount', used - 1)
+    this.broadcast(this.getStatus())
   }
 
   /** Throws `PRO_REQUIRED` (carrying the feature id) unless a valid trial/Pro license is active. */

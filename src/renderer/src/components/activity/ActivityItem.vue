@@ -65,7 +65,7 @@ const statusColor = computed(() => {
     case 'error':
       return 'error' as const
     case 'cancelled':
-      return 'warning' as const
+      return 'neutral' as const
     default:
       return 'primary' as const
   }
@@ -80,7 +80,7 @@ const statusIcon = computed(() => {
     case 'error':
       return { name: 'i-lucide-circle-alert', class: 'text-error' }
     case 'cancelled':
-      return { name: 'i-lucide-ban', class: 'text-warning' }
+      return { name: 'i-lucide-ban', class: 'text-muted' }
     default:
       return null
   }
@@ -116,7 +116,7 @@ const statusIcon = computed(() => {
     <!-- Determinate when the op reports totals; indeterminate (animated) otherwise. -->
     <UProgress v-if="determinate" :model-value="percent" :color="statusColor" size="xs" />
     <UProgress v-else-if="running" :model-value="null" color="primary" size="xs" />
-    <div class="flex items-center justify-between text-2xs text-muted">
+    <div class="flex items-center justify-between text-meta text-toned">
       <span v-if="error" :class="kind === 'sync' ? 'max-h-32 overflow-auto whitespace-pre-wrap break-words' : 'truncate'" class="text-error">{{ error }}</span>
       <span v-else-if="summary">{{ summary }}</span>
       <span v-else-if="progressText">{{ progressText }}</span>

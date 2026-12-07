@@ -64,7 +64,7 @@ Resolve all **15 findings** (3 Critical, 7 Important, 5 Minor) identified in the
 #### [MODIFY] `src/renderer/src/components/sessions/SitesSidebar.vue`
 - **Finding #5 (rAF + drag-end persistence + cleanup):**
   - Track `liveWidth = ref(ui.sitesSidebarWidth)` synced via `watch(() => ui.sitesSidebarWidth, ...)` when `!dragging.value`.
-  - In `onResizePointerDown`: guard `event.button === 0`, lock `document.body.style.userSelect = 'none'` and `cursor = 'col-resize'`, throttle `liveWidth` with `requestAnimationFrame`, and persist **once** via `ui.setSitesSidebarWidth(liveWidth.value)` in `onResizeEnd` (wired to both `pointerup` and `pointercancel`).
+  - In `onResizePointerDown`: guard `event.button === 0`, lock `document.body.style.userSelect = 'none'` and `cursor = 'col-resize'`, throttle `liveWidth` with `requestAnimationFrame`, and persist **once** in `onResizeEnd` after cancelling the pending rAF and recomputing `liveWidth` from the last pointer position, so a frame that never ran cannot drop the final width: `ui.setSitesSidebarWidth(liveWidth.value)` (wired to both `pointerup` and `pointercancel`).
   - Extract `detachResizeListeners()` and call it, cancel any pending rAF, and restore body styles in `onBeforeUnmount`.
   - Bind `:style="{ width: `${liveWidth}px` }"` and `:aria-valuenow="liveWidth"`.
 - **Finding #6 (Tablet overlay `Escape` & a11y):**

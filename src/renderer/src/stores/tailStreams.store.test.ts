@@ -5,20 +5,24 @@ import * as api from '../api'
 
 const eventHandlers = new Map<string, Set<(payload: unknown) => void>>()
 
-vi.mock('../api', () => ({
-  invoke: vi.fn(),
-  onEvent: vi.fn((channel: string, cb: (payload: unknown) => void) => {
-    let set = eventHandlers.get(channel)
-    if (!set) {
-      set = new Set()
-      eventHandlers.set(channel, set)
-    }
-    set.add(cb)
-    return () => {
-      set?.delete(cb)
-    }
-  })
-}))
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>()
+  return {
+    IpcError: actual.IpcError,
+    invoke: vi.fn(),
+    onEvent: vi.fn((channel: string, cb: (payload: unknown) => void) => {
+      let set = eventHandlers.get(channel)
+      if (!set) {
+        set = new Set()
+        eventHandlers.set(channel, set)
+      }
+      set.add(cb)
+      return () => {
+        set?.delete(cb)
+      }
+    })
+  }
+})
 
 function emitEvent(channel: string, payload: unknown): void {
   const handlers = eventHandlers.get(channel)
@@ -319,5 +323,85 @@ describe('tailStreams.store', () => {
       sessionId: 's-new',
       remotePath: '/var/log/app.log'
     })
+  })
+
+  it('enforces the 3-log Free cap on open() (incl. in-flight) and restart(), supports stop() preserving lines, and unlocks on Pro', async () => {
+    let seq = 0
+    let resolveInFlight!: (val: { tailId: string }) => void
+    vi.mocked(api.invoke).mockImplementation((channel) => {
+      if (channel === INVOKE_CHANNELS.tailStart) {
+        seq += 1
+        if (seq === 3) {
+          return new Promise((resolve) => {
+            resolveInFlight = resolve as typeof resolveInFlight
+          })
+        }
+        return Promise.resolve({ tailId: `t-${seq}` })
+      }
+      return Promise.resolve(undefined)
+    })
+
+    const { useTailStreamsStore } = await import('./tailStreams.store')
+    const { useLicenseStore } = await import('./license.store')
+    const { useTailLimitDialog } = await import('../composables/useTailLimitDialog')
+    const store = useTailStreamsStore()
+    const limitDialog = useTailLimitDialog()
+    limitDialog.close()
+
+    expect(await store.open('s1', '/var/log/1.log')).toBe(true)
+    expect(await store.open('s1', '/var/log/2.log')).toBe(true)
+    // 3rd is in-flight: counts toward the Free cap immediately.
+    const p3 = store.open('s1', '/var/log/3.log')
+    expect(store.openingCount).toBe(1)
+
+    const blocked = await store.open('s2', '/var/log/4.log')
+    expect(blocked).toBe(false)
+    expect(limitDialog.isOpen.value).toBe(true)
+    expect(limitDialog.pendingTarget.value).toEqual({ kind: 'open', sessionId: 's2', remotePath: '/var/log/4.log' })
+    expect(seq).toBe(3)
+
+    resolveInFlight({ tailId: 't-3' })
+    expect(await p3).toBe(true)
+    limitDialog.close()
+
+    // Add lines to t-1 then stop() it: tab and lines stay, liveTabs shrinks to 2.
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'kept line' })
+    vi.advanceTimersByTime(50)
+    await store.stop('t-1')
+    expect(store.tabs).toHaveLength(3)
+    expect(store.linesMap['t-1']).toEqual(['kept line'])
+    expect(store.statusMap['t-1']).toBe('ended')
+    expect(store.liveTabs.map((t) => t.tailId)).toEqual(['t-2', 't-3'])
+
+    // With 2 live logs, restarting ended t-1 succeeds; with 3 live logs, restarting an ended tab opens TailLimitDialog.
+    expect(await store.restart('t-1')).toBe(true)
+    expect(store.liveTabs).toHaveLength(3)
+    const restartedTab = store.tabs.find((t) => t.remotePath === '/var/log/1.log')!
+    await store.stop(restartedTab.tailId)
+    expect(await store.open('s2', '/var/log/4.log')).toBe(true)
+    expect(store.liveTabs).toHaveLength(3)
+
+    limitDialog.close()
+    expect(await store.restart(restartedTab.tailId)).toBe(false)
+    expect(limitDialog.isOpen.value).toBe(true)
+    expect(limitDialog.pendingTarget.value?.kind).toBe('restart')
+
+    // Restarting an ALREADY-live tab replaces itself (stays at 3) and passes the cap.
+    limitDialog.close()
+    expect(await store.restart('t-2')).toBe(true)
+
+    // Sidecar PRO_REQUIRED fallback (e.g. direct/raced IPC rejection) routes to TailLimitDialog.
+    limitDialog.close()
+    // Stop one tab locally so pre-check passes and IPC rejects.
+    await store.stop('t-3')
+    vi.mocked(api.invoke).mockRejectedValueOnce(new api.IpcError('PRO_REQUIRED', '3 of 3 free live logs are running', undefined, 'log_tail'))
+    expect(await store.open('s2', '/var/log/5.log')).toBe(false)
+    expect(limitDialog.isOpen.value).toBe(true)
+
+    // Pro unlocks unlimited concurrent tails.
+    limitDialog.close()
+    useLicenseStore().status = { ...useLicenseStore().status, tier: 'personal', isPro: true }
+    expect(await store.open('s2', '/var/log/6.log')).toBe(true)
+    expect(await store.open('s2', '/var/log/7.log')).toBe(true)
   })
 })

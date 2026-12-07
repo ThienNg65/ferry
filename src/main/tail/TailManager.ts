@@ -87,6 +87,11 @@ export class TailManager {
     return TailManager.instance
   }
 
+  /** Number of live or reconnecting tail streams currently tracked by the sidecar. */
+  activeCount(): number {
+    return this.tails.size
+  }
+
   private broadcastReady(tailId: string): void {
     const payload: TailReadyEvent = { tailId }
     host().broadcast(EVENT_CHANNELS.tailReady, payload)

@@ -84,7 +84,7 @@ if (profilePath && !existsSync(profilePath)) throw new Error(`FERRY_MAS_PROFILE 
 if (profilePath && adHoc) throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
 
 if (!skipBuild) {
-  run('npm', ['run', 'build'])
+  run('npm', ['run', 'build'], { env: { ...process.env, FERRY_MAS_BUILD: '1' } })
   // One build per architecture (works with just the Command Line Tools), merged with lipo below.
   for (const triple of ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']) {
     run('swift', ['build', '-c', 'release', '--triple', triple], { cwd: join(root, 'macos') })

@@ -60,7 +60,7 @@ Do the parts that are code or verification. For owner-only steps (accounts, secr
    - Paddle: replacing the `pri_REPLACE_*` price IDs, PPP `unit_price_overrides`, and the webhook URL;
    - Resend domain verification and the paid-tier upgrade;
    - the Paddle sandbox end-to-end checklist from the handoff, covering:
-     - buy, activate on two devices, then confirm a third is blocked;
+     - buy, activate on three devices, then confirm a fourth is blocked (`DEVICES_PER_SEAT = 3`);
      - refund, chargeback, and chargeback reversal;
      - trial reminder, and cancelling it by buying;
      - "resend my key";

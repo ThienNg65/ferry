@@ -159,10 +159,11 @@ watch(useJumpHost, (enabled) => {
 })
 
 const proxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+const seedProxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
 
 // Soft gate: choosing a custom proxy needs Pro (the sidecar re-checks); the dialog reverts to the previous mode.
 watch(proxyMode, (mode, prev) => {
-  if (mode === 'custom' && prev !== 'custom' && !license.guard('proxy_profile')) {
+  if (mode === 'custom' && prev !== 'custom' && mode !== seedProxyMode.value && !license.guard('proxy_profile')) {
     proxyMode.value = prev
   }
 })
@@ -230,7 +231,8 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
     password: '',
     passphrase: ''
   }))
-  proxyMode.value = seed?.proxyMode ?? 'inherit'
+  seedProxyMode.value = seed?.proxyMode ?? 'inherit'
+  proxyMode.value = seedProxyMode.value
   proxyType.value = seed?.proxy?.type ?? 'socks5'
   proxyHost.value = seed?.proxy?.host ?? ''
   proxyPort.value = seed?.proxy?.port ?? 1080
@@ -855,7 +857,7 @@ async function save(andConnect = false): Promise<void> {
             v-if="tunnelRules.length === 0"
             class="flex flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-default px-4 py-6 text-center"
           >
-            <UIcon name="i-lucide-network" class="size-5 text-muted" />
+            <UIcon name="i-lucide-network" class="size-8 text-muted" />
             <p class="text-xs font-medium text-default">No tunnels configured</p>
             <p class="text-2xs text-muted">Add a rule to forward local or remote ports when connected.</p>
           </div>
@@ -936,9 +938,11 @@ async function save(andConnect = false): Promise<void> {
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-0.5">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <USwitch v-model="rule.autoStart" :aria-label="`Auto-start ${rule.name || 'tunnel'}`" />
                 <span class="text-xs text-muted">Auto-start when connected</span>
+                <ProBadge />
+                <span v-if="!license.isPro" class="text-2xs text-warning">Auto-start needs Ferry Pro</span>
                 <HelpTooltip tooltip-id="tunnelAutoStart" />
               </div>
               <span

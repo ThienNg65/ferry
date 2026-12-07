@@ -351,6 +351,32 @@ describe('orb state', () => {
     ;(window as { api?: unknown }).api = prevApi
   })
 
+  it('offers Ferry Pro only after the sidecar lists it', async () => {
+    const prevApi = (window as { api?: unknown }).api
+    const base = { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+    try {
+      const s = useCompanionStore()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini'])
+
+      ;(window as { api?: unknown }).api = { invoke: vi.fn().mockRejectedValue(new Error('boom')) }
+      await s.loadAiConfig()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini'])
+
+      ;(window as { api?: unknown }).api = {
+        invoke: vi.fn().mockResolvedValue({ ok: true, data: { ...base, availableProviders: ['none', 'gemini'] } })
+      }
+      await s.loadAiConfig()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini'])
+
+      // An older sidecar answers without the list and offers every provider
+      ;(window as { api?: unknown }).api = { invoke: vi.fn().mockResolvedValue({ ok: true, data: base }) }
+      await s.loadAiConfig()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini', 'ferry-pro'])
+    } finally {
+      ;(window as { api?: unknown }).api = prevApi
+    }
+  })
+
   it('setListening toggles listening and closePanel clears it', () => {
     const s = useCompanionStore()
     s.setListening(true)
@@ -537,6 +563,40 @@ describe('companion.store remediation behaviors', () => {
       expect(store.lastTransferErrorRecord?.error).toBe('Auth failed')
       store.clearWorkspaceError('tab-1')
       expect(store.lastTransferErrorRecord).toBeNull()
+    } finally {
+      ;(window as { api?: unknown }).api = prevApi
+    }
+  })
+
+  it('short-circuits requestAiChat without IPC when Free daily AI quota is exhausted and resets on new local day', async () => {
+    vi.setSystemTime(new Date(2026, 11, 4, 15, 0, 0))
+    const { useLicenseStore } = await import('../license.store')
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      aiChatsUsedToday: 10,
+      aiChatsDailyLimit: 10,
+      aiChatsDay: '2026-12-04'
+    }
+
+    const invokeSpy = vi.fn().mockResolvedValue({ ok: true, data: { ok: true, text: 'AI reply' } })
+    const prevApi = (window as { api?: unknown }).api
+    ;(window as { api?: unknown }).api = { invoke: invokeSpy, on: vi.fn(() => () => {}) }
+    try {
+      const store = useCompanionStore()
+      store.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+
+      const res = await store.requestAiChat('explain ssh error')
+      expect(res).toEqual({ result: null, errorHint: 'out of free AI chats today' })
+      expect(invokeSpy).not.toHaveBeenCalled()
+
+      // Midnight rollover resets the effective count to 0 even before a sidecar broadcast arrives.
+      vi.setSystemTime(new Date(2026, 11, 5, 0, 1, 0))
+      const nextDayRes = await store.requestAiChat('explain ssh error')
+      expect(nextDayRes.result?.ok).toBe(true)
+      expect(invokeSpy).toHaveBeenCalledOnce()
     } finally {
       ;(window as { api?: unknown }).api = prevApi
     }

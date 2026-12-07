@@ -1,8 +1,9 @@
 import { handle } from './envelope'
 import { failValidation, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type MonitorStartRequest } from '../../shared/contract'
+import { FREE_MONITOR_INTERVAL_MS } from '../../shared/license'
 import { MonitorManager } from '../monitor/MonitorManager'
-import { requirePro } from '../license/LicenseService'
+import { LicenseService } from '../license/LicenseService'
 
 /** Registers the remote resource monitor's start/stop handlers. */
 export function registerMonitorHandlers(): void {
@@ -22,8 +23,11 @@ export function registerMonitorHandlers(): void {
       }
       intervalMs = request.intervalMs
     }
-    requirePro('resource_monitor')
-    MonitorManager.getInstance().start(sessionId, intervalMs)
+    const isPro = LicenseService.getInstance().isPro()
+    // Free tier gets CPU/memory/storage summary every 30s without process details; Pro unlocks full polling and processes.
+    MonitorManager.getInstance().start(sessionId, isPro ? intervalMs : FREE_MONITOR_INTERVAL_MS, {
+      includeProcesses: isPro
+    })
   })
   handle<void>(INVOKE_CHANNELS.monitorStop, (sessionId) => {
     MonitorManager.getInstance().stop(requireNonEmptyString(sessionId, 'sessionId', INVOKE_CHANNELS.monitorStop))
