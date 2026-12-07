@@ -11,6 +11,7 @@ import { useConfirm } from '../../composables/useConfirm'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown } from '../../utils/tablistKeys'
+import { clearPendingSharedElementFlip } from '../../utils/sharedElementFlip'
 import { ENVIRONMENT_LABEL } from '../../utils/environment'
 import SiteRow from './SiteRow.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
@@ -115,6 +116,13 @@ function openEditDialog(site: Site): void {
 function openExportSshDialog(siteIds?: string[]): void {
   exportSshInitialIds.value = siteIds && siteIds.length > 0 ? [...siteIds] : undefined
   exportSshOpen.value = true
+}
+
+function onSitesListKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
+    clearPendingSharedElementFlip()
+  }
+  onTablistKeydown(event, !selectMode.value, true, '[data-site-row]')
 }
 
 function focusSiteRow(siteId: string | null): void {
@@ -583,7 +591,7 @@ defineExpose({
         </div>
         <div
           class="flex flex-col gap-1"
-          @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
+          @keydown="onSitesListKeydown"
         >
           <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
             <h3 v-if="section.name" class="mt-2 px-2 text-2xs font-medium text-muted first:mt-0">
@@ -760,7 +768,7 @@ defineExpose({
       </div>
       <div
         class="flex flex-col gap-1 pr-0.5 @[860px]:max-h-[58vh] @[860px]:overflow-y-auto"
-        @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
+        @keydown="onSitesListKeydown"
       >
         <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
           <h2 v-if="section.name" class="mt-2 px-2 text-xs font-medium text-muted first:mt-0">
