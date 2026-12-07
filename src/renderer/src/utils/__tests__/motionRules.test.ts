@@ -1,16 +1,19 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FERRY_MOTION_TOKENS } from '../motionTokens'
 
 type DurationTokenName = keyof typeof FERRY_MOTION_TOKENS.duration
-type TransitionProp = 'opacity' | 'transform'
+type TransitionProp = 'opacity' | 'transform' | 'translate' | 'scale'
 
-const MAIN_CSS_PATH = resolve(process.cwd(), 'src/renderer/src/assets/main.css')
+const RENDERER_ROOT = resolve(process.cwd(), 'src/renderer/src')
+const MAIN_CSS_PATH = join(RENDERER_ROOT, 'assets/main.css')
 const MAIN_CSS = readFileSync(MAIN_CSS_PATH, 'utf8')
+  .replace(/\r\n/g, '\n')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
 
-const NAMED_TRANSITIONS = [
+const REQUIRED_TRANSITIONS = [
   'fade',
   'slide-right',
   'slide-left',
@@ -22,6 +25,21 @@ const NAMED_TRANSITIONS = [
   'dock-panel',
   'site-tab'
 ] as const
+
+const NON_INTERACTIVE_EXIT_TRANSITIONS = [
+  'fade',
+  'slide-right',
+  'slide-left',
+  'surface-settle',
+  'anchor-pop',
+  'dock-panel'
+] as const
+
+const LEGACY_TRANSITION_ALL_LIMITS: Record<string, number> = {
+  'components/logs/LogTailViewer.vue': 2,
+  'components/shell/BottomDock.vue': 1,
+  'components/shell/SettingsDialog.vue': 1
+}
 
 function parseDurationTokens(source: string): Record<string, number> {
   const result: Record<string, number> = {}
@@ -36,27 +54,97 @@ function parseDurationTokens(source: string): Record<string, number> {
   return result
 }
 
-function extractRuleBlock(source: string, selector: string): string | null {
+function extractAllRuleBlocks(source: string, selector: string): string[] {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = source.match(new RegExp(`(?:^|\\r?\\n)${escaped}\\s*\\{([^}]*)\\}`))
-  return match?.[1] ?? null
+  const pattern = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`, 'g')
+  return Array.from(source.matchAll(pattern), (match) => match[1] ?? '')
 }
 
-function parseTransitionDurations(
-  block: string,
+function discoverTransitionNames(source: string): { enters: string[]; leaves: string[] } {
+  const enters = new Set<string>()
+  const leaves = new Set<string>()
+  for (const match of source.matchAll(/(?:^|\n)\.([a-z0-9-]+)-enter-active\s*\{/g)) {
+    if (match[1]) enters.add(match[1])
+  }
+  for (const match of source.matchAll(/(?:^|\n)\.([a-z0-9-]+)-leave-active\s*\{/g)) {
+    if (match[1]) leaves.add(match[1])
+  }
+  return { enters: [...enters].sort(), leaves: [...leaves].sort() }
+}
+
+function splitTopLevelCommas(value: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]
+    if (ch === '(') depth++
+    else if (ch === ')' && depth > 0) depth--
+    else if (ch === ',' && depth === 0) {
+      parts.push(value.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(value.slice(start))
+  return parts
+}
+
+function parseTransitionDeclarations(
+  blocks: string[],
   tokens: Record<string, number>
 ): Partial<Record<TransitionProp, number>> {
   const durations: Partial<Record<TransitionProp, number>> = {}
-  const pattern = /(opacity|transform)\s+var\(--ferry-motion-([a-z]+)\)/g
-  for (const match of block.matchAll(pattern)) {
-    const prop = match[1] as TransitionProp | undefined
-    const tokenName = match[2] as DurationTokenName | undefined
-    if (prop && tokenName) {
-      expect(tokens[tokenName], `Unknown token --ferry-motion-${tokenName}`).toBeTypeOf('number')
-      durations[prop] = tokens[tokenName]
+  for (const block of blocks) {
+    for (const declMatch of block.matchAll(/transition\s*:\s*([^;]+);/g)) {
+      const value = declMatch[1] ?? ''
+      for (const rawSegment of splitTopLevelCommas(value)) {
+        const segment = rawSegment.trim()
+        expect(segment, `Forbidden transition: all (${segment})`).not.toMatch(/^all\b/)
+        const propMatch = segment.match(/^(opacity|transform|translate|scale)\s+(.+)$/)
+        if (!propMatch) continue
+        const prop = propMatch[1] as TransitionProp
+        const rest = propMatch[2] ?? ''
+        const tokenMatch = rest.match(/^var\(--ferry-motion-([a-z]+)\)/)
+        expect(
+          tokenMatch,
+          `Transition property "${prop}" must reference a --ferry-motion-* token, got "${segment}"`
+        ).not.toBeNull()
+        const tokenName = tokenMatch![1] as DurationTokenName
+        expect(tokens[tokenName], `Unknown token --ferry-motion-${tokenName}`).toBeTypeOf('number')
+        durations[prop] = tokens[tokenName]
+      }
     }
   }
   return durations
+}
+
+function extractMediaBlock(source: string, query: string): string | null {
+  const idx = source.indexOf(query)
+  if (idx === -1) return null
+  const openBrace = source.indexOf('{', idx)
+  if (openBrace === -1) return null
+  let depth = 0
+  for (let i = openBrace; i < source.length; i++) {
+    if (source[i] === '{') depth++
+    else if (source[i] === '}') {
+      depth--
+      if (depth === 0) return source.slice(openBrace + 1, i)
+    }
+  }
+  return null
+}
+
+function collectVueFiles(dir: string): string[] {
+  const files: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...collectVueFiles(full))
+    } else if (entry.name.endsWith('.vue')) {
+      files.push(full)
+    }
+  }
+  return files
 }
 
 describe('motionRules (Golden Rule #14)', () => {
@@ -64,17 +152,20 @@ describe('motionRules (Golden Rule #14)', () => {
     expect(parseDurationTokens(MAIN_CSS)).toEqual(FERRY_MOTION_TOKENS.duration)
   })
 
-  it('enforces exit <= enter duration across every named CSS transition', () => {
+  it('auto-discovers paired transitions and enforces strict exit < enter across cascade order', () => {
     const tokens = parseDurationTokens(MAIN_CSS)
+    const { enters, leaves } = discoverTransitionNames(MAIN_CSS)
 
-    for (const name of NAMED_TRANSITIONS) {
-      const enterBlock = extractRuleBlock(MAIN_CSS, `.${name}-enter-active`)
-      const leaveBlock = extractRuleBlock(MAIN_CSS, `.${name}-leave-active`)
-      expect(enterBlock, `Missing .${name}-enter-active`).not.toBeNull()
-      expect(leaveBlock, `Missing .${name}-leave-active`).not.toBeNull()
+    expect(enters).toEqual(leaves)
+    for (const required of REQUIRED_TRANSITIONS) {
+      expect(enters).toContain(required)
+    }
 
-      const enterDurations = parseTransitionDurations(enterBlock!, tokens)
-      const leaveDurations = parseTransitionDurations(leaveBlock!, tokens)
+    for (const name of enters) {
+      const enterBlocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-enter-active`)
+      const leaveBlocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-leave-active`)
+      const enterDurations = parseTransitionDeclarations(enterBlocks, tokens)
+      const leaveDurations = parseTransitionDeclarations(leaveBlocks, tokens)
       const sharedProps = (Object.keys(enterDurations) as TransitionProp[]).filter(
         (prop) => leaveDurations[prop] !== undefined
       )
@@ -83,26 +174,59 @@ describe('motionRules (Golden Rule #14)', () => {
       for (const prop of sharedProps) {
         expect(
           leaveDurations[prop]!,
-          `.${name} ${prop} exit should be <= enter`
-        ).toBeLessThanOrEqual(enterDurations[prop]!)
+          `.${name} ${prop} exit (${leaveDurations[prop]}ms) must be faster than enter (${enterDurations[prop]}ms)`
+        ).toBeLessThan(enterDurations[prop]!)
       }
     }
   })
 
+  it('disables pointer events on departing overlay and panel transitions', () => {
+    for (const name of NON_INTERACTIVE_EXIT_TRANSITIONS) {
+      const blocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-leave-active`)
+      expect(
+        blocks.some((block) => /pointer-events\s*:\s*none\s*;/.test(block)),
+        `Missing pointer-events: none on .${name}-leave-active`
+      ).toBe(true)
+    }
+  })
+
   it('keeps dock-panel enter and leave transforms symmetric on the horizontal axis', () => {
-    const enterFrom = extractRuleBlock(MAIN_CSS, '.dock-panel-enter-from')
-    const leaveTo = extractRuleBlock(MAIN_CSS, '.dock-panel-leave-to')
+    const enterFrom = extractAllRuleBlocks(MAIN_CSS, '.dock-panel-enter-from').join('\n')
+    const leaveTo = extractAllRuleBlocks(MAIN_CSS, '.dock-panel-leave-to').join('\n')
 
     expect(enterFrom).toContain('translate3d(var(--ferry-dock-slide-x, 0px), 0, 0)')
     expect(leaveTo).toContain('translate3d(calc(var(--ferry-dock-slide-x, 0px) * -1), 0, 0)')
   })
 
-  it('defines surface-settle, anchor-pop, slide-left, and reduced-motion collapse rules', () => {
-    expect(extractRuleBlock(MAIN_CSS, '.surface-settle-enter-active')).not.toBeNull()
-    expect(extractRuleBlock(MAIN_CSS, '.anchor-pop-enter-active')).not.toBeNull()
-    expect(extractRuleBlock(MAIN_CSS, '.slide-left-enter-active')).not.toBeNull()
-    expect(MAIN_CSS).toContain('@media (prefers-reduced-motion: reduce)')
-    expect(MAIN_CSS).toContain('animation-duration: 0.01ms !important;')
-    expect(MAIN_CSS).toContain('transition-duration: 0.01ms !important;')
+  it('composes anchor-pop via individual translate/scale properties so inline transform stays intact', () => {
+    const anchorBlock = extractAllRuleBlocks(
+      MAIN_CSS,
+      '.anchor-pop-enter-from,\n.anchor-pop-leave-to'
+    ).join('\n')
+
+    expect(anchorBlock).toContain('translate: var(--ferry-anchor-x, 0px) var(--ferry-anchor-y, 6px);')
+    expect(anchorBlock).toContain('scale: 0.96;')
+    expect(anchorBlock).not.toMatch(/\btransform\s*:/)
+  })
+
+  it('collapses animation and transition durations inside prefers-reduced-motion', () => {
+    const reducedBlock = extractMediaBlock(MAIN_CSS, '@media (prefers-reduced-motion: reduce)')
+    expect(reducedBlock).not.toBeNull()
+    expect(reducedBlock).toContain('animation-duration: 0.01ms !important;')
+    expect(reducedBlock).toContain('transition-duration: 0.01ms !important;')
+  })
+
+  it('forbids transition: all in main.css and new transition-all usages in Vue SFCs', () => {
+    expect(MAIN_CSS).not.toMatch(/transition\s*:[^;]*\ball\b[^;]*;/)
+
+    for (const file of collectVueFiles(RENDERER_ROOT)) {
+      const rel = relative(RENDERER_ROOT, file).replace(/\\/g, '/')
+      const matches = readFileSync(file, 'utf8').match(/\btransition-all\b/g) ?? []
+      const limit = LEGACY_TRANSITION_ALL_LIMITS[rel] ?? 0
+      expect(
+        matches.length,
+        `${rel} has ${matches.length} transition-all occurrence(s) (allowed legacy baseline: ${limit})`
+      ).toBeLessThanOrEqual(limit)
+    }
   })
 })
