@@ -43,6 +43,7 @@ export interface TransferJob {
   sourceStamps?: Map<string, string>
   /** Set when cancel() is called on an active job so pause() unwind still ends in 'cancelled'. */
   cancelRequested?: boolean
+  teardownShell?: { unlink(remotePath: string): Promise<void> }
 }
 
 /**
@@ -383,12 +384,18 @@ export class TransferQueue {
 
   private cleanupStaging(job: TransferJob): Promise<void> {
     const cleanups: Promise<unknown>[] = []
+    const teardownShell = job.teardownShell
+    job.teardownShell = undefined
     for (const part of job.staging?.values() ?? []) {
       try {
         const sessions = SessionManager.getInstance()
-        const sessionId = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        const sessionId =
+          job.kind === 'upload' && !teardownShell
+            ? sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+            : null
+        const remoteShell = teardownShell ?? (sessionId ? sessions.shell(sessionId) : null)
         const op = job.kind === 'upload'
-          ? sessionId && sessions.shell(sessionId).unlink(part.path)
+          ? remoteShell && remoteShell.unlink(part.path)
           : job.localDownloadRoot
             ? assertSafeLocalDownloadPath(job.localDownloadRoot, part.path).then(() => unlink(part.path))
             : unlink(part.path)
@@ -451,7 +458,7 @@ export class TransferQueue {
     }
   }
 
-  cancelAllForSession(sessionId: string): Promise<void> {
+  cancelAllForSession(sessionId: string, opts?: { skipRemoteKill?: boolean }): Promise<void> | undefined {
     const cleanups: Promise<unknown>[] = []
     const toCancel: TransferJob[] = []
     for (let i = 0; i < this.pending.length; ) {
@@ -464,14 +471,35 @@ export class TransferQueue {
     for (const job of toCancel) {
       cleanups.push(this.cancelPendingJob(job))
     }
+    const sessions = SessionManager.getInstance()
     for (const [transferId, job] of this.retryable.entries()) {
       if (job.sessionId !== sessionId) continue
       this.retryable.delete(transferId)
-      this.paused.delete(transferId)
+      const wasPaused = this.paused.delete(transferId)
+      if (wasPaused) {
+        const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
+        this.broadcast(evt)
+        this.notifyTerminal(job, evt)
+      }
+      if (job.kind === 'upload' && !opts?.skipRemoteKill) {
+        const validSid = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        if (validSid) {
+          job.teardownShell = sessions.shell(validSid)
+        }
+      }
       cleanups.push(this.cleanupStaging(job))
+      if (job.kind === 'upload') {
+        cleanups.push(Promise.resolve(cleanupStagedDropPath(job.localPath)).catch(() => undefined))
+      }
     }
     for (const [transferId, job] of this.active.entries()) {
       if (job.sessionId !== sessionId) continue
+      if (job.kind === 'upload' && !opts?.skipRemoteKill) {
+        const validSid = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        if (validSid) {
+          job.teardownShell = sessions.shell(validSid)
+        }
+      }
       job.cancelRequested = true
       job.controller.abort()
       const runPromise = this.activeRuns.get(transferId)
@@ -479,7 +507,10 @@ export class TransferQueue {
         cleanups.push(runPromise)
       }
     }
-    return cleanups.length > 0 ? Promise.allSettled(cleanups).then(() => undefined) : Promise.resolve()
+    if (cleanups.length === 0) {
+      return undefined
+    }
+    return Promise.allSettled(cleanups).then(() => undefined)
   }
 
   async stopAll(): Promise<void> {
@@ -493,7 +524,12 @@ export class TransferQueue {
       for (const [transferId, job] of this.retryable.entries()) {
         cleanups.push(this.cleanupStaging(job))
         this.retryable.delete(transferId)
-        this.paused.delete(transferId)
+        const wasPaused = this.paused.delete(transferId)
+        if (wasPaused) {
+          const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
+          this.broadcast(evt)
+          this.notifyTerminal(job, evt)
+        }
       }
       cleanups.push(...this.cleanupTasks)
       for (const [transferId, job] of this.active.entries()) {
@@ -505,7 +541,14 @@ export class TransferQueue {
         }
       }
       if (cleanups.length > 0) {
-        await Promise.allSettled(cleanups)
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const deadline = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 1_500)
+          timer.unref?.()
+        })
+        await Promise.race([Promise.allSettled(cleanups).then(() => undefined), deadline]).finally(() => {
+          if (timer) clearTimeout(timer)
+        })
       }
     } finally {
       this.stopping = false
@@ -548,7 +591,8 @@ export class TransferQueue {
 
     try {
       const shell = SessionManager.getInstance().shell(job.sessionId)
-      const source = kind === 'upload' ? await stat(job.localPath) : await shell.stat(job.remotePath)
+      const source =
+        kind === 'upload' ? await stat(job.localPath) : await shell.stat(job.remotePath, { signal: job.controller.signal })
       const totalBytes = source.size ?? 0
       const stamp = `${totalBytes}:${kind === 'upload' ? (source as { mtimeMs: number }).mtimeMs : source.mtime}`
       if (job.resume && job.sourceStamp !== undefined && job.sourceStamp !== stamp) {

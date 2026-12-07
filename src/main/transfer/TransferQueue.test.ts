@@ -284,4 +284,27 @@ describe('TransferQueue P3-5 pause->cancel unwind', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('cancelAllForSession returns undefined synchronously when no jobs exist for the session', () => {
+    const queue = TransferQueue.getInstance()
+    expect(queue.cancelAllForSession('nonexistent-session')).toBeUndefined()
+  })
+
+  it('stopAll bounds waiting on hung staging cleanup so shutdown cannot stall indefinitely', async () => {
+    vi.useFakeTimers()
+    const queue = TransferQueue.getInstance()
+    const internals = queue as unknown as {
+      cleanupTasks: Set<Promise<void>>
+    }
+    const hung = new Promise<void>(() => {})
+    internals.cleanupTasks.add(hung)
+    try {
+      const stopPromise = queue.stopAll()
+      await vi.advanceTimersByTimeAsync(1_500)
+      await stopPromise
+    } finally {
+      internals.cleanupTasks.delete(hung)
+      vi.useRealTimers()
+    }
+  })
 })
