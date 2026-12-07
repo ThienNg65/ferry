@@ -146,4 +146,32 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     expect(settings.consumeRequestedTab()).toBe('license')
     bar.unmount()
   })
+
+  it('SiteTabBar hides Upgrade, Trial, and Pro actions in Mac App Store builds', async () => {
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      storeBuild: true,
+      tier: 'commercial',
+      isPro: true,
+      trialActive: false,
+      trialDaysLeft: null
+    }
+
+    const bar = mount(SiteTabBar, { global: { stubs } })
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    expect(bar.find('[data-topbar-trial]').exists()).toBe(false)
+    expect(bar.find('[data-topbar-pro]').exists()).toBe(false)
+    expect(
+      bar.findAll('button').some((b) => {
+        const label = b.attributes('aria-label') ?? ''
+        return label.includes('Upgrade') || label.includes('Pro')
+      })
+    ).toBe(false)
+
+    license.status = { ...license.status, tier: 'free', isPro: false, trialActive: false }
+    await flushPromises()
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    bar.unmount()
+  })
 })
