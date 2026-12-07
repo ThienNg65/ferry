@@ -814,6 +814,7 @@ export interface TailLineEvent {
   line: string
   /** Optional batched lines when multiple lines arrive within a flush window. */
   lines?: string[]
+  generation?: number
 }
 
 /** Payload for the `tail:notice` channel (e.g. remote file truncated/rotated). */
@@ -1708,6 +1709,7 @@ export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]
 export interface TailAckEvent {
   tailId: string
   lines: number
+  generation?: number
 }
 
 export interface TerminalAckEvent {
