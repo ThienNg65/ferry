@@ -18,9 +18,9 @@ function makeRect(left: number, top: number, width: number, height: number): DOM
   } as DOMRect
 }
 
-function setRect(el: HTMLElement, rect: DOMRect): void {
+function setRectGetter(el: HTMLElement, getRect: () => DOMRect): void {
   Object.defineProperty(el, 'getBoundingClientRect', {
-    value: () => rect,
+    value: getRect,
     configurable: true
   })
 }
@@ -122,7 +122,7 @@ describe('useTravelingIndicator', () => {
                 const node = el as HTMLElement | null
                 containerRef.value = node
                 if (node) {
-                  setRect(node, rects.container)
+                  setRectGetter(node, () => rects.container)
                 }
               },
               role: 'tablist'
@@ -138,7 +138,7 @@ describe('useTravelingIndicator', () => {
                   ref: (el) => {
                     const node = el as HTMLElement | null
                     if (node) {
-                      setRect(node, rects[id])
+                      setRectGetter(node, () => rects[id])
                     }
                   }
                 },
@@ -165,6 +165,7 @@ describe('useTravelingIndicator', () => {
     expect(api.visible.value).toBe(true)
     expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0) scaleX(80)')
     expect(api.indicatorStyle.value.transition).toBe('none')
+    expect(observerInstances).toHaveLength(1)
 
     active.value = 'b'
     await nextTick()
@@ -187,12 +188,12 @@ describe('useTravelingIndicator', () => {
     const glideTransition = api.indicatorStyle.value.transition
     expect(glideTransition).toContain('var(--ferry-motion-spring)')
 
-    const latestObserver = observerInstances[observerInstances.length - 1]
-    latestObserver.trigger()
+    const observer = observerInstances[0]
+    observer.trigger()
     expect(api.indicatorStyle.value.transition).toBe(glideTransition)
 
     rects.b = makeRect(88, 0, 124, 32)
-    latestObserver.trigger()
+    observer.trigger()
     expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0) scaleX(124)')
     expect(api.indicatorStyle.value.transition).toBe('none')
   })
@@ -292,8 +293,8 @@ describe('useTravelingIndicator', () => {
     expect(api.visible.value).toBe(false)
     expect(api.indicatorStyle.value.transition).toBe('none')
 
-    const latestObserver = observerInstances[observerInstances.length - 1]
+    const observer = observerInstances[0]
     wrapper.unmount()
-    expect(latestObserver.disconnected).toBe(true)
+    expect(observer.disconnected).toBe(true)
   })
 })

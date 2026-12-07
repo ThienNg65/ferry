@@ -89,6 +89,7 @@ export function useTravelingIndicator(
   }
 
   function attachObserver(container: HTMLElement | null): void {
+    if (container && container === observedContainer && resizeObserver) return
     disconnectObserver()
     if (!container || typeof ResizeObserver === 'undefined') return
     observedContainer = container
@@ -126,7 +127,7 @@ export function useTravelingIndicator(
     const isDisabled = options.disabled !== undefined && Boolean(toValue(options.disabled))
     if (!container || isDisabled) {
       syncObservedTarget(null)
-      if (skipIfUnchanged && !currentGeometry.visible && !isDisabled) return
+      if (skipIfUnchanged && !currentGeometry.visible && !hasMeasured) return
       commitHidden(true, true)
       return
     }
