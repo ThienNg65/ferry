@@ -62,7 +62,7 @@ Written 2026-12-04 for the main planning session. Branch: `add-marketing-docs`.
 | A5 | The MachineGuid hash is disclosed as a stable device ID. |
 | A6 | VPN country-switching can game PPP pricing. |
 | A7 (new) | The trial email is not verified, and only the per-IP rate limit (10 per hour) applies to `/trial/start`. |
-| A9 (new) | The device cap is not atomic: KV has no compare-and-set, so two simultaneous activations can briefly exceed it. |
+| A9 (new) | The device cap is not atomic: KV has no compare-and-set, so two simultaneous activations can exceed it. Accepted risk: the excess does not expire, because Pro tokens carry no expiry and are removed only on deactivation or an admin reset. A lost update can also drop an activation from the record, so the server count can be lower than the number of live tokens. |
 | ~~F8~~ *(superseded)* | Release CI no longer smoke-tests live tail. Superseded: Free now allows up to 3 concurrent live logs, so `smoke-neutralino-package.mjs` verifies live tail and 30s summary monitor on Free directly and checks `tunnels:start` for `PRO_REQUIRED`. |
 
 ## Deferred work that already has a date or a trigger

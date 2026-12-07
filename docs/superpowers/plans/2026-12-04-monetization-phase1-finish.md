@@ -130,7 +130,7 @@ This matrix will be written to `docs/superpowers/specs/2026-12-04-pricing-featur
 - `getAiChatsUsedToday()`: returns 0 when `aiChatDay !== today`; otherwise the stored count sanitized like `lastSeenMs()` (`:141-144`): a finite integer `>= 0`, anything else is treated as 0.
 - Reserve-then-refund instead of consume-before-call:
   - `reserveFreeAiChat(): boolean` returns `false` (no reservation) when `isPro()`. Otherwise it throws `PRO_REQUIRED` (`proFeature: 'companion_ai'`) when `used >= FREE_MAX_AI_CHATS_PER_DAY`, or synchronously increments, persists and broadcasts, then returns `true`.
-  - `refundFreeAiChat(): void` decrements today's count (never below 0), persists and broadcasts.
+  - `reserveFreeAiChat()` also records the reservation day. `refundFreeAiChat(reservedDay)` decrements the count only when `reservedDay` is still the stored `aiChatDay` (never below 0), then persists and broadcasts. A refund for a chat reserved before midnight is ignored, so it never returns a chat that another request used on the new day.
 - Populate `aiChatsUsedToday`, `aiChatsDailyLimit` and `aiChatsDay` in `getStatus()`.
 
 #### [MODIFY] `src/main/ipc/companion.ipc.ts`
@@ -149,7 +149,7 @@ This matrix will be written to `docs/superpowers/specs/2026-12-04-pricing-featur
   - `companion:ai:chat` allowing 10/day on Free, gating the 11th (`companion_ai`), refunding on `ok: false`/throw, not counting when the provider is `'none'`, resetting on day rollover, treating a corrupt/negative stored count as 0, and unlimited on Pro.
 
 #### [MODIFY] `scripts/smoke-neutralino-package.mjs`
-- Update lines 714–731: on unlicensed Free builds, verify `tail:start` succeeds and a `tail:line` containing `service started` arrives (the mock SSH server already answers `FERRYPID:` exec at `:138-146`), then `tail:stop`. Verify `monitor:start` returns `PRO_REQUIRED` / `resource_monitor` (no tunnel rule fixture needed). Keep the optional `FERRY_SMOKE_LICENSE_TOKEN` block for the Pro path.
+- Update lines 714–731: on unlicensed Free builds, verify `tail:start` succeeds and a `tail:line` containing `service started` arrives (the mock SSH server already answers `FERRYPID:` exec at `:138-146`), then `tail:stop`. Keep the existing Free `monitor:start` success check (`:700-702`): on Free the sidecar clamps monitoring to a 30-second summary without process details, and does not reject it with `PRO_REQUIRED`. Use `tunnels:start` returning `PRO_REQUIRED` / `port_forwarding` as the Free gate check instead. Keep the optional `FERRY_SMOKE_LICENSE_TOKEN` block for the Pro path.
 - Mark handoff item F8 ("Release CI no longer smoke-tests live tail") in `.agent/handoff/handoff-monetization-next-phase.md` as superseded.
 
 ---
@@ -186,7 +186,7 @@ This matrix will be written to `docs/superpowers/specs/2026-12-04-pricing-featur
 
 #### [MODIFY] `SettingsDialog.vue`, `companion.store.ts` & `CompanionPanel.vue`
 - In `SettingsDialog.vue`: hide the `'ferry-pro'` option from `aiProviderOptions` **unless the saved provider is already `'ferry-pro'`**; in that case keep it listed as `'Ferry Pro Managed AI (legacy)'` so the select, Save and Test keep working (`AppSettingsStore.ts:17` and `companion.ipc.ts:32` still accept it; leave both unchanged). Update the Gemini label to `'Google Gemini (BYO Key · 10/day Free)'`.
-- In `companion.store.ts` `requestAiChat` (`:1074`): on Free, when `license.status.aiChatsUsedToday >= aiChatsDailyLimit`, short-circuit without IPC and fall through to the existing local reply path with an "out of free AI chats today" hint. The sidecar gate stays as the backstop.
+- In `companion.store.ts` `requestAiChat` (`:1074`): on Free, when `effectiveAiChatsUsedToday(license.status) >= aiChatsDailyLimit` (the local-day-adjusted count from `license.store.ts`, so the gate resets at midnight together with the counter), short-circuit without IPC and fall through to the existing local reply path with an "out of free AI chats today" hint. The sidecar gate stays as the backstop.
 - In `CompanionPanel.vue`: on Free with Gemini configured, show a subtle `X / 10 free AI chats left today` counter with an Upgrade link when exhausted. The counter comes from the sidecar's `LicenseStatus`; treat `aiChatsUsedToday` as 0 when `aiChatsDay` is not the renderer's local today, so the counter resets at midnight without waiting for a broadcast.
 
 ---
@@ -284,7 +284,7 @@ npm run smoke:neutralino
 - Both typechecks pass with 0 errors.
 - Full test suite has only the 2 known baseline failures (`src/main/host/dpapiKey.test.ts` and the TLS SAN test in `src/main/companion/AiCompanionService.test.ts`).
 - Built `out/sidecar/index.cjs` contains zero matches for `FERRY_TEST_LICENSE` and `__FERRY_ALLOW_TEST_OVERRIDE__`.
-- `npm run smoke:neutralino` passes with Free `tail:start` streaming and `monitor:start` gated.
+- `npm run smoke:neutralino` passes with Free `tail:start` streaming and `monitor:start` in 30-second summary mode.
 - Commit Goal 1 on `phase1-finish` using Conventional Commits and zero AI attribution (do not push or comment on PR).
 
 ---
