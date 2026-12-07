@@ -1,7 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
-import type { TailEndEvent, TailLineEvent, TailNoticeEvent, TailReadyEvent, TailStartResult } from '@shared/contract'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, SEND_CHANNELS } from '@shared/contract'
+import type {
+  TailAckEvent,
+  TailEndEvent,
+  TailLineEvent,
+  TailNoticeEvent,
+  TailReadyEvent,
+  TailStartResult
+} from '@shared/contract'
 import { FREE_MAX_ACTIVE_TAILS } from '@shared/license'
 import { IpcError, invoke, onEvent } from '../api'
 import { useLicenseStore } from './license.store'
@@ -61,6 +68,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
   // Unlike rAF, timers continue draining pending events while the window is hidden.
   const buffers = new Map<string, string[]>()
+  const pendingAckLines = new Map<string, number>()
+  const pendingAckGeneration = new Map<string, number>()
   const flushHandles = new Map<string, ReturnType<typeof setTimeout>>()
   const openingPromises = new Map<string, Promise<void>>()
   const restartingPromises = new Map<string, Promise<void>>()
@@ -85,10 +94,24 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
+  function flushAck(tailId: string): void {
+    const lines = pendingAckLines.get(tailId) ?? 0
+    if (lines <= 0) return
+    const generation = pendingAckGeneration.get(tailId)
+    pendingAckLines.delete(tailId)
+    pendingAckGeneration.delete(tailId)
+    if (typeof window !== 'undefined' && typeof window.api?.send === 'function') {
+      const ack: TailAckEvent = generation !== undefined ? { tailId, lines, generation } : { tailId, lines }
+      window.api.send(SEND_CHANNELS.tailAck, ack)
+    }
+  }
+
   function flushNow(tailId: string): void {
     clearFlushTimer(tailId)
     if (closedIds.has(tailId)) {
       buffers.delete(tailId)
+      pendingAckLines.delete(tailId)
+      pendingAckGeneration.delete(tailId)
       return
     }
     const buffer = buffers.get(tailId)
@@ -129,6 +152,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         [tailId]: (unreadMap.value[tailId] || 0) + addedCount
       }
     }
+
+    flushAck(tailId)
   }
 
   function scheduleFlush(tailId: string): void {
@@ -164,6 +189,14 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
     const incoming = evt.lines && evt.lines.length > 0 ? evt.lines : [evt.line]
     buf.push(...incoming)
+    const generation = evt.generation ?? 1
+    const prevGeneration = pendingAckGeneration.get(evt.tailId)
+    if (prevGeneration !== undefined && prevGeneration !== generation) {
+      pendingAckLines.set(evt.tailId, incoming.length)
+    } else {
+      pendingAckLines.set(evt.tailId, (pendingAckLines.get(evt.tailId) ?? 0) + incoming.length)
+    }
+    pendingAckGeneration.set(evt.tailId, generation)
     markStreaming(evt.tailId)
     scheduleFlush(evt.tailId)
   })
@@ -261,6 +294,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     receivedCountMap.value = newReceivedMap
 
     buffers.delete(tailId)
+    pendingAckLines.delete(tailId)
+    pendingAckGeneration.delete(tailId)
     clearFlushTimer(tailId)
   }
 
@@ -423,6 +458,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     clearFlushTimer(tailId)
     linesMap.value = { ...linesMap.value, [tailId]: [] }
     buffers.set(tailId, [])
+    flushAck(tailId)
     unreadMap.value = { ...unreadMap.value, [tailId]: 0 }
     pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
     droppedCountMap.value = { ...droppedCountMap.value, [tailId]: 0 }

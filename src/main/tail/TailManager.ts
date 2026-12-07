@@ -33,6 +33,8 @@ interface TailEntry {
   unackedLines: number
   /** Approximate UTF-8 bytes of dispatched lines awaiting renderer acknowledgment. */
   unackedBytes: number
+  /** Incremented on each follow() attempt so stale acks cannot resume a replacement stream. */
+  generation: number
   /** Last non-empty stderr line observed for this stream. */
   lastStderr: string | null
   /** Ensures `tail:end` is emitted at most once per entry. */
@@ -102,10 +104,16 @@ export class TailManager {
     host().broadcast(EVENT_CHANNELS.tailReady, payload)
   }
 
-  private broadcastLines(tailId: string, lines: string[]): void {
+  private broadcastLines(tailId: string, lines: string[], generation: number): void {
     if (lines.length === 0) return
     const payload: TailLineEvent =
-      lines.length === 1 ? { tailId, line: lines[0] } : { tailId, line: lines[0], lines }
+      lines.length === 1
+        ? generation > 1
+          ? { tailId, line: lines[0], generation }
+          : { tailId, line: lines[0] }
+        : generation > 1
+          ? { tailId, line: lines[0], lines, generation }
+          : { tailId, line: lines[0], lines }
     host().broadcast(EVENT_CHANNELS.tailLine, payload)
   }
 
@@ -147,7 +155,7 @@ export class TailManager {
       entry.streamPaused = true
       entry.streamControls.pause()
     }
-    this.broadcastLines(tailId, batch)
+    this.broadcastLines(tailId, batch, entry.generation)
   }
 
   private enqueueLine(tailId: string, entry: TailEntry, line: string): void {
@@ -165,12 +173,15 @@ export class TailManager {
     }
   }
 
-  ack(tailId: string, lines: number): void {
+  ack(tailId: string, lines: number, generation?: number): void {
     if (!Number.isFinite(lines) || lines <= 0) {
       return
     }
     const entry = this.tails.get(tailId)
     if (!entry || entry.ended || entry.controller.signal.aborted) {
+      return
+    }
+    if (generation !== undefined && generation !== entry.generation) {
       return
     }
     const acked = Math.trunc(lines)
@@ -229,6 +240,7 @@ export class TailManager {
       streamPaused: false,
       unackedLines: 0,
       unackedBytes: 0,
+      generation: 0,
       lastStderr: null,
       ended: false
     })
@@ -241,6 +253,7 @@ export class TailManager {
     if (!entry || entry.ended || entry.controller.signal.aborted) {
       return
     }
+    entry.generation += 1
     let currentAttempt = attempt
     let readyEmitted = false
     let pidConsumed = false

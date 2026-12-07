@@ -1,7 +1,13 @@
 import { randomUUID } from 'crypto'
-import { handle } from './envelope'
+import { handle, onSend } from './envelope'
 import { failValidation, requireNonEmptyString, requireObject } from './validation'
-import { INVOKE_CHANNELS, type TailStartRequest, type TailStartResult } from '../../shared/contract'
+import {
+  INVOKE_CHANNELS,
+  SEND_CHANNELS,
+  type TailAckEvent,
+  type TailStartRequest,
+  type TailStartResult
+} from '../../shared/contract'
 import { FREE_MAX_ACTIVE_TAILS } from '../../shared/license'
 import { TailManager } from '../tail/TailManager'
 import { SshError } from '../ssh/errors'
@@ -30,6 +36,22 @@ export function registerTailHandlers(): void {
     const tailId = randomUUID()
     tailManager.start(tailId, sessionId, remotePath, request.historyLines)
     return { tailId }
+  })
+
+  onSend<TailAckEvent>(SEND_CHANNELS.tailAck, (_event, payload) => {
+    if (
+      typeof payload?.tailId !== 'string' ||
+      payload.tailId.trim().length === 0 ||
+      !Number.isFinite(payload.lines) ||
+      payload.lines <= 0
+    ) {
+      return
+    }
+    const generation =
+      payload.generation !== undefined && Number.isInteger(payload.generation) && payload.generation >= 1
+        ? payload.generation
+        : undefined
+    TailManager.getInstance().ack(payload.tailId, Math.trunc(payload.lines), generation)
   })
 
   handle<void>(INVOKE_CHANNELS.tailStop, (tailId) => {
