@@ -7,6 +7,7 @@ import { useSettingsStore } from '../../stores/settings.store'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 import FerryLogo from './FerryLogo.vue'
@@ -20,6 +21,21 @@ const notify = useNotify()
 const acceptedCheckbox = ref(false)
 const autoUpdates = ref(true)
 const activeDoc = ref<'summary' | 'privacy' | 'terms'>('summary')
+const docTablistRef = ref<HTMLElement | null>(null)
+const docTabIndicator = useTravelingIndicator({
+  containerRef: docTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeDoc, () => props.open],
+  axis: 'x',
+  mode: 'bar',
+  inset: 6,
+  disabled: () => !props.open
+})
+
+function onLegalTablistKeydown(event: KeyboardEvent): void {
+  docTabIndicator.onKeydown(event)
+  onTablistKeydown(event, true)
+}
 const saving = ref(false)
 const renderedLegalHtml = computed(() =>
   activeDoc.value === 'privacy'
@@ -90,10 +106,11 @@ async function onContinue(): Promise<void> {
     <template #body>
       <div class="flex flex-col gap-3" @keydown.tab="onDialogTabKeydown">
         <div
-          class="flex gap-1 overflow-x-auto border-b border-muted pb-2"
+          ref="docTablistRef"
+          class="relative flex gap-1 overflow-x-auto border-b border-muted pb-2"
           role="tablist"
           aria-label="Legal documents"
-          @keydown="onTablistKeydown($event, true)"
+          @keydown="onLegalTablistKeydown"
         >
           <button
             v-for="tab in docTabs"
@@ -110,6 +127,12 @@ async function onContinue(): Promise<void> {
           >
             {{ tab.label }}
           </button>
+          <span
+            aria-hidden="true"
+            data-legal-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="docTabIndicator.indicatorStyle.value"
+          />
         </div>
 
         <div
