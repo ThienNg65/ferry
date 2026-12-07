@@ -305,6 +305,7 @@ describe('Modern Glass UI rollout', () => {
 
     // Classic mode: folder tab + FerryLogo visible
     expect(w.find('[data-ferry-logo]').exists()).toBe(true)
+    expect(w.find('[data-site-tab-indicator]').exists()).toBe(false)
     const classicTab = w.get('.ferry-site-tab')
     expect(classicTab.classes()).toContain('rounded-t-md')
     expect(classicTab.classes()).toContain('border-t-2')
@@ -324,17 +325,23 @@ describe('Modern Glass UI rollout', () => {
     expect(glassTab.classes()).toContain('rounded-lg')
     expect(glassTab.classes()).toContain('ferry-glass-active-tab')
     expect(glassTab.classes()).not.toContain('border-t-2')
-    const indicator = glassTab.find('span.h-0\\.5.rounded-full.bg-primary')
+    expect(glassTab.attributes('data-active')).toBe('true')
+    expect(glassTab.find('span.h-0\\.5').exists()).toBe(false)
+    const indicator = nav.find('[data-site-tab-indicator]')
     expect(indicator.exists()).toBe(true)
-    expect(indicator.classes()).toContain('scale-x-100')
+    expect(indicator.classes()).toContain('h-0.5')
+    expect(indicator.classes()).toContain('rounded-full')
+    expect(indicator.classes()).toContain('bg-primary')
 
-    // Opening a second tab keeps both indicators mounted so scale-x transitions cleanly
     sessions.openNewTab()
     await nextTick()
     const tabs = w.findAll('.ferry-site-tab')
     expect(tabs).toHaveLength(2)
-    expect(tabs[0].find('span.h-0\\.5.rounded-full.bg-primary').classes()).toContain('scale-x-0')
-    expect(tabs[1].find('span.h-0\\.5.rounded-full.bg-primary').classes()).toContain('scale-x-100')
+    expect(nav.findAll('[data-site-tab-indicator]')).toHaveLength(1)
+    expect(tabs[0].attributes('data-active')).toBe('false')
+    expect(tabs[1].attributes('data-active')).toBe('true')
+    expect(tabs[0].find('span.h-0\\.5').exists()).toBe(false)
+    expect(tabs[1].find('span.h-0\\.5').exists()).toBe(false)
   })
 
   it('captures Ctrl+W before nested handlers but does not intercept other shortcuts or terminal input', async () => {

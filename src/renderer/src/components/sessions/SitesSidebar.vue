@@ -186,41 +186,45 @@ defineExpose({
     class="absolute inset-0 z-30 flex"
     :class="ui.showActivityRail ? 'left-12' : 'left-0'"
   >
-    <div
-      data-sites-backdrop
-      class="absolute inset-0 bg-black/35"
-      aria-hidden="true"
-      @click="handleCloseSidebar"
-    />
-    <aside
-      ref="overlayAsideRef"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Saved sites"
-      tabindex="-1"
-      class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-      :class="
-        ui.glassUiEnabled
-          ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
-          : 'border-muted bg-default'
-      "
-      @keydown.esc.stop="handleCloseSidebar"
-      @keydown.tab="onOverlayTabKeydown"
-    >
-      <SitesListPanel
-        ref="listPanelRef"
-        variant="sidebar"
-        :selected-site-id="selectedSiteId"
-        :single-click-connect="isConnected"
-        :show-quick-connect-action="isConnected"
-        :pinned="ui.sitesSidebarPinned"
-        :show-pin-controls="isConnected"
-        @update:selected-site-id="(id) => emit('update:selectedSiteId', id)"
-        @quick-connect="sessions.openNewTab()"
-        @toggle-pin="handleTogglePin"
-        @close-sidebar="handleCloseSidebar"
+    <Transition name="fade" appear>
+      <div
+        data-sites-backdrop
+        class="absolute inset-0 bg-black/35"
+        aria-hidden="true"
+        @click="handleCloseSidebar"
       />
-    </aside>
+    </Transition>
+    <Transition name="slide-left" appear>
+      <aside
+        ref="overlayAsideRef"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Saved sites"
+        tabindex="-1"
+        class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+        :class="
+          ui.glassUiEnabled
+            ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
+            : 'border-muted bg-default'
+        "
+        @keydown.esc.stop="handleCloseSidebar"
+        @keydown.tab="onOverlayTabKeydown"
+      >
+        <SitesListPanel
+          ref="listPanelRef"
+          variant="sidebar"
+          :selected-site-id="selectedSiteId"
+          :single-click-connect="isConnected"
+          :show-quick-connect-action="isConnected"
+          :pinned="ui.sitesSidebarPinned"
+          :show-pin-controls="isConnected"
+          @update:selected-site-id="(id) => emit('update:selectedSiteId', id)"
+          @quick-connect="sessions.openNewTab()"
+          @toggle-pin="handleTogglePin"
+          @close-sidebar="handleCloseSidebar"
+        />
+      </aside>
+    </Transition>
   </div>
 
   <aside

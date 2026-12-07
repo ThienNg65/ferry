@@ -625,7 +625,7 @@ watch(
             </UButton>
           </div>
         </section>
-        <Transition name="fade">
+        <Transition name="surface-settle">
           <div
             v-if="!isConnected && !isConnecting"
             key="picker"
@@ -679,32 +679,42 @@ watch(
           class="flex h-full"
           :class="isCompact || ui.dockPosition !== 'right' ? 'flex-col' : 'flex-row'"
         >
-          <!-- Compact (< 768px) Local | Remote segmented bar -->
           <div
             v-if="isCompact && ui.compactSurface === 'files'"
             role="group"
             aria-label="Active file pane"
-            class="flex shrink-0 items-center gap-2 border-b px-2 py-1"
+            class="shrink-0 border-b px-2 py-1"
             :class="ui.glassUiEnabled ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]' : 'border-muted bg-muted'"
           >
-            <button
-              type="button"
-              :aria-pressed="ui.compactFileSide === 'local'"
-              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-              :class="ui.compactFileSide === 'local' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
-              @click="ui.setCompactFileSide('local')"
+            <div
+              class="relative grid grid-cols-2 rounded-md p-0.5"
+              :class="ui.glassUiEnabled ? 'bg-black/5 dark:bg-white/10' : 'bg-elevated/70'"
             >
-              Local
-            </button>
-            <button
-              type="button"
-              :aria-pressed="ui.compactFileSide === 'remote'"
-              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-              :class="ui.compactFileSide === 'remote' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
-              @click="ui.setCompactFileSide('remote')"
-            >
-              Remote
-            </button>
+              <span
+                aria-hidden="true"
+                data-compact-file-indicator
+                class="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-0.125rem)] rounded-md bg-primary transition-transform duration-[var(--ferry-motion-spring)] ease-[var(--ferry-motion-ease-spring)]"
+                :style="{ transform: ui.compactFileSide === 'remote' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)' }"
+              />
+              <button
+                type="button"
+                :aria-pressed="ui.compactFileSide === 'local'"
+                class="relative z-10 min-h-11 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+                :class="ui.compactFileSide === 'local' ? 'text-inverted' : 'text-muted hover:text-highlighted'"
+                @click="ui.setCompactFileSide('local')"
+              >
+                Local
+              </button>
+              <button
+                type="button"
+                :aria-pressed="ui.compactFileSide === 'remote'"
+                class="relative z-10 min-h-11 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+                :class="ui.compactFileSide === 'remote' ? 'text-inverted' : 'text-muted hover:text-highlighted'"
+                @click="ui.setCompactFileSide('remote')"
+              >
+                Remote
+              </button>
+            </div>
           </div>
           <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
           <div

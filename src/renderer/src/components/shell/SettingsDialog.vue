@@ -29,6 +29,7 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
   DEFAULT_ACCENT_COLOR,
   useUiStore,
@@ -593,6 +594,35 @@ function syncOrientation(): void {
 verticalQuery.addEventListener('change', syncOrientation)
 onBeforeUnmount(() => verticalQuery.removeEventListener('change', syncOrientation))
 
+const settingsTablistRef = ref<HTMLElement | null>(null)
+const verticalTabIndicator = useTravelingIndicator({
+  containerRef: settingsTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, verticalTabs],
+  axis: 'y',
+  mode: 'bar',
+  inset: 6,
+  disabled: () => !props.open || !verticalTabs.value
+})
+const horizontalTabIndicator = useTravelingIndicator({
+  containerRef: settingsTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, verticalTabs],
+  axis: 'x',
+  mode: 'bar',
+  inset: 8,
+  disabled: () => !props.open || verticalTabs.value
+})
+
+function onSettingsTablistKeydown(event: KeyboardEvent): void {
+  if (verticalTabs.value) {
+    verticalTabIndicator.onKeydown(event)
+  } else {
+    horizontalTabIndicator.onKeydown(event)
+  }
+  onTablistKeydown(event, true, verticalTabs.value)
+}
+
 watch(
   () => props.open,
   async (isOpen) => {
@@ -823,11 +853,12 @@ async function saveNetwork(): Promise<void> {
     <template #body>
       <div class="flex h-full flex-col sm:flex-row">
         <div
+          ref="settingsTablistRef"
           role="tablist"
           aria-label="Settings sections"
           :aria-orientation="verticalTabs ? 'vertical' : 'horizontal'"
-          class="flex shrink-0 gap-1 overflow-x-auto border-b border-muted bg-muted/30 p-2 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r sm:p-3"
-          @keydown="onTablistKeydown($event, true, verticalTabs)"
+          class="relative flex shrink-0 gap-1 overflow-x-auto border-b border-muted bg-muted/30 p-2 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r sm:p-3"
+          @keydown="onSettingsTablistKeydown"
         >
           <button
             v-for="tab in tabs"
@@ -845,6 +876,20 @@ async function saveNetwork(): Promise<void> {
             <UIcon :name="tab.icon" class="size-4 shrink-0" />
             {{ tab.label }}
           </button>
+          <span
+            v-if="verticalTabs"
+            aria-hidden="true"
+            data-settings-tab-indicator
+            class="pointer-events-none absolute left-1 top-0 z-10 w-0.5 rounded-full bg-primary"
+            :style="verticalTabIndicator.indicatorStyle.value"
+          />
+          <span
+            v-else
+            aria-hidden="true"
+            data-settings-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="horizontalTabIndicator.indicatorStyle.value"
+          />
         </div>
 
         <div class="relative min-h-0 flex-1 overflow-y-auto">
@@ -1482,7 +1527,7 @@ async function saveNetwork(): Promise<void> {
                   class="h-1.5 w-full overflow-hidden rounded bg-muted"
                 >
                   <div
-                    class="h-full bg-primary transition-all duration-300"
+                    class="h-full bg-primary transition-[width] duration-300"
                     :style="{ width: `${downloadPercent}%` }"
                   />
                 </div>
