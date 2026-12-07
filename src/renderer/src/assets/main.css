@@ -190,6 +190,7 @@ body,
 }
 .fade-leave-active {
   transition: opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit);
+  pointer-events: none;
 }
 
 .fade-enter-from,
@@ -209,6 +210,7 @@ body,
     opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
     transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
   will-change: transform, opacity;
+  pointer-events: none;
 }
 .slide-right-enter-from,
 .slide-right-leave-to {
@@ -227,6 +229,7 @@ body,
     opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
     transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
   will-change: transform, opacity;
+  pointer-events: none;
 }
 .slide-left-enter-from,
 .slide-left-leave-to {
@@ -254,18 +257,21 @@ body,
 .anchor-pop-enter-active {
   transition:
     opacity var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized),
-    transform var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized);
+    translate var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized),
+    scale var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized);
 }
 .anchor-pop-leave-active {
   transition:
     opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
-    transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
+    translate var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
+    scale var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
   pointer-events: none;
 }
 .anchor-pop-enter-from,
 .anchor-pop-leave-to {
   opacity: 0;
-  transform: translate3d(var(--ferry-anchor-x, 0px), var(--ferry-anchor-y, 6px), 0) scale(0.96);
+  translate: var(--ferry-anchor-x, 0px) var(--ferry-anchor-y, 6px);
+  scale: 0.96;
 }
 
 .slide-down-enter-active {
