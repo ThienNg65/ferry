@@ -33,6 +33,7 @@ import { MAX_TAIL_LINES, useTailStreamsStore } from '../../stores/tailStreams.st
 import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useNotify } from '../../composables/useNotify'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
   buildSafeSearchRegex,
   extractJsonPayload,
@@ -89,6 +90,15 @@ const autoScroll = ref(true)
 const newLinesCount = ref(0)
 const restarting = ref(false)
 const levelFilter = ref<'all' | 'error' | 'warn' | 'info' | 'debug'>('all')
+const levelFilterRef = ref<HTMLElement | null>(null)
+const levelFilterIndicator = useTravelingIndicator({
+  containerRef: levelFilterRef,
+  activeSelector: 'button[aria-pressed="true"]',
+  watchSource: [levelFilter, () => filterOptions.value.map((opt) => opt.count).join(',')],
+  axis: 'x',
+  mode: 'pill',
+  pillRadius: '4px'
+})
 const pinnedOnly = ref(false)
 const selectedOriginalIndex = ref<number | null>(null)
 
@@ -813,16 +823,28 @@ watchEffect(() => {
       @close="closeSearch"
     >
       <div class="ml-auto flex max-w-full flex-wrap items-center gap-2">
-        <div role="group" aria-label="Filter by log level" class="flex flex-wrap items-center rounded-md bg-muted/60 p-0.5">
+        <div
+          ref="levelFilterRef"
+          role="group"
+          aria-label="Filter by log level"
+          class="relative flex flex-wrap items-center rounded-md bg-muted/60 p-0.5"
+          @keydown="levelFilterIndicator.onKeydown($event)"
+        >
+          <span
+            aria-hidden="true"
+            data-log-level-indicator
+            class="pointer-events-none absolute bg-default"
+            :style="levelFilterIndicator.indicatorStyle.value"
+          />
           <button
             v-for="opt in filterOptions"
             :key="opt.id"
             type="button"
             :aria-pressed="levelFilter === opt.id"
-            class="flex cursor-pointer items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors"
+            class="relative z-10 flex cursor-pointer items-center gap-1 rounded border border-transparent px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
-                ? 'border border-default/30 bg-default font-semibold text-default shadow-xs'
+                ? 'font-semibold text-default'
                 : 'text-muted hover:bg-muted/40 hover:text-default'
             "
             @click="levelFilter = opt.id"
@@ -1104,7 +1126,7 @@ watchEffect(() => {
           <button
             v-if="!autoScroll && lines.length > 0 && !selectedItem"
             type="button"
-            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-[transform,opacity,background-color] hover:scale-105 active:scale-95 cursor-pointer"
             @click="scrollToBottom"
           >
             <UIcon name="i-lucide-arrow-down" class="size-3.5" />
@@ -1162,7 +1184,7 @@ watchEffect(() => {
         <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
           <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
             <div
-              class="h-full rounded-full transition-all duration-300"
+              class="h-full rounded-full transition-[width,background-color] duration-300"
               :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
               :style="{ width: `${bufferPct}%` }"
             />
