@@ -183,13 +183,13 @@ body,
   }
 }
 
-/* Shared fade transition — the connected/picker swap in App.vue and the
-   title-bar busy indicator both reuse this rather than popping in/out. */
+/* Shared opacity fade — restricted per Golden Rule #14 to non-spatial status dots,
+   overlay backdrop scrims, and reduced-motion fallbacks (exit strictly faster than enter). */
 .fade-enter-active {
   transition: opacity var(--ferry-motion-fast) var(--ferry-motion-ease-out);
 }
 .fade-leave-active {
-  transition: opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
+  transition: opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit);
 }
 
 .fade-enter-from,
@@ -214,6 +214,58 @@ body,
 .slide-right-leave-to {
   opacity: 0;
   transform: translateX(24px);
+}
+
+.slide-left-enter-active {
+  transition:
+    opacity var(--ferry-motion-panel) var(--ferry-motion-ease-emphasized),
+    transform var(--ferry-motion-panel) var(--ferry-motion-ease-emphasized);
+  will-change: transform, opacity;
+}
+.slide-left-leave-active {
+  transition:
+    opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
+    transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
+  will-change: transform, opacity;
+}
+.slide-left-enter-from,
+.slide-left-leave-to {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+.surface-settle-enter-active {
+  transition:
+    opacity var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized),
+    transform var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized);
+}
+.surface-settle-leave-active {
+  transition:
+    opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit),
+    transform var(--ferry-motion-instant) var(--ferry-motion-ease-exit);
+  pointer-events: none;
+}
+.surface-settle-enter-from,
+.surface-settle-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.992);
+}
+
+.anchor-pop-enter-active {
+  transition:
+    opacity var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized),
+    transform var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized);
+}
+.anchor-pop-leave-active {
+  transition:
+    opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
+    transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
+  pointer-events: none;
+}
+.anchor-pop-enter-from,
+.anchor-pop-leave-to {
+  opacity: 0;
+  transform: translate3d(var(--ferry-anchor-x, 0px), var(--ferry-anchor-y, 6px), 0) scale(0.96);
 }
 
 .slide-down-enter-active {
@@ -255,7 +307,7 @@ body,
 }
 .dock-fade-leave-active {
   transition:
-    opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
+    opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit),
     transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
 }
 .dock-fade-enter-from,
@@ -273,17 +325,15 @@ body,
 .dock-panel-leave-active {
   transition: opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
               transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
+  pointer-events: none;
 }
 .dock-panel-enter-from {
   opacity: 0;
-  transform: translate3d(var(--ferry-dock-slide-x, 0px), 6px, 0);
+  transform: translate3d(var(--ferry-dock-slide-x, 0px), 0, 0);
 }
 .dock-panel-leave-to {
   opacity: 0;
-  transform: translate3d(0, -4px, 0);
-}
-.dock-panel-leave-active {
-  pointer-events: none;
+  transform: translate3d(calc(var(--ferry-dock-slide-x, 0px) * -1), 0, 0);
 }
 
 /* Site tab insertion/removal and reorder without animating layout properties. */
