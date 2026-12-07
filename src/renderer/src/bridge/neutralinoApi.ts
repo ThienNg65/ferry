@@ -37,6 +37,7 @@ const ALLOWED_SEND_CHANNELS = new Set<string>(Object.values(SEND_CHANNELS))
 const ALLOWED_ON_CHANNELS = new Set<string>(Object.values(EVENT_CHANNELS))
 const HOST_CHANNEL_SET = new Set<string>(HOST_INVOKE_CHANNELS)
 const PLAIN_SEND_CHANNELS = new Set<string>([
+  SEND_CHANNELS.tailAck,
   SEND_CHANNELS.terminalInput,
   SEND_CHANNELS.terminalResize,
   SEND_CHANNELS.terminalAck
@@ -301,7 +302,7 @@ function createDefaultTransport(): NeutralinoTransport {
     exitFullScreen: () => nlWindow.exitFullScreen(),
     isWindowFullScreen: () => nlWindow.isFullScreen(),
     showWindow: () => nlWindow.show(),
-    setWindowTitle: (title: string) => nlWindow.setTitle(title),
+    setWindowTitle: (title) => nlWindow.setTitle(title),
     getWindowPosition: async () => {
       const pos = await nlWindow.getPosition()
       return { x: pos.x ?? 0, y: pos.y ?? 0 }
