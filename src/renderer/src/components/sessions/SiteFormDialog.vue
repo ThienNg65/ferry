@@ -7,6 +7,8 @@ import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
 import { useConfirm } from '../../composables/useConfirm'
 import { useNotify } from '../../composables/useNotify'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { onTablistKeydown } from '../../utils/tablistKeys'
 // Not yet used elsewhere in the app, so not in the auto-generated global
 // components.d.ts yet — deep-import instead of relying on <USwitch>/<UCollapsible>
 // (see FileRow.vue's ContextMenu for the same pattern).
@@ -89,6 +91,21 @@ interface TunnelRuleForm {
 
 const activeTab = ref<'general' | 'tunnels'>('general')
 const tunnelRules = ref<TunnelRuleForm[]>([])
+const sectionTablistRef = ref<HTMLElement | null>(null)
+const sectionTabIndicator = useTravelingIndicator({
+  containerRef: sectionTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, () => tunnelRules.value.length],
+  axis: 'x',
+  mode: 'bar',
+  inset: 6,
+  disabled: () => !props.open
+})
+
+function onSectionTablistKeydown(event: KeyboardEvent): void {
+  sectionTabIndicator.onKeydown(event)
+  onTablistKeydown(event, true)
+}
 const tunnelTypeOptions: { label: string; value: TunnelType }[] = [
   { label: 'Local (-L)', value: 'local' },
   { label: 'Remote (-R)', value: 'remote' }
@@ -532,7 +549,7 @@ async function save(andConnect = false): Promise<void> {
         @generated="onKeyGenerated"
       />
       <form v-else id="ferry-site-form" class="flex flex-col gap-3" @submit.prevent="save(false)">
-        <div role="tablist" aria-label="Site settings sections" class="flex gap-1 border-b border-default pb-2">
+        <div ref="sectionTablistRef" role="tablist" aria-label="Site settings sections" class="relative flex gap-1 border-b border-default pb-2" @keydown="onSectionTablistKeydown">
           <UButton
             type="button"
             role="tab"
@@ -563,6 +580,12 @@ async function save(andConnect = false): Promise<void> {
               {{ tunnelRules.length }}
             </span>
           </UButton>
+          <span
+            aria-hidden="true"
+            data-site-form-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="sectionTabIndicator.indicatorStyle.value"
+          />
         </div>
 
         <template v-if="activeTab === 'general'">
