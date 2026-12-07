@@ -73,6 +73,7 @@ async function runTeardownStep(step: string, fn: () => Promise<void> | void): Pr
 
 export async function shutdownSidecarServices(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<void> {
   const work = (async () => {
+    await runTeardownStep('transfer.stopAll', () => TransferQueue.getInstance().stopAll())
     await runTeardownStep('tail.stopAll', () => TailManager.getInstance().stopAll())
     await runTeardownStep('portForwarding.stopAll', () => PortForwardingManager.getInstance().stopAll())
     await runTeardownStep('session.closeAll', () => SessionManager.getInstance().closeAll())

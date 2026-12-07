@@ -4,6 +4,7 @@ import { MonitorManager } from '../monitor/MonitorManager'
 import { OperationRegistry } from '../operations/OperationRegistry'
 import { TailManager } from '../tail/TailManager'
 import { TerminalManager } from '../terminal/TerminalManager'
+import { TransferQueue } from '../transfer/TransferQueue'
 import { PortForwardingManager } from './PortForwardingManager'
 import { SessionManager } from './SessionManager'
 
@@ -13,6 +14,7 @@ export function registerSessionTeardown(): void {
   if (registered) return
   registered = true
   const sessions = SessionManager.getInstance()
+  sessions.onSessionClosed('pre', (id) => TransferQueue.getInstance().cancelAllForSession(id))
   sessions.onSessionClosed('pre', (id, opts) => TailManager.getInstance().stopAllForSession(id, opts))
   sessions.onSessionClosed('post', (id) => TerminalManager.getInstance().closeAllForSession(id))
   sessions.onSessionClosed('post', (id) => OperationRegistry.getInstance().cancelAllForSession(id))
