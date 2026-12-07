@@ -397,25 +397,8 @@ body,
   outline: none;
 }
 
-/* Active indicators use transforms, not width/position animations. */
 .ferry-dock-tab {
   position: relative;
-}
-.ferry-dock-tab::after {
-  content: '';
-  position: absolute;
-  height: 2px;
-  left: 8px;
-  right: 8px;
-  bottom: 0;
-  border-radius: 2px;
-  background: var(--ui-primary);
-  pointer-events: none;
-  transform: scaleX(0);
-  transition: transform var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized);
-}
-.ferry-dock-tab[aria-selected='true']::after {
-  transform: scaleX(1);
 }
 html.ferry-glass .ferry-dock-tab[aria-selected='true'] {
   background-color: color-mix(in oklab, var(--ui-bg) 72%, transparent);
