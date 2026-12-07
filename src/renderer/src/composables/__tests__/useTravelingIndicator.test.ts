@@ -226,6 +226,44 @@ describe('useTravelingIndicator', () => {
     )
   })
 
+  it('preserves active spatial transition when hiding mid-glide and drops it once settled', async () => {
+    vi.useFakeTimers()
+    try {
+      const { active, api } = mountTabs('a', {
+        container: makeRect(0, 0, 300, 32),
+        a: makeRect(0, 0, 80, 32),
+        b: makeRect(88, 0, 100, 32),
+        c: makeRect(196, 0, 70, 32)
+      })
+
+      active.value = 'b'
+      await nextTick()
+      expect(api.indicatorStyle.value.transition).toContain('transform var(--ferry-motion-spring)')
+
+      active.value = null
+      await nextTick()
+      expect(api.visible.value).toBe(false)
+      expect(api.indicatorStyle.value.transition).toBe(
+        'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+      )
+
+      vi.advanceTimersByTime(440)
+      active.value = 'a'
+      await nextTick()
+      active.value = 'c'
+      await nextTick()
+      vi.advanceTimersByTime(440)
+
+      active.value = null
+      await nextTick()
+      expect(api.indicatorStyle.value.transition).toBe(
+        'opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('snaps on repeated navigation keys, clears stale snap flags, and respects prefers-reduced-motion', async () => {
     const { active, api } = mountTabs('a', {
       container: makeRect(0, 0, 300, 32),

@@ -10,7 +10,7 @@ import {
   type Ref,
   type WatchSource
 } from 'vue'
-import { prefersReducedMotion } from '../utils/motionTokens'
+import { FERRY_MOTION_TOKENS, prefersReducedMotion } from '../utils/motionTokens'
 import {
   HIDDEN_INDICATOR_GEOMETRY,
   buildIndicatorStyle,
@@ -63,6 +63,8 @@ export function useTravelingIndicator(
   let hasMeasured = false
   let pendingSnap = false
   let pendingSnapTimer: ReturnType<typeof setTimeout> | null = null
+  let isMoving = false
+  let moveTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   let resizeObserver: ResizeObserver | null = null
   let observedContainer: HTMLElement | null = null
@@ -86,6 +88,23 @@ export function useTravelingIndicator(
       clearTimeout(pendingSnapTimer)
       pendingSnapTimer = null
     }
+  }
+
+  function clearMoveTracking(): void {
+    isMoving = false
+    if (moveTimer !== null) {
+      clearTimeout(moveTimer)
+      moveTimer = null
+    }
+  }
+
+  function markMoveStarted(): void {
+    clearMoveTracking()
+    isMoving = true
+    moveTimer = setTimeout(() => {
+      isMoving = false
+      moveTimer = null
+    }, FERRY_MOTION_TOKENS.duration.spring)
   }
 
   function consumePendingSnap(): boolean {
@@ -128,6 +147,10 @@ export function useTravelingIndicator(
   function commitHidden(instant: boolean, resetAnchor: boolean): void {
     const reduced = prefersReducedMotion()
     const snapOpacity = instant || !hasMeasured || reduced || resetAnchor
+    const preserveMoveTransition = isMoving && !snapOpacity && !resetAnchor
+    if (snapOpacity || resetAnchor) {
+      clearMoveTracking()
+    }
     if (resetAnchor) {
       hasMeasured = false
       previousVisibleGeometry = null
@@ -141,7 +164,8 @@ export function useTravelingIndicator(
       axis,
       mode,
       snapPosition: true,
-      snapOpacity
+      snapOpacity,
+      preserveMoveTransition
     })
   }
 
@@ -194,6 +218,12 @@ export function useTravelingIndicator(
     const reappearing = !wasVisible && hasMeasured
     const snapOpacity = instant || !hasMeasured || reduced
     const snapPosition = snapOpacity || nextGeometry.rowChanged || reappearing
+    const movedSpatially = !snapPosition && !isSameIndicatorGeometry(nextGeometry, currentGeometry)
+    if (movedSpatially) {
+      markMoveStarted()
+    } else if (snapPosition) {
+      clearMoveTracking()
+    }
 
     currentGeometry = nextGeometry
     previousVisibleGeometry = nextGeometry
@@ -284,6 +314,7 @@ export function useTravelingIndicator(
   onBeforeUnmount(() => {
     disposed = true
     clearPendingSnap()
+    clearMoveTracking()
     disconnectObserver()
   })
 

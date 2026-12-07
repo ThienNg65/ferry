@@ -194,6 +194,21 @@ describe('travelingIndicator', () => {
     expect(fadingOut.transform).toBe(activeBar.transform)
     expect(fadingOut.transition).toBe('opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)')
 
+    const fadingOutMidGlide = buildIndicatorStyle({
+      geometry: HIDDEN_INDICATOR_GEOMETRY,
+      previousGeometry: activeBar,
+      axis: 'x',
+      mode: 'bar',
+      snapPosition: true,
+      snapOpacity: false,
+      preserveMoveTransition: true
+    })
+    expect(fadingOutMidGlide.opacity).toBe('0')
+    expect(fadingOutMidGlide.transform).toBe(activeBar.transform)
+    expect(fadingOutMidGlide.transition).toBe(
+      'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+    )
+
     const activePill = computeIndicatorGeometry({
       containerRect: { left: 0, top: 0, width: 200, height: 32 },
       targetRect: { left: 10, top: 2, width: 80, height: 28 },
@@ -213,6 +228,19 @@ describe('travelingIndicator', () => {
     expect(pillStyle.width).toBe('200px')
     expect(pillStyle.height).toBe('32px')
     expect(pillStyle.transition).toContain('clip-path var(--ferry-motion-spring)')
+
+    const pillFadingMidGlide = buildIndicatorStyle({
+      geometry: HIDDEN_INDICATOR_GEOMETRY,
+      previousGeometry: activePill,
+      axis: 'x',
+      mode: 'pill',
+      snapPosition: true,
+      snapOpacity: false,
+      preserveMoveTransition: true
+    })
+    expect(pillFadingMidGlide.transition).toBe(
+      'clip-path var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+    )
   })
 
   it('compares indicator geometries ignoring rowChanged', () => {

@@ -51,6 +51,7 @@ export interface BuildIndicatorStyleInput {
   mode: IndicatorMode
   snapPosition: boolean
   snapOpacity: boolean
+  preserveMoveTransition?: boolean
 }
 
 const ROW_CHANGE_THRESHOLD_PX = 2
@@ -207,7 +208,15 @@ export function computeIndicatorGeometry(input: IndicatorGeometryInput): Indicat
 }
 
 export function buildIndicatorStyle(input: BuildIndicatorStyleInput): Record<string, string> {
-  const { geometry, previousGeometry, axis, mode, snapPosition, snapOpacity } = input
+  const {
+    geometry,
+    previousGeometry,
+    axis,
+    mode,
+    snapPosition,
+    snapOpacity,
+    preserveMoveTransition = false
+  } = input
   const anchor = geometry.visible ? geometry : previousGeometry
   const style: Record<string, string> = {
     pointerEvents: 'none',
@@ -236,12 +245,18 @@ export function buildIndicatorStyle(input: BuildIndicatorStyleInput): Record<str
     }
   }
 
+  const moveTransition = mode === 'bar' ? BAR_MOVE_TRANSITION : PILL_MOVE_TRANSITION
+
   if (!geometry.visible) {
-    style.transition = snapOpacity ? 'none' : OPACITY_EXIT_TRANSITION
+    if (snapOpacity) {
+      style.transition = 'none'
+    } else if (preserveMoveTransition) {
+      style.transition = `${moveTransition}, ${OPACITY_EXIT_TRANSITION}`
+    } else {
+      style.transition = OPACITY_EXIT_TRANSITION
+    }
     return style
   }
-
-  const moveTransition = mode === 'bar' ? BAR_MOVE_TRANSITION : PILL_MOVE_TRANSITION
   if (snapPosition && snapOpacity) {
     style.transition = 'none'
   } else if (snapPosition) {
