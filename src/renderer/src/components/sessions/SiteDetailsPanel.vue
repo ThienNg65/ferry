@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Site } from '@shared/contract'
 import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL } from '../../utils/environment'
+import { cancelSharedElementFlip, consumeSharedElementFlip, siteIconFlipKey } from '../../utils/sharedElementFlip'
 
 const props = defineProps<{
   site: Site
@@ -26,10 +27,28 @@ const emit = defineEmits<{
 }>()
 
 const copied = ref(false)
+const iconBadgeRef = ref<HTMLElement | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+function playIconFlip(siteId: string): void {
+  consumeSharedElementFlip(siteIconFlipKey(siteId), iconBadgeRef.value)
+}
+
+onMounted(() => {
+  playIconFlip(props.site.id)
+})
+
+watch(
+  () => props.site.id,
+  (siteId) => {
+    playIconFlip(siteId)
+  },
+  { flush: 'post' }
+)
 
 onUnmounted(() => {
   if (copiedTimer) clearTimeout(copiedTimer)
+  cancelSharedElementFlip(iconBadgeRef.value)
 })
 
 async function copyAddress(): Promise<void> {
@@ -98,7 +117,7 @@ const rows = computed(() => {
   <UCard>
     <template #header>
       <div class="flex items-start gap-3">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted">
+        <div ref="iconBadgeRef" :data-site-icon-id="site.id" class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted">
           <UIcon :name="icon" class="size-4" />
         </div>
         <div class="min-w-0 flex-1">
