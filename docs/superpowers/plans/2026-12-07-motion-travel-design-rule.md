@@ -35,7 +35,8 @@
 - [x] Add implementation plan (`docs/superpowers/plans/2026-12-07-motion-travel-design-rule.md`).
 - [x] Add **Golden Rule #14 (Shared-Anchor Continuity — "One Thing Travels")** and Documentation Map entry in `DESIGN.md`.
 - [x] Add **Section 1.7** + **Transition Decision Matrix** in `docs/motion-system.md` (permitted `.fade` exceptions, single-traveler budget, directional symmetry, strict `exit < enter`, `pointer-events: none` on leaving overlays, bar vs. pill geometry rules).
-- [ ] Sync cross-references in `docs/design-system/02-styling-and-tokens.md`, `docs/design-system/04-design-patterns-and-rollout.md`, and replace the legacy "reuse `.fade-*` for every simple show/hide" guidance in `.claude/PROJECT_MAP.md`.
+- [x] Sync cross-references in `docs/design-system/02-styling-and-tokens.md` and `docs/design-system/04-design-patterns-and-rollout.md`.
+- [ ] Replace the legacy "reuse `.fade-*` for every simple show/hide" guidance in `.claude/PROJECT_MAP.md` (line 145).
 
 ### Phase 1: CSS Motion Foundation & Regression Guards
 - [x] Fix `.fade-leave-active` in `src/renderer/src/assets/main.css` (`140ms` -> `var(--ferry-motion-instant)` `100ms` so exit < `120ms` enter) and add `pointer-events: none`.
@@ -43,8 +44,8 @@
 - [x] Fix `.dock-panel-*` axis symmetry in `src/renderer/src/assets/main.css` (`leave-to` translates along `calc(var(--ferry-dock-slide-x, 0px) * -1)` instead of vertical `-4px`).
 - [x] Add reusable `.surface-settle-*` (`+6px` enter / `-6px` leave), `.anchor-pop-*` (individual `translate`/`scale` composing over inline `transform`), and `.slide-left-*` (`translateX(-24px)`, `pointer-events: none` on leave) transition classes in `src/renderer/src/assets/main.css`.
 - [x] Add hardened static CSS regression tests in `src/renderer/src/utils/__tests__/motionRules.test.ts` (comment-stripped cascade merging, auto-discovered transition pairs, enter/leave property parity, strict `exit < enter`, token-only durations, `pointer-events: none` on leaving overlays, symmetric `.dock-panel` & `.surface-settle` axes, scoped `prefers-reduced-motion`, and Vue `transition-all` ratchet).
-- [ ] Replace remaining `transition-all` classes with explicit property lists in:
-  - `src/renderer/src/components/shell/BottomDock.vue` (line 662) — done in #369
+- [x] Replace remaining `transition-all` classes with explicit property lists in:
+  - `src/renderer/src/components/shell/BottomDock.vue` (line 662)
   - `src/renderer/src/components/logs/LogTailViewer.vue` (lines 1106, 1164)
   - `src/renderer/src/components/shell/SettingsDialog.vue` (line 1485)
 
@@ -70,21 +71,21 @@
 
 ## PR 3 — `feat/motion-travel-secondary` (Phase 4)
 
-- [ ] `src/renderer/src/components/shell/SettingsDialog.vue` (line 826): single traveling vertical indicator across the 6 settings section tabs (`v-show` panels preserved).
-- [ ] `src/renderer/src/components/companion/CompanionPanel.vue` (line 678): single equal-width sliding pill across `views` tabs.
-- [ ] `src/renderer/src/components/files/editor/EditorTabBar.vue` (line 52): single traveling underline inside the horizontal scroll strip.
-- [ ] `src/renderer/src/components/logs/LogTailViewer.vue` (line 815): single traveling thumb for `Filter by log level` (auto-snaps on `flex-wrap` row change).
-- [ ] `src/renderer/src/components/sessions/SiteFormDialog.vue` (line 535): single traveling tab indicator (`General` / `Tunnels`).
-- [ ] `src/renderer/src/components/shell/LegalConsentDialog.vue` (line 94): single traveling tab indicator across legal documents.
-- [ ] `src/renderer/src/components/files/FileList.vue` (lines 56–83): make WAAPI directory navigation animation depth-aware (deeper path enters from `+6px`, parent path enters from `-6px`).
+- [x] `src/renderer/src/components/shell/SettingsDialog.vue` (line 826): single traveling vertical indicator across the 6 settings section tabs (`v-show` panels preserved).
+- [x] `src/renderer/src/components/companion/CompanionPanel.vue` (line 678): single equal-width sliding pill across `views` tabs.
+- [x] `src/renderer/src/components/files/editor/EditorTabBar.vue` (line 52): single traveling underline inside the horizontal scroll strip.
+- [x] `src/renderer/src/components/logs/LogTailViewer.vue` (line 815): single traveling thumb for `Filter by log level` (auto-snaps on `flex-wrap` row change).
+- [x] `src/renderer/src/components/sessions/SiteFormDialog.vue` (line 535): single traveling tab indicator (`General` / `Tunnels`).
+- [x] `src/renderer/src/components/shell/LegalConsentDialog.vue` (line 94): single traveling tab indicator across legal documents.
+- [x] `src/renderer/src/components/files/FileList.vue` (lines 56–83): make WAAPI directory navigation animation depth-aware (deeper path enters from `+6px`, parent path enters from `-6px`).
 
 ---
 
 ## PR 4 — `feat/motion-travel-site-flip` (Phase 5)
 
-- [ ] `src/renderer/src/components/sessions/ConnectWorkspacePanel.vue` (line 289): keep the `.ferry-glass-card` shell stationary when switching between two selected sites instead of unmounting/remounting the outer card via `mode="out-in"`.
-- [ ] Create `src/renderer/src/utils/sharedElementFlip.ts` + unit test for pointer-only WAAPI FLIP (`getBoundingClientRect` invert -> play, mid-flight cancel on rapid clicks, reduced-motion no-op).
-- [ ] Wire `SiteRow.vue` icon badge (`data-site-icon-id`) -> `SiteDetailsPanel.vue` header badge on pointer/touch selection only (skip on keyboard arrow navigation).
+- [x] `src/renderer/src/components/sessions/ConnectWorkspacePanel.vue` (line 289): keep the `.ferry-glass-card` shell stationary when switching between two selected sites instead of unmounting/remounting the outer card via `mode="out-in"`.
+- [x] Create `src/renderer/src/utils/sharedElementFlip.ts` + unit test for pointer-only WAAPI FLIP (`getBoundingClientRect` invert -> play, mid-flight cancel on rapid clicks, reduced-motion no-op).
+- [x] Wire `SiteRow.vue` icon badge (`data-site-icon-id`) -> `SiteDetailsPanel.vue` header badge on pointer/touch selection only (skip on keyboard arrow navigation).
 
 ---
 

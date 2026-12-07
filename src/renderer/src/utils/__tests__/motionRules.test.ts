@@ -35,10 +35,7 @@ const NON_INTERACTIVE_EXIT_TRANSITIONS = [
   'dock-panel'
 ] as const
 
-const LEGACY_TRANSITION_ALL_LIMITS: Record<string, number> = {
-  'components/logs/LogTailViewer.vue': 2,
-  'components/shell/SettingsDialog.vue': 1
-}
+const LEGACY_TRANSITION_ALL_LIMITS: Record<string, number> = {}
 
 function parseDurationTokens(source: string): Record<string, number> {
   const result: Record<string, number> = {}
