@@ -29,6 +29,10 @@ interface TailEntry {
   streamControls: { pause: () => void; resume: () => void } | null
   /** True while the SSH stream is paused due to downstream backpressure. */
   streamPaused: boolean
+  /** Dispatched lines awaiting renderer acknowledgment. */
+  unackedLines: number
+  /** Approximate UTF-8 bytes of dispatched lines awaiting renderer acknowledgment. */
+  unackedBytes: number
   /** Last non-empty stderr line observed for this stream. */
   lastStderr: string | null
   /** Ensures `tail:end` is emitted at most once per entry. */
@@ -43,6 +47,7 @@ const LINE_BATCH_WINDOW_MS = 16
 const LINE_BATCH_MAX_LINES = 200
 const LINE_BATCH_MAX_BYTES = 64 * 1024
 const BACKPRESSURE_LOW_LINES = 50
+const BACKPRESSURE_LOW_BYTES = 16 * 1024
 const KILL_REMOTE_TIMEOUT_MS = 750
 
 /**
@@ -122,23 +127,28 @@ export class TailManager {
       return
     }
     const batch = entry.lineBatch
+    const batchBytes = entry.lineBatchBytes
     entry.lineBatch = []
     entry.lineBatchBytes = 0
-    this.broadcastLines(tailId, batch)
-    if (entry.streamPaused && entry.lineBatch.length <= BACKPRESSURE_LOW_LINES) {
-      entry.streamPaused = false
-      entry.streamControls?.resume()
+    entry.unackedLines += batch.length
+    entry.unackedBytes += batchBytes
+    if (
+      !entry.ended &&
+      !entry.controller.signal.aborted &&
+      !entry.streamPaused &&
+      entry.streamControls &&
+      (entry.unackedLines >= LINE_BATCH_MAX_LINES || entry.unackedBytes >= LINE_BATCH_MAX_BYTES)
+    ) {
+      entry.streamPaused = true
+      entry.streamControls.pause()
     }
+    this.broadcastLines(tailId, batch)
   }
 
   private enqueueLine(tailId: string, entry: TailEntry, line: string): void {
     entry.lineBatch.push(line)
     entry.lineBatchBytes += Buffer.byteLength(line, 'utf8')
     if (entry.lineBatch.length >= LINE_BATCH_MAX_LINES || entry.lineBatchBytes >= LINE_BATCH_MAX_BYTES) {
-      if (!entry.streamPaused && entry.streamControls) {
-        entry.streamPaused = true
-        entry.streamControls.pause()
-      }
       this.flushLineBatch(tailId, entry)
       return
     }
@@ -147,6 +157,33 @@ export class TailManager {
         entry.batchTimer = null
         this.flushLineBatch(tailId, entry)
       }, LINE_BATCH_WINDOW_MS)
+    }
+  }
+
+  ack(tailId: string, lines: number): void {
+    if (!Number.isFinite(lines) || lines <= 0) {
+      return
+    }
+    const entry = this.tails.get(tailId)
+    if (!entry || entry.ended || entry.controller.signal.aborted) {
+      return
+    }
+    const acked = Math.trunc(lines)
+    if (acked <= 0) {
+      return
+    }
+    const prevLines = entry.unackedLines
+    const nextLines = Math.max(0, prevLines - acked)
+    entry.unackedLines = nextLines
+    entry.unackedBytes =
+      prevLines === 0 || nextLines === 0 ? 0 : Math.floor((entry.unackedBytes * nextLines) / prevLines)
+    if (
+      entry.streamPaused &&
+      entry.unackedLines <= BACKPRESSURE_LOW_LINES &&
+      entry.unackedBytes <= BACKPRESSURE_LOW_BYTES
+    ) {
+      entry.streamPaused = false
+      entry.streamControls?.resume()
     }
   }
 
@@ -185,6 +222,8 @@ export class TailManager {
       lineBatchBytes: 0,
       streamControls: null,
       streamPaused: false,
+      unackedLines: 0,
+      unackedBytes: 0,
       lastStderr: null,
       ended: false
     })
@@ -255,6 +294,8 @@ export class TailManager {
       })
       entry.streamControls = null
       entry.streamPaused = false
+      entry.unackedLines = 0
+      entry.unackedBytes = 0
       if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
         return
       }
@@ -270,6 +311,8 @@ export class TailManager {
     } catch (e) {
       entry.streamControls = null
       entry.streamPaused = false
+      entry.unackedLines = 0
+      entry.unackedBytes = 0
       if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
         return
       }

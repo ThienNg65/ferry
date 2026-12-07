@@ -409,7 +409,7 @@ describe('TailManager', () => {
     expect(endedIds.sort()).toEqual(['tail-a', 'tail-b'])
   })
 
-  it('applies stream pause/resume backpressure on 200-line bursts and skips remote kill when skipRemoteKill=true', async () => {
+  it('keeps stream paused on 200-line bursts until ack drains below low watermark and skips remote kill when skipRemoteKill=true', async () => {
     const pause = vi.fn()
     const resume = vi.fn()
     execLinesImpl = async (command, opts) => {
@@ -424,11 +424,48 @@ describe('TailManager', () => {
     manager.start('tail-burst', 'session-1', '/var/log/burst.log')
 
     expect(pause).toHaveBeenCalledOnce()
-    expect(resume).toHaveBeenCalledOnce()
+    expect(resume).not.toHaveBeenCalled()
     expect(lineEvents()).toHaveLength(1)
     expect((lineEvents()[0] as { lines: string[] }).lines).toHaveLength(200)
 
+    manager.ack('tail-burst', 100)
+    expect(resume).not.toHaveBeenCalled()
+
+    manager.ack('tail-burst', 50)
+    expect(resume).toHaveBeenCalledOnce()
+
+    manager.ack('missing-tail', 50)
+    manager.ack('tail-burst', -10)
+    expect(resume).toHaveBeenCalledOnce()
+
     await manager.stopAllForSession('session-1', { skipRemoteKill: true })
     expect(execCommands).toEqual([])
+  })
+
+  it('keeps stream paused on byte-threshold bursts until acknowledged bytes drain below low watermark', async () => {
+    const pause = vi.fn()
+    const resume = vi.fn()
+    execLinesImpl = async (command, opts) => {
+      opts.onStream?.({ pause, resume })
+      opts.onLine('FERRYPID:778')
+      const largeLine = 'x'.repeat(10 * 1024)
+      for (let i = 0; i < 7; i++) {
+        opts.onLine(largeLine)
+      }
+      return abortablePendingExec(command, opts)
+    }
+    const manager = TailManager.getInstance()
+    manager.start('tail-bytes', 'session-1', '/var/log/large.log')
+
+    expect(pause).toHaveBeenCalledOnce()
+    expect(resume).not.toHaveBeenCalled()
+
+    manager.ack('tail-bytes', 2)
+    expect(resume).not.toHaveBeenCalled()
+
+    manager.ack('tail-bytes', 4)
+    expect(resume).toHaveBeenCalledOnce()
+
+    await manager.stop('tail-bytes', { skipRemoteKill: true })
   })
 })
