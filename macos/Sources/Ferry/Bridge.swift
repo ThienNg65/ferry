@@ -7,7 +7,6 @@ final class Bridge: NSObject, WKScriptMessageHandler {
   weak var window: NSWindow?
   let sidecar: Sidecar
   let bookmarks: BookmarkStore
-  private var pendingRPCs = Set<Int>()
 
   init(sidecar: Sidecar, bookmarks: BookmarkStore) {
     self.sidecar = sidecar
@@ -16,8 +15,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     sidecar.onMessage = { [weak self] object, line in self?.forward(object, line) }
     sidecar.onTermination = { [weak self] status in
       guard let self else { return }
-      for id in self.pendingRPCs { self.reply(id, nil, "Sidecar exited (status: \(status))") }
-      self.pendingRPCs.removeAll()
+      self.emit("extClientDisconnect", json: Data("\"js.ferry.sidecar\"".utf8))
       let payload = (try? JSONSerialization.data(withJSONObject: ["status": status])) ?? Data("{}".utf8)
       self.emit("sidecar:exit", json: payload)
     }
@@ -26,8 +24,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
   // MARK: sidecar -> renderer
 
   private func forward(_ object: [String: Any], _ line: Data) {
-    if let id = object["id"] as? Int, object["result"] != nil {
-      pendingRPCs.remove(id)
+    if object["id"] != nil, object["result"] != nil {
       emit("rpc_reply", json: line)
     } else if let channel = object["event"] as? String {
       let detail: [String: Any] = ["channel": channel, "payload": object["payload"] ?? NSNull()]
@@ -75,7 +72,6 @@ final class Bridge: NSObject, WKScriptMessageHandler {
       guard let event = args["event"] as? String else { return done(nil, "bad event") }
       let data = args["data"] as? [String: Any] ?? [:]
       if event == "rpc_invoke", let rid = data["id"] {
-        if let id = rid as? Int { pendingRPCs.insert(id) }
         sidecar.send(["id": rid, "channel": data["channel"] ?? "", "args": data["args"] ?? []])
       } else if event == "rpc_send" {
         sidecar.send(["type": "send", "channel": data["channel"] ?? "", "payload": data["payload"] ?? NSNull()])

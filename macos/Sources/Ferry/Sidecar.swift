@@ -11,7 +11,12 @@ final class Sidecar {
   private let stateLock = NSLock()
   private var buffer = Data()
   private var didTerminate = false
-  private(set) var isRunning = false
+  private var _isRunning = false
+  var isRunning: Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return _isRunning && !didTerminate
+  }
   /// Called on the main queue when the child process exits.
   var onTermination: ((Int32) -> Void)?
   /// Called on the main queue with each decoded JSON line.
@@ -33,7 +38,7 @@ final class Sidecar {
     process.terminationHandler = { [weak self] child in
       guard let self else { return }
       self.stateLock.lock()
-      self.isRunning = false
+      self._isRunning = false
       self.didTerminate = true
       self.stateLock.unlock()
       self.termination.signal()
@@ -51,7 +56,7 @@ final class Sidecar {
     }
     try process.run()
     stateLock.lock()
-    isRunning = true
+    if !didTerminate { _isRunning = true }
     stateLock.unlock()
     send(["type": "init", "key": key.base64EncodedString(), "dataDir": dataDir])
   }
@@ -66,25 +71,29 @@ final class Sidecar {
   /// Requests a graceful exit, then escalates within a bounded time.
   func shutdown(gracePeriod: TimeInterval = 2.5) {
     stateLock.lock()
-    let running = isRunning && !didTerminate
+    let running = _isRunning && !didTerminate
     stateLock.unlock()
     guard running else {
       closeOutput()
       return
     }
 
-    if let data = try? JSONSerialization.data(withJSONObject: ["type": "shutdown"]) {
-      queue.sync {
+    let data = try? JSONSerialization.data(withJSONObject: ["type": "shutdown"])
+    queue.sync {
+      if let data {
         try? stdin.fileHandleForWriting.write(contentsOf: data + Data([10]))
-        try? stdin.fileHandleForWriting.close()
       }
+      try? stdin.fileHandleForWriting.close()
     }
 
     if termination.wait(timeout: .now() + gracePeriod) == .timedOut {
       process.terminate()
       if termination.wait(timeout: .now() + 1) == .timedOut {
-        _ = kill(process.processIdentifier, SIGKILL)
-        _ = termination.wait(timeout: .now() + 1)
+        let pid = process.processIdentifier
+        if pid > 0 {
+          _ = kill(pid, SIGKILL)
+          _ = termination.wait(timeout: .now() + 1)
+        }
       }
     }
     closeOutput()
