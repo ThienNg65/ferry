@@ -37,7 +37,6 @@ const NON_INTERACTIVE_EXIT_TRANSITIONS = [
 
 const LEGACY_TRANSITION_ALL_LIMITS: Record<string, number> = {
   'components/logs/LogTailViewer.vue': 2,
-  'components/shell/BottomDock.vue': 1,
   'components/shell/SettingsDialog.vue': 1
 }
 
