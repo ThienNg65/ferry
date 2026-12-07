@@ -87,6 +87,11 @@ const views: { id: CompanionView; label: string; icon: string }[] = [
   { id: 'history', label: 'Updates', icon: 'i-lucide-bell' }
 ]
 
+const activeViewIndex = computed(() => {
+  const index = views.findIndex((v) => v.id === companion.activeView)
+  return index >= 0 ? index : 0
+})
+
 const filteredSnippets = computed(() => {
   const q = snippetFilter.value.trim().toLowerCase()
   if (!q) return companion.allSnippets
@@ -672,33 +677,44 @@ function openFullNotes(url?: string): void {
         </div>
       </div>
 
-      <!-- View switcher -->
-      <div
-        class="flex items-center gap-1 border-b border-muted px-2 py-1.5"
-        role="tablist"
-        aria-label="Companion sections"
-        @keydown="onTablistKeydown($event, true)"
-      >
-        <button
-          v-for="v in views"
-          :id="`companion-tab-${v.id}`"
-          :key="v.id"
-          type="button"
-          role="tab"
-          :aria-selected="companion.activeView === v.id"
-          :aria-controls="`companion-panel-${v.id}`"
-          :tabindex="companion.activeView === v.id ? 0 : -1"
-          class="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-md px-1 py-1 text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-          :class="
-            companion.activeView === v.id
-              ? 'bg-primary/12 text-primary'
-              : 'text-muted hover:bg-elevated/70 hover:text-default'
-          "
-          @click="companion.activeView = v.id"
+      <div class="border-b border-muted px-2 py-1.5">
+        <div
+          class="relative grid items-center"
+          :style="{ gridTemplateColumns: `repeat(${views.length}, minmax(0, 1fr))` }"
+          role="tablist"
+          aria-label="Companion sections"
+          @keydown="onTablistKeydown($event, true)"
         >
-          <UIcon :name="v.icon" class="size-3.5 shrink-0" />
-          <span class="truncate">{{ v.label }}</span>
-        </button>
+          <span
+            aria-hidden="true"
+            data-companion-tab-indicator
+            class="pointer-events-none absolute inset-y-0 left-0 rounded-md bg-primary/12 transition-transform duration-[var(--ferry-motion-spring)] ease-[var(--ferry-motion-ease-spring)]"
+            :style="{
+              width: `${100 / views.length}%`,
+              transform: `translate3d(${activeViewIndex * 100}%, 0, 0)`
+            }"
+          />
+          <button
+            v-for="v in views"
+            :id="`companion-tab-${v.id}`"
+            :key="v.id"
+            type="button"
+            role="tab"
+            :aria-selected="companion.activeView === v.id"
+            :aria-controls="`companion-panel-${v.id}`"
+            :tabindex="companion.activeView === v.id ? 0 : -1"
+            class="relative z-10 inline-flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1 py-1 text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+            :class="
+              companion.activeView === v.id
+                ? 'text-primary'
+                : 'text-muted hover:bg-elevated/70 hover:text-default'
+            "
+            @click="companion.activeView = v.id"
+          >
+            <UIcon :name="v.icon" class="size-3.5 shrink-0" />
+            <span class="truncate">{{ v.label }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- Body -->
