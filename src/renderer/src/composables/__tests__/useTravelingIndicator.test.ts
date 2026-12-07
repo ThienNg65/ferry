@@ -1,0 +1,299 @@
+// @vitest-environment happy-dom
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { useTravelingIndicator, type UseTravelingIndicatorOptions } from '../useTravelingIndicator'
+
+function makeRect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON: () => ({})
+  } as DOMRect
+}
+
+function setRect(el: HTMLElement, rect: DOMRect): void {
+  Object.defineProperty(el, 'getBoundingClientRect', {
+    value: () => rect,
+    configurable: true
+  })
+}
+
+function mockReducedMotion(matches: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query.includes('prefers-reduced-motion') ? matches : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+  )
+}
+
+interface MockObserverInstance {
+  callback: ResizeObserverCallback
+  observed: Set<Element>
+  disconnected: boolean
+  trigger: () => void
+}
+
+const observerInstances: MockObserverInstance[] = []
+
+class MockResizeObserver {
+  private readonly record: MockObserverInstance
+
+  constructor(callback: ResizeObserverCallback) {
+    this.record = {
+      callback,
+      observed: new Set(),
+      disconnected: false,
+      trigger: () => {
+        if (!this.record.disconnected) {
+          callback([], this as unknown as ResizeObserver)
+        }
+      }
+    }
+    observerInstances.push(this.record)
+  }
+
+  observe(el: Element): void {
+    this.record.observed.add(el)
+  }
+
+  unobserve(el: Element): void {
+    this.record.observed.delete(el)
+  }
+
+  disconnect(): void {
+    this.record.disconnected = true
+    this.record.observed.clear()
+  }
+}
+
+describe('useTravelingIndicator', () => {
+  const wrappers: VueWrapper[] = []
+
+  beforeEach(() => {
+    observerInstances.length = 0
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+    mockReducedMotion(false)
+  })
+
+  afterEach(() => {
+    while (wrappers.length > 0) {
+      wrappers.pop()?.unmount()
+    }
+    vi.unstubAllGlobals()
+  })
+
+  function mountTabs(
+    initialActive: string | null,
+    rects: Record<string, DOMRect>,
+    extraOptions: Partial<Omit<UseTravelingIndicatorOptions, 'containerRef' | 'watchSource'>> = {}
+  ) {
+    const active = ref<string | null>(initialActive)
+    let api!: ReturnType<typeof useTravelingIndicator>
+
+    const Host = defineComponent({
+      setup() {
+        const containerRef = ref<HTMLElement | null>(null)
+        api = useTravelingIndicator({
+          containerRef,
+          watchSource: active,
+          ...extraOptions
+        })
+
+        return () =>
+          h(
+            'div',
+            {
+              ref: (el) => {
+                const node = el as HTMLElement | null
+                containerRef.value = node
+                if (node) {
+                  setRect(node, rects.container)
+                }
+              },
+              role: 'tablist'
+            },
+            ['a', 'b', 'c'].map((id) =>
+              h(
+                'button',
+                {
+                  key: id,
+                  role: 'tab',
+                  'data-tab': id,
+                  'aria-selected': active.value === id ? 'true' : 'false',
+                  ref: (el) => {
+                    const node = el as HTMLElement | null
+                    if (node) {
+                      setRect(node, rects[id])
+                    }
+                  }
+                },
+                id
+              )
+            )
+          )
+      }
+    })
+
+    const wrapper = mount(Host)
+    wrappers.push(wrapper)
+    return { wrapper, active, api }
+  }
+
+  it('snaps without transition on initial mount and glides on subsequent tab switches', async () => {
+    const { active, api } = mountTabs('a', {
+      container: makeRect(0, 0, 300, 32),
+      a: makeRect(0, 0, 80, 32),
+      b: makeRect(88, 0, 100, 32),
+      c: makeRect(196, 0, 70, 32)
+    })
+
+    expect(api.visible.value).toBe(true)
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0) scaleX(80)')
+    expect(api.indicatorStyle.value.transition).toBe('none')
+
+    active.value = 'b'
+    await nextTick()
+
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0) scaleX(100)')
+    expect(api.indicatorStyle.value.transition).toContain('transform var(--ferry-motion-spring)')
+  })
+
+  it('ignores duplicate ResizeObserver ticks with unchanged geometry and snaps on real resizes', async () => {
+    const rects = {
+      container: makeRect(0, 0, 300, 32),
+      a: makeRect(0, 0, 80, 32),
+      b: makeRect(88, 0, 100, 32),
+      c: makeRect(196, 0, 70, 32)
+    }
+    const { active, api } = mountTabs('a', rects)
+
+    active.value = 'b'
+    await nextTick()
+    const glideTransition = api.indicatorStyle.value.transition
+    expect(glideTransition).toContain('var(--ferry-motion-spring)')
+
+    const latestObserver = observerInstances[observerInstances.length - 1]
+    latestObserver.trigger()
+    expect(api.indicatorStyle.value.transition).toBe(glideTransition)
+
+    rects.b = makeRect(88, 0, 124, 32)
+    latestObserver.trigger()
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0) scaleX(124)')
+    expect(api.indicatorStyle.value.transition).toBe('none')
+  })
+
+  it('fades out in place when no item is active and snaps position when reappearing on another tab', async () => {
+    const { active, api } = mountTabs('a', {
+      container: makeRect(0, 0, 300, 32),
+      a: makeRect(0, 0, 80, 32),
+      b: makeRect(88, 0, 100, 32),
+      c: makeRect(196, 0, 70, 32)
+    })
+
+    active.value = null
+    await nextTick()
+
+    expect(api.visible.value).toBe(false)
+    expect(api.indicatorStyle.value.opacity).toBe('0')
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0) scaleX(80)')
+    expect(api.indicatorStyle.value.transition).toBe(
+      'opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+    )
+
+    active.value = 'c'
+    await nextTick()
+
+    expect(api.visible.value).toBe(true)
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(196px, 0, 0) scaleX(70)')
+    expect(api.indicatorStyle.value.transition).toBe(
+      'opacity var(--ferry-motion-fast) var(--ferry-motion-ease-out)'
+    )
+  })
+
+  it('snaps on repeated keyboard navigation and respects prefers-reduced-motion', async () => {
+    const { active, api } = mountTabs('a', {
+      container: makeRect(0, 0, 300, 32),
+      a: makeRect(0, 0, 80, 32),
+      b: makeRect(88, 0, 100, 32),
+      c: makeRect(196, 0, 70, 32)
+    })
+
+    api.onKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true }))
+    active.value = 'b'
+    await nextTick()
+    expect(api.indicatorStyle.value.transition).toBe('none')
+
+    api.onKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: false }))
+    active.value = 'c'
+    await nextTick()
+    expect(api.indicatorStyle.value.transition).toContain('var(--ferry-motion-spring)')
+
+    mockReducedMotion(true)
+    active.value = 'a'
+    await nextTick()
+    expect(api.indicatorStyle.value.transition).toBe('none')
+  })
+
+  it('snaps position instead of gliding diagonally when a pill wraps to another row', async () => {
+    const { active, api } = mountTabs(
+      'a',
+      {
+        container: makeRect(0, 0, 160, 64),
+        a: makeRect(4, 2, 70, 26),
+        b: makeRect(80, 2, 70, 26),
+        c: makeRect(4, 34, 70, 26)
+      },
+      { mode: 'pill', pillRadius: '6px' }
+    )
+
+    active.value = 'b'
+    await nextTick()
+    expect(api.indicatorStyle.value.transition).toContain('clip-path var(--ferry-motion-spring)')
+
+    active.value = 'c'
+    await nextTick()
+    expect(api.indicatorStyle.value.clipPath).toBe('inset(34px 86px 4px 4px round 6px)')
+    expect(api.indicatorStyle.value.transition).toBe(
+      'opacity var(--ferry-motion-fast) var(--ferry-motion-ease-out)'
+    )
+  })
+
+  it('disconnects ResizeObserver on unmount and hides immediately when disabled', async () => {
+    const disabled = ref(false)
+    const { wrapper, api } = mountTabs(
+      'a',
+      {
+        container: makeRect(0, 0, 200, 32),
+        a: makeRect(0, 0, 80, 32),
+        b: makeRect(88, 0, 80, 32),
+        c: makeRect(170, 0, 20, 32)
+      },
+      { disabled }
+    )
+
+    expect(api.visible.value).toBe(true)
+    disabled.value = true
+    await nextTick()
+    expect(api.visible.value).toBe(false)
+    expect(api.indicatorStyle.value.transition).toBe('none')
+
+    const latestObserver = observerInstances[observerInstances.length - 1]
+    wrapper.unmount()
+    expect(latestObserver.disconnected).toBe(true)
+  })
+})
