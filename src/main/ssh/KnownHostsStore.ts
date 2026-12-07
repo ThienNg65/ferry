@@ -121,8 +121,7 @@ export class KnownHostsStore {
       ...(algorithm ? { algorithm } : {}),
       recordedAt: new Date().toISOString()
     }
-    this.store.set('hosts', hosts)
-    this.store.set('meta', meta)
+    this.store.set({ hosts, meta })
   }
 
   /** Lists all stored host-key fingerprints sorted by `host:port`. */
@@ -141,17 +140,17 @@ export class KnownHostsStore {
   forgetKey(hostPort: string): void {
     const hosts = this.store.get('hosts')
     delete hosts[hostPort]
-    this.store.set('hosts', hosts)
     const meta = this.store.get('meta')
     if (meta && hostPort in meta) {
       const nextMeta = { ...meta }
       delete nextMeta[hostPort]
-      this.store.set('meta', nextMeta)
+      this.store.set({ hosts, meta: nextMeta })
+    } else {
+      this.store.set('hosts', hosts)
     }
   }
 
   clear(): void {
-    this.store.set('hosts', {})
-    this.store.set('meta', {})
+    this.store.set({ hosts: {}, meta: {} })
   }
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const disks = new Map<string, string>()
+let writeCount = 0
 
 vi.mock('conf', () => ({
   default: class FakeConf<T extends Record<string, unknown>> {
@@ -12,10 +13,15 @@ vi.mock('conf', () => ({
     get<K extends keyof T>(k: K): T[K] {
       return (JSON.parse(disks.get(this.key)!) as T)[k]
     }
-    set<K extends keyof T>(k: K, v: T[K]): void {
+    set<K extends keyof T>(k: K | Partial<T>, v?: T[K]): void {
       const d = JSON.parse(disks.get(this.key)!) as T
-      d[k] = v
+      if (typeof k === 'object' && k !== null) {
+        Object.assign(d, k)
+      } else {
+        d[k] = v as T[K]
+      }
       disks.set(this.key, JSON.stringify(d))
+      writeCount += 1
     }
   }
 }))
@@ -63,6 +69,7 @@ describe('evaluateHostKey', () => {
 describe('KnownHostsStore', () => {
   beforeEach(() => {
     disks.clear()
+    writeCount = 0
   })
 
   it('lists sorted entries, forgets by key, and clears all entries', () => {
@@ -89,16 +96,28 @@ describe('KnownHostsStore', () => {
     expect(store.list()).toEqual([{ hostPort: 'prod.example.com:22', fingerprint: 'SHA256:prod' }])
   })
 
-  it('records and clears optional algorithm and recordedAt metadata', () => {
+  it('records and clears optional algorithm and recordedAt metadata atomically', () => {
     const store = new KnownHostsStore()
+    store.get('init.example.com', 22)
+    writeCount = 0
+
     store.trust('db.example.com', 22, 'SHA256:db', 'ssh-ed25519')
+    expect(writeCount).toBe(1)
 
     const meta = store.getMetadata('DB.EXAMPLE.COM', 22)
     expect(meta?.algorithm).toBe('ssh-ed25519')
     expect(meta?.recordedAt).toBeTruthy()
     expect(store.list()).toEqual([{ hostPort: 'db.example.com:22', fingerprint: 'SHA256:db' }])
 
+    writeCount = 0
     store.forgetKey('db.example.com:22')
+    expect(writeCount).toBe(1)
     expect(store.getMetadata('db.example.com', 22)).toBeUndefined()
+
+    store.trust('web.example.com', 22, 'SHA256:web', 'rsa-sha2-512')
+    writeCount = 0
+    store.clear()
+    expect(writeCount).toBe(1)
+    expect(store.getMetadata('web.example.com', 22)).toBeUndefined()
   })
 })

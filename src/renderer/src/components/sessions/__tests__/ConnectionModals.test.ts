@@ -6,6 +6,17 @@ import { defineComponent } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import * as api from '../../../api'
 import { useSessionsStore } from '../../../stores/sessions.store'
+
+vi.mock('@nuxt/ui/components/Checkbox.vue', () => ({
+  default: {
+    name: 'UCheckbox',
+    props: { modelValue: Boolean, label: String },
+    emits: ['update:modelValue'],
+    template:
+      '<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" /><span>{{ label }}</span></label>'
+  }
+}))
+
 import ConnectionModals from '../ConnectionModals.vue'
 
 vi.mock('../../../api', async (importOriginal) => {
@@ -19,7 +30,7 @@ vi.mock('../../../api', async (importOriginal) => {
 
 const UModalStub = defineComponent({
   name: 'UModal',
-  props: { open: Boolean, title: String },
+  props: { open: Boolean, title: String, content: Object },
   emits: ['update:open'],
   template: '<div v-if="open" data-testid="modal" :data-title="title"><slot name="body" /><slot name="footer" /></div>'
 })
@@ -126,7 +137,7 @@ describe('ConnectionModals (P3-4)', () => {
     expect(store.pendingKeyboardPrompts).toEqual([])
   })
 
-  it('renders side-by-side fingerprints, copy buttons, and requires explicit confirmation on host-key mismatch', async () => {
+  it('renders side-by-side fingerprints, copy buttons, initial Cancel focus, and requires explicit confirmation on host-key mismatch', async () => {
     const store = useSessionsStore()
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
@@ -141,20 +152,23 @@ describe('ConnectionModals (P3-4)', () => {
       hostLabel: 'deploy@prod.example.com',
       siteId: 'site-1',
       hostKey: {
-        host: 'prod.example.com',
-        port: 22,
+        host: 'bastion.example.com',
+        port: 2222,
         expectedFingerprint: 'SHA256:old-trusted',
         presentedFingerprint: 'SHA256:new-incoming',
         expectedAlgorithm: 'ssh-ed25519',
         presentedAlgorithm: 'rsa-sha2-512',
         expectedRecordedAt: '2026-11-01T00:00:00.000Z',
-        role: 'target'
+        role: 'jump',
+        hopIndex: 0
       }
     }
 
     const wrapper = mount(ConnectionModals, { global: { stubs } })
     await flushPromises()
 
+    expect(wrapper.text()).toContain('Jump host #1')
+    expect(wrapper.text()).toContain('bastion.example.com:2222')
     expect(wrapper.text()).toContain('Previous (Trusted)')
     expect(wrapper.text()).toContain('Incoming (New)')
     expect(wrapper.text()).toContain('SHA256:old-trusted')
@@ -177,6 +191,15 @@ describe('ConnectionModals (P3-4)', () => {
     expect(replaceBtn.attributes('disabled')).toBeUndefined()
 
     const cancelBtn = wrapper.findAll('button').find((b) => b.text().trim() === 'Cancel')!
+    const focusSpy = vi.spyOn(cancelBtn.element as HTMLElement, 'focus')
+    const modal = wrapper.findComponent(UModalStub)
+    const content = modal.props('content') as { onOpenAutoFocus?: (event: Event) => void } | undefined
+    const preventDefault = vi.fn()
+    content?.onOpenAutoFocus?.({ preventDefault } as unknown as Event)
+    await flushPromises()
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+
     await cancelBtn.trigger('click')
     expect(store.pendingHostKeyMismatch).toBeNull()
   })

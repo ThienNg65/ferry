@@ -25,6 +25,12 @@ vi.mock('../../composables/useNotify', () => ({
   })
 }))
 
+vi.mock('../bookmarks.store', () => ({
+  useBookmarksStore: () => ({
+    copyEndpointToSite: vi.fn().mockResolvedValue(undefined)
+  })
+}))
+
 vi.mock('../remoteFs.store', () => ({
   useRemoteFsStore: () => ({
     loadForSession: vi.fn().mockResolvedValue(undefined),
@@ -59,8 +65,26 @@ vi.mock('../sites.store', () => ({
   })
 }))
 
+vi.mock('../localFs.store', () => ({
+  useLocalFsStore: () => ({
+    currentPath: '',
+    error: null,
+    load: vi.fn().mockResolvedValue(undefined)
+  })
+}))
+
 describe('sessions.store host-key mismatch flow', () => {
   beforeEach(() => {
+    const storageData = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storageData.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storageData.set(key, value)
+      },
+      removeItem: (key: string) => {
+        storageData.delete(key)
+      }
+    })
     setActivePinia(createPinia())
     vi.clearAllMocks()
   })
@@ -80,9 +104,18 @@ describe('sessions.store host-key mismatch flow', () => {
       role: 'target' as const
     }
 
-    vi.mocked(api.invoke).mockRejectedValueOnce(
-      new api.IpcError('HOST_KEY_MISMATCH', 'Host key changed', mismatchDetails)
-    )
+    let shouldRejectOpen = true
+    const sessionOpenPayloads: unknown[] = []
+    vi.mocked(api.invoke).mockImplementation(async (channel, payload) => {
+      if (channel === INVOKE_CHANNELS.sessionOpen) {
+        sessionOpenPayloads.push(payload)
+        if (shouldRejectOpen) {
+          throw new api.IpcError('HOST_KEY_MISMATCH', 'Host key changed', mismatchDetails)
+        }
+        return { sessionId: (payload as { sessionId: string }).sessionId, status: 'connected' }
+      }
+      return undefined
+    })
 
     await expect(
       store.connect({
@@ -100,9 +133,6 @@ describe('sessions.store host-key mismatch flow', () => {
     store.dismissHostKeyMismatch(store.activeTabId)
     expect(store.pendingHostKeyMismatch).toBeNull()
 
-    vi.mocked(api.invoke).mockRejectedValueOnce(
-      new api.IpcError('HOST_KEY_MISMATCH', 'Host key changed', mismatchDetails)
-    )
     await expect(
       store.connect({
         name: 'Prod',
@@ -115,12 +145,11 @@ describe('sessions.store host-key mismatch flow', () => {
     ).rejects.toThrow('Host key changed')
     expect(store.pendingHostKeyMismatch?.hostKey?.presentedFingerprint).toBe('SHA256:new-incoming')
 
-    vi.mocked(api.invoke).mockResolvedValueOnce({ sessionId: store.activeTab.sessionId, status: 'connected' })
+    shouldRejectOpen = false
     await store.acceptHostKeyAndRetry(store.activeTabId)
 
     expect(store.pendingHostKeyMismatch).toBeNull()
-    expect(api.invoke).toHaveBeenLastCalledWith(
-      INVOKE_CHANNELS.sessionOpen,
+    expect(sessionOpenPayloads.at(-1)).toEqual(
       expect.objectContaining({
         trustedHostKey: { host: 'prod.example.com', port: 22 }
       })

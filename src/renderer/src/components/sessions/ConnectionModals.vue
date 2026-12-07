@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import { useSessionsStore } from '../../stores/sessions.store'
 import PasswordInput from '../shell/PasswordInput.vue'
@@ -21,12 +21,30 @@ async function copyFingerprint(): Promise<void> {
 
 const mismatchConfirmed = ref(false)
 const copiedMismatchSide = ref<'expected' | 'presented' | null>(null)
+const mismatchCancelRef = ref<HTMLElement | null>(null)
 let copiedMismatchTimer: ReturnType<typeof setTimeout> | null = null
 
 const mismatchHostKey = computed(() => sessions.pendingHostKeyMismatch?.hostKey)
 const hasMismatchComparison = computed(() =>
   Boolean(mismatchHostKey.value?.expectedFingerprint && mismatchHostKey.value?.presentedFingerprint)
 )
+
+function setMismatchCancelRef(el: unknown): void {
+  if (el instanceof HTMLElement) {
+    mismatchCancelRef.value = el
+  } else if (el && typeof el === 'object' && '$el' in el && (el as { $el?: unknown }).$el instanceof HTMLElement) {
+    mismatchCancelRef.value = (el as { $el: HTMLElement }).$el
+  } else {
+    mismatchCancelRef.value = null
+  }
+}
+
+function onMismatchOpenAutoFocus(event: Event): void {
+  event.preventDefault()
+  void nextTick(() => {
+    mismatchCancelRef.value?.focus()
+  })
+}
 
 watch(
   () => sessions.pendingHostKeyMismatch,
@@ -127,6 +145,7 @@ async function onKeyboardCancel(): Promise<void> {
   <UModal
     :open="Boolean(sessions.pendingHostKeyMismatch)"
     title="Host key changed"
+    :content="{ onOpenAutoFocus: onMismatchOpenAutoFocus }"
     :ui="{ footer: 'flex-wrap justify-end' }"
     @update:open="(v: boolean) => { if (!v) sessions.dismissHostKeyMismatch(sessions.activeTabId) }"
   >
@@ -235,7 +254,13 @@ async function onKeyboardCancel(): Promise<void> {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" autofocus @click="sessions.dismissHostKeyMismatch(sessions.activeTabId)">
+      <UButton
+        :ref="setMismatchCancelRef"
+        color="neutral"
+        variant="outline"
+        autofocus
+        @click="sessions.dismissHostKeyMismatch(sessions.activeTabId)"
+      >
         Cancel
       </UButton>
       <UButton
