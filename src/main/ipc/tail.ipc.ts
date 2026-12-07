@@ -1,13 +1,7 @@
 import { randomUUID } from 'crypto'
-import { handle, onSend } from './envelope'
+import { handle } from './envelope'
 import { failValidation, requireNonEmptyString, requireObject } from './validation'
-import {
-  INVOKE_CHANNELS,
-  SEND_CHANNELS,
-  type TailAckEvent,
-  type TailStartRequest,
-  type TailStartResult
-} from '../../shared/contract'
+import { INVOKE_CHANNELS, type TailStartRequest, type TailStartResult } from '../../shared/contract'
 import { TailManager } from '../tail/TailManager'
 
 /** Registers handlers for starting/stopping a remote `tail -F` stream. */
@@ -22,18 +16,6 @@ export function registerTailHandlers(): void {
     const tailId = randomUUID()
     TailManager.getInstance().start(tailId, sessionId, remotePath, request.historyLines)
     return { tailId }
-  })
-
-  onSend<TailAckEvent>(SEND_CHANNELS.tailAck, (_event, payload) => {
-    if (
-      typeof payload?.tailId !== 'string' ||
-      payload.tailId.trim().length === 0 ||
-      !Number.isFinite(payload.lines) ||
-      payload.lines <= 0
-    ) {
-      return
-    }
-    TailManager.getInstance().ack(payload.tailId, Math.trunc(payload.lines))
   })
 
   handle<void>(INVOKE_CHANNELS.tailStop, (tailId) => {
