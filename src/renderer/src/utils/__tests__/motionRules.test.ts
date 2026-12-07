@@ -152,7 +152,7 @@ describe('motionRules (Golden Rule #14)', () => {
     expect(parseDurationTokens(MAIN_CSS)).toEqual(FERRY_MOTION_TOKENS.duration)
   })
 
-  it('auto-discovers paired transitions and enforces strict exit < enter across cascade order', () => {
+  it('auto-discovers paired transitions, requires enter/leave property parity, and enforces strict exit < enter', () => {
     const tokens = parseDurationTokens(MAIN_CSS)
     const { enters, leaves } = discoverTransitionNames(MAIN_CSS)
 
@@ -166,12 +166,13 @@ describe('motionRules (Golden Rule #14)', () => {
       const leaveBlocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-leave-active`)
       const enterDurations = parseTransitionDeclarations(enterBlocks, tokens)
       const leaveDurations = parseTransitionDeclarations(leaveBlocks, tokens)
-      const sharedProps = (Object.keys(enterDurations) as TransitionProp[]).filter(
-        (prop) => leaveDurations[prop] !== undefined
-      )
+      const enterProps = (Object.keys(enterDurations) as TransitionProp[]).sort()
+      const leaveProps = (Object.keys(leaveDurations) as TransitionProp[]).sort()
 
-      expect(sharedProps.length, `Missing shared properties on .${name}`).toBeGreaterThan(0)
-      for (const prop of sharedProps) {
+      expect(enterProps.length, `Missing transition properties on .${name}-enter-active`).toBeGreaterThan(0)
+      expect(leaveProps, `Mismatched enter/leave transition properties on .${name}`).toEqual(enterProps)
+
+      for (const prop of enterProps) {
         expect(
           leaveDurations[prop]!,
           `.${name} ${prop} exit (${leaveDurations[prop]}ms) must be faster than enter (${enterDurations[prop]}ms)`
@@ -196,6 +197,14 @@ describe('motionRules (Golden Rule #14)', () => {
 
     expect(enterFrom).toContain('translate3d(var(--ferry-dock-slide-x, 0px), 0, 0)')
     expect(leaveTo).toContain('translate3d(calc(var(--ferry-dock-slide-x, 0px) * -1), 0, 0)')
+  })
+
+  it('keeps surface-settle enter and leave transforms opposite on the vertical axis', () => {
+    const enterFrom = extractAllRuleBlocks(MAIN_CSS, '.surface-settle-enter-from').join('\n')
+    const leaveTo = extractAllRuleBlocks(MAIN_CSS, '.surface-settle-leave-to').join('\n')
+
+    expect(enterFrom).toContain('translate3d(0, 6px, 0) scale(0.992)')
+    expect(leaveTo).toContain('translate3d(0, -6px, 0) scale(0.992)')
   })
 
   it('composes anchor-pop via individual translate/scale properties so inline transform stays intact', () => {
