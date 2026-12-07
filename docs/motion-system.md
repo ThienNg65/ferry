@@ -41,7 +41,7 @@ Motion makes state changes legible without delaying SSH/SFTP tasks. Ferry combin
 | :--- | :--- | :--- |
 | Mutually exclusive tabs, rail tools, segmented controls | Single traveling anchor (`transform` / `clip-path`, `bounce: 0`) | `useTravelingIndicator` |
 | Same-slot panel swap (no shared child) | Symmetric single-axis slide (`+dx` in / `-dx` out) | `.dock-panel-*` (`--ferry-dock-slide-x`) |
-| Top-level view swap (no shared child) | Crisp directional settle (keep `v-show` persistent hosts) | `.surface-settle-*` |
+| Top-level view swap (no shared child) | Symmetric vertical settle (`+6px` in / `-6px` out; keep `v-show` persistent hosts) | `.surface-settle-*` |
 | Trigger-bound floating bubble / notice | Origin-anchored pop via individual `translate` / `scale` (`±6px`, `0.96`) | `.anchor-pop-*` (`--ferry-anchor-x/y`) |
 | Edge-anchored overlay drawer | Slide offset (`±24px`) from drawer edge + fast `.fade` backdrop | `.slide-left-*` / `.slide-right-*` |
 | Master-detail pointer selection | Stationary card shell + single icon badge WAAPI FLIP | `sharedElementFlip` (pointer-only) |
@@ -109,7 +109,7 @@ When driving Web Animations API (`element.animate()`) directly from TypeScript (
   - `SiteTabBar.vue` and `BottomDock.vue` animate active tab indicators exclusively via `transform` (migrating from per-tab `scaleX` to a single traveling indicator per Golden Rule #14), never layout `width` or `left`, and engage `.ferry-scroll-fade-x` edge masks on horizontal overflow.
   - `BottomDock.vue` panel switches across `transfers`, `activity`, `monitor`, `edits`, and `tunnels` pass directional `--ferry-dock-slide-x` (`±8px`) to `.dock-panel` so entrances (`+dx`) and exits (`calc(var(--ferry-dock-slide-x, 0px) * -1)`) travel symmetrically along the horizontal axis (excluding `TerminalView` and `LogTailViewer`, which stay mounted via `v-show`).
 - Reusable CSS transition recipes (`src/renderer/src/assets/main.css`):
-  - `.surface-settle-*`: subtle directional settle (`translate3d(0, 6px, 0) scale(0.992)`, `170ms` enter / `100ms` exit, `pointer-events: none` on leave) for top-level non-shared swaps.
+  - `.surface-settle-*`: symmetric vertical settle (`translate3d(0, 6px, 0) scale(0.992)` enter-from / `translate3d(0, -6px, 0) scale(0.992)` leave-to, `170ms` enter / `100ms` exit, `pointer-events: none` on leave) for top-level non-shared swaps.
   - `.anchor-pop-*`: trigger-anchored floating notices using individual CSS `translate` (`var(--ferry-anchor-x, 0px) var(--ferry-anchor-y, 6px)`) and `scale` (`0.96`) properties (`170ms` enter / `140ms` exit, `pointer-events: none` on leave) so inline positioning `transform` (e.g. `translateX(-50%)` centering in compact mode) stays intact.
   - `.slide-left-*` / `.slide-right-*`: left- and right-edge overlay drawers (`translateX(±24px)`, `210ms` enter / `140ms` exit, `pointer-events: none` on leave, paired with fast `.fade` backdrop).
 - Glass loading skeleton shimmer (`--ferry-skeleton-*`):
