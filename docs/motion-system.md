@@ -13,9 +13,9 @@ Motion makes state changes legible without delaying SSH/SFTP tasks. Ferry combin
 1. Physical cause and effect, zero overshoot on state (`bounce: 0`):
    - Motion always originates from the user's trigger point (`transform-origin` matched to popper placement or click coordinate).
    - State-carrying transitions (switches, dock height, drawers, progress bars, live numeric counters, and active tab indicators) must use critically damped curves (`bounce: 0` / `--ferry-motion-ease-spring`) so they never bounce past and display a false state.
-2. Exits are quicker than entrances (`exit <= enter`):
+2. Exits are strictly quicker than entrances (`exit < enter`):
    - Entrances invite focus (`--ferry-motion-standard: 170ms` to `--ferry-motion-panel: 210ms` using `--ferry-motion-ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1)`).
-   - Exits get out of the user's way promptly (`--ferry-motion-exit: 140ms` using `--ferry-motion-ease-exit: cubic-bezier(0.7, 0, 0.84, 0)`). Fast `120ms` opacity fades (`.fade`, `.dock-fade` opacity) must exit in `--ferry-motion-instant: 100ms` so no transition ever exits slower than it enters.
+   - Exits get out of the user's way promptly (`--ferry-motion-exit: 140ms` using `--ferry-motion-ease-exit: cubic-bezier(0.7, 0, 0.84, 0)`). Fast `120ms` opacity fades (`.fade`, `.dock-fade` opacity) must exit in `--ferry-motion-instant: 100ms` so every named transition satisfies `exit < enter`.
 3. Full interruptibility (mid-flight reversal):
    - Animations must never lock input or snap awkwardly when toggled rapidly. Prefer interruptible CSS transitions (paired with `@starting-style` for newly mounted popovers) and FLIP/transform animations that reverse velocity cleanly mid-flight.
 4. Pointer glide and keyboard immediacy:
@@ -31,6 +31,7 @@ Motion makes state changes legible without delaying SSH/SFTP tasks. Ferry combin
    - Restrict `.fade` strictly to: (a) non-spatial micro-status dots (e.g. busy indicator), (b) overlay/drawer backdrop scrims, and (c) `prefers-reduced-motion: reduce` fallbacks.
    - Designate **one** anchor element per transition (single traveling underline/rail bar, sliding segmented pill, or pointer-only FLIP site icon badge). Never animate multiple competing anchors at once.
    - Keep replacement swaps symmetric on a single axis (`enter: +dx`, `leave: -dx`) rather than mixing horizontal enter with vertical exit.
+   - Disable `pointer-events` (`pointer-events: none`) on departing overlay/panel leave transitions so closing surfaces never capture ghost clicks or block elements underneath.
    - Geometry safety: thin `2px` underline/rail bars animate via `translate3d` + `scaleX`/`scaleY`; rounded pills use `translate3d` (for equal-width `flex-1` slots) or `clip-path: inset(...)` so `border-radius` never distorts.
    - Always snap without transition on initial mount (`hasMeasured = false`) and on `ResizeObserver` container resizes; fade out via `100ms` when no item is active.
 
@@ -41,8 +42,8 @@ Motion makes state changes legible without delaying SSH/SFTP tasks. Ferry combin
 | Mutually exclusive tabs, rail tools, segmented controls | Single traveling anchor (`transform` / `clip-path`, `bounce: 0`) | `useTravelingIndicator` |
 | Same-slot panel swap (no shared child) | Symmetric single-axis slide (`+dx` in / `-dx` out) | `.dock-panel-*` (`--ferry-dock-slide-x`) |
 | Top-level view swap (no shared child) | Crisp directional settle (keep `v-show` persistent hosts) | `.surface-settle-*` |
-| Trigger-bound floating bubble / notice | Origin-anchored pop (`±6px` + `scale(0.96)`) | `.anchor-pop-*` (`--ferry-anchor-x/y`) |
-| Edge-anchored overlay drawer | Slide from screen edge + fast `.fade` backdrop | `.slide-left-*` / `.slide-right-*` |
+| Trigger-bound floating bubble / notice | Origin-anchored pop via individual `translate` / `scale` (`±6px`, `0.96`) | `.anchor-pop-*` (`--ferry-anchor-x/y`) |
+| Edge-anchored overlay drawer | Slide offset (`±24px`) from drawer edge + fast `.fade` backdrop | `.slide-left-*` / `.slide-right-*` |
 | Master-detail pointer selection | Stationary card shell + single icon badge WAAPI FLIP | `sharedElementFlip` (pointer-only) |
 | Non-spatial micro-status dot / backdrop scrim | Fast opacity fade (`120ms` in / `100ms` out) | `.fade-*` |
 | Virtualized rows, streaming telemetry, held arrow keys | No animation (instant state update) | None |
@@ -108,9 +109,9 @@ When driving Web Animations API (`element.animate()`) directly from TypeScript (
   - `SiteTabBar.vue` and `BottomDock.vue` animate active tab indicators exclusively via `transform` (migrating from per-tab `scaleX` to a single traveling indicator per Golden Rule #14), never layout `width` or `left`, and engage `.ferry-scroll-fade-x` edge masks on horizontal overflow.
   - `BottomDock.vue` panel switches across `transfers`, `activity`, `monitor`, `edits`, and `tunnels` pass directional `--ferry-dock-slide-x` (`±8px`) to `.dock-panel` so entrances (`+dx`) and exits (`calc(var(--ferry-dock-slide-x, 0px) * -1)`) travel symmetrically along the horizontal axis (excluding `TerminalView` and `LogTailViewer`, which stay mounted via `v-show`).
 - Reusable CSS transition recipes (`src/renderer/src/assets/main.css`):
-  - `.surface-settle-*`: subtle directional settle (`translate3d(0, 6px, 0) scale(0.992)`, `170ms` enter / `100ms` exit) for top-level non-shared swaps.
-  - `.anchor-pop-*`: trigger-anchored floating notices (`translate3d(var(--ferry-anchor-x, 0px), var(--ferry-anchor-y, 6px), 0) scale(0.96)`, `170ms` enter / `140ms` exit).
-  - `.slide-left-*` / `.slide-right-*`: left- and right-edge overlay drawers (`210ms` enter / `140ms` exit, paired with fast `.fade` backdrop).
+  - `.surface-settle-*`: subtle directional settle (`translate3d(0, 6px, 0) scale(0.992)`, `170ms` enter / `100ms` exit, `pointer-events: none` on leave) for top-level non-shared swaps.
+  - `.anchor-pop-*`: trigger-anchored floating notices using individual CSS `translate` (`var(--ferry-anchor-x, 0px) var(--ferry-anchor-y, 6px)`) and `scale` (`0.96`) properties (`170ms` enter / `140ms` exit, `pointer-events: none` on leave) so inline positioning `transform` (e.g. `translateX(-50%)` centering in compact mode) stays intact.
+  - `.slide-left-*` / `.slide-right-*`: left- and right-edge overlay drawers (`translateX(±24px)`, `210ms` enter / `140ms` exit, `pointer-events: none` on leave, paired with fast `.fade` backdrop).
 - Glass loading skeleton shimmer (`--ferry-skeleton-*`):
   - Under `html.ferry-glass`, `<USkeleton>` overrides default `bg-elevated` with high-contrast `--ferry-skeleton-base` / `--ferry-skeleton-highlight` tokens and a `1.8s` shimmer (`ferry-skeleton-shimmer`), pausing under `@media (prefers-reduced-motion: reduce)`.
 
@@ -133,7 +134,7 @@ When driving Web Animations API (`element.animate()`) directly from TypeScript (
 
 ## 5. Performance and accessibility requirements
 
-1. Prefer `opacity` and `transform` (and `clip-path` for pill bounds), especially over virtualized lists and high-frequency views. Never use `transition-all`; always list explicit CSS properties.
+1. Prefer `opacity` and `transform` (or individual `translate`/`scale`, and `clip-path` for pill bounds), especially over virtualized lists and high-frequency views. Never use `transition-all`; always list explicit CSS properties.
 2. Do not animate individual virtualized rows: `FileList` (`FileRow.vue`), `TransferQueue`, and `LogTailViewer` manage their own virtualized positions.
 3. Avoid permanent `will-change` on lists or large surfaces; apply animation lifecycle hints only during active transitions.
 4. Respect OS `prefers-reduced-motion: reduce`, including Web Animations API-driven navigation (`window.matchMedia('(prefers-reduced-motion: reduce)').matches`), collapsing travel, scale, blur, shake, springs, and loops while preserving fast opacity crossfades and final state clarity.
