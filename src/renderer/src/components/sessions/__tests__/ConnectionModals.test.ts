@@ -6,6 +6,17 @@ import { defineComponent } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import * as api from '../../../api'
 import { useSessionsStore } from '../../../stores/sessions.store'
+
+vi.mock('@nuxt/ui/components/Checkbox.vue', () => ({
+  default: {
+    name: 'UCheckbox',
+    props: { modelValue: Boolean, label: String },
+    emits: ['update:modelValue'],
+    template:
+      '<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" /><span>{{ label }}</span></label>'
+  }
+}))
+
 import ConnectionModals from '../ConnectionModals.vue'
 
 vi.mock('../../../api', async (importOriginal) => {
@@ -19,7 +30,7 @@ vi.mock('../../../api', async (importOriginal) => {
 
 const UModalStub = defineComponent({
   name: 'UModal',
-  props: { open: Boolean, title: String },
+  props: { open: Boolean, title: String, content: Object },
   emits: ['update:open'],
   template: '<div v-if="open" data-testid="modal" :data-title="title"><slot name="body" /><slot name="footer" /></div>'
 })
@@ -38,8 +49,16 @@ const UInputStub = defineComponent({
   template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
 })
 
+const UCheckboxStub = defineComponent({
+  name: 'UCheckbox',
+  props: { modelValue: Boolean, label: String },
+  emits: ['update:modelValue'],
+  template: '<label><input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" /><span>{{ label }}</span></label>'
+})
+
 const stubs = {
   UModal: UModalStub,
+  UCheckbox: UCheckboxStub,
   UButton: UButtonStub,
   UInput: UInputStub,
   UBadge: { template: '<span><slot /></span>' },
@@ -116,5 +135,72 @@ describe('ConnectionModals (P3-4)', () => {
     await flushPromises()
     expect(store.pendingHostKeyPrompts).toEqual([])
     expect(store.pendingKeyboardPrompts).toEqual([])
+  })
+
+  it('renders side-by-side fingerprints, copy buttons, initial Cancel focus, and requires explicit confirmation on host-key mismatch', async () => {
+    const store = useSessionsStore()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true
+    })
+
+    store.activeTab.pendingHostKeyMismatch = {
+      message: 'Host key changed',
+      request: { siteId: 'site-1' },
+      label: 'Prod',
+      hostLabel: 'deploy@prod.example.com',
+      siteId: 'site-1',
+      hostKey: {
+        host: 'bastion.example.com',
+        port: 2222,
+        expectedFingerprint: 'SHA256:old-trusted',
+        presentedFingerprint: 'SHA256:new-incoming',
+        expectedAlgorithm: 'ssh-ed25519',
+        presentedAlgorithm: 'rsa-sha2-512',
+        expectedRecordedAt: '2026-11-01T00:00:00.000Z',
+        role: 'jump',
+        hopIndex: 0
+      }
+    }
+
+    const wrapper = mount(ConnectionModals, { global: { stubs } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Jump host #1')
+    expect(wrapper.text()).toContain('bastion.example.com:2222')
+    expect(wrapper.text()).toContain('Previous (Trusted)')
+    expect(wrapper.text()).toContain('Incoming (New)')
+    expect(wrapper.text()).toContain('SHA256:old-trusted')
+    expect(wrapper.text()).toContain('SHA256:new-incoming')
+    expect(wrapper.text()).toContain('ssh-ed25519')
+    expect(wrapper.text()).toContain('rsa-sha2-512')
+
+    const copyPrev = wrapper.find('button[aria-label="Copy previous fingerprint"]')
+    const copyNew = wrapper.find('button[aria-label="Copy incoming fingerprint"]')
+    await copyPrev.trigger('click')
+    await copyNew.trigger('click')
+    expect(writeText).toHaveBeenNthCalledWith(1, 'SHA256:old-trusted')
+    expect(writeText).toHaveBeenNthCalledWith(2, 'SHA256:new-incoming')
+
+    const replaceBtn = wrapper.findAll('button').find((b) => b.text().includes('Replace key & connect'))!
+    expect(replaceBtn.attributes('disabled')).toBeDefined()
+
+    const checkbox = wrapper.find('input[type="checkbox"]')
+    await checkbox.setValue(true)
+    expect(replaceBtn.attributes('disabled')).toBeUndefined()
+
+    const cancelBtn = wrapper.findAll('button').find((b) => b.text().trim() === 'Cancel')!
+    const focusSpy = vi.spyOn(cancelBtn.element as HTMLElement, 'focus')
+    const modal = wrapper.findComponent(UModalStub)
+    const content = modal.props('content') as { onOpenAutoFocus?: (event: Event) => void } | undefined
+    const preventDefault = vi.fn()
+    content?.onOpenAutoFocus?.({ preventDefault } as unknown as Event)
+    await flushPromises()
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(focusSpy).toHaveBeenCalledTimes(1)
+
+    await cancelBtn.trigger('click')
+    expect(store.pendingHostKeyMismatch).toBeNull()
   })
 })

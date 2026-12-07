@@ -4,6 +4,7 @@ import { INVOKE_CHANNELS, EVENT_CHANNELS } from '@shared/contract'
 import type {
   AppSettings,
   AuthMethod,
+  HostKeyMismatchDetails,
   HostKeyPromptEvent,
   KeyboardInteractiveRequestEvent,
   QuickConnectInput,
@@ -184,8 +185,8 @@ interface PendingHostKeyMismatch {
   label: string
   hostLabel: string
   siteId: string | null
-  /** The specific hop/target host:port that mismatched — retry only force-trusts this one. */
-  hostKey?: { host: string; port: number }
+  /** The specific hop/target host:port and fingerprints that mismatched — retry only force-trusts host:port. */
+  hostKey?: HostKeyMismatchDetails
 }
 
 interface SessionsState {
@@ -770,7 +771,8 @@ export const useSessionsStore = defineStore('sessions', {
       }
       tab.pendingHostKeyMismatch = null
       this.setActiveTab(tabId)
-      await this.openSession(pending.request, pending.label, pending.hostLabel, pending.siteId, pending.hostKey)
+      const trustedHostKey = pending.hostKey ? { host: pending.hostKey.host, port: pending.hostKey.port } : undefined
+      await this.openSession(pending.request, pending.label, pending.hostLabel, pending.siteId, trustedHostKey)
     },
 
     /** User declined a changed host key — just clears the warning, leaving the tab in its error state. */

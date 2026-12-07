@@ -3,6 +3,7 @@ import {
   INVOKE_CHANNELS,
   type ActiveTunnelInfo,
   type CompanionAiCancelResult,
+  type HostKeyMismatchDetails,
   type IpcErrorCode,
   type IpcResult,
   type TunnelStartRequest,
@@ -15,8 +16,8 @@ import { useIpcActivityStore } from './stores/ipcActivity.store'
 export class IpcError extends Error {
   readonly code: IpcErrorCode
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
-  readonly hostKey?: { host: string; port: number }
-  constructor(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }) {
+  readonly hostKey?: HostKeyMismatchDetails
+  constructor(code: IpcErrorCode, message: string, hostKey?: HostKeyMismatchDetails) {
     super(message)
     this.name = 'IpcError'
     this.code = code
