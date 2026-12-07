@@ -62,3 +62,10 @@ export function formatUptime(totalSec: number): string {
   }
   return `${minutes}m`
 }
+
+const compactCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+
+/** Compact count (1.2K, 1.5M) for tight UI; callers put the exact value in a title. */
+export function formatCount(n: number): string {
+  return compactCount.format(n)
+}

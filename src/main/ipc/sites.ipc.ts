@@ -1,4 +1,6 @@
-import { readFile, stat, writeFile } from 'fs/promises'
+import { randomUUID } from 'crypto'
+import { open, readFile, rename, stat, unlink } from 'fs/promises'
+import * as path from 'path'
 import { host } from '../host/host'
 import { handle } from './envelope'
 import {
@@ -21,7 +23,27 @@ import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { BookmarkStore } from '../bookmarks/BookmarkStore'
 
-/** Registers CRUD handlers for saved connection profiles. */
+async function writeFileAtomically(filePath: string, content: string): Promise<void> {
+  const dir = path.dirname(filePath)
+  const base = path.basename(filePath)
+  const tmpPath = path.join(dir, `.${base}.${process.pid}.${randomUUID()}.tmp`)
+  const handle = await open(tmpPath, 'wx', 0o600)
+  let closed = false
+  try {
+    await handle.writeFile(content, 'utf8')
+    await handle.sync()
+    closed = true
+    await handle.close()
+    await rename(tmpPath, filePath)
+  } catch (err) {
+    if (!closed) {
+      await handle.close().catch(() => {})
+    }
+    await unlink(tmpPath).catch(() => {})
+    throw err
+  }
+}
+
 export function registerSitesHandlers(): void {
   handle<Site[]>(INVOKE_CHANNELS.sitesList, () => {
     return SiteStore.getInstance().list()
@@ -134,10 +156,11 @@ export function registerSitesHandlers(): void {
           localInitialPath: site.localInitialPath,
           group: site.group,
           environment: site.environment,
-          proxyMode: site.proxyMode,
+          ...(site.proxyMode === 'custom' && !proxy ? {} : { proxyMode: site.proxyMode }),
           ...(secrets.password ? { password: secrets.password } : {}),
           ...(secrets.passphrase ? { passphrase: secrets.passphrase } : {}),
           ...(jumpHosts.length > 0 ? { jumpHosts } : {}),
+          ...(site.tunnels && site.tunnels.length > 0 ? { tunnels: site.tunnels } : {}),
           ...(site.proxyMode === 'custom' && proxy ? { proxy } : {})
         }
       })
@@ -159,7 +182,7 @@ export function registerSitesHandlers(): void {
         { exportedAt: new Date().toISOString(), sites, customSnippets },
         passphrase
       )
-      await writeFile(filePath, encrypted, { encoding: 'utf8', mode: 0o600 })
+      await writeFileAtomically(filePath, encrypted)
       return { filePath, siteCount: sites.length, snippetCount: customSnippets.length }
     }
   )

@@ -16,6 +16,7 @@ import {
 } from '../../shared/contract'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { AiCompanionService, validateAiEndpoint } from '../companion/AiCompanionService'
+import { availableCompanionAiProviders } from '../companion/availableProviders'
 import { ReleaseNotesService } from '../companion/ReleaseNotesService'
 import { host } from '../host/host'
 import { handle } from './envelope'
@@ -29,7 +30,6 @@ import {
   requireObject
 } from './validation'
 
-const VALID_PROVIDERS: readonly CompanionAiProvider[] = ['none', 'gemini', 'ferry-pro']
 const VALID_INTENTS = new Set<CompanionAiIntent>(['chat', 'command', 'explain-log', 'diagnose-spike'])
 const VALID_ENVIRONMENTS = new Set<CompanionSiteEnvironment>(['prod', 'staging', 'dev', 'other'])
 
@@ -99,7 +99,8 @@ function parseAiConfigPayload(
   channel: string
 ): { provider: CompanionAiProvider; endpoint: string; model: string; apiKey: string | undefined } {
   const obj = requireObject(payload, channel)
-  const provider = requireEnum(obj.provider, VALID_PROVIDERS, 'provider', channel)
+  // A provider this build does not offer (Ferry Pro in the Mac App Store build) fails validation.
+  const provider = requireEnum(obj.provider, availableCompanionAiProviders(), 'provider', channel)
   const rawEndpoint = optionalString(obj.endpoint, 'endpoint', channel)?.trim() ?? ''
   const endpoint = rawEndpoint || (provider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : '')
   const rawModel = optionalString(obj.model, 'model', channel)?.trim() ?? ''
@@ -133,12 +134,12 @@ export function registerCompanionHandlers(): void {
   })
 
   handle<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiGetConfig, () => {
-    return AppSettingsStore.getInstance().getCompanionAiConfig()
+    return { ...AppSettingsStore.getInstance().getCompanionAiConfig(), availableProviders: availableCompanionAiProviders() }
   })
 
   handle<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiSetConfig, (payload: unknown) => {
     const cfg = parseAiConfigPayload(payload, INVOKE_CHANNELS.companionAiSetConfig)
-    return AppSettingsStore.getInstance().setCompanionAiConfig(cfg)
+    return { ...AppSettingsStore.getInstance().setCompanionAiConfig(cfg), availableProviders: availableCompanionAiProviders() }
   })
 
   handle<CompanionAiChatResult>(INVOKE_CHANNELS.companionAiTest, async (payload: unknown) => {

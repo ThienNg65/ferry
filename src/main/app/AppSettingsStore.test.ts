@@ -282,6 +282,39 @@ describe('AppSettingsStore', () => {
     expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBe('ferry-pro-secret')
   })
 
+  it('reads a saved Ferry Pro provider as none in the Mac App Store build and keeps its key', () => {
+    const store = new AppSettingsStore()
+    store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://proxy.ferry.example',
+      model: 'gemini-4-hydrogen',
+      apiKey: 'ferry-pro-secret'
+    })
+    const prev = process.env['FERRY_DISTRIBUTION']
+    process.env['FERRY_DISTRIBUTION'] = 'mas'
+    try {
+      expect(store.getCompanionAiConfig()).toEqual({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+      expect(store.getDecryptedCompanionAiConfig()).toBeNull()
+      // Saving Ferry Pro is turned into none, without dropping the saved key
+      const saved = store.setCompanionAiConfig({
+        provider: 'ferry-pro',
+        endpoint: 'https://proxy.ferry.example',
+        model: 'gemini-4-hydrogen'
+      })
+      expect(saved).toEqual({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+    } finally {
+      if (prev === undefined) delete process.env['FERRY_DISTRIBUTION']
+      else process.env['FERRY_DISTRIBUTION'] = prev
+    }
+    const restored = store.setCompanionAiConfig({
+      provider: 'ferry-pro',
+      endpoint: 'https://proxy.ferry.example',
+      model: 'gemini-4-hydrogen'
+    })
+    expect(restored.hasApiKey).toBe(true)
+    expect(store.getDecryptedCompanionAiConfig()?.apiKey).toBe('ferry-pro-secret')
+  })
+
   it('migrates legacy secretApiKey and reports hasApiKey: false when ciphertext cannot be decrypted', () => {
     const store = new AppSettingsStore()
     store.setCompanionAiConfig({

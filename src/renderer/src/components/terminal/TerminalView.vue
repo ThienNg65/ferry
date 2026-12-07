@@ -72,7 +72,8 @@ watch(
     if (props.active && sessionId) {
       void nextTick(() => fitAndResize(sessionId))
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch(
@@ -413,14 +414,16 @@ onBeforeUnmount(() => {
         >
           Fix last command
         </UButton>
-        <UButton
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="Dismiss error suggestion"
-          @click="terminalStreams.dismissLastError(sessions.activeSessionId)"
-        />
+        <UTooltip text="Dismiss suggestion">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Dismiss error suggestion"
+            @click="terminalStreams.dismissLastError(sessions.activeSessionId)"
+          />
+        </UTooltip>
       </div>
       <TerminalCommandBar
         :open="quickBarOpen"

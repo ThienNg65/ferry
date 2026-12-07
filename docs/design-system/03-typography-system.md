@@ -1,4 +1,4 @@
-# 03: Modern typography system (`Plus Jakarta Sans` + `Cascadia Code / JetBrains Mono`)
+# 03: Modern typography system (`Noto Sans` + `Noto Sans Mono`)
 
 - Parent entrypoint: [DESIGN.md](../../DESIGN.md)
 - Design spec: [2026-11-18-glassmorphism-ui-research-design.md](../superpowers/specs/2026-11-18-glassmorphism-ui-research-design.md)
@@ -86,30 +86,30 @@ Read the table below by role. Hierarchy comes from size as well as weight and co
 ```css
 /* Local Variable Font Declarations (Zero external network requests) */
 @font-face {
-  font-family: 'Plus Jakarta Sans Variable';
+  font-family: 'Noto Sans Variable';
   font-style: normal;
-  font-weight: 400 700;
-  font-display: block;
-  src: url('./fonts/PlusJakartaSans-Variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./fonts/NotoSans-Variable.woff2') format('woff2-variations');
 }
 
 @font-face {
-  font-family: 'JetBrains Mono Variable';
+  font-family: 'Noto Sans Mono Variable';
   font-style: normal;
-  font-weight: 400 700;
-  font-display: block;
-  src: url('./fonts/JetBrainsMono-Variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./fonts/NotoSansMono-Variable.woff2') format('woff2-variations');
 }
 
-/* Activate modern font stack only when Glass UI feature switch is enabled */
-html.ferry-glass {
-  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Code', 'JetBrains Mono Variable', 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+/* Unified across Classic and Glass UI modes */
+@theme {
+  --font-sans: 'Noto Sans Variable', 'Noto Sans', -apple-system, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Noto Sans Mono Variable', 'Noto Sans Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace;
 }
 
 /* Enforce tabular numerals on all file metadata, transfer counters, and monitor tables */
-html.ferry-glass .tabular-nums,
-html.ferry-glass [data-numeric='true'] {
+.tabular-nums,
+[data-numeric='true'] {
   font-variant-numeric: tabular-nums;
 }
 ```

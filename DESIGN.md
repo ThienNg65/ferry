@@ -10,11 +10,11 @@ Ferry is a lightweight, high-precision SFTP, SSH, and live remote log-tailing de
 
 Ferry has one design system, **Modern Glass**, with a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)). **Decision (UI audit 2026-12-01, [docs/ui-ux-audit-2026-12-01.md](docs/ui-ux-audit-2026-12-01.md)): Glass is the default.** Classic is the *same tokens made opaque* (the same state `prefers-reduced-transparency` produces): one neutral family (`slate`), one radius scale, one type scale, one button role map. New installs start in Glass; a stored `ferry:ui:glassUi = 'false'` is respected. Both modes:
 1. **Classic UI Mode (`glassUiEnabled: false`, shown in Settings as "Reduce transparency"):**
-   - Opaque surfaces, system UI font stack (`Segoe UI Variable`), 1px solid borders, the same tokens as Glass.
+   - Opaque surfaces, `1px` solid borders, and the same tokens and Noto typography as Glass.
 2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *default*):**
    - **Visual Philosophy:** Minimalist Glassmorphism inspired by [Mikołaj Gałęziowski's Dribbble explorations](https://dribbble.com/galeziowski), combining multi-layered frosted glass (`backdrop-filter: blur() saturate()`), `1px` specular edge highlights, soft ambient shadows, and a static, accent-reactive **Ambient Mesh Canvas** (`.ferry-ambient-canvas`) with high-legibility **Content Wells** (`0.82–0.92` alpha) for dense data views.
    - **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** for Ferry's Vue 3.5, Nuxt UI v4.9, and Glassmorphism architecture without altering our frosted-glass visual identity. It sets cause-and-effect motion physics, critically damped spring transitions (`bounce: 0` on state), faster exits (`140ms`), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
-   - **Typography:** **Plus Jakarta Sans Variable** (UI & Display) paired with **Cascadia Code / JetBrains Mono Variable** (Monospace), selected from [Figma's *33 Modern Fonts To Elevate Your Designs*](https://www.figma.com/resource-library/modern-fonts/) and bundled locally so they work offline.
+   - **Typography:** **Noto Sans Variable** (UI & Display) paired with **Noto Sans Mono Variable** (Monospace), bundled locally so both Classic and Glass modes render identically offline.
 
 ---
 
@@ -39,7 +39,7 @@ Always load the specific sub-document that matches your task rather than guessin
 ## 3. Golden Rules & Non-Negotiable Guardrails for Agents
 
 1. **Strict `.ferry-glass` Root Scoping (Zero Classic Regression):**
-   - When `ui.glassUiEnabled` is `false`, `<html>` has no `.ferry-glass` class and Ferry renders the same tokens with opaque surfaces and the system font. Colour, radius and type tokens are shared (declared on `:root`), so only translucency, blur, the Plus Jakarta font and the ambient mesh live under `html.ferry-glass`. Never leak glass-only styles or font overrides outside `html.ferry-glass`.
+   - When `ui.glassUiEnabled` is `false`, `<html>` has no `.ferry-glass` class and Ferry renders the same tokens and Noto typography with opaque surfaces. Colour, radius and type tokens are shared (declared on `:root` / `@theme`), so only translucency, blur, and the ambient mesh live under `html.ferry-glass`. Never leak glass-only styles outside `html.ferry-glass`.
 2. **Never Nest `backdrop-filter` Inside Another `backdrop-filter`:**
    - In Chromium/WebView2, any parent with `backdrop-filter`, `opacity < 1`, or `filter` creates a Backdrop Root that blocks child `backdrop-filter` elements from sampling `.ferry-ambient-canvas`. Keep `<main>` and layout wrappers transparent (`bg-transparent`) without `backdrop-filter`; apply blur only to leaf chrome, cards, and `<body>`-teleported overlays.
 3. **Zero Per-Row Blur on Virtualized Lists (`FileRow.vue`, `TransferQueue.vue`):**
@@ -51,7 +51,7 @@ Always load the specific sub-document that matches your task rather than guessin
 6. **Opaque `--ferry-caption-bg` for Windows 11 Native Titlebar Sync:**
    - `resolveCaptionColorRef()` in `ui.store.ts` requires a 100% opaque color (`alpha === 255`) to sync the native Windows 11 DWM titlebar (`INVOKE_CHANNELS.windowSyncTheme`). Always resolve `--ferry-caption-bg` (not translucent `--ferry-glass-chrome-bg`) and re-run `applyTheme()` when `glassUiEnabled`, `theme`, or `accentColor` changes.
 7. **Offline-Only Local Variable Fonts (`.woff2`) & OFL-1.1 Licensing:**
-   - Bundle `PlusJakartaSans-Variable.woff2` and `JetBrainsMono-Variable.woff2` locally under `src/renderer/src/assets/fonts/` and register their SIL OFL-1.1 licenses in `scripts/generate-third-party-licenses.mjs`. Never fetch fonts from external CDNs (`fonts.googleapis.com`).
+   - Bundle `NotoSans-Variable.woff2` and `NotoSansMono-Variable.woff2` locally under `src/renderer/src/assets/fonts/` and register their SIL OFL-1.1 licenses in `scripts/generate-third-party-licenses.mjs`. Never fetch fonts from external CDNs (`fonts.googleapis.com`).
 8. **Typographic Legibility on Glass (`font-weight >= 400` & `tabular-nums`):**
    - Never use font weights below `400` on translucent surfaces. Always apply `tabular-nums` (`font-variant-numeric: tabular-nums`) to file sizes, dates, transfer speeds, port numbers, and resource metrics.
 9. **No Glass Promo Toast:**
@@ -80,6 +80,24 @@ Always load the specific sub-document that matches your task rather than guessin
 | `--ferry-skeleton-*` | Loading Skeleton Shimmer | None (Gradient Shimmer) | `0.11–0.22` / `0.18–0.34` | High-contrast `<USkeleton>` shimmer inside Tier 2A/2B/3 glass containers (`FilePreviewDialog`, `FileList`, `EditorDialog`). |
 | `ferry:ui:glassUi` | `localStorage` Key | — | Default on (only a stored `'false'` turns Glass off) | Persists `ui.glassUiEnabled` in `ui.store.ts`; the Settings switch is "Reduce transparency". |
 | `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Legacy | No longer read by the UI (the promo toast was removed). |
+| `ferry:ui:layoutPreset` | `localStorage` Key | — | `'workbench'` | Active layout preset (`'workbench'`, `'classic'`, or `'custom'`). |
+| `ferry:ui:showActivityRail` | `localStorage` Key | — | `'true'` | Shows left `ActivityRail` + `BottomStatusBar` + Workbench `BottomDock` header (`false` = Classic 7-tab dock). |
+| `ferry:ui:sitesSidebarEnabled` | `localStorage` Key | — | `'true'` | Hosts saved sites in `SitesSidebar` (`false` = full-page `SessionManagerView`). |
+| `ferry:ui:sitesSidebarPinned` | `localStorage` Key | — | `'false'` | Keeps `SitesSidebar` open after connecting on Desktop (`>= 1024px`). |
+| `ferry:ui:sitesSidebarWidth` | `localStorage` Key | — | `268` | Resizable `SitesSidebar` width clamped to `[220, 420]` px. |
+| `ferry:ui:toolPlacement` | `localStorage` Key | — | `'bottom'` (falls back to `dockPosition`) | Tool panel placement (`'bottom'`, `'right'`, or `'full'`). |
+| `ferry:ui:layoutPickerSeen` | `localStorage` Key | — | `'false'` | Gates one-time `LayoutPickerDialog` after `!needsLegalConsent`. |
+
+---
+
+## 5. Modern Workbench Shell & Responsive Breakpoints
+
+- **Unified Parameterized Shell (`App.vue`):** `ActivityRail` (`48px`), `SitesSidebar` (`SitesListPanel` + resizer), `<main>` (`ConnectWorkspacePanel` / `SessionManagerView` / persistent `FilePane` + `BottomDock`), `BottomStatusBar` (`28px`), and `MobileBottomNav` (`56px`) share one continuous DOM tree so live preset/toggle switches and breakpoint crossings never unmount `BottomDock` or `TerminalView` (`xterm.js`).
+- **Dual-Mode `BottomDock`:** In Workbench mode (`showActivityRail && !isCompact`), `BottomDock` collapses to `0px` (`v-show="!collapsed"`) and opens with a `32px` focused tool header (`Split Bottom` / `Split Right` / `Full View` / `Close`), while background drawers (`Transfers`, `Activity`, `Edits`) live in `BottomStatusBar`. In Classic mode (`!showActivityRail`), the 7-tab dock strip is preserved.
+- **3 Responsive Breakpoints (`useViewportBreakpoint.ts`, `minWidth: 380px`):**
+  - **Desktop (`>= 1024px`):** `ActivityRail` + collapsible/pinnable `SitesSidebar` + Dual-Pane (or Remote-only with `Show Local` button on Remote header) + `BottomDock` + `BottomStatusBar`.
+  - **Tablet (`768px–1023px`):** `SitesSidebar` opens as a dismissible slide-over drawer when connected so `FilePane`s are never crushed.
+  - **Compact (`< 768px`):** Unified `MobileBottomNav` (`Sites`, `Files`, `Terminal`, `Logs`, `More` sheet, `>= 44px` hit targets), `[Local | Remote]` single-pane switcher, full-height tool surface, floating `Transfers` pill, and bottom-centered `CompanionTrigger` notice banner.
 
 ### Motion & Interaction Tokens (`src/renderer/src/assets/main.css`)
 

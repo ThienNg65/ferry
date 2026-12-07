@@ -13,6 +13,7 @@ import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useShortcutsDialog } from '../../composables/useShortcutsDialog'
+import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { getPaneActions } from '../../composables/usePaneActions'
 import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { extractSnippetParams } from '../../utils/snippetParams'
@@ -43,6 +44,7 @@ const updateStore = useUpdateStore()
 const companion = useCompanionStore()
 const notify = useNotify()
 const shortcutsDialog = useShortcutsDialog()
+const layoutPickerDialog = useLayoutPickerDialog()
 
 const listboxId = useId()
 const searchQuery = ref('')
@@ -105,6 +107,33 @@ const groups = computed<PaletteGroup[]>(() => {
       label: ui.showLocalPane ? 'Hide Local pane' : 'Show Local pane',
       icon: 'i-lucide-panel-left',
       onSelect: () => run(() => ui.toggleLocalPane())
+    },
+    {
+      id: 'act-layout-workbench',
+      label: 'Switch to Modern Workbench layout',
+      icon: 'i-lucide-layout-panel-left',
+      onSelect: () => run(() => ui.applyLayoutPreset('workbench'))
+    },
+    {
+      id: 'act-layout-classic',
+      label: 'Switch to Classic layout',
+      icon: 'i-lucide-layout-template',
+      onSelect: () => run(() => ui.applyLayoutPreset('classic'))
+    },
+    ...(ui.sitesSidebarEnabled
+      ? [{
+          id: 'act-toggle-sites-sidebar',
+          label: 'Toggle Sites sidebar',
+          icon: 'i-lucide-server',
+          suffix: 'Ctrl+B',
+          onSelect: () => run(() => ui.toggleSitesSidebar())
+        }]
+      : []),
+    {
+      id: 'act-open-layout-picker',
+      label: 'Open Layout Picker',
+      icon: 'i-lucide-sliders-horizontal',
+      onSelect: () => run(() => layoutPickerDialog.open())
     },
     { id: 'act-shortcuts', label: 'Keyboard shortcuts', icon: 'i-lucide-keyboard', onSelect: () => run(() => shortcutsDialog.open()) },
     {

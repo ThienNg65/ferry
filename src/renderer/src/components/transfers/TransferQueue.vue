@@ -108,7 +108,7 @@ const bandwidthMenuItems = computed(() => {
     <div ref="scrollEl" class="min-h-0 flex-1 overflow-y-auto">
       <div v-if="store.list.length === 0" class="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-6 text-center select-none">
         <div class="rounded-full bg-muted/50 p-2.5 ring-1 ring-default/15">
-          <UIcon name="i-lucide-arrow-down-up" class="size-5 text-muted" />
+          <UIcon name="i-lucide-arrow-down-up" class="size-8 text-muted" />
         </div>
         <p class="text-xs font-medium text-default">No transfers yet</p>
         <p class="max-w-sm text-2xs text-muted">Drag files between panes or press F5 on selected items to upload or download.</p>

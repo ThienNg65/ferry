@@ -5,6 +5,7 @@ import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
 import { useNotify } from '../../composables/useNotify'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
@@ -135,9 +136,16 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
           name="i-lucide-loader-2"
           class="size-3 shrink-0 animate-spin text-primary"
         />
-        <UTooltip
+        <FeatureTooltip
           v-else
-          :text="row.lastError ? row.lastError : row.status === 'active' ? 'Tunnel active' : 'Tunnel stopped'"
+          tooltip-id="tunnelStatus"
+          :description="
+            row.lastError
+              ? row.lastError
+              : row.status === 'active'
+                ? 'Active: listening and forwarding connections.'
+                : 'Stopped: click Start to open this tunnel.'
+          "
         >
           <span
             class="size-2 shrink-0 rounded-full"
@@ -149,7 +157,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
                   : 'bg-muted-foreground/50'
             "
           />
-        </UTooltip>
+        </FeatureTooltip>
 
         <div class="flex min-w-0 flex-col">
           <div class="flex items-center gap-1.5">
@@ -157,9 +165,9 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
             <span class="rounded bg-default px-1 py-0.2 font-mono text-2xs text-muted">
               {{ specLabel(row) }}
             </span>
-            <UTooltip v-if="row.exposedExternally" text="Bound to a non-loopback address (accessible from external hosts)">
+            <FeatureTooltip v-if="row.exposedExternally" tooltip-id="tunnelExposedWarning">
               <UIcon name="i-lucide-shield-alert" class="size-3.5 shrink-0 text-warning" />
-            </UTooltip>
+            </FeatureTooltip>
             <span
               v-if="sessions.tabs.length > 1"
               class="truncate rounded bg-default/70 px-1 py-0.2 font-mono text-2xs text-muted"
@@ -204,7 +212,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
 
     <div v-else class="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-6 text-center select-none">
       <div class="rounded-full bg-muted/50 p-2.5 ring-1 ring-default/15">
-        <UIcon name="i-lucide-network" class="size-5 text-muted" />
+        <UIcon name="i-lucide-network" class="size-8 text-muted" />
       </div>
       <p class="text-xs font-medium text-default">No port-forwarding tunnels configured</p>
       <p class="max-w-sm text-2xs text-muted">

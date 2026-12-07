@@ -6,6 +6,7 @@ import type { Bookmark } from '@shared/contract'
 import type { FileVisibilityFilter } from '../../utils/fileVisibilityFilter'
 import { useUiStore } from '../../stores/ui.store'
 import FileVisibilityPopover from './FileVisibilityPopover.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const props = defineProps<{
   side: 'local' | 'remote'
@@ -176,9 +177,9 @@ function onFilterInput(value: string | number): void {
         </UButton>
       </UTooltip>
       <Popover v-if="canBookmark !== false">
-        <UTooltip text="Bookmarks">
+        <FeatureTooltip tooltip-id="fileBookmarks">
           <UButton class="ferry-pressable" icon="i-lucide-bookmark" color="neutral" variant="ghost" size="xs" aria-label="Bookmarks" />
-        </UTooltip>
+        </FeatureTooltip>
         <template #content>
           <div class="flex w-64 flex-col gap-1 p-2">
             <UButton
@@ -222,7 +223,9 @@ function onFilterInput(value: string | number): void {
         </template>
       </Popover>
       <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
-        <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
+        <FeatureTooltip tooltip-id="fileMoreActions">
+          <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
+        </FeatureTooltip>
       </UDropdownMenu>
       <UTooltip v-if="side === 'local'" text="Hide Local pane">
         <UButton class="ferry-pressable" icon="i-lucide-panel-left-close" color="neutral" variant="ghost" size="xs" aria-label="Hide Local pane" @click="emit('hide-pane')" />

@@ -145,6 +145,12 @@ describe('ui store layout state', () => {
     expect(ui.terminalLineHeight).toBe(1.5)
   })
 
+  it('migrates legacy jetbrains-mono terminalFont preference to noto-sans-mono', async () => {
+    const { ui, data } = await freshStore({ 'ferry:ui:terminalFont': 'jetbrains-mono' })
+    expect(ui.terminalFont).toBe('noto-sans-mono')
+    expect(data.get('ferry:ui:terminalFont')).toBe('noto-sans-mono')
+  })
+
   it('keeps spaces typed into the custom font name', async () => {
     const { ui } = await freshStore()
     ui.setTerminalFont('custom')
@@ -585,5 +591,82 @@ describe('ui store layout state', () => {
     ui.hydrateFromPrefs({ 'ferry:ui:monitorIntervalMs': '1000' })
 
     expect(data.get('ferry:ui:monitorIntervalMs')).toBe('5000')
+  })
+
+  it('defaults fresh installs to workbench preset with layoutPickerSeen false', async () => {
+    const { ui } = await freshStore()
+    expect(ui.layoutPreset).toBe('workbench')
+    expect(ui.showActivityRail).toBe(true)
+    expect(ui.sitesSidebarEnabled).toBe(true)
+    expect(ui.sitesSidebarPinned).toBe(false)
+    expect(ui.showLocalPane).toBe(true)
+    expect(ui.toolPlacement).toBe('bottom')
+    expect(ui.layoutPickerSeen).toBe(false)
+  })
+
+  it('preserves upgrading users existing showLocalPane and dockPosition on boot', async () => {
+    const { ui } = await freshStore({
+      'ferry:ui:showLocalPane': 'false',
+      'ferry:ui:dockPosition': 'right'
+    })
+    expect(ui.layoutPreset).toBe('workbench')
+    expect(ui.showLocalPane).toBe(false)
+    expect(ui.dockPosition).toBe('right')
+    expect(ui.toolPlacement).toBe('right')
+  })
+
+  it('applyLayoutPreset switches atomically between workbench and classic, and custom setters flip preset to custom', async () => {
+    const { ui } = await freshStore()
+    ui.applyLayoutPreset('classic')
+    expect(ui.layoutPreset).toBe('classic')
+    expect(ui.showActivityRail).toBe(false)
+    expect(ui.sitesSidebarEnabled).toBe(false)
+
+    ui.setToolPlacement('full', true)
+    expect(ui.layoutPreset).toBe('custom')
+    expect(ui.toolPlacement).toBe('full')
+    expect(ui.dockPosition).toBe('bottom')
+  })
+
+  it('everyday toggleLocalPane and toggleDockPosition do not overwrite layoutPreset', async () => {
+    const { ui } = await freshStore()
+    expect(ui.layoutPreset).toBe('workbench')
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(false)
+    expect(ui.layoutPreset).toBe('workbench')
+    ui.toggleDockPosition()
+    expect(ui.dockPosition).toBe('right')
+    expect(ui.toolPlacement).toBe('right')
+    expect(ui.layoutPreset).toBe('workbench')
+  })
+
+  it('snapshotLayout and restoreLayoutSnapshot round-trip all layout fields cleanly', async () => {
+    const { ui } = await freshStore()
+    ui.applyLayoutPreset('classic')
+    const snap = ui.snapshotLayout()
+    ui.applyLayoutPreset('workbench')
+    ui.setSitesSidebarMode('pinned', true)
+    ui.setToolPlacement('full', true)
+    ui.restoreLayoutSnapshot(snap)
+    expect(ui.snapshotLayout()).toEqual(snap)
+  })
+
+  it('hydrateFromPrefs restores persisted layout keys and clamps sitesSidebarWidth', async () => {
+    const { ui } = await freshStore()
+    ui.hydrateFromPrefs({
+      'ferry:ui:layoutPreset': 'custom',
+      'ferry:ui:showActivityRail': 'false',
+      'ferry:ui:sitesSidebarEnabled': 'true',
+      'ferry:ui:sitesSidebarPinned': 'true',
+      'ferry:ui:sitesSidebarWidth': '999',
+      'ferry:ui:toolPlacement': 'full',
+      'ferry:ui:layoutPickerSeen': 'true'
+    })
+    expect(ui.layoutPreset).toBe('custom')
+    expect(ui.showActivityRail).toBe(false)
+    expect(ui.sitesSidebarMode).toBe('pinned')
+    expect(ui.sitesSidebarWidth).toBe(420)
+    expect(ui.toolPlacement).toBe('full')
+    expect(ui.layoutPickerSeen).toBe(true)
   })
 })

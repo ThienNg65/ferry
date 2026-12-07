@@ -17,6 +17,7 @@ import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import TransferQueue from '../transfers/TransferQueue.vue'
 import LogTailViewer from '../logs/LogTailViewer.vue'
@@ -27,6 +28,7 @@ import MonitorPanel from '../monitor/MonitorPanel.vue'
 import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
 import TunnelsPanel from '../tunnels/TunnelsPanel.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
+import FeatureTooltip from './FeatureTooltip.vue'
 
 const tailStreams = useTailStreamsStore()
 const sessions = useSessionsStore()
@@ -39,16 +41,26 @@ const companion = useCompanionStore()
 
 // Dock open/tab state is shared via useDockState so other components (e.g.
 // the TitleBar busy indicator) can open the dock on a specific tab.
-const { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize } = useDockState()
-const terminalActive = computed(() => !collapsed.value && tab.value === 'terminal')
-const tailActive = computed(() => !collapsed.value && tab.value === 'tail')
+const { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize, collapseDock } = useDockState()
+const { isCompact } = useViewportBreakpoint()
+const workbenchMode = computed(() => ui.showActivityRail && !isCompact.value)
+const dockVisible = computed(() =>
+  isCompact.value ? ui.compactSurface !== 'sites' && ui.compactSurface !== 'files' : !(workbenchMode.value && collapsed.value)
+)
+const terminalActive = computed(() =>
+  isCompact.value ? ui.compactSurface === 'terminal' : !collapsed.value && tab.value === 'terminal'
+)
+const tailActive = computed(() =>
+  isCompact.value ? ui.compactSurface === 'tail' : !collapsed.value && tab.value === 'tail'
+)
 const tailMounted = computed(() => tailStreams.tabs.length > 0 || (tailStreams.openingCount ?? 0) > 0 || tailActive.value)
 
-// The dock starts collapsed; a newly queued transfer opens it on Transfers.
+// Classic mode auto-opens Transfers when a transfer is queued while collapsed.
+// Workbench, Full View, and Compact (< 768px) notify via status bar / floating pill instead.
 watch(
   () => transfers.items.size,
   (size, prev) => {
-    if (size > prev && collapsed.value) {
+    if (size > prev && collapsed.value && !ui.showActivityRail && ui.toolPlacement !== 'full' && !isCompact.value) {
       openDock('transfers')
     }
   }
@@ -67,13 +79,13 @@ const COLLAPSED_SIZE = 36
 const isRight = computed(() => ui.dockPosition === 'right')
 
 const dockTabs = computed(() => [
-  { id: 'transfers' as const, label: 'Transfers', icon: 'i-lucide-arrow-up-down', tooltip: 'File transfers', badge: transfers.activeCount },
-  { id: 'activity' as const, label: 'Activity', icon: 'i-lucide-list-checks', tooltip: 'Background operations', badge: operations.runningCount },
-  { id: 'tail' as const, label: 'Log Tail', icon: 'i-lucide-scroll-text', tooltip: 'Live remote log tail', badge: tailStreams.tabs.length },
-  { id: 'terminal' as const, label: 'Terminal', icon: 'i-lucide-terminal', tooltip: 'Terminal (Ctrl+`)', badge: 0 },
-  { id: 'monitor' as const, label: 'Monitor', icon: 'i-lucide-activity', tooltip: 'Remote resource monitor', badge: 0 },
-  { id: 'edits' as const, label: 'Edits', icon: 'i-lucide-file-pen', tooltip: 'External file edits', badge: editSessions.activeCount },
-  { id: 'tunnels' as const, label: 'Tunnels', icon: 'i-lucide-network', tooltip: 'SSH port forwarding tunnels', badge: tunnels.activeCount }
+  { id: 'transfers' as const, label: 'Transfers', icon: 'i-lucide-arrow-up-down', tooltipId: 'dockTransfers' as const, badge: transfers.activeCount },
+  { id: 'activity' as const, label: 'Activity', icon: 'i-lucide-list-checks', tooltipId: 'dockActivity' as const, badge: operations.runningCount },
+  { id: 'tail' as const, label: 'Log Tail', icon: 'i-lucide-scroll-text', tooltipId: 'railLogTail' as const, badge: tailStreams.tabs.length },
+  { id: 'terminal' as const, label: 'Terminal', icon: 'i-lucide-terminal', tooltipId: 'railTerminal' as const, badge: 0 },
+  { id: 'monitor' as const, label: 'Monitor', icon: 'i-lucide-activity', tooltipId: 'railMonitor' as const, badge: 0 },
+  { id: 'edits' as const, label: 'Edits', icon: 'i-lucide-file-pen', tooltipId: 'dockEdits' as const, badge: editSessions.activeCount },
+  { id: 'tunnels' as const, label: 'Tunnels', icon: 'i-lucide-network', tooltipId: 'railTunnels' as const, badge: tunnels.activeCount }
 ])
 
 const dockSlideX = ref(0)
@@ -249,11 +261,26 @@ watch(isRight, () => {
   }
 })
 
+watch(
+  () => ui.toolPlacement,
+  (next, prev) => {
+    if (next === 'full' && !collapsed.value) {
+      isMaximized.value = true
+    } else if (prev === 'full' && next !== 'full') {
+      isMaximized.value = false
+    }
+  }
+)
+
 function onDockKeydown(e: KeyboardEvent): void {
-  // Esc restores a maximized dock; the terminal keeps Esc for the shell.
-  if (e.key !== 'Escape' || e.defaultPrevented || !isMaximized.value || tab.value === 'terminal') return
-  if (e.target instanceof HTMLElement && e.target.closest('input, textarea')) return
-  isMaximized.value = false
+  // Esc restores a maximized dock (or collapses when toolPlacement === 'full'); the terminal keeps Esc for the shell.
+  if (e.key !== 'Escape' || e.defaultPrevented || !isMaximized.value) return
+  if (e.target instanceof HTMLElement && e.target.closest('input, textarea, .xterm')) return
+  if (ui.toolPlacement === 'full') {
+    collapseDock()
+  } else {
+    isMaximized.value = false
+  }
 }
 
 const dockSizePx = computed(() => {
@@ -264,9 +291,17 @@ const dockSizePx = computed(() => {
   return isRight.value ? liveWidth.value : liveHeight.value
 })
 
-const dockShellStyle = computed(() =>
-  isRight.value ? { width: `${dockSizePx.value}px` } : { height: `${dockSizePx.value}px` }
-)
+const dockShellStyle = computed(() => {
+  if (isCompact.value) return {}
+  return isRight.value ? { width: `${dockSizePx.value}px` } : { height: `${dockSizePx.value}px` }
+})
+
+const activeTabMeta = computed(() => dockTabs.value.find((t) => t.id === tab.value) ?? dockTabs.value[0])
+
+function splitTo(placement: 'bottom' | 'right'): void {
+  ui.setToolPlacement(placement)
+  isMaximized.value = false
+}
 
 const compactRightTabs = computed(() => isRight.value && !isMaximized.value && liveWidth.value < 500)
 
@@ -319,13 +354,17 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
 <template>
   <div
     ref="dockEl"
-    class="ferry-dock-shell flex shrink-0 overflow-hidden border-default"
-    :class="isRight ? 'flex-row border-l' : 'flex-col border-t'"
+    v-show="dockVisible"
+    class="ferry-dock-shell flex overflow-hidden border-default"
+    :class="[
+      isCompact ? 'min-h-0 flex-1 flex-col border-t-0' : 'shrink-0',
+      !isCompact && (isRight ? 'flex-row border-l' : 'flex-col border-t')
+    ]"
     :style="dockShellStyle"
     @keydown="onDockKeydown"
   >
     <div
-      v-if="!collapsed && !isMaximized"
+      v-if="!isCompact && !collapsed && !isMaximized"
       role="separator"
       :aria-orientation="isRight ? 'vertical' : 'horizontal'"
       aria-label="Resize dock"
@@ -343,7 +382,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     />
 
     <div
-      v-if="isRight && collapsed"
+      v-if="!isCompact && !workbenchMode && isRight && collapsed"
       class="ml-auto flex h-full w-9 shrink-0 flex-col items-center gap-1.5 py-1.5 select-none"
       :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
     >
@@ -375,7 +414,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
         class="flex flex-col items-center gap-1.5"
         @keydown="onTablistKeydown($event, false, true)"
       >
-        <UTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :text="panel.tooltip" :content="{ side: 'left' }">
+        <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId" side="left">
           <UChip :text="panel.badge" :show="panel.badge > 0" size="lg" color="primary">
             <UButton
               :icon="panel.icon"
@@ -389,15 +428,91 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               @click="openDock(panel.id)"
             />
           </UChip>
-        </UTooltip>
+        </FeatureTooltip>
       </div>
       <div v-if="companion.showInDock" class="mt-auto pt-1">
         <CompanionTrigger placement="dock-right-rail" :show-notice="sessions.status === 'connected'" />
       </div>
     </div>
 
-    <div v-show="!(isRight && collapsed)" class="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <div v-show="isCompact || !(isRight && collapsed)" class="@container flex min-h-0 min-w-0 flex-1 flex-col">
       <div
+        v-if="!isCompact && workbenchMode"
+        class="flex h-8 shrink-0 items-center justify-between gap-2 px-2.5 select-none"
+        :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
+      >
+        <div class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-highlighted">
+          <UIcon :name="activeTabMeta.icon" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span class="truncate">{{ activeTabMeta.label }}</span>
+          <span
+            v-if="sessions.activeTab.hostLabel && (tab === 'terminal' || tab === 'tail' || tab === 'monitor' || tab === 'tunnels')"
+            class="hidden truncate font-mono text-2xs font-normal text-muted @[480px]:inline"
+          >
+            · {{ sessions.activeTab.hostLabel }}
+          </span>
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <UTooltip v-if="tab === 'terminal'" text="Find in terminal (Ctrl+Shift+F)">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-search"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Search terminal"
+              @click="openTerminalSearch"
+            />
+          </UTooltip>
+          <UTooltip text="Split Bottom">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-bottom"
+              :color="!isMaximized && ui.dockPosition === 'bottom' ? 'primary' : 'neutral'"
+              :variant="!isMaximized && ui.dockPosition === 'bottom' ? 'soft' : 'ghost'"
+              size="xs"
+              aria-label="Split Bottom"
+              @click="splitTo('bottom')"
+            />
+          </UTooltip>
+          <UTooltip text="Split Right">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-right"
+              :color="!isMaximized && ui.dockPosition === 'right' ? 'primary' : 'neutral'"
+              :variant="!isMaximized && ui.dockPosition === 'right' ? 'soft' : 'ghost'"
+              size="xs"
+              aria-label="Split Right"
+              @click="splitTo('right')"
+            />
+          </UTooltip>
+          <UTooltip :text="isMaximized ? 'Restore split (Esc)' : 'Full View'">
+            <UButton
+              class="ferry-pressable"
+              :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+              :color="isMaximized ? 'primary' : 'neutral'"
+              :variant="isMaximized ? 'soft' : 'ghost'"
+              size="xs"
+              :aria-label="isMaximized ? 'Restore split' : 'Full View'"
+              :aria-pressed="isMaximized"
+              @click="toggleMaximize"
+            />
+          </UTooltip>
+          <UTooltip text="Close panel">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Close panel"
+              @click="collapseDock"
+            />
+          </UTooltip>
+        </div>
+      </div>
+
+      <div
+        v-else-if="!isCompact"
         class="flex min-h-9 items-center justify-between gap-1 px-2 py-1 select-none"
         :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
         @dblclick.self="collapsed = !collapsed"
@@ -410,7 +525,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
           @keydown="onTablistKeydown($event)"
           @wheel="onTabStripWheel"
         >
-          <UTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :text="panel.tooltip">
+          <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId">
             <button
               type="button"
               class="ferry-dock-tab inline-flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
@@ -441,7 +556,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
                 {{ panel.badge }}
               </span>
             </button>
-          </UTooltip>
+          </FeatureTooltip>
         </div>
         <span class="mx-0.5 h-3.5 w-px shrink-0 border-l border-muted/70" aria-hidden="true" />
         <div class="flex shrink-0 items-center gap-0.5">
@@ -571,11 +686,9 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               />
               <span
                 v-else-if="!tailStreams.endedMap[openTail.tailId] && !tailStreams.errorMap[openTail.tailId]"
-                class="relative flex size-2 shrink-0"
-              >
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-60" />
-                <span class="relative inline-flex size-2 rounded-full bg-success" />
-              </span>
+                class="inline-flex size-2 shrink-0 rounded-full bg-success"
+                aria-hidden="true"
+              />
               <span
                 v-else-if="tailStreams.errorMap[openTail.tailId]"
                 class="size-2 rounded-full bg-error shrink-0"

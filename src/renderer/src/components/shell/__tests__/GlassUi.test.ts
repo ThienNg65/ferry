@@ -41,6 +41,7 @@ vi.mock('@nuxt/ui/components/Switch.vue', () => ({
   }
 }))
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@nuxt/ui/components/Checkbox.vue', () => ({ default: { template: '<input type="checkbox" />' } }))
 vi.mock('@nuxt/ui/components/CommandPalette.vue', () => ({ default: { template: '<div />' } }))
 
 const { mockSettingsResponse, invokeMock } = vi.hoisted(() => {
@@ -60,6 +61,7 @@ const { mockSettingsResponse, invokeMock } = vi.hoisted(() => {
       case 'edit:list':
       case 'operations:list':
       case 'transfer:list':
+      case 'tunnels:list':
         return []
       default:
         if (channel.startsWith('update:')) {
@@ -133,6 +135,7 @@ const commonStubs = {
   HistoryDialog: { template: '<div />' },
   ShortcutsDialog: { template: '<div />' },
   LegalConsentDialog: { template: '<div />' },
+  LayoutPickerDialog: { template: '<div />' },
   CommandPalette: { template: '<div />' },
   ConnectionModals: { template: '<div />' },
   FilePane: { template: '<div />' },
@@ -336,6 +339,7 @@ describe('Modern Glass UI rollout', () => {
 
   it('captures Ctrl+W before nested handlers but does not intercept other shortcuts or terminal input', async () => {
     const sessions = useSessionsStore()
+    useUiStore().setLayoutPickerSeen(true)
     const close = vi.spyOn(sessions, 'closeTab').mockResolvedValue(undefined)
     sessions.openNewTab()
     const activeId = sessions.activeTabId

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
   "applicationId": "js.ferry.app",
-  "version": "1.8.1",
+  "version": "1.9.1",
   "defaultMode": "window",
   "port": 0,
   "documentRoot": "/out/renderer/",
@@ -46,7 +46,7 @@
       "title": "Ferry",
       "width": 1280,
       "height": 800,
-      "minWidth": 900,
+      "minWidth": 380,
       "minHeight": 600,
       "fullScreen": false,
       "alwaysOnTop": false,

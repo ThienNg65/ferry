@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDateTime, formatShortDate, formatSpeed } from './format'
+import { formatCount, formatDateTime, formatShortDate, formatSpeed } from './format'
 
 describe('formatShortDate', () => {
   it('uses one fixed-width "yyyy-MM-dd HH:mm" format for every year', () => {
@@ -20,5 +20,14 @@ describe('formatDateTime and formatSpeed', () => {
 
   it('formats a speed with the shared byte formatter', () => {
     expect(formatSpeed(1536)).toBe('1.5 KB/s')
+  })
+})
+
+describe('formatCount', () => {
+  it('keeps small numbers exact and compacts large ones', () => {
+    expect(formatCount(0)).toBe('0')
+    expect(formatCount(999)).toBe('999')
+    expect(formatCount(1234)).toBe('1.2K')
+    expect(formatCount(1_500_000)).toBe('1.5M')
   })
 })

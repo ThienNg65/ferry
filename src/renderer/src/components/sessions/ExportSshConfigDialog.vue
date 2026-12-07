@@ -5,6 +5,7 @@ import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
 import { useNotify } from '../../composables/useNotify'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -200,7 +201,10 @@ async function onSave(): Promise<void> {
 
         <template v-else>
           <div class="flex items-center justify-between text-xs text-muted">
-            <span role="status" aria-live="polite">{{ selected.size }} of {{ allSites.length }} sites selected</span>
+            <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
+              <span>{{ selected.size }} of {{ allSites.length }} sites selected</span>
+              <HelpTooltip tooltip-id="exportSshConfigInfo" />
+            </span>
             <UButton
               :label="allSelected ? 'Deselect all' : 'Select all'"
               size="xs"

@@ -29,8 +29,10 @@ import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { registerPaneActions } from '../../composables/usePaneActions'
 import { useDockState } from '../../composables/useDockState'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { archiveBaseName, isArchive, isTextPreviewable } from '../../utils/fileTypes'
 import { formatBytes } from '../../utils/format'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import {
   combineOsDropEntries,
   moveAndCleanupStagedDrop,
@@ -206,8 +208,11 @@ watch(filteredEntries, (entries) => {
   }
 })
 
-/** Slim always-visible rail when Local is hidden — never fully unmounts (see ui.store.ts). */
-const collapsedRail = computed(() => props.side === 'local' && !ui.showLocalPane)
+const { isCompact } = useViewportBreakpoint()
+
+/** Slim always-visible rail when Local is hidden in Classic mode. Workbench hides Local completely (`0px`) and shows a header button on Remote. */
+const hideCompletely = computed(() => props.side === 'local' && !ui.showLocalPane && ui.showActivityRail && !isCompact.value)
+const collapsedRail = computed(() => props.side === 'local' && !ui.showLocalPane && !ui.showActivityRail && !isCompact.value)
 const showBody = computed(() => props.side !== 'local' || ui.showLocalPane)
 
 const canPaste = computed(
@@ -1257,6 +1262,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
 <template>
   <div
     ref="paneEl"
+    v-show="!hideCompletely"
     class="flex h-full flex-col overflow-hidden border-r outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary last:border-r-0"
     :class="[
       collapsedRail ? 'w-9 shrink-0' : side === 'local' ? 'min-w-0' : 'min-w-0 flex-1',
@@ -1296,6 +1302,19 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
           ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
         ]"
       >
+        <FeatureTooltip
+          v-if="side === 'remote' && !ui.showLocalPane && ui.showActivityRail && !isCompact"
+          tooltip-id="showLocalPane"
+        >
+          <UButton
+            icon="i-lucide-panel-left-open"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Show Local pane"
+            @click="ui.toggleLocalPane()"
+          />
+        </FeatureTooltip>
         <div
           class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
           :class="[

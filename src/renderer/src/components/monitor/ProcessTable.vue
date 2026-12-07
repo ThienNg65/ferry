@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useMonitorStore } from '../../stores/monitor.store'
+import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import { formatBytes } from '../../utils/format'
 import {
@@ -12,6 +13,7 @@ import {
 } from '../../utils/monitorHelpers'
 
 const monitor = useMonitorStore()
+const ui = useUiStore()
 const notify = useNotify()
 
 const searchQuery = ref('')
@@ -124,7 +126,8 @@ async function copyText(label: string, value: string): Promise<void> {
 
     <!-- Sortable Table Header -->
     <div
-      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-2xs font-medium text-muted select-none"
+      class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-0.5 text-meta font-medium text-muted select-none"
+      :class="ui.glassUiEnabled ? 'bg-muted/60' : 'bg-muted/20'"
     >
       <button
         type="button"
@@ -133,7 +136,7 @@ async function copyText(label: string, value: string): Promise<void> {
         @click="toggleSort('name')"
       >
         <span>Process</span>
-        <UIcon v-if="sortIcon('name')" :name="sortIcon('name')" class="size-3 text-primary" />
+        <UIcon v-if="sortIcon('name')" :name="sortIcon('name')" class="size-3.5 text-primary" />
       </button>
       <button
         type="button"
@@ -141,26 +144,33 @@ async function copyText(label: string, value: string): Promise<void> {
         :class="sortKey === 'pid' ? 'text-highlighted' : ''"
         @click="toggleSort('pid')"
       >
-        <UIcon v-if="sortIcon('pid')" :name="sortIcon('pid')" class="size-3 text-primary" />
+        <UIcon v-if="sortIcon('pid')" :name="sortIcon('pid')" class="size-3.5 text-primary" />
         <span>PID</span>
       </button>
       <button
         type="button"
-        class="flex w-20 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted @[480px]:w-32 @[620px]:w-40"
+        class="flex w-20 shrink-0 items-center justify-end gap-1.5 transition-colors hover:text-highlighted @[480px]:w-32 @[620px]:w-40"
         :class="sortKey === 'rssBytes' ? 'text-highlighted' : ''"
         @click="toggleSort('rssBytes')"
       >
-        <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" />
-        <span>RAM</span>
+        <span class="flex items-center gap-0.5">
+          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3.5 text-primary" aria-hidden="true" />
+          <span>RAM</span>
+        </span>
+        <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right @[480px]:inline" aria-hidden="true">%</span>
+        <span class="hidden w-8 shrink-0 @[620px]:inline" aria-hidden="true" />
       </button>
       <button
         type="button"
-        class="flex w-16 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted @[480px]:w-24"
+        class="flex w-16 shrink-0 items-center justify-end gap-1.5 transition-colors hover:text-highlighted @[480px]:w-24"
         :class="sortKey === 'cpuPct' ? 'text-highlighted' : ''"
         @click="toggleSort('cpuPct')"
       >
-        <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" />
-        <span>CPU%</span>
+        <span class="flex items-center gap-0.5">
+          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3.5 text-primary" aria-hidden="true" />
+          <span>CPU%</span>
+        </span>
+        <span class="hidden w-8 shrink-0 @[480px]:inline" aria-hidden="true" />
       </button>
     </div>
 
@@ -264,7 +274,7 @@ async function copyText(label: string, value: string): Promise<void> {
                   : `${sortedProcesses[virtualRow.index].cpuPct?.toFixed(1)}%`
               }}
             </span>
-            <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[480px]:block">
+            <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[620px]:block">
               <div
                 v-if="sortedProcesses[virtualRow.index].cpuPct !== null"
                 class="h-full w-full origin-left transform-gpu rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none"

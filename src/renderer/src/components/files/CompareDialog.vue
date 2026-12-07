@@ -11,6 +11,7 @@ import TransferConflictDialog from './TransferConflictDialog.vue'
 import FileDiffModal from './FileDiffModal.vue'
 import { useNotify } from '../../composables/useNotify'
 import { formatBytes } from '../../utils/format'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -230,24 +231,31 @@ function sizeText(size?: number): string {
         <div class="flex items-center gap-3">
           <UButton color="neutral" variant="outline" :loading="loading" @click="compare">Compare</UButton>
           <UCheckbox v-model="showSame" label="Show identical files" size="xs" />
+          <HelpTooltip tooltip-id="compareFolders" />
         </div>
         <UAlert v-if="error" color="error" variant="soft" :title="error" />
-        <div v-if="rows" class="max-h-[50vh] overflow-y-auto rounded-md border border-default">
+        <div
+          v-if="rows"
+          role="region"
+          tabindex="0"
+          aria-label="Folder comparison results"
+          class="max-h-[50vh] overflow-auto rounded-md border border-default focus-visible:outline-2 focus-visible:outline-primary"
+        >
           <table class="w-full text-xs">
             <thead class="sticky top-0 bg-muted text-muted">
               <tr>
-                <th class="px-2 py-1 text-left font-medium">Local</th>
+                <th class="px-2 py-1 text-right font-medium">Local</th>
                 <th class="px-2 py-1 text-left font-medium">Path</th>
-                <th class="px-2 py-1 text-left font-medium">Remote</th>
+                <th class="px-2 py-1 text-right font-medium">Remote</th>
                 <th class="px-2 py-1 text-left font-medium">Status</th>
                 <th class="w-28 px-2 py-1" />
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in visibleRows" :key="row.relPath" class="border-t border-muted">
-                <td class="px-2 py-1 tabular-nums text-muted">{{ sizeText(row.localSize) }}</td>
+                <td class="px-2 py-1 text-right tabular-nums text-muted">{{ sizeText(row.localSize) }}</td>
                 <td class="max-w-72 truncate px-2 py-1 text-default" :title="row.relPath">{{ row.relPath }}</td>
-                <td class="px-2 py-1 tabular-nums text-muted">{{ sizeText(row.remoteSize) }}</td>
+                <td class="px-2 py-1 text-right tabular-nums text-muted">{{ sizeText(row.remoteSize) }}</td>
                 <td class="px-2 py-1">
                   <UBadge :color="STATUS_COLORS[row.status]" variant="subtle" size="sm">{{ STATUS_LABELS[row.status] }}</UBadge>
                 </td>

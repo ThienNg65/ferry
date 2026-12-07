@@ -351,6 +351,32 @@ describe('orb state', () => {
     ;(window as { api?: unknown }).api = prevApi
   })
 
+  it('offers Ferry Pro only after the sidecar lists it', async () => {
+    const prevApi = (window as { api?: unknown }).api
+    const base = { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+    try {
+      const s = useCompanionStore()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini'])
+
+      ;(window as { api?: unknown }).api = { invoke: vi.fn().mockRejectedValue(new Error('boom')) }
+      await s.loadAiConfig()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini'])
+
+      ;(window as { api?: unknown }).api = {
+        invoke: vi.fn().mockResolvedValue({ ok: true, data: { ...base, availableProviders: ['none', 'gemini'] } })
+      }
+      await s.loadAiConfig()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini'])
+
+      // An older sidecar answers without the list and offers every provider
+      ;(window as { api?: unknown }).api = { invoke: vi.fn().mockResolvedValue({ ok: true, data: base }) }
+      await s.loadAiConfig()
+      expect(s.availableAiProviders).toEqual(['none', 'gemini', 'ferry-pro'])
+    } finally {
+      ;(window as { api?: unknown }).api = prevApi
+    }
+  })
+
   it('setListening toggles listening and closePanel clears it', () => {
     const s = useCompanionStore()
     s.setListening(true)

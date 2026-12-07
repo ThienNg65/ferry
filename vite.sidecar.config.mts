@@ -35,7 +35,17 @@ export default defineConfig({
     },
     rollupOptions: {
       external: ['cpu-features', /\.node$/],
-      output: { format: 'cjs', entryFileNames: 'index.cjs', inlineDynamicImports: true }
+      output: { format: 'cjs', entryFileNames: 'index.cjs', inlineDynamicImports: true },
+      onwarn(warning, warn) {
+        const msg = warning.message.replace(/\\/g, '/')
+        const fromCompressCommons =
+          warning.ids?.some((id) => id.replace(/\\/g, '/').includes('node_modules/compress-commons/')) ||
+          msg.includes('node_modules/compress-commons/')
+        if (warning.code === 'UNUSED_EXTERNAL_IMPORT' && fromCompressCommons) {
+          return
+        }
+        warn(warning)
+      }
     }
   }
 })

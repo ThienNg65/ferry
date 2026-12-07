@@ -55,6 +55,13 @@ const LOCAL_PANE_WIDTH_KEY = 'ferry:ui:localPaneWidth'
 const GLASS_UI_KEY = 'ferry:ui:glassUi'
 const GLASS_PROMO_DISMISSED_KEY = 'ferry:ui:glassUiPromoDismissed'
 const COMPANION_LAYOUT_KEY = 'ferry:ui:companionLayoutMode'
+const LAYOUT_PRESET_KEY = 'ferry:ui:layoutPreset'
+const SHOW_ACTIVITY_RAIL_KEY = 'ferry:ui:showActivityRail'
+const SITES_SIDEBAR_ENABLED_KEY = 'ferry:ui:sitesSidebarEnabled'
+const SITES_SIDEBAR_PINNED_KEY = 'ferry:ui:sitesSidebarPinned'
+const SITES_SIDEBAR_WIDTH_KEY = 'ferry:ui:sitesSidebarWidth'
+const TOOL_PLACEMENT_KEY = 'ferry:ui:toolPlacement'
+const LAYOUT_PICKER_SEEN_KEY = 'ferry:ui:layoutPickerSeen'
 /** Matches this app's own default `--color-brand-500` (see main.css) — picking this preset is a no-op vs. today's look. */
 export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
@@ -68,6 +75,38 @@ export type Theme = 'light' | 'dark'
 export type Density = 'compact' | 'comfortable'
 export type DockPosition = 'bottom' | 'right'
 export type CompanionLayoutMode = 'split' | 'overlay'
+export type LayoutPreset = 'workbench' | 'classic' | 'custom'
+export type ToolPlacement = 'bottom' | 'right' | 'full'
+export type SitesSidebarMode = 'page' | 'auto' | 'pinned'
+export type CompactSurface =
+  | 'sites'
+  | 'files'
+  | 'terminal'
+  | 'tail'
+  | 'monitor'
+  | 'tunnels'
+  | 'transfers'
+  | 'activity'
+  | 'edits'
+
+export interface LayoutSnapshot {
+  layoutPreset: LayoutPreset
+  showActivityRail: boolean
+  sitesSidebarEnabled: boolean
+  sitesSidebarPinned: boolean
+  showLocalPane: boolean
+  toolPlacement: ToolPlacement
+  dockPosition: DockPosition
+}
+
+export const MIN_SITES_SIDEBAR_WIDTH = 220
+export const DEFAULT_SITES_SIDEBAR_WIDTH = 268
+export const MAX_SITES_SIDEBAR_WIDTH = 420
+
+export function clampSitesSidebarWidth(px: number): number {
+  const safe = Number.isFinite(px) && px > 0 ? px : DEFAULT_SITES_SIDEBAR_WIDTH
+  return Math.min(Math.max(Math.round(safe), MIN_SITES_SIDEBAR_WIDTH), MAX_SITES_SIDEBAR_WIDTH)
+}
 
 /** The dock's pre-resize default (matches the old fixed `h-56`) — zero regression for existing users. */
 export const MIN_DOCK_HEIGHT = 224
@@ -118,6 +157,23 @@ function loadDockWidth(): number {
   return clampDockWidth(initial, width)
 }
 
+function loadLayoutPreset(): LayoutPreset {
+  const stored = readStored(LAYOUT_PRESET_KEY)
+  if (stored === 'classic' || stored === 'custom' || stored === 'workbench') return stored
+  return 'workbench'
+}
+
+function loadToolPlacement(): ToolPlacement {
+  const stored = readStored(TOOL_PLACEMENT_KEY)
+  if (stored === 'bottom' || stored === 'right' || stored === 'full') return stored
+  return loadDockPosition()
+}
+
+function loadSitesSidebarWidth(): number {
+  const stored = Number(readStored(SITES_SIDEBAR_WIDTH_KEY))
+  return clampSitesSidebarWidth(stored)
+}
+
 interface UiState {
   showLocalPane: boolean
   permissionsDisplay: PermissionsDisplay
@@ -141,6 +197,19 @@ interface UiState {
   terminalFontCustom: string
   terminalFontSize: number
   terminalLineHeight: number
+  layoutPreset: LayoutPreset
+  showActivityRail: boolean
+  sitesSidebarEnabled: boolean
+  sitesSidebarPinned: boolean
+  sitesSidebarWidth: number
+  toolPlacement: ToolPlacement
+  layoutPickerSeen: boolean
+  /** Live open state of the Left Sites Sidebar when connected (per-launch, not persisted). */
+  sitesSidebarOpen: boolean
+  /** Active full-screen surface in compact (< 768px) mode (per-launch, not persisted). */
+  compactSurface: CompactSurface
+  /** Active file pane in compact (< 768px) mode (per-launch, not persisted). */
+  compactFileSide: 'local' | 'remote'
   /** Which file pane the user last interacted with — per-launch layout state, not persisted. */
   activePane: 'local' | 'remote'
   /** Measured header width of each file pane (per-launch layout state, not persisted). */
@@ -290,6 +359,10 @@ function loadTerminalScheme(): string {
 
 function loadTerminalFont(): string {
   const stored = readStored(TERM_FONT_KEY)
+  if (stored === 'jetbrains-mono') {
+    writeStored(TERM_FONT_KEY, 'noto-sans-mono')
+    return 'noto-sans-mono'
+  }
   return stored && isFontId(stored) ? stored : DEFAULT_FONT_ID
 }
 
@@ -327,12 +400,24 @@ export const useUiStore = defineStore('ui', {
     terminalFontCustom: (readStored(TERM_FONT_CUSTOM_KEY) ?? '').slice(0, 60),
     terminalFontSize: loadTerminalNumber(TERM_FONT_SIZE_KEY, DEFAULT_FONT_SIZE, clampFontSize),
     terminalLineHeight: loadTerminalNumber(TERM_LINE_HEIGHT_KEY, DEFAULT_LINE_HEIGHT, clampLineHeight),
+    layoutPreset: loadLayoutPreset(),
+    showActivityRail: readStored(SHOW_ACTIVITY_RAIL_KEY) !== 'false',
+    sitesSidebarEnabled: readStored(SITES_SIDEBAR_ENABLED_KEY) !== 'false',
+    sitesSidebarPinned: readStored(SITES_SIDEBAR_PINNED_KEY) === 'true',
+    sitesSidebarWidth: loadSitesSidebarWidth(),
+    toolPlacement: loadToolPlacement(),
+    layoutPickerSeen: readStored(LAYOUT_PICKER_SEEN_KEY) === 'true',
+    sitesSidebarOpen: readStored(SITES_SIDEBAR_PINNED_KEY) === 'true',
+    compactSurface: 'sites',
+    compactFileSide: 'remote',
     activePane: 'remote',
     paneWidth: { local: UNMEASURED_PANE_WIDTH, remote: UNMEASURED_PANE_WIDTH }
   }),
 
   getters: {
     compactHeader: (state): boolean => Math.min(state.paneWidth.local, state.paneWidth.remote) < COMPACT_HEADER_PX,
+    sitesSidebarMode: (state): SitesSidebarMode =>
+      !state.sitesSidebarEnabled ? 'page' : state.sitesSidebarPinned ? 'pinned' : 'auto',
     terminalAppearance: (state): TerminalAppearance => ({
       fontFamily: buildFontFamily(state.terminalFont, state.terminalFontCustom),
       fontSize: state.terminalFontSize,
@@ -511,6 +596,13 @@ export const useUiStore = defineStore('ui', {
       this.terminalFontCustom = (readStored(TERM_FONT_CUSTOM_KEY) ?? '').slice(0, 60)
       this.terminalFontSize = loadTerminalNumber(TERM_FONT_SIZE_KEY, DEFAULT_FONT_SIZE, clampFontSize)
       this.terminalLineHeight = loadTerminalNumber(TERM_LINE_HEIGHT_KEY, DEFAULT_LINE_HEIGHT, clampLineHeight)
+      this.layoutPreset = loadLayoutPreset()
+      this.showActivityRail = readStored(SHOW_ACTIVITY_RAIL_KEY) !== 'false'
+      this.sitesSidebarEnabled = readStored(SITES_SIDEBAR_ENABLED_KEY) !== 'false'
+      this.sitesSidebarPinned = readStored(SITES_SIDEBAR_PINNED_KEY) === 'true'
+      this.sitesSidebarWidth = loadSitesSidebarWidth()
+      this.toolPlacement = loadToolPlacement()
+      this.layoutPickerSeen = readStored(LAYOUT_PICKER_SEEN_KEY) === 'true'
 
       applyGlassUiClass(this.glassUiEnabled)
       applyAccentColor(this.accentColor)
@@ -545,6 +637,128 @@ export const useUiStore = defineStore('ui', {
     toggleDockPosition(): void {
       this.dockPosition = this.dockPosition === 'bottom' ? 'right' : 'bottom'
       writeStored(DOCK_POSITION_KEY, this.dockPosition)
+      this.toolPlacement = this.dockPosition
+      writeStored(TOOL_PLACEMENT_KEY, this.toolPlacement)
+    },
+
+    applyLayoutPreset(preset: 'workbench' | 'classic'): void {
+      const isWorkbench = preset === 'workbench'
+      this.layoutPreset = preset
+      this.showActivityRail = isWorkbench
+      this.sitesSidebarEnabled = isWorkbench
+      this.sitesSidebarPinned = false
+      this.sitesSidebarOpen = false
+      this.showLocalPane = true
+      this.toolPlacement = 'bottom'
+      this.dockPosition = 'bottom'
+      writeStored(LAYOUT_PRESET_KEY, preset)
+      writeStored(SHOW_ACTIVITY_RAIL_KEY, String(this.showActivityRail))
+      writeStored(SITES_SIDEBAR_ENABLED_KEY, String(this.sitesSidebarEnabled))
+      writeStored(SITES_SIDEBAR_PINNED_KEY, 'false')
+      writeStored(STORAGE_KEY, 'true')
+      writeStored(TOOL_PLACEMENT_KEY, 'bottom')
+      writeStored(DOCK_POSITION_KEY, 'bottom')
+    },
+
+    setShowActivityRail(enabled: boolean, markCustom = false): void {
+      this.showActivityRail = enabled
+      writeStored(SHOW_ACTIVITY_RAIL_KEY, String(enabled))
+      if (markCustom) {
+        this.layoutPreset = 'custom'
+        writeStored(LAYOUT_PRESET_KEY, 'custom')
+      }
+    },
+
+    setSitesSidebarMode(mode: SitesSidebarMode, markCustom = false): void {
+      this.sitesSidebarEnabled = mode !== 'page'
+      this.sitesSidebarPinned = mode === 'pinned'
+      this.sitesSidebarOpen = mode === 'pinned'
+      writeStored(SITES_SIDEBAR_ENABLED_KEY, String(this.sitesSidebarEnabled))
+      writeStored(SITES_SIDEBAR_PINNED_KEY, String(this.sitesSidebarPinned))
+      if (markCustom) {
+        this.layoutPreset = 'custom'
+        writeStored(LAYOUT_PRESET_KEY, 'custom')
+      }
+    },
+
+    setShowLocalPane(show: boolean, markCustom = false): void {
+      this.showLocalPane = show
+      if (!show && this.activePane === 'local') this.activePane = 'remote'
+      writeStored(STORAGE_KEY, String(show))
+      if (markCustom) {
+        this.layoutPreset = 'custom'
+        writeStored(LAYOUT_PRESET_KEY, 'custom')
+      }
+    },
+
+    setToolPlacement(placement: ToolPlacement, markCustom = false): void {
+      this.toolPlacement = placement
+      writeStored(TOOL_PLACEMENT_KEY, placement)
+      if (placement === 'bottom' || placement === 'right') {
+        this.dockPosition = placement
+        writeStored(DOCK_POSITION_KEY, placement)
+      }
+      if (markCustom) {
+        this.layoutPreset = 'custom'
+        writeStored(LAYOUT_PRESET_KEY, 'custom')
+      }
+    },
+
+    setSitesSidebarOpen(open: boolean): void {
+      this.sitesSidebarOpen = open
+    },
+
+    toggleSitesSidebar(): void {
+      this.sitesSidebarOpen = !this.sitesSidebarOpen
+    },
+
+    setSitesSidebarWidth(px: number): void {
+      this.sitesSidebarWidth = clampSitesSidebarWidth(px)
+      writeStored(SITES_SIDEBAR_WIDTH_KEY, String(this.sitesSidebarWidth))
+    },
+
+    setLayoutPickerSeen(seen: boolean): void {
+      this.layoutPickerSeen = seen
+      writeStored(LAYOUT_PICKER_SEEN_KEY, String(seen))
+    },
+
+    setCompactSurface(surface: CompactSurface): void {
+      this.compactSurface = surface
+    },
+
+    setCompactFileSide(side: 'local' | 'remote'): void {
+      this.compactFileSide = side
+    },
+
+    snapshotLayout(): LayoutSnapshot {
+      return {
+        layoutPreset: this.layoutPreset,
+        showActivityRail: this.showActivityRail,
+        sitesSidebarEnabled: this.sitesSidebarEnabled,
+        sitesSidebarPinned: this.sitesSidebarPinned,
+        showLocalPane: this.showLocalPane,
+        toolPlacement: this.toolPlacement,
+        dockPosition: this.dockPosition
+      }
+    },
+
+    restoreLayoutSnapshot(snap: LayoutSnapshot): void {
+      this.layoutPreset = snap.layoutPreset
+      this.showActivityRail = snap.showActivityRail
+      this.sitesSidebarEnabled = snap.sitesSidebarEnabled
+      this.sitesSidebarPinned = snap.sitesSidebarPinned
+      this.sitesSidebarOpen = snap.sitesSidebarPinned
+      this.showLocalPane = snap.showLocalPane
+      if (!snap.showLocalPane && this.activePane === 'local') this.activePane = 'remote'
+      this.toolPlacement = snap.toolPlacement
+      this.dockPosition = snap.dockPosition
+      writeStored(LAYOUT_PRESET_KEY, snap.layoutPreset)
+      writeStored(SHOW_ACTIVITY_RAIL_KEY, String(snap.showActivityRail))
+      writeStored(SITES_SIDEBAR_ENABLED_KEY, String(snap.sitesSidebarEnabled))
+      writeStored(SITES_SIDEBAR_PINNED_KEY, String(snap.sitesSidebarPinned))
+      writeStored(STORAGE_KEY, String(snap.showLocalPane))
+      writeStored(TOOL_PLACEMENT_KEY, snap.toolPlacement)
+      writeStored(DOCK_POSITION_KEY, snap.dockPosition)
     },
 
     /** Clamps + persists a new right-dock width. */

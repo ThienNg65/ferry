@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { KEYWORD_CLASSES } from '../../utils/keywordHighlight'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -140,9 +141,9 @@ function onKeydown(e: KeyboardEvent): void {
             title="Clear search"
             @click="clearQuery"
           >
-            <UIcon name="i-lucide-x" class="size-3" />
+            <UIcon name="i-lucide-x" class="size-3.5" />
           </button>
-          <UTooltip text="Match Case (Alt+C)">
+          <FeatureTooltip tooltip-id="logMatchCase">
             <button
               type="button"
               aria-label="Match Case (Alt+C)"
@@ -153,8 +154,8 @@ function onKeydown(e: KeyboardEvent): void {
             >
               Aa
             </button>
-          </UTooltip>
-          <UTooltip text="Use Regular Expression (Alt+R)">
+          </FeatureTooltip>
+          <FeatureTooltip tooltip-id="logRegex">
             <button
               type="button"
               aria-label="Use Regular Expression (Alt+R)"
@@ -165,7 +166,7 @@ function onKeydown(e: KeyboardEvent): void {
             >
               .*
             </button>
-          </UTooltip>
+          </FeatureTooltip>
         </template>
       </UInput>
     </div>
@@ -221,7 +222,7 @@ function onKeydown(e: KeyboardEvent): void {
     <div class="h-4 w-px bg-muted mx-0.5" />
 
     <template v-if="showLogControls">
-      <UTooltip text="Filter mode: only display matching lines (Alt+F)">
+      <FeatureTooltip tooltip-id="logFilterMode">
         <UButton
           aria-label="Filter mode: only display matching lines (Alt+F)"
           :aria-pressed="Boolean(filterOnly)"
@@ -232,9 +233,9 @@ function onKeydown(e: KeyboardEvent): void {
           class="px-1.5"
           @click="emit('update:filterOnly', !filterOnly)"
         />
-      </UTooltip>
+      </FeatureTooltip>
 
-      <UTooltip text="Highlight keywords">
+      <FeatureTooltip tooltip-id="logHighlightKeywords">
         <UButton
           aria-label="Highlight keywords"
           :aria-expanded="highlightOpen || (keywords?.length ?? 0) > 0"
@@ -246,7 +247,7 @@ function onKeydown(e: KeyboardEvent): void {
           class="px-1.5"
           @click="highlightOpen = !highlightOpen"
         />
-      </UTooltip>
+      </FeatureTooltip>
     </template>
 
     <slot />
@@ -266,7 +267,7 @@ function onKeydown(e: KeyboardEvent): void {
     <!-- Keyword Highlight Chips Row -->
     <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
       <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
-        <UIcon name="i-lucide-highlighter" class="size-3" />
+        <UIcon name="i-lucide-highlighter" class="size-3.5" />
         Highlight
       </span>
       <span

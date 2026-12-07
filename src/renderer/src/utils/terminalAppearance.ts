@@ -148,7 +148,7 @@ export function resolveTheme(schemeId: string, appTheme: AppTheme, glassUiEnable
 
 export const DEFAULT_FONT_ID = 'default'
 export const CUSTOM_FONT_ID = 'custom'
-export const DEFAULT_FONT_STACK = "'Cascadia Code', 'SF Mono', Consolas, monospace"
+export const DEFAULT_FONT_STACK = "'Noto Sans Mono Variable', 'Noto Sans Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace"
 
 export interface FontPreset {
   id: string
@@ -160,14 +160,14 @@ export interface FontPreset {
 
 export const FONT_PRESETS: FontPreset[] = [
   { id: DEFAULT_FONT_ID, label: 'Default', family: null },
-  { id: 'cascadia-code', label: 'Cascadia Code', family: 'Cascadia Code' },
   {
-    id: 'jetbrains-mono',
-    label: 'JetBrains Mono',
-    family: 'JetBrains Mono',
-    stack: "'JetBrains Mono Variable', 'JetBrains Mono', monospace",
+    id: 'noto-sans-mono',
+    label: 'Noto Sans Mono',
+    family: 'Noto Sans Mono',
+    stack: "'Noto Sans Mono Variable', 'Noto Sans Mono', monospace",
     bundled: true
   },
+  { id: 'cascadia-code', label: 'Cascadia Code', family: 'Cascadia Code' },
   { id: 'fira-code', label: 'Fira Code', family: 'Fira Code' },
   { id: 'consolas', label: 'Consolas', family: 'Consolas' },
   { id: 'sf-mono', label: 'SF Mono', family: 'SF Mono' },

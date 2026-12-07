@@ -266,7 +266,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
       <div
         role="row"
         aria-rowindex="1"
-        class="flex shrink-0 items-center gap-2 overflow-y-hidden border-b border-muted px-3 py-1 text-meta font-medium text-muted [scrollbar-gutter:stable]"
+        class="flex shrink-0 items-center gap-2 overflow-y-hidden border-b border-default px-3 py-1 text-meta font-medium text-muted [scrollbar-gutter:stable]"
         :class="ui.glassUiEnabled ? 'bg-muted/60' : 'bg-muted/20'"
         @keydown.enter.stop
       >
@@ -286,7 +286,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
             <UIcon
               v-if="sortColumn === 'name'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -307,7 +307,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
             <UIcon
               v-if="sortColumn === 'size'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -328,7 +328,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
             <UIcon
               v-if="sortColumn === 'modified'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -431,7 +431,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </div>
       </div>
       <div v-else-if="directoryPath && (visibilityFiltered || searchFiltered || filtered)" class="flex flex-col items-center gap-2 px-3 py-8 text-center">
-        <UIcon name="i-lucide-search-x" class="size-5 text-muted" />
+        <UIcon name="i-lucide-search-x" class="size-8 text-muted" />
         <p class="text-xs text-muted">
           <template v-if="visibilityFiltered && searchFiltered">No files match the active visibility filters and search</template>
           <template v-else-if="visibilityFiltered">No files match the active visibility filters</template>
@@ -450,7 +450,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </div>
       </div>
       <div v-else-if="directoryPath" class="flex flex-col items-center gap-1 px-3 py-6 text-center">
-        <UIcon name="i-lucide-folder-open" class="size-5 text-muted" />
+        <UIcon name="i-lucide-folder-open" class="size-8 text-muted" />
         <p class="text-xs text-muted">Empty folder</p>
       </div>
     </div>
