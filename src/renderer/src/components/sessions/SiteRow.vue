@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { Site } from '@shared/contract'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import type { ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL } from '../../utils/environment'
+import { captureSharedElement, clearPendingSharedElementFlip, siteIconFlipKey } from '../../utils/sharedElementFlip'
 
-defineProps<{
+const props = defineProps<{
   site: Site
   icon: string
   selected: boolean
@@ -28,6 +30,34 @@ const emit = defineEmits<{
   toggle: [checked: boolean]
   delete: []
 }>()
+
+const iconBadgeRef = ref<HTMLElement | null>(null)
+let pointerInitiated = false
+
+function onRowPointerdown(event: PointerEvent): void {
+  if (event.button === 0) {
+    pointerInitiated = true
+  }
+}
+
+function onRowClick(event: MouseEvent): void {
+  const isPointer = pointerInitiated || event.detail > 0
+  pointerInitiated = false
+  if (props.selectMode) {
+    emit('toggle', !props.checked)
+    return
+  }
+  if (props.singleClickConnect) {
+    emit('connect')
+    return
+  }
+  if (isPointer) {
+    captureSharedElement(siteIconFlipKey(props.site.id), iconBadgeRef.value)
+  } else {
+    clearPendingSharedElementFlip()
+  }
+  emit('select')
+}
 </script>
 
 <template>
@@ -46,6 +76,8 @@ const emit = defineEmits<{
     />
     <div
       v-else
+      ref="iconBadgeRef"
+      :data-site-icon-id="site.id"
       class="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted transition-colors group-hover:bg-default group-hover:text-highlighted"
     >
       <UIcon :name="icon" class="size-3.5" />
@@ -60,7 +92,11 @@ const emit = defineEmits<{
       :title="selectMode ? undefined : singleClickConnect ? 'Click or press Enter to connect' : 'Double-click or press Enter to connect'"
       :aria-current="!selectMode && selected ? 'true' : undefined"
       :aria-describedby="selectMode ? undefined : `site-hint-${site.id}`"
-      @click="selectMode ? emit('toggle', !checked) : singleClickConnect ? emit('connect') : emit('select')"
+      @pointerdown="onRowPointerdown"
+      @pointercancel="pointerInitiated = false"
+      @pointerleave="pointerInitiated = false"
+      @keydown="pointerInitiated = false"
+      @click="onRowClick"
       @dblclick="!selectMode && !singleClickConnect && emit('connect')"
       @mousedown.middle.prevent
       @auxclick.middle.prevent="!selectMode && emit('connectNewTab')"

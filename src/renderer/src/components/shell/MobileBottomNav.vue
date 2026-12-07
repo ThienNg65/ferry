@@ -12,6 +12,7 @@ import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import { formatSpeed } from '../../utils/format'
 
 const ui = useUiStore()
@@ -29,6 +30,16 @@ const layoutPicker = useLayoutPickerDialog()
 
 const moreOpen = ref(false)
 const isConnected = computed(() => sessions.status === 'connected')
+
+const navRef = ref<HTMLElement | null>(null)
+const navIndicator = useTravelingIndicator({
+  containerRef: navRef,
+  activeSelector: 'button[aria-current="page"]',
+  watchSource: () => ui.compactSurface,
+  axis: 'x',
+  mode: 'bar',
+  inset: 12
+})
 
 const totalSpeedBytesPerSec = computed(() => {
   let total = 0
@@ -85,14 +96,22 @@ function openUtility(action: () => void): void {
     </button>
 
     <nav
+      ref="navRef"
       aria-label="Mobile navigation"
-      class="flex min-h-14 items-center justify-around gap-2 border-t px-1 pb-[env(safe-area-inset-bottom)] select-none"
+      class="relative flex min-h-14 items-center justify-around gap-2 border-t px-1 pb-[env(safe-area-inset-bottom)] select-none"
       :class="
         ui.glassUiEnabled
           ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
           : 'border-muted bg-muted'
       "
     >
+      <span
+        aria-hidden="true"
+        data-mobile-nav-indicator
+        class="pointer-events-none absolute top-0 left-0 h-0.5 rounded-b-full bg-primary"
+        :style="navIndicator.indicatorStyle.value"
+      />
+
       <button
         type="button"
         aria-label="Sites"

@@ -44,7 +44,7 @@
 - [x] Add reusable `.surface-settle-*` (`+6px` enter / `-6px` leave), `.anchor-pop-*` (individual `translate`/`scale` composing over inline `transform`), and `.slide-left-*` (`translateX(-24px)`, `pointer-events: none` on leave) transition classes in `src/renderer/src/assets/main.css`.
 - [x] Add hardened static CSS regression tests in `src/renderer/src/utils/__tests__/motionRules.test.ts` (comment-stripped cascade merging, auto-discovered transition pairs, enter/leave property parity, strict `exit < enter`, token-only durations, `pointer-events: none` on leaving overlays, symmetric `.dock-panel` & `.surface-settle` axes, scoped `prefers-reduced-motion`, and Vue `transition-all` ratchet).
 - [ ] Replace remaining `transition-all` classes with explicit property lists in:
-  - `src/renderer/src/components/shell/BottomDock.vue` (line 662)
+  - `src/renderer/src/components/shell/BottomDock.vue` (line 662) — done in #369
   - `src/renderer/src/components/logs/LogTailViewer.vue` (lines 1106, 1164)
   - `src/renderer/src/components/shell/SettingsDialog.vue` (line 1485)
 
@@ -58,13 +58,13 @@
 ## PR 2 — `feat/motion-travel-shell` (Phase 3)
 
 ### Phase 3: Shell & Primary Navigation Rollout
-- [ ] `src/renderer/src/components/shell/SiteTabBar.vue` (lines 290, 315–327): single traveling active-tab underline inside `<TransitionGroup>` track; retain static environment markers on inactive prod/staging tabs.
-- [ ] `src/renderer/src/components/shell/ActivityRail.vue` (lines 129–196): single traveling vertical bar across the mutually exclusive dock tool group (`Terminal`, `Log Tail`, `Monitor`, `Tunnels`); keep `Sites` and `Files` as independent toggle indicators.
-- [ ] `src/renderer/src/components/shell/BottomDock.vue` (lines 411, 523, 657): replace per-tab `.ferry-dock-tab::after` `scaleX` in `main.css` (lines 345–360) with a single traveling underline on the Classic horizontal tab strip; add single vertical indicator on the collapsed right rail and single horizontal indicator on the log tail tab strip.
-- [ ] `src/renderer/src/App.vue` (lines 628, 683–708): add single sliding thumb for compact `< 768px` `Local | Remote` segmented bar; switch picker overlay `<Transition name="fade">` to `<Transition name="surface-settle">` while preserving `v-if="hasConnectedOnce"` + `v-show="isConnected"`.
-- [ ] `src/renderer/src/components/shell/MobileBottomNav.vue` (lines 99–140): single traveling top indicator across `Sites`, `Files`, `Terminal`, `Logs`.
-- [ ] `src/renderer/src/components/companion/CompanionTrigger.vue` (line 189): switch notice bubble `<Transition name="fade">` to `<Transition name="anchor-pop">` with `--ferry-anchor-x` / `--ferry-anchor-y` derived from `placement`.
-- [ ] `src/renderer/src/components/sessions/SitesSidebar.vue` (lines 184–209): wrap tablet `overlay` drawer in `<Transition name="slide-left">` with a fast `.fade` backdrop.
+- [x] `src/renderer/src/components/shell/SiteTabBar.vue` (lines 290, 315–327): single traveling active-tab underline inside `<TransitionGroup>` track; retain static environment markers on inactive prod/staging tabs.
+- [x] `src/renderer/src/components/shell/ActivityRail.vue` (lines 129–196): single traveling vertical bar across the mutually exclusive dock tool group (`Terminal`, `Log Tail`, `Monitor`, `Tunnels`); keep `Sites` and `Files` as independent toggle indicators.
+- [x] `src/renderer/src/components/shell/BottomDock.vue` (lines 411, 523, 657): replace per-tab `.ferry-dock-tab::after` `scaleX` in `main.css` (lines 345–360) with a single traveling underline on the Classic horizontal tab strip; add single vertical indicator on the collapsed right rail and single horizontal indicator on the log tail tab strip.
+- [x] `src/renderer/src/App.vue` (lines 628, 683–708): add single sliding thumb for compact `< 768px` `Local | Remote` segmented bar; switch picker overlay `<Transition name="fade">` to `<Transition name="surface-settle">` while preserving `v-if="hasConnectedOnce"` + `v-show="isConnected"`.
+- [x] `src/renderer/src/components/shell/MobileBottomNav.vue` (lines 99–140): single traveling top indicator across `Sites`, `Files`, `Terminal`, `Logs`.
+- [x] `src/renderer/src/components/companion/CompanionTrigger.vue` (line 189): switch notice bubble `<Transition name="fade">` to `<Transition name="anchor-pop">` with `--ferry-anchor-x` / `--ferry-anchor-y` derived from `placement`.
+- [x] `src/renderer/src/components/sessions/SitesSidebar.vue` (lines 184–209): wrap tablet `overlay` drawer in `<Transition name="slide-left">` with a fast `.fade` backdrop.
 
 ---
 
