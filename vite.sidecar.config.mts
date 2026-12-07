@@ -34,7 +34,8 @@ export default defineConfig({
     // Compiles the Vitest-only license override branch out of the shipped bundle.
     __FERRY_ALLOW_TEST_OVERRIDE__: 'false',
     __FERRY_LICENSE_PUBLIC_KEY__: JSON.stringify(licensePublicKeyPem),
-    __FERRY_LICENSE_API_URL__: JSON.stringify(licenseApiUrl)
+    __FERRY_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
+    __FERRY_MAS_BUILD__: JSON.stringify(process.env.FERRY_MAS_BUILD === '1')
   },
   plugins: [externalNativeAddons],
   publicDir: false,
