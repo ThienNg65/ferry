@@ -1664,6 +1664,7 @@ export const EVENT_CHANNELS = {
 } as const
 
 export const SEND_CHANNELS = {
+  tailAck: 'tail:ack',
   terminalAck: 'terminal:ack',
   terminalInput: 'terminal:input',
   terminalResize: 'terminal:resize'
@@ -1671,6 +1672,11 @@ export const SEND_CHANNELS = {
 
 /** Union of every valid fire-and-forget send channel string. */
 export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]
+
+export interface TailAckEvent {
+  tailId: string
+  lines: number
+}
 
 export interface TerminalAckEvent {
   terminalId: string
