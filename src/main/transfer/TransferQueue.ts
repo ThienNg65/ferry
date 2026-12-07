@@ -191,6 +191,7 @@ export class TransferQueue {
   private readonly pending: TransferJob[] = []
   private readonly active = new Map<string, TransferJob>()
   private readonly activeRuns = new Map<string, Promise<void>>()
+  private readonly cleanupTasks = new Set<Promise<void>>()
   private readonly retryable = new Map<string, TransferJob>()
   private readonly paused = new Set<string>()
   private readonly rateLimiter = new RateLimiter()
@@ -398,7 +399,13 @@ export class TransferQueue {
       }
     }
     job.staging?.clear()
-    return cleanups.length > 0 ? Promise.all(cleanups).then(() => undefined) : Promise.resolve()
+    const cleanup = cleanups.length > 0 ? Promise.all(cleanups).then(() => undefined) : Promise.resolve()
+    this.cleanupTasks.add(cleanup)
+    void cleanup.then(
+      () => this.cleanupTasks.delete(cleanup),
+      () => this.cleanupTasks.delete(cleanup)
+    )
+    return cleanup
   }
 
   private cancelPendingJob(job: TransferJob): Promise<void> {
@@ -457,6 +464,12 @@ export class TransferQueue {
     for (const job of toCancel) {
       cleanups.push(this.cancelPendingJob(job))
     }
+    for (const [transferId, job] of this.retryable.entries()) {
+      if (job.sessionId !== sessionId) continue
+      this.retryable.delete(transferId)
+      this.paused.delete(transferId)
+      cleanups.push(this.cleanupStaging(job))
+    }
     for (const [transferId, job] of this.active.entries()) {
       if (job.sessionId !== sessionId) continue
       job.cancelRequested = true
@@ -477,6 +490,12 @@ export class TransferQueue {
         const job = this.pending.shift()!
         cleanups.push(this.cancelPendingJob(job))
       }
+      for (const [transferId, job] of this.retryable.entries()) {
+        cleanups.push(this.cleanupStaging(job))
+        this.retryable.delete(transferId)
+        this.paused.delete(transferId)
+      }
+      cleanups.push(...this.cleanupTasks)
       for (const [transferId, job] of this.active.entries()) {
         job.cancelRequested = true
         job.controller.abort()
@@ -504,8 +523,12 @@ export class TransferQueue {
       }
       this.active.set(job.transferId, job)
       const runPromise = this.run(job).finally(() => {
-        this.active.delete(job.transferId)
-        this.activeRuns.delete(job.transferId)
+        if (this.active.get(job.transferId) === job) {
+          this.active.delete(job.transferId)
+        }
+        if (this.activeRuns.get(job.transferId) === runPromise) {
+          this.activeRuns.delete(job.transferId)
+        }
         if (!this.stopping) {
           this.pump()
         }
