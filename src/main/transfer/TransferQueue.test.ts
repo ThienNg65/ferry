@@ -216,4 +216,72 @@ describe('TransferQueue P3-5 pause->cancel unwind', () => {
       clearTimeoutSpy.mockRestore()
     }
   })
+
+  it('stopAll cleans staging files retained by paused and retryable jobs', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ferry-tq-retryable-'))
+    const part = path.join(dir, '.ferry-transfer-paused.part')
+    writeFileSync(part, 'partial')
+    const queue = TransferQueue.getInstance()
+    const internals = queue as unknown as {
+      retryable: Map<string, TransferJob>
+      paused: Set<string>
+    }
+    const job: TransferJob = {
+      transferId: 'tx-paused-cleanup',
+      sessionId: 'sess-paused',
+      kind: 'download',
+      localPath: path.join(dir, 'paused.bin'),
+      remotePath: '/srv/paused.bin',
+      controller: new AbortController(),
+      isTree: false,
+      queuedAt: Date.now(),
+      staging: new Map([[path.join(dir, 'paused.bin'), { path: part, offset: 7 }]])
+    }
+    internals.retryable.set(job.transferId, job)
+    internals.paused.add(job.transferId)
+    try {
+      await queue.stopAll()
+      expect(existsSync(part)).toBe(false)
+      expect(internals.retryable.has(job.transferId)).toBe(false)
+      expect(internals.paused.has(job.transferId)).toBe(false)
+    } finally {
+      internals.retryable.delete(job.transferId)
+      internals.paused.delete(job.transferId)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('session teardown cleans staging files retained by retryable jobs', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ferry-tq-session-retryable-'))
+    const part = path.join(dir, '.ferry-transfer-retryable.part')
+    writeFileSync(part, 'partial')
+    const queue = TransferQueue.getInstance()
+    const internals = queue as unknown as {
+      retryable: Map<string, TransferJob>
+      paused: Set<string>
+    }
+    const job: TransferJob = {
+      transferId: 'tx-session-retryable',
+      sessionId: 'sess-retryable',
+      kind: 'download',
+      localPath: path.join(dir, 'retryable.bin'),
+      remotePath: '/srv/retryable.bin',
+      controller: new AbortController(),
+      isTree: false,
+      queuedAt: Date.now(),
+      staging: new Map([[path.join(dir, 'retryable.bin'), { path: part, offset: 7 }]])
+    }
+    internals.retryable.set(job.transferId, job)
+    internals.paused.add(job.transferId)
+    try {
+      await queue.cancelAllForSession('sess-retryable')
+      expect(existsSync(part)).toBe(false)
+      expect(internals.retryable.has(job.transferId)).toBe(false)
+      expect(internals.paused.has(job.transferId)).toBe(false)
+    } finally {
+      internals.retryable.delete(job.transferId)
+      internals.paused.delete(job.transferId)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
