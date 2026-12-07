@@ -226,7 +226,7 @@ describe('useTravelingIndicator', () => {
     )
   })
 
-  it('snaps on repeated keyboard navigation and respects prefers-reduced-motion', async () => {
+  it('snaps on repeated navigation keys, clears stale snap flags, and respects prefers-reduced-motion', async () => {
     const { active, api } = mountTabs('a', {
       container: makeRect(0, 0, 300, 32),
       a: makeRect(0, 0, 80, 32),
@@ -239,13 +239,23 @@ describe('useTravelingIndicator', () => {
     await nextTick()
     expect(api.indicatorStyle.value.transition).toBe('none')
 
-    api.onKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: false }))
+    api.onKeydown(new KeyboardEvent('keydown', { key: 'Shift', repeat: true }))
     active.value = 'c'
     await nextTick()
     expect(api.indicatorStyle.value.transition).toContain('var(--ferry-motion-spring)')
 
-    mockReducedMotion(true)
+    api.onKeydown(new KeyboardEvent('keydown', { key: 'ArrowRight', repeat: true }))
+    await new Promise((resolve) => setTimeout(resolve, 0))
     active.value = 'a'
+    await nextTick()
+    expect(api.indicatorStyle.value.transition).toContain('var(--ferry-motion-spring)')
+
+    api.snapNext()
+    api.measure()
+    expect(api.indicatorStyle.value.transition).toBe('none')
+
+    mockReducedMotion(true)
+    active.value = 'b'
     await nextTick()
     expect(api.indicatorStyle.value.transition).toBe('none')
   })

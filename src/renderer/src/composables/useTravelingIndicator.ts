@@ -40,6 +40,15 @@ export interface UseTravelingIndicatorReturn {
   onKeydown: (event: KeyboardEvent) => void
 }
 
+const NAVIGATION_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End'
+])
+
 export function useTravelingIndicator(
   options: UseTravelingIndicatorOptions
 ): UseTravelingIndicatorReturn {
@@ -53,6 +62,7 @@ export function useTravelingIndicator(
   let lastCrossOffset: number | null = null
   let hasMeasured = false
   let pendingSnap = false
+  let pendingSnapTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   let resizeObserver: ResizeObserver | null = null
   let observedContainer: HTMLElement | null = null
@@ -69,6 +79,20 @@ export function useTravelingIndicator(
       snapOpacity: true
     })
   )
+
+  function clearPendingSnap(): void {
+    pendingSnap = false
+    if (pendingSnapTimer !== null) {
+      clearTimeout(pendingSnapTimer)
+      pendingSnapTimer = null
+    }
+  }
+
+  function consumePendingSnap(): boolean {
+    const value = pendingSnap
+    clearPendingSnap()
+    return value
+  }
 
   function syncObservedTarget(target: HTMLElement | null): void {
     if (!resizeObserver || target === observedTarget) return
@@ -187,16 +211,26 @@ export function useTravelingIndicator(
   }
 
   function measure(instant = false): void {
-    measureInternal(instant, false)
+    const shouldSnap = consumePendingSnap() || instant
+    measureInternal(shouldSnap, false)
   }
 
   function snapNext(): void {
     pendingSnap = true
+    if (pendingSnapTimer !== null) {
+      clearTimeout(pendingSnapTimer)
+    }
+    pendingSnapTimer = setTimeout(() => {
+      pendingSnap = false
+      pendingSnapTimer = null
+    }, 0)
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (event.repeat) {
-      pendingSnap = true
+    if (event.repeat && NAVIGATION_KEYS.has(event.key)) {
+      snapNext()
+    } else if (!event.repeat) {
+      clearPendingSnap()
     }
   }
 
@@ -219,9 +253,7 @@ export function useTravelingIndicator(
     watch(
       sources,
       () => {
-        const shouldSnap = pendingSnap
-        pendingSnap = false
-        measureInternal(shouldSnap, false)
+        measureInternal(consumePendingSnap(), false)
       },
       { flush: 'post' }
     )
@@ -251,6 +283,7 @@ export function useTravelingIndicator(
 
   onBeforeUnmount(() => {
     disposed = true
+    clearPendingSnap()
     disconnectObserver()
   })
 
