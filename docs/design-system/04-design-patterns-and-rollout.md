@@ -245,8 +245,9 @@ Before any Phase 2 implementation PR is marked complete, verify every item in th
 3. `TerminalView.vue` & `xterm.js` WebGL preservation (Review Focus #4):
    - Toggling `ui.setGlassUiEnabled(true/false)` never unmounts or re-keys `BottomDock.vue` or `TerminalView.vue` (`v-show` invariant in `App.vue` is strictly preserved).
    - `.xterm` canvas never has `backdrop-filter` applied to it.
-4. Motion system alignment (`docs/motion-system.md`):
-   - All glass transitions reuse `--ferry-motion-fast` (`120ms`), `--ferry-motion-standard` (`170ms`), and `--ferry-motion-panel` (`210ms`).
+4. Motion system alignment (`docs/motion-system.md` & Golden Rule #14 in `DESIGN.md`):
+   - All transitions reuse tokenized durations (`--ferry-motion-instant` `100ms`, `--ferry-motion-fast` `120ms`, `--ferry-motion-exit` `140ms`, `--ferry-motion-standard` `170ms`, `--ferry-motion-panel` `210ms`, `--ferry-motion-spring` `440ms`) with strict `exit < enter` timing and `pointer-events: none` on leaving overlays.
+   - Mutually exclusive tab strips, rails, and segmented controls use a single traveling indicator (`useTravelingIndicator`) instead of per-tab fades/scales; bare `.fade-*` is reserved for backdrops and inline status dots.
    - Pointer drag-resizing of `FilePane` splitter or `BottomDock` height disables transitions during drag frames (`!transition-none`).
 5. OS accessibility media queries:
    - `@media (prefers-reduced-motion: reduce)` collapses all transition durations to `0.01ms`.
@@ -286,7 +287,7 @@ Viewport `@media` queries alone are not enough in a multi-pane desktop applicati
 
 | Ferry component(s) | Arc UI pattern applied | Implementation standard |
 | :--- | :--- | :--- |
-| `SiteTabBar.vue` & `BottomDock.vue` | Shared Transform Indicator + Overflow Edge Masks + Warmup Tooltips | Animate active tab indicators via `transform` (`scale-x-100` / `scale-x-75` / `scale-x-0` and `scaleX` on `--ferry-motion-standard` + `--ferry-motion-ease-emphasized`); engage `.ferry-scroll-fade-x` edge masks + `touch-pan-x` + mouse-wheel scrolling on horizontal overflow; share a `300ms` tooltip warmup window via `<UApp :tooltip>`. |
+| `SiteTabBar.vue` & `BottomDock.vue` | Single Traveling Indicator + Overflow Edge Masks + Warmup Tooltips | Glide one GPU-composited indicator per strip via `useTravelingIndicator` (`transform` on bars, `clip-path` on pills, `--ferry-motion-spring` + `--ferry-motion-ease-spring`, snapping on first paint, resize, `flex-wrap` row change, and held keyboard repeat); retain static environment markers on inactive tabs; engage `.ferry-scroll-fade-x` edge masks + `touch-pan-x` + mouse-wheel scrolling on horizontal overflow; share a `300ms` tooltip warmup window via `<UApp :tooltip>`. |
 | `FileToolbar.vue`, `SiteTabBar.vue` & `BottomDock.vue` | Tactile Press Scale + Popup-Anchor Press Guard | Apply `.ferry-pressable` (`scale(0.975)` over `--ferry-motion-instant`) on toolbar buttons while automatically suppressing `:active` shrink on disabled controls and popup triggers (`[aria-haspopup]`, `[data-state="open"]`, `[aria-expanded="true"]`). |
 | Destructive Actions (`ConfirmDialog.vue`) | `280ms` Pointer Double-Click Guard | Guard `destructive: true` pointer clicks (`event.detail > 0`) for `280ms` after `<UModal>` `@enter` to prevent accidental double-click destruction while keeping keyboard (`Enter`/`Space`) confirmation instant. |
 | `SettingsDialog.vue`, `CommandPalette.vue`, `FilePreviewDialog.vue` & Reka UI Portals | Aligned Keyframe Timings + Glass Skeleton Shimmer | Pair Tier 3 `.ferry-glass-overlay` with `[data-state="open"]` (`170ms` `--ferry-motion-ease-emphasized`) and `[data-state="closed"]` (`140ms` `--ferry-motion-ease-exit`) keyframe timing overrides, and use `--ferry-skeleton-base` / `--ferry-skeleton-highlight` shimmer inside glass loading states. |
