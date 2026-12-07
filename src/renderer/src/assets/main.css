@@ -248,10 +248,13 @@ body,
     transform var(--ferry-motion-instant) var(--ferry-motion-ease-exit);
   pointer-events: none;
 }
-.surface-settle-enter-from,
-.surface-settle-leave-to {
+.surface-settle-enter-from {
   opacity: 0;
   transform: translate3d(0, 6px, 0) scale(0.992);
+}
+.surface-settle-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.992);
 }
 
 .anchor-pop-enter-active {
