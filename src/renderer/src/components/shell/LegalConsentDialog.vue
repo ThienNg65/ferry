@@ -20,7 +20,8 @@ const notify = useNotify()
 
 const acceptedCheckbox = ref(false)
 const autoUpdates = ref(true)
-const activeDoc = ref<'summary' | 'privacy' | 'terms'>('summary')
+const activeDoc = ref<'summary' | 'privacy' | 'terms' | 'licenses'>('summary')
+const licensesText = ref('')
 const docTablistRef = ref<HTMLElement | null>(null)
 const docTabIndicator = useTravelingIndicator({
   containerRef: docTablistRef,
@@ -45,12 +46,26 @@ const renderedLegalHtml = computed(() =>
       : ''
 )
 
+async function loadLicensesText(): Promise<void> {
+  if (licensesText.value) return
+  const { default: url } = await import('../../../../../THIRD_PARTY_LICENSES.txt?url')
+  const response = await fetch(url)
+  if (!response.ok) return
+  licensesText.value = await response.text()
+}
+
 function onLegalLinkClick(event: MouseEvent): void {
   const anchor = (event.target as HTMLElement | null)?.closest('a')
   if (!anchor) return
   event.preventDefault()
+  if (anchor.dataset.legalDoc === 'licenses') {
+    void loadLicensesText().then(() => {
+      activeDoc.value = 'licenses'
+    })
+    return
+  }
   const href = anchor.getAttribute('href')
-  if (href) {
+  if (href && !href.startsWith('#')) {
     void openExternal(href)
   }
 }
@@ -95,7 +110,7 @@ async function onContinue(): Promise<void> {
     :close="false"
     title="Privacy Policy & Terms of Service"
     description="Review and accept Ferry's Privacy Policy and Terms of Service before continuing."
-    :ui="{ content: 'max-w-xl' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55] max-w-xl' }"
   >
     <template #title>
       <div class="flex items-center gap-2.5">
@@ -143,7 +158,7 @@ async function onContinue(): Promise<void> {
           class="flex flex-col gap-2 text-sm text-default"
         >
           <p>
-            Ferry is a free, MIT-licensed desktop SFTP client. Your site configurations, credentials (encrypted via
+            Ferry is a local-first desktop SFTP/SSH client with a free tier. Your site configurations, credentials (encrypted via
             Windows DPAPI), bookmarks, and history stay locally on your device.
           </p>
           <ul class="list-disc space-y-1 pl-5 text-xs text-muted">
@@ -152,6 +167,11 @@ async function onContinue(): Promise<void> {
             <li>You can export or delete all local data and adjust history retention anytime in <strong>Settings → Privacy &amp; Legal</strong>.</li>
           </ul>
         </div>
+        <pre
+          v-else-if="activeDoc === 'licenses'"
+          id="legal-panel-licenses"
+          class="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-md border border-muted bg-elevated p-3 font-sans text-xs text-default"
+        >{{ licensesText }}</pre>
         <div
           v-else
           :id="`legal-panel-${activeDoc}`"

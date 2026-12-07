@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/* Overlay layer scale set via the Nuxt UI theme in vite.renderer.config.mts. Tailwind never scans
+   that config, so the classes are declared here or they are not generated. */
+@source inline("z-[50] z-[55] z-[60] z-[70]");
+
 /* Local Variable Font Declarations (Zero external network requests) */
 @font-face {
   font-family: 'Noto Sans Variable';

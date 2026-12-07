@@ -24,7 +24,7 @@ node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 | `FERRY_MAS_KEYCHAIN` | Keychain that holds the identities (the CI temporary keychain). |
 | `FERRY_BUILD_NUMBER` | `CFBundleVersion`; must increase on every App Store upload (CI uses `<run number>.<run attempt>`, so a re-run never reuses one). |
 
-`.github/workflows/mas.yml` builds unsigned on pull requests and signed on releases or a manual run with `sign`. Until the signing secrets exist, a release builds unsigned with a warning (and skips the upload) instead of failing; a manual run that asks for signing still fails if any is missing. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
+`.github/workflows/mas.yml` builds unsigned on pull requests and signed on a manual run with `sign` (release builds are off until macOS ships paid). Until the signing secrets exist, a build runs unsigned with a warning (and skips the upload) instead of failing; a manual run that asks for signing still fails if any is missing. It reads the secrets `MAS_APP_CERT_P12`, `MAS_APP_CERT_PASSWORD`, `MAS_INSTALLER_CERT_P12`, `MAS_INSTALLER_CERT_PASSWORD` and `MAS_PROFILE_BASE64` (the files base64-encoded).
 
 ### Signing rehearsal
 
@@ -32,7 +32,7 @@ node scripts/smoke-macos-package.mjs --arch x86_64   # Intel slice under Rosetta
 
 ## App Store Connect upload (Phase 4)
 
-The `upload` job in `mas.yml` runs after a signed build on published releases, or on a manual run with `upload` (which also signs). It downloads the signed `Ferry.pkg` and runs `scripts/mas/upload-to-app-store.sh`, which reads the bundle ID and versions from the package and uploads it with `xcrun altool --upload-package`. It needs these secrets, and skips with a warning while any is missing:
+The `upload` job in `mas.yml` runs only on a manual run with `upload` (which also signs) started from a `ferry-v*` release tag; published releases do not trigger it. It runs in the `app-store` GitHub environment: give that environment a required reviewer and keep the `ASC_*` secrets there, not at repository level, so a run from any other ref never receives the upload key. It downloads the signed `Ferry.pkg` and runs `scripts/mas/upload-to-app-store.sh`, which reads the bundle ID and versions from the package and uploads it with `xcrun altool --upload-package`. It needs these secrets, and skips with a warning while any is missing:
 
 | Secret | Value |
 | --- | --- |

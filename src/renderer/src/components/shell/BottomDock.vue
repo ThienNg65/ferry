@@ -30,6 +30,7 @@ import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
 import TunnelsPanel from '../tunnels/TunnelsPanel.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
+import ProBadge from './ProBadge.vue'
 
 const tailStreams = useTailStreamsStore()
 const sessions = useSessionsStore()
@@ -483,8 +484,12 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               :aria-selected="!collapsed && tab === panel.id"
               :aria-label="panel.label"
               :tabindex="(!collapsed && tab === panel.id) || (collapsed && idx === 0) ? 0 : -1"
-              @click="openDock(panel.id)"
-            />
+              square
+              class="relative"
+              @click="onTabClick(panel.id)"
+            >
+              <ProBadge v-if="(panel.id === 'tunnels' || panel.id === 'monitor') && panel.badge === 0" class="absolute -top-1 -right-1" />
+            </UButton>
           </UChip>
         </FeatureTooltip>
         <span
@@ -614,6 +619,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
                 :class="!collapsed && tab === panel.id ? 'text-primary' : 'text-muted'"
               />
               <span v-if="!compactRightTabs || (!collapsed && tab === panel.id)">{{ panel.label }}</span>
+              <ProBadge v-if="panel.id === 'tunnels' || panel.id === 'monitor'" />
               <span
                 v-if="panel.badge > 0"
                 class="rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-3xs font-semibold tabular-nums text-primary"

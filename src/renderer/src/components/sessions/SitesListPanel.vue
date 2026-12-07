@@ -15,6 +15,8 @@ import { clearPendingSharedElementFlip } from '../../utils/sharedElementFlip'
 import { ENVIRONMENT_LABEL } from '../../utils/environment'
 import SiteRow from './SiteRow.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import { FREE_MAX_SAVED_SITES } from '@shared/license'
+import { useLicenseStore } from '../../stores/license.store'
 const SiteFormDialog = defineAsyncComponent(() => import('./SiteFormDialog.vue'))
 const ImportSessionsDialog = defineAsyncComponent(() => import('./ImportSessionsDialog.vue'))
 const ExportSshConfigDialog = defineAsyncComponent(() => import('./ExportSshConfigDialog.vue'))
@@ -104,6 +106,7 @@ const exportSshInitialIds = ref<string[] | undefined>(undefined)
 const duplicatingId = ref<string | null>(null)
 
 function openCreateDialog(): void {
+  if (sites.sites.length >= FREE_MAX_SAVED_SITES && !useLicenseStore().guard('sites_limit')) return
   editingSite.value = null
   formOpen.value = true
 }
@@ -147,6 +150,7 @@ async function copySiteAddress(site: Site): Promise<void> {
 
 async function onDuplicate(site: Site): Promise<void> {
   if (duplicatingId.value === site.id) return
+  if (sites.sites.length >= FREE_MAX_SAVED_SITES && !useLicenseStore().guard('sites_limit')) return
   duplicatingId.value = site.id
   try {
     await sites.duplicateSite(site.id)

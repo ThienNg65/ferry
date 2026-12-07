@@ -229,7 +229,7 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 27. **File-list columns hide by container width, not JS.** `FileList` is an `@container`; `utils/paneColumns.ts` holds the `@max-[Npx]:hidden` classes shared by header and row (they must change together). The splitter clamps each pane to ≥320px.
 
 28. **A workflow must not list its own file in a macOS/Windows path filter.** Editing the workflow would then trigger the expensive runner on the very PR that edits it (this is why `ci.yml` and `mas.yml` are not in their own filters).
-29. **Gate expensive CI jobs with job-level `if:`, never workflow-level `paths`/`types`.** A skipped job counts as passed, so a future required status check cannot hang waiting for a workflow that never started. `ci.yml` applies one shared skip condition (draft, `release-please--*` branch, non-`ci:` label events) to every job.
+29. **Gate expensive CI jobs with job-level `if:`, never workflow-level `paths`/`types`.** A skipped job counts as passed, so a future required status check cannot hang waiting for a workflow that never started. `ci.yml` applies one shared skip condition (draft, `release-please--*` branch) to every job. Never skip on unrelated `labeled` events: the skipped run becomes the latest check suite and turns a failed required check green.
 30. **Adding a Windows-only code path? Add its folder to the `windows` filter in `ci.yml`.** Windows `verify` only runs for those paths (or the `ci:full` label); Linux `checks` covers everything else, including `npm run smoke:sidecar`, which needs `FERRY_ALLOW_INSECURE_KEYFILE=1` there.
 
 ## Where to go for X
@@ -320,6 +320,12 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 - **Layout state (`ui.store.ts`)**: `layoutPreset` (`workbench | classic | custom`), `showActivityRail`, `sitesSidebarEnabled`, `sitesSidebarPinned`, `sitesSidebarWidth`, `toolPlacement` (`bottom | right | full`), `layoutPickerSeen`, `sitesSidebarOpen`, `compactSurface`, `compactFileSide`, `snapshotLayout()` / `restoreLayoutSnapshot()`, hydrated via `hydrateFromPrefs()`.
 - **One-time `LayoutPickerDialog.vue`**: Gated strictly after `settingsStore.loaded && !needsLegalConsent && !ui.layoutPickerSeen`, with inline SVG wireframes, live backdrop preview, Cancel rollback, and inline 4 Quick Toggles.
 
+## Licensing (Phase 1 monetization)
+- Shared token codec + types: `src/shared/license.ts`; sidecar: `src/main/license/` (`LicenseService` offline Ed25519 verify, `gates.ts`). Gates throw `SshError('PRO_REQUIRED', ..., proFeature)`; renderer `api.ts` auto-opens `UpgradeProDialog` on it.
+- The Vitest-only override (`FERRY_TEST_LICENSE_PUBLIC_KEY`) is compiled out via `__FERRY_ALLOW_TEST_OVERRIDE__` in `vite.sidecar.config.mts`; verify `out/sidecar/index.cjs` after build.
+- License API Worker lives in `workers/license-api/` (`npm run typecheck:worker`). Run vitest with `--exclude '.claude/**' --exclude 'scratch/**'` or stale worktree copies are collected.
+- `npm run package` needs Node 24.22.3 (local default may be 22).
+
 ## UI conventions from the UI audit (branch feat/ui-audit)
 
 - **State to color:** running = primary, done = success, failed = error, cancelled/skipped = neutral, attention = warning. `TransferItem` and `HistoryDialog` agree on this.
@@ -328,4 +334,4 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 - **Dark text on solid warning:** a solid `bg-warning` fill always carries `text-neutral-950`, never `text-inverted`. Solid `bg-error` fills get the same: `toneOnClass` in `utils/monitorHelpers.ts` returns `text-neutral-950` for both warning and error, and `text-inverted` only for primary. On a tinted `bg-warning/10-20` surface, `text-warning` fails 4.5:1 in light mode (amber on its own tint), so use `text-default` and keep the color on the tint, icon or dot.
 - **Table headers:** `border-b border-default text-meta font-medium text-muted`, background `bg-muted/20` (`bg-muted/60` in glass); the active sort chevron is `text-primary`. Numeric columns are right-aligned.
 - **Compact counts:** `formatCount` (`utils/format.ts`) gives 1.2K / 1.5M; put the exact `toLocaleString()` value in a `title`.
-- **Monitor:** CPU is the one `text-2xl` number, with `cpuVsAverage` ("+12 pts vs 3m avg") as its baseline. There are no cards and no 3-column grid: `MonitorPanel.vue` has a primary CPU block plus a secondary column holding Memory and Storage as labeled bars with no card border or background. The column sits beside the CPU block at `@[720px]` and stacks under it below that width. The bars have ticks at 75% and 90% (the `usageTone` thresholds). Memory segments label themselves only at 18% or wider. Never animate width/height here.
+- **Monitor:** the summary row is three equal cards (CPU, Memory, Storage) in a `@[720px]:grid-cols-3` grid, each with a `text-sm` mono percentage top-right. CPU has the gradient sparkline plus per-core bars; Memory has the segmented bar with a Used / Cache / Avail / Swap dot legend; Storage has a bar with used/total and free. The UI audit's single big-CPU-number redesign was reverted at the owner's request (2026-12-05); `cpuVsAverage`, `toneOnClass` and `formatHistoryWindow` stay in `monitorHelpers.ts` unused by the panel.

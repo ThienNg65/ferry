@@ -274,6 +274,19 @@ describe('MonitorManager', () => {
       { sessionId: 'session-1', state: 'stopped', message: undefined }
     ])
   })
+
+  it('omits process enumeration and returns empty processes when includeProcesses is false (Free summary mode)', async () => {
+    const manager = MonitorManager.getInstance()
+    manager.start('session-1', 30_000, { includeProcesses: false })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(execCommands).toHaveLength(1)
+    expect(execCommands[0]).not.toContain('/proc/[0-9]*')
+    const [sample] = sampleEvents() as Array<{ processes: unknown[]; processTotalCount: number; memory: { totalBytes: number } }>
+    expect(sample.memory.totalBytes).toBeGreaterThan(0)
+    expect(sample.processes).toEqual([])
+    expect(sample.processTotalCount).toBe(0)
+  })
 })
 
 describe('sanitizeIntervalMs', () => {

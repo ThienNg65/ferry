@@ -18,6 +18,7 @@ import { KnownHostsStore } from '../ssh/KnownHostsStore'
 import { TransferQueue } from '../transfer/TransferQueue'
 import { host } from '../host/host'
 import { initAutoUpdater } from '../update/AutoUpdater'
+import { requirePro } from '../license/LicenseService'
 
 const MIGRATION_BACKUP_RE = /^(?:sites|bookmarks|history|known_hosts|app-settings)\.(?:v\d+\.bak|corrupt\.[^.]+)\.json$/
 
@@ -86,6 +87,18 @@ export function registerSettingsHandlers(): void {
 
   handle<void>(INVOKE_CHANNELS.settingsSetDefaultProxy, (proxy) => {
     const validated = proxy === null || proxy === undefined ? null : validateProxyConfig(proxy, INVOKE_CHANNELS.settingsSetDefaultProxy)
+    if (validated) {
+      // Clearing is always free; setting or changing the default proxy needs Pro.
+      const current = AppSettingsStore.getInstance().get().defaultProxy
+      const changed =
+        !current ||
+        current.type !== validated.type ||
+        current.host !== validated.host ||
+        current.port !== validated.port ||
+        (current.username ?? '') !== (validated.username ?? '') ||
+        Boolean(validated.password)
+      if (changed) requirePro('proxy_profile')
+    }
     AppSettingsStore.getInstance().setDefaultProxy(validated)
   })
 

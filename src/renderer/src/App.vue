@@ -27,6 +27,9 @@ import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
 import { useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
+import { useLicenseStore } from './stores/license.store'
+import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
+import TailLimitDialog from './components/shell/TailLimitDialog.vue'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
 import ActivityRail from './components/shell/ActivityRail.vue'
@@ -58,6 +61,7 @@ const sessions = useSessionsStore()
 const sitesStore = useSitesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
+const licenseStore = useLicenseStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
 const ui = useUiStore()
@@ -422,6 +426,8 @@ onMounted(() => {
   window.addEventListener('keydown', onCloseTabShortcut, true)
   window.addEventListener('keydown', onTabShortcut)
   void updateStore.init()
+  licenseStore.subscribe()
+  void licenseStore.load()
   const mountTime = performance.now()
   const mountTimeOrigin = performance.timeOrigin
   requestAnimationFrame(() => {
@@ -782,6 +788,8 @@ watch(
     <SettingsDialog v-model:open="settingsDialog.isOpen.value" />
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
+    <UpgradeProDialog v-if="!licenseStore.storeBuild" />
+    <TailLimitDialog />
     <LayoutPickerDialog v-model:open="layoutPickerDialog.isOpen.value" :first-run="!ui.layoutPickerSeen" />
     <EditorDialog
       v-model:open="editorDialog.isOpen.value"

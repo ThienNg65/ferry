@@ -32,9 +32,18 @@ const TICK_TIMEOUT_MS = 10_000
 /** Number of @@@-delimited sections in TICK_COMMAND's output — keep in sync with splitSections() calls below. */
 const TICK_SECTION_COUNT = 7
 const INITIAL_TICK_SECTION_COUNT = TICK_SECTION_COUNT + 1
+const SUMMARY_TICK_SECTION_COUNT = 6
 /** Number of top hot processes to enrich with cached `/proc/[pid]/cmdline`. */
 const CMDLINE_ENRICH_TOP_N = 15
 const CMDLINE_TIMEOUT_MS = 2_000
+
+const SUMMARY_TICK_COMMAND =
+  `/bin/sh -c ${shellEscape(
+    'cat /proc/stat 2>/dev/null; echo @@@; cat /proc/meminfo 2>/dev/null; echo @@@; ' +
+    'cat /proc/loadavg 2>/dev/null; echo @@@; cat /proc/uptime 2>/dev/null; echo @@@; ' +
+    'df -Pk / 2>/dev/null; echo @@@; ' +
+    'df -Pi / 2>/dev/null || true'
+  )}`
 
 const TICK_COMMAND =
   `/bin/sh -c ${shellEscape(
@@ -69,6 +78,7 @@ export function sanitizeIntervalMs(value: number | undefined): number {
 interface MonitorEntry {
   sessionId: string
   intervalMs: number
+  includeProcesses: boolean
   prevStat: CpuTimes[] | null
   /** Rebuilt fully from every tick's process dump (not merged) — naturally sheds exited pids and gives any newly-hot pid a fresh baseline. */
   prevProcesses: Map<number, ProcessSnapshot> | null
@@ -106,11 +116,12 @@ export class MonitorManager {
   private readonly entries = new Map<string, MonitorEntry>()
 
   /** Starts (or restarts) polling for a session. */
-  start(sessionId: string, intervalMs?: number): void {
+  start(sessionId: string, intervalMs?: number, options?: { includeProcesses?: boolean }): void {
     this.stop(sessionId)
     const entry: MonitorEntry = {
       sessionId,
       intervalMs: sanitizeIntervalMs(intervalMs),
+      includeProcesses: options?.includeProcesses ?? true,
       prevStat: null,
       prevProcesses: null,
       cmdlineCache: new Map(),
@@ -160,19 +171,25 @@ export class MonitorManager {
     }
 
     try {
-      const discoveringPageSize = entry.pageSizeBytes === null
-      const command = discoveringPageSize ? INITIAL_TICK_COMMAND : TICK_COMMAND
+      const discoveringPageSize = entry.includeProcesses && entry.pageSizeBytes === null
+      const command = !entry.includeProcesses
+        ? SUMMARY_TICK_COMMAND
+        : discoveringPageSize
+          ? INITIAL_TICK_COMMAND
+          : TICK_COMMAND
       const result = await shell.exec(command, { timeoutMs: TICK_TIMEOUT_MS, signal: entry.controller.signal })
       if (entry.stopped || entry.controller.signal.aborted) {
         // stop()/stopAllForSession() fired while the exec was in flight — don't
         // broadcast a sample or status for a monitor that's already stopped.
         return
       }
-      const sections = splitSections(
-        result.stdout,
-        discoveringPageSize ? INITIAL_TICK_SECTION_COUNT : TICK_SECTION_COUNT
-      )
-      const [statText, memText, loadText, uptimeText, diskText, inodeText, procText] = sections
+      const sectionCount = !entry.includeProcesses
+        ? SUMMARY_TICK_SECTION_COUNT
+        : discoveringPageSize
+          ? INITIAL_TICK_SECTION_COUNT
+          : TICK_SECTION_COUNT
+      const sections = splitSections(result.stdout, sectionCount)
+      const [statText, memText, loadText, uptimeText, diskText, inodeText, procText = ''] = sections
       if (discoveringPageSize) {
         entry.pageSizeBytes = resolvePageSizeBytes(sections[TICK_SECTION_COUNT] ?? '')
       }
@@ -194,52 +211,58 @@ export class MonitorManager {
       }
 
       const cpu = entry.prevStat ? cpuPercentages(entry.prevStat, currStat) : null
-      const aggregateTotalDelta = entry.prevStat ? currStat[0].total - entry.prevStat[0].total : null
-      const currProcesses = parseProcessSnapshot(procText)
-      const livePids = new Set(currProcesses.map((p) => p.pid))
-      for (const cachedPid of entry.cmdlineCache.keys()) {
-        if (!livePids.has(cachedPid)) entry.cmdlineCache.delete(cachedPid)
-      }
-      const processSamples = processCpuPercentages(
-        entry.prevProcesses,
-        currProcesses,
-        aggregateTotalDelta,
-        entry.pageSizeBytes ?? DEFAULT_PAGE_SIZE_BYTES
-      )
-      const { processes, totalCount } = capProcesses(processSamples, mem.totalBytes)
+      let enrichedProcesses: MonitorSample['processes'] = []
+      let totalCount = 0
+      let currProcesses: ProcessSnapshot[] = []
+      if (entry.includeProcesses) {
+        const aggregateTotalDelta = entry.prevStat ? currStat[0].total - entry.prevStat[0].total : null
+        currProcesses = parseProcessSnapshot(procText)
+        const livePids = new Set(currProcesses.map((p) => p.pid))
+        for (const cachedPid of entry.cmdlineCache.keys()) {
+          if (!livePids.has(cachedPid)) entry.cmdlineCache.delete(cachedPid)
+        }
+        const processSamples = processCpuPercentages(
+          entry.prevProcesses,
+          currProcesses,
+          aggregateTotalDelta,
+          entry.pageSizeBytes ?? DEFAULT_PAGE_SIZE_BYTES
+        )
+        const capped = capProcesses(processSamples, mem.totalBytes)
+        totalCount = capped.totalCount
 
-      // Enrich top hot processes with cached `/proc/[pid]/cmdline` (only queries uncached PIDs).
-      const topSlice = processes.slice(0, CMDLINE_ENRICH_TOP_N)
-      const missingPids = topSlice
-        .filter((p) => {
-          const cached = entry.cmdlineCache.get(p.pid)
-          return !cached || cached.comm !== p.name
-        })
-        .map((p) => p.pid)
-      if (missingPids.length > 0 && !entry.stopped) {
-        try {
-          const innerCmd = `for p in ${missingPids.join(' ')}; do if [ -r "/proc/$p/cmdline" ]; then printf '@C@%s\\t' "$p"; tr '\\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | head -c 180; printf '\\n'; fi; done`
-          const cmd = `/bin/sh -c ${shellEscape(innerCmd)}`
-          const cmdRes = await shell.exec(cmd, { timeoutMs: CMDLINE_TIMEOUT_MS, signal: entry.controller.signal })
-          if (!entry.stopped && cmdRes.stdout) {
-            const parsed = parseProcessCmdlines(cmdRes.stdout)
-            for (const p of topSlice) {
-              if (missingPids.includes(p.pid)) {
-                entry.cmdlineCache.set(p.pid, { comm: p.name, cmdline: parsed.get(p.pid) ?? '' })
+        // Enrich top hot processes with cached `/proc/[pid]/cmdline` (only queries uncached PIDs).
+        const topSlice = capped.processes.slice(0, CMDLINE_ENRICH_TOP_N)
+        const missingPids = topSlice
+          .filter((p) => {
+            const cached = entry.cmdlineCache.get(p.pid)
+            return !cached || cached.comm !== p.name
+          })
+          .map((p) => p.pid)
+        if (missingPids.length > 0 && !entry.stopped) {
+          try {
+            const innerCmd = `for p in ${missingPids.join(' ')}; do if [ -r "/proc/$p/cmdline" ]; then printf '@C@%s\\t' "$p"; tr '\\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | head -c 180; printf '\\n'; fi; done`
+            const cmd = `/bin/sh -c ${shellEscape(innerCmd)}`
+            const cmdRes = await shell.exec(cmd, { timeoutMs: CMDLINE_TIMEOUT_MS, signal: entry.controller.signal })
+            if (!entry.stopped && cmdRes.stdout) {
+              const parsed = parseProcessCmdlines(cmdRes.stdout)
+              for (const p of topSlice) {
+                if (missingPids.includes(p.pid)) {
+                  entry.cmdlineCache.set(p.pid, { comm: p.name, cmdline: parsed.get(p.pid) ?? '' })
+                }
               }
             }
+          } catch {
+            // Non-fatal: kernel threads or restricted /proc hide cmdline.
           }
-        } catch {
-          // Non-fatal: kernel threads or restricted /proc hide cmdline.
         }
+        if (entry.stopped) {
+          return
+        }
+        enrichedProcesses = capped.processes.map((p) => {
+          const cached = entry.cmdlineCache.get(p.pid)
+          return cached && cached.comm === p.name && cached.cmdline ? { ...p, cmdline: cached.cmdline } : p
+        })
       }
-      if (entry.stopped) {
-        return
-      }
-      const enrichedProcesses = processes.map((p) => {
-        const cached = entry.cmdlineCache.get(p.pid)
-        return cached && cached.comm === p.name && cached.cmdline ? { ...p, cmdline: cached.cmdline } : p
-      })
 
       const sample: MonitorSample = {
         sessionId: entry.sessionId,
@@ -260,7 +283,7 @@ export class MonitorManager {
         uptimeSec
       }
       entry.prevStat = currStat
-      entry.prevProcesses = new Map(currProcesses.map((p) => [p.pid, p]))
+      entry.prevProcesses = entry.includeProcesses ? new Map(currProcesses.map((p) => [p.pid, p])) : null
       entry.consecutiveFailures = 0
       this.broadcastSample(sample)
     } catch (e) {

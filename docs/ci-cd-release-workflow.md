@@ -78,9 +78,9 @@ Release Please relies on [Conventional Commits](https://www.conventionalcommits.
 - **Triggers**: pull requests targeting `main` only (`opened`, `synchronize`, `reopened`, `ready_for_review`, `labeled`). There is **no CI run on push to `main`**: the PR already tested that code, and `publish-assets` re-checks the exact release tag.
 - **Skipped on purpose** (job-level `if:` on every job, never a workflow-level `paths`/`types` filter, so a skipped job counts as passed):
   - draft PRs (they run again on `ready_for_review`);
-  - the Release Please branch (`release-please--*`), which only changes `CHANGELOG.md`, `package.json` and `VERSION`;
-  - `labeled` events for labels that do not start with `ci:`.
-- **Concurrency**: group `ci-<PR number>` with `cancel-in-progress: true`, so a newer push cancels the older run.
+  - the Release Please branch (`release-please--*`), which only changes `CHANGELOG.md`, `package.json` and `VERSION`.
+- **Label events run the full checks.** Every `labeled` event validates the PR again, not only `ci:` labels. A run that skipped its jobs would report them as passed and replace a failed result for the same revision. Labels added by workflows with `GITHUB_TOKEN` (such as `phase:intake`) start no run.
+- **Concurrency**: group `ci-<PR number>` with `cancel-in-progress: true`, so a newer push or label event cancels the older run and validates the same revision again.
 - **Permissions**: Read-only (`contents: read`).
 
 ```mermaid
@@ -213,6 +213,8 @@ If `publish-assets` fails after Release Please has already created `ferry-vX.Y.Z
 - `secrets.PUBLIC_RELEASE_TOKEN`: Scoped token for `sync-public-readme` and publishing verified changelog commits and release assets to `ThienNg65/ferry-release`.
 - `secrets.SIGNPATH_API_TOKEN` & `vars.SIGNPATH_ORGANIZATION_ID`: Optional SignPath Authenticode signing (dormant when `SIGNPATH_ORGANIZATION_ID` is unset).
 - `secrets.VERCEL_DEPLOY_HOOK_URL`: Optional website rebuild trigger after public release publication.
+- `secrets.FERRY_LICENSE_PUBLIC_KEY`: Ed25519 SPKI public key embedded in the sidecar. Required when `FERRY_RELEASE_BUILD=1`; the build rejects private keys.
+- `secrets.FERRY_LICENSE_API_URL`: License service base URL embedded in the sidecar. Must use `https://` when `FERRY_RELEASE_BUILD=1`.
 - `vars.PUBLISH_LEGACY_FERRY`: Set to `'false'` only when disabling legacy bridge asset uploads to `ThienNg65/ferry`.
 
 ---
@@ -244,6 +246,7 @@ Automated CI covers unit tests, automation script tests, packaging, and `npm run
 3. Verify active-dialog behavior while closing tabs or disconnecting.
 4. Focus the SSH terminal and verify **`Ctrl+W`** behavior.
 5. Verify slow or disconnected SSH session teardown completes without hanging, then reconnect successfully.
+6. Before each release, run `npm run smoke:neutralino` locally with `FERRY_SMOKE_LICENSE_TOKEN` set to a token minted for that machine by `workers/license-api/scripts/mint-offline-token.mjs`. This exercises the live Pro log-tail path. Release CI deliberately does not hold the license signing key, so it only checks the unlicensed (Free, `PRO_REQUIRED`) behavior.
 
 ---
 

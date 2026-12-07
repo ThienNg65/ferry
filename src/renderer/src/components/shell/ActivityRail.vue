@@ -10,6 +10,7 @@ import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
+import ProBadge from './ProBadge.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -184,6 +185,7 @@ function onRailKeydown(event: KeyboardEvent): void {
             @click="onClickTool('monitor')"
           >
             <UIcon name="i-lucide-activity" class="size-4.5" aria-hidden="true" />
+            <ProBadge class="absolute -top-0.5 -right-0.5" />
           </button>
         </FeatureTooltip>
 
@@ -198,6 +200,7 @@ function onRailKeydown(event: KeyboardEvent): void {
             @click="onClickTool('tunnels')"
           >
             <UIcon name="i-lucide-network" class="size-4.5" aria-hidden="true" />
+            <ProBadge v-if="tunnels.activeCount === 0" class="absolute -top-0.5 -right-0.5" />
             <span
               v-if="tunnels.activeCount > 0"
               class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-success px-1 text-3xs font-semibold tabular-nums text-inverted"

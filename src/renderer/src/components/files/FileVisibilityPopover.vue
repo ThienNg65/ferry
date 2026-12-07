@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import Popover from '@nuxt/ui/components/Popover.vue'
 import { OPEN_FILE_FILTERS_EVENT } from '../../stores/companion.store'
 import { useUiStore } from '../../stores/ui.store'
+import { useLicenseStore } from '../../stores/license.store'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
 import {
   appendUniquePattern,
@@ -66,21 +68,37 @@ watch(
   { deep: true }
 )
 
+const license = useLicenseStore()
+
+/** Renderer-only soft gate: editing filters needs Pro; existing filters keep working and stay clearable. */
+function canEditFilters(): boolean {
+  return license.guard('file_filters')
+}
+
 function emitUpdated(include: string[], exclude: string[]): void {
   emit('update:modelValue', { include, exclude })
 }
 
 function onIncludeInput(value: string): void {
+  if (!canEditFilters()) {
+    includeDraft.value = formatPatternLines(props.modelValue.include)
+    return
+  }
   includeDraft.value = value
   emitUpdated(parsePatternLines(value), [...props.modelValue.exclude])
 }
 
 function onExcludeInput(value: string): void {
+  if (!canEditFilters()) {
+    excludeDraft.value = formatPatternLines(props.modelValue.exclude)
+    return
+  }
   excludeDraft.value = value
   emitUpdated([...props.modelValue.include], parsePatternLines(value))
 }
 
 function addSuggestedPattern(mode: 'include' | 'exclude', pattern: string): void {
+  if (!canEditFilters()) return
   if (mode === 'include') {
     const next = appendUniquePattern(props.modelValue.include, pattern)
     includeDraft.value = formatPatternLines(next)
@@ -131,6 +149,7 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         :aria-expanded="open"
       >
         <span v-if="isActive" class="text-2xs font-semibold tabular-nums">{{ activeRuleCount }}</span>
+        <ProBadge v-else />
       </UButton>
     </FeatureTooltip>
     <template #content>
