@@ -166,6 +166,7 @@ export class RateLimiter {
           this.timer = null
           this.schedule()
         }, waitMs)
+        this.timer.unref?.()
         return
       }
       const entry = this.pending.shift()!
@@ -189,9 +190,11 @@ export class TransferQueue {
   private static instance: TransferQueue | null = null
   private readonly pending: TransferJob[] = []
   private readonly active = new Map<string, TransferJob>()
+  private readonly activeRuns = new Map<string, Promise<void>>()
   private readonly retryable = new Map<string, TransferJob>()
   private readonly paused = new Set<string>()
   private readonly rateLimiter = new RateLimiter()
+  private stopping = false
   /** Additive side-channel for terminal (done/error/cancelled) events — currently just HistoryRecorder. Never allowed to affect a transfer's own outcome (see `notifyTerminal`). */
   private readonly terminalListeners: Array<(job: TransferJob, evt: TransferEvent) => void> = []
 
@@ -377,7 +380,8 @@ export class TransferQueue {
     this.cleanupStaging(job)
   }
 
-  private cleanupStaging(job: TransferJob): void {
+  private cleanupStaging(job: TransferJob): Promise<void> {
+    const cleanups: Promise<unknown>[] = []
     for (const part of job.staging?.values() ?? []) {
       try {
         const sessions = SessionManager.getInstance()
@@ -388,12 +392,24 @@ export class TransferQueue {
             ? assertSafeLocalDownloadPath(job.localDownloadRoot, part.path).then(() => unlink(part.path))
             : unlink(part.path)
         if (!op) continue
-        void op.catch(() => undefined)
+        cleanups.push(Promise.resolve(op).catch(() => undefined))
       } catch {
         // The session may already be closed.
       }
     }
     job.staging?.clear()
+    return cleanups.length > 0 ? Promise.all(cleanups).then(() => undefined) : Promise.resolve()
+  }
+
+  private cancelPendingJob(job: TransferJob): Promise<void> {
+    job.restartRequired = true
+    job.retryError = undefined
+    this.rememberRetryable(job)
+    const cleanup = this.cleanupStaging(job)
+    const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
+    this.broadcast(evt)
+    this.notifyTerminal(job, evt)
+    return cleanup
   }
 
   /** Cancels a transfer, whether still queued or actively streaming. */
@@ -424,27 +440,77 @@ export class TransferQueue {
     const idx = this.pending.findIndex((j) => j.transferId === transferId)
     if (idx !== -1) {
       const [job] = this.pending.splice(idx, 1)
-      job.restartRequired = true
-      job.retryError = undefined
-      this.rememberRetryable(job)
-      this.cleanupStaging(job)
-      const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
-      this.broadcast(evt)
-      this.notifyTerminal(job, evt)
+      void this.cancelPendingJob(job)
+    }
+  }
+
+  cancelAllForSession(sessionId: string): Promise<void> {
+    const cleanups: Promise<unknown>[] = []
+    const toCancel: TransferJob[] = []
+    for (let i = 0; i < this.pending.length; ) {
+      if (this.pending[i].sessionId === sessionId) {
+        toCancel.push(this.pending.splice(i, 1)[0])
+      } else {
+        i += 1
+      }
+    }
+    for (const job of toCancel) {
+      cleanups.push(this.cancelPendingJob(job))
+    }
+    for (const [transferId, job] of this.active.entries()) {
+      if (job.sessionId !== sessionId) continue
+      job.cancelRequested = true
+      job.controller.abort()
+      const runPromise = this.activeRuns.get(transferId)
+      if (runPromise) {
+        cleanups.push(runPromise)
+      }
+    }
+    return cleanups.length > 0 ? Promise.allSettled(cleanups).then(() => undefined) : Promise.resolve()
+  }
+
+  async stopAll(): Promise<void> {
+    this.stopping = true
+    try {
+      const cleanups: Promise<unknown>[] = []
+      while (this.pending.length > 0) {
+        const job = this.pending.shift()!
+        cleanups.push(this.cancelPendingJob(job))
+      }
+      for (const [transferId, job] of this.active.entries()) {
+        job.cancelRequested = true
+        job.controller.abort()
+        const runPromise = this.activeRuns.get(transferId)
+        if (runPromise) {
+          cleanups.push(runPromise)
+        }
+      }
+      if (cleanups.length > 0) {
+        await Promise.allSettled(cleanups)
+      }
+    } finally {
+      this.stopping = false
     }
   }
 
   private pump(): void {
+    if (this.stopping) {
+      return
+    }
     while (this.active.size < MAX_CONCURRENT && this.pending.length > 0) {
       const job = this.pending.shift()
       if (!job) {
         break
       }
       this.active.set(job.transferId, job)
-      void this.run(job).finally(() => {
+      const runPromise = this.run(job).finally(() => {
         this.active.delete(job.transferId)
-        this.pump()
+        this.activeRuns.delete(job.transferId)
+        if (!this.stopping) {
+          this.pump()
+        }
       })
+      this.activeRuns.set(job.transferId, runPromise)
     }
   }
 
@@ -524,7 +590,7 @@ export class TransferQueue {
       this.broadcast(doneEvt)
       this.notifyTerminal(job, doneEvt)
     } catch (e) {
-      this.handleRunFailure(job, e)
+      await this.handleRunFailure(job, e)
     }
   }
 
@@ -772,22 +838,23 @@ export class TransferQueue {
       this.broadcast(doneEvt)
       this.notifyTerminal(job, doneEvt)
     } catch (e) {
-      this.handleRunFailure(job, e)
+      await this.handleRunFailure(job, e)
     }
   }
 
-  private handleRunFailure(job: TransferJob, error: unknown): void {
+  private async handleRunFailure(job: TransferJob, error: unknown): Promise<void> {
     const cancelled = (error instanceof SshError && error.code === 'CANCELLED') || job.controller.signal.aborted
     const paused = cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON
     if (paused) this.paused.add(job.transferId)
     job.retryError = cancelled ? undefined : error instanceof Error ? error.message : String(error)
     job.restartRequired = (cancelled && !paused) || error instanceof TransferRestartRequired
     this.rememberRetryable(job)
-    if (cancelled && !paused) this.cleanupStaging(job)
+    const cleanupPromise = cancelled && !paused ? this.cleanupStaging(job) : Promise.resolve()
     const event =
       paused || !cancelled ? this.retryEvent(job) : this.jobEvent(job, 'cancelled', { restartRequired: true })
     this.broadcast(event)
     if (!paused) this.notifyTerminal(job, event)
+    await cleanupPromise
   }
 
   private jobEvent(
