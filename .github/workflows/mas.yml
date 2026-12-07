@@ -130,8 +130,11 @@ jobs:
 
   upload:
     needs: mas
-    # Only a signed package can be uploaded; an unsigned release build skips this job.
-    if: needs.mas.outputs.signed == 'true' && (github.event_name == 'release' || inputs.upload == true)
+    # Only a signed package built from a release tag can be uploaded. The `app-store` environment holds
+    # the ASC_* secrets and its required reviewer approves each upload, so a dispatch from an
+    # unapproved ref never receives the upload key.
+    if: needs.mas.outputs.signed == 'true' && startsWith(github.ref, 'refs/tags/ferry-v') && (github.event_name == 'release' || inputs.upload == true)
+    environment: app-store
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

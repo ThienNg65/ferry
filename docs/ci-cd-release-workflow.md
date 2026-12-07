@@ -78,9 +78,9 @@ Release Please relies on [Conventional Commits](https://www.conventionalcommits.
 - **Triggers**: pull requests targeting `main` only (`opened`, `synchronize`, `reopened`, `ready_for_review`, `labeled`). There is **no CI run on push to `main`**: the PR already tested that code, and `publish-assets` re-checks the exact release tag.
 - **Skipped on purpose** (job-level `if:` on every job, never a workflow-level `paths`/`types` filter, so a skipped job counts as passed):
   - draft PRs (they run again on `ready_for_review`);
-  - the Release Please branch (`release-please--*`), which only changes `CHANGELOG.md`, `package.json` and `VERSION`;
-  - `labeled` events for labels that do not start with `ci:`.
-- **Concurrency**: group `ci-<PR number>` with `cancel-in-progress: true`, so a newer push cancels the older run.
+  - the Release Please branch (`release-please--*`), which only changes `CHANGELOG.md`, `package.json` and `VERSION`.
+- **Label events run the full checks.** Every `labeled` event validates the PR again, not only `ci:` labels. A run that skipped its jobs would report them as passed and replace a failed result for the same revision. Labels added by workflows with `GITHUB_TOKEN` (such as `phase:intake`) start no run.
+- **Concurrency**: group `ci-<PR number>` with `cancel-in-progress: true`, so a newer push or label event cancels the older run and validates the same revision again.
 - **Permissions**: Read-only (`contents: read`).
 
 ```mermaid
