@@ -21,6 +21,7 @@ import {
   type SessionOpenResult
 } from '../../shared/contract'
 import { SessionManager } from '../ssh/SessionManager'
+import { requireJumpProxyForNew } from '../license/gates'
 
 function parseTrustedHostKey(value: unknown, channel: string): SessionOpenRequest['trustedHostKey'] {
   if (value === undefined) return undefined
@@ -75,6 +76,8 @@ export function registerSessionHandlers(): void {
     }
     if (request.quickConnect !== undefined) {
       const qc = validateQuickConnect(request.quickConnect, INVOKE_CHANNELS.sessionOpen)
+      // Saved sites (siteId branch above) are never gated for jump-host/proxy; only ad-hoc configs are.
+      requireJumpProxyForNew(qc)
       return SessionManager.getInstance().openQuickConnect(qc, sessionId, trustedHostKey)
     }
     failValidation(INVOKE_CHANNELS.sessionOpen, 'session:open requires siteId or quickConnect')

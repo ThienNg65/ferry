@@ -53,6 +53,9 @@ function updateBubblePosition(): void {
       bottom: pillVisible ? 'calc(112px + env(safe-area-inset-bottom, 0px))' : 'calc(64px + env(safe-area-inset-bottom, 0px))',
       left: '50%',
       transform: 'translateX(-50%)',
+      transformOrigin: 'center bottom',
+      '--ferry-anchor-x': '0px',
+      '--ferry-anchor-y': '6px',
       width: `${bubbleWidth}px`,
       maxWidth: 'calc(100vw - 16px)'
     }
@@ -69,6 +72,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       bottom: `${Math.round(bottom)}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'left bottom',
+      '--ferry-anchor-x': '-6px',
+      '--ferry-anchor-y': '0px',
       width: `${bubbleWidth}px`
     }
     return
@@ -80,6 +86,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       top: `${Math.round(top)}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'right top',
+      '--ferry-anchor-x': '0px',
+      '--ferry-anchor-y': '-6px',
       width: `${bubbleWidth}px`
     }
     return
@@ -91,6 +100,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       bottom: `${Math.round(bottom)}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'right bottom',
+      '--ferry-anchor-x': '6px',
+      '--ferry-anchor-y': '0px',
       width: `${bubbleWidth}px`
     }
     return
@@ -102,6 +114,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       top: `${Math.round(Math.max(8, rect.bottom + gap))}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'right top',
+      '--ferry-anchor-x': '0px',
+      '--ferry-anchor-y': '-6px',
       width: `${bubbleWidth}px`
     }
     return
@@ -110,6 +125,9 @@ function updateBubblePosition(): void {
   bubbleStyle.value = {
     bottom: `${Math.round(bottom)}px`,
     left: `${Math.round(left)}px`,
+    transformOrigin: 'right bottom',
+    '--ferry-anchor-x': '0px',
+    '--ferry-anchor-y': '6px',
     width: `${bubbleWidth}px`
   }
 }
@@ -186,13 +204,13 @@ onBeforeUnmount(() => {
 
     <!-- Teleported to body so BottomDock overflow-hidden never clips it and glass blur never nests. -->
     <Teleport to="body">
-      <Transition name="fade">
+      <Transition name="anchor-pop">
         <div
           v-if="showBubble && companion.notice"
           role="status"
           aria-live="polite"
           :style="bubbleStyle"
-          class="fixed z-50 rounded-lg border border-default p-3 text-left shadow-lg"
+          class="fixed z-40 rounded-lg border border-default p-3 text-left shadow-lg"
           :class="ui.glassUiEnabled ? 'ferry-glass-overlay' : 'bg-default'"
           data-companion-notice
         >

@@ -17,6 +17,9 @@ import { invoke } from '../../api'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
+import LicensePanel from './LicensePanel.vue'
+import ProBadge from './ProBadge.vue'
+import { useLicenseStore } from '../../stores/license.store'
 import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
@@ -29,6 +32,8 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import { useSettingsDialog, type SettingsTabId } from '../../composables/useSettingsDialog'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
   DEFAULT_ACCENT_COLOR,
   useUiStore,
@@ -50,7 +55,7 @@ import {
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
-type TabId = 'appearance' | 'companion' | 'terminal' | 'network' | 'privacy' | 'updates'
+type TabId = SettingsTabId
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -62,19 +67,23 @@ const historyStore = useHistoryStore()
 const update = useUpdateStore()
 const companion = useCompanionStore()
 const notify = useNotify()
+const settingsDialog = useSettingsDialog()
 const confirm = useConfirm()
 const ui = useUiStore()
 const editorPrefs = useEditorPrefsStore()
 const editorDialog = useEditorDialog()
+const licenseStore = useLicenseStore()
 
-const tabs: { id: TabId; label: string; icon: string }[] = [
+const allTabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
   { id: 'companion', label: 'Companion & AI', icon: 'i-lucide-sparkles' },
   { id: 'terminal', label: 'Terminal', icon: 'i-lucide-square-terminal' },
   { id: 'network', label: 'Network', icon: 'i-lucide-network' },
+  { id: 'license', label: 'License & Plan', icon: 'i-lucide-badge-check' },
   { id: 'privacy', label: 'Privacy & Legal', icon: 'i-lucide-shield-check' },
   { id: 'updates', label: 'Updates & About', icon: 'i-lucide-refresh-cw' }
 ]
+const tabs = computed(() => allTabs.filter((t) => !(t.id === 'license' && licenseStore.storeBuild)))
 const activeTab = ref<TabId>('appearance')
 const showCustomPicker = ref(false)
 
@@ -155,15 +164,17 @@ const proxyTypeOptions: { label: string; value: ProxyType }[] = [
   { label: 'SOCKS5', value: 'socks5' },
   { label: 'HTTP CONNECT', value: 'http' }
 ]
-const allAiProviderOptions: { label: string; value: CompanionAiProvider }[] = [
-  { label: 'Off (Local engine)', value: 'none' },
-  { label: 'Google Gemini (BYO Key · Free)', value: 'gemini' },
-  { label: 'Ferry Pro Managed AI', value: 'ferry-pro' }
-]
-// Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
-const aiProviderOptions = computed(() =>
-  allAiProviderOptions.filter((o) => companion.availableAiProviders.includes(o.value))
-)
+const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }[]>(() => {
+  const opts: { label: string; value: CompanionAiProvider }[] = [
+    { label: 'Off (Local engine)', value: 'none' },
+    { label: 'Google Gemini (BYO Key · 10/day Free)', value: 'gemini' }
+  ]
+  if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
+    opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
+  }
+  // Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
+  return opts.filter((o) => companion.availableAiProviders.includes(o.value))
+})
 const aiProvider = ref<CompanionAiProvider>('none')
 const aiEndpoint = ref('')
 const aiModel = ref('')
@@ -593,6 +604,35 @@ function syncOrientation(): void {
 verticalQuery.addEventListener('change', syncOrientation)
 onBeforeUnmount(() => verticalQuery.removeEventListener('change', syncOrientation))
 
+const settingsTablistRef = ref<HTMLElement | null>(null)
+const verticalTabIndicator = useTravelingIndicator({
+  containerRef: settingsTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, verticalTabs],
+  axis: 'y',
+  mode: 'bar',
+  inset: 6,
+  disabled: () => !props.open || !verticalTabs.value
+})
+const horizontalTabIndicator = useTravelingIndicator({
+  containerRef: settingsTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, verticalTabs],
+  axis: 'x',
+  mode: 'bar',
+  inset: 8,
+  disabled: () => !props.open || verticalTabs.value
+})
+
+function onSettingsTablistKeydown(event: KeyboardEvent): void {
+  if (verticalTabs.value) {
+    verticalTabIndicator.onKeydown(event)
+  } else {
+    horizontalTabIndicator.onKeydown(event)
+  }
+  onTablistKeydown(event, true, verticalTabs.value)
+}
+
 watch(
   () => props.open,
   async (isOpen) => {
@@ -600,7 +640,7 @@ watch(
       return
     }
     syncOrientation()
-    activeTab.value = 'appearance'
+    activeTab.value = settingsDialog.consumeRequestedTab() ?? 'appearance'
     legalDoc.value = null
     autoCheckUpdates.value = settings.autoCheckUpdates
     seedNetwork()
@@ -823,11 +863,12 @@ async function saveNetwork(): Promise<void> {
     <template #body>
       <div class="flex h-full flex-col sm:flex-row">
         <div
+          ref="settingsTablistRef"
           role="tablist"
           aria-label="Settings sections"
           :aria-orientation="verticalTabs ? 'vertical' : 'horizontal'"
-          class="flex shrink-0 gap-1 overflow-x-auto border-b border-muted bg-muted/30 p-2 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r sm:p-3"
-          @keydown="onTablistKeydown($event, true, verticalTabs)"
+          class="relative flex shrink-0 gap-1 overflow-x-auto border-b border-muted bg-muted/30 p-2 sm:w-52 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r sm:p-3"
+          @keydown="onSettingsTablistKeydown"
         >
           <button
             v-for="tab in tabs"
@@ -845,6 +886,20 @@ async function saveNetwork(): Promise<void> {
             <UIcon :name="tab.icon" class="size-4 shrink-0" />
             {{ tab.label }}
           </button>
+          <span
+            v-if="verticalTabs"
+            aria-hidden="true"
+            data-settings-tab-indicator
+            class="pointer-events-none absolute left-1 top-0 z-10 w-0.5 rounded-full bg-primary"
+            :style="verticalTabIndicator.indicatorStyle.value"
+          />
+          <span
+            v-else
+            aria-hidden="true"
+            data-settings-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="horizontalTabIndicator.indicatorStyle.value"
+          />
         </div>
 
         <div class="relative min-h-0 flex-1 overflow-y-auto">
@@ -1116,7 +1171,7 @@ async function saveNetwork(): Promise<void> {
                   <HelpTooltip tooltip-id="settingsAiProvider" />
                 </div>
                   <p class="mt-1 text-2xs text-muted">
-                    Bring your own Google AI Studio Gemini key<template v-if="companion.availableAiProviders.includes('ferry-pro')">, or use Ferry Pro for a managed proxy</template>. Prompts are redacted locally before transit.
+                    Bring your own Google AI Studio Gemini key (10 AI chats/day Free, unlimited on Pro). Prompts are redacted locally before transit.
                   </p>
                 <div class="mt-2.5 flex flex-col gap-2">
                   <URadioGroup
@@ -1252,6 +1307,9 @@ async function saveNetwork(): Promise<void> {
                 label="Default proxy"
                 description="Used by any site set to &quot;Use app default&quot;, for connecting through a corporate proxy with no bastion host."
               >
+                <template #label>
+                  <span class="inline-flex items-center gap-1">Default proxy <ProBadge /></span>
+                </template>
                 <USwitch v-model="proxyEnabled" aria-label="Enable default proxy" />
               </SettingsRow>
               <template v-if="proxyEnabled">
@@ -1296,6 +1354,16 @@ async function saveNetwork(): Promise<void> {
             </div>
 
             <div
+              v-show="activeTab === 'license'"
+              id="settings-panel-license"
+              role="tabpanel"
+              aria-labelledby="settings-tab-license"
+            >
+              <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">License & Plan</h2>
+              <LicensePanel />
+            </div>
+
+            <div
               v-show="activeTab === 'privacy'"
               id="settings-panel-privacy"
               role="tabpanel"
@@ -1304,7 +1372,7 @@ async function saveNetwork(): Promise<void> {
               <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
               <SettingsRow
                 label="Maintainer & Contact"
-                description="ThienNg65 · github.com/ThienNg65/ferry (MIT License). Zero telemetry, cookies, or AI training."
+                description="ThienNg65 · ferryssh.com · Zero telemetry, cookies, or AI training."
               >
                 <span class="text-xs text-muted">
                   {{
@@ -1482,7 +1550,7 @@ async function saveNetwork(): Promise<void> {
                   class="h-1.5 w-full overflow-hidden rounded bg-muted"
                 >
                   <div
-                    class="h-full bg-primary transition-all duration-300"
+                    class="h-full bg-primary transition-[width] duration-300"
                     :style="{ width: `${downloadPercent}%` }"
                   />
                 </div>

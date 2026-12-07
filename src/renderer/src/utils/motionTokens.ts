@@ -22,3 +22,15 @@ export const FERRY_MOTION_TOKENS = {
 export function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }
+
+export function getDirectoryDepth(path: string): number {
+  const normalized = path.trim().replace(/\\+/g, '/').replace(/\/+$/, '')
+  if (!normalized || normalized === '/') return 0
+  const withoutDrive = normalized.replace(/^[A-Za-z]:/, '')
+  const segments = withoutDrive.split('/').filter(Boolean)
+  return segments.length
+}
+
+export function getDirectoryTransitionOffsetY(previousPath: string, nextPath: string): number {
+  return getDirectoryDepth(nextPath) < getDirectoryDepth(previousPath) ? -6 : 6
+}

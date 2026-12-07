@@ -17,6 +17,7 @@ import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import TransferQueue from '../transfers/TransferQueue.vue'
@@ -29,6 +30,7 @@ import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
 import TunnelsPanel from '../tunnels/TunnelsPanel.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
+import ProBadge from './ProBadge.vue'
 
 const tailStreams = useTailStreamsStore()
 const sessions = useSessionsStore()
@@ -318,7 +320,63 @@ function openTerminalSearch(): void {
   window.dispatchEvent(new CustomEvent(TERMINAL_SEARCH_EVENT, { detail: { toggle: true } }))
 }
 
+const collapsedRailRef = ref<HTMLElement | null>(null)
+const dockTablistRef = ref<HTMLElement | null>(null)
 const tailTablistRef = ref<HTMLElement | null>(null)
+
+const collapsedRailIndicator = useTravelingIndicator({
+  containerRef: collapsedRailRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [tab, collapsed, isRight, workbenchMode, isCompact],
+  axis: 'y',
+  mode: 'bar',
+  inset: 4,
+  disabled: () => isCompact.value || workbenchMode.value || !isRight.value || !collapsed.value
+})
+
+const dockTabIndicator = useTravelingIndicator({
+  containerRef: dockTablistRef,
+  activeSelector: '.ferry-dock-tab[aria-selected="true"]',
+  watchSource: [
+    tab,
+    collapsed,
+    isRight,
+    compactRightTabs,
+    isMaximized,
+    workbenchMode,
+    () => ui.glassUiEnabled,
+    () => dockTabs.value.map((panel) => panel.badge).join(',')
+  ],
+  axis: 'x',
+  mode: 'bar',
+  inset: 8,
+  disabled: () => isCompact.value || workbenchMode.value || (isRight.value && collapsed.value)
+})
+
+const tailTabIndicator = useTravelingIndicator({
+  containerRef: tailTablistRef,
+  activeSelector: '[data-tail-tab-id][data-active="true"]',
+  watchSource: [() => tailStreams.activeTailId, () => tailStreams.tabs.length, tailActive],
+  axis: 'x',
+  mode: 'bar',
+  inset: 8,
+  disabled: () => !tailActive.value
+})
+
+function onCollapsedRailKeydown(event: KeyboardEvent): void {
+  collapsedRailIndicator.onKeydown(event)
+  onTablistKeydown(event, false, true)
+}
+
+function onDockTablistKeydown(event: KeyboardEvent): void {
+  dockTabIndicator.onKeydown(event)
+  onTablistKeydown(event)
+}
+
+function onTailTablistKeydown(event: KeyboardEvent): void {
+  tailTabIndicator.onKeydown(event)
+  onTablistKeydown(event, true)
+}
 // A newly opened tail becomes active before its tab is in the strip, and every tab keeps changing width afterwards
 // (status dot, +N badge). One scroll at activation time left the active tab clipped at the strip's edge in a narrow
 // right dock, so re-reveal it on tab-count changes and whenever any tab in the strip resizes.
@@ -408,11 +466,12 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
       </UTooltip>
       <div class="my-0.5 h-px w-5 bg-default" />
       <div
+        ref="collapsedRailRef"
         role="tablist"
         aria-orientation="vertical"
         aria-label="Dock panels"
-        class="flex flex-col items-center gap-1.5"
-        @keydown="onTablistKeydown($event, false, true)"
+        class="relative flex flex-col items-center gap-1.5"
+        @keydown="onCollapsedRailKeydown"
       >
         <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId" side="left">
           <UChip :text="panel.badge" :show="panel.badge > 0" size="lg" color="primary">
@@ -425,10 +484,20 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               :aria-selected="!collapsed && tab === panel.id"
               :aria-label="panel.label"
               :tabindex="(!collapsed && tab === panel.id) || (collapsed && idx === 0) ? 0 : -1"
-              @click="openDock(panel.id)"
-            />
+              square
+              class="relative"
+              @click="onTabClick(panel.id)"
+            >
+              <ProBadge v-if="(panel.id === 'tunnels' || panel.id === 'monitor') && panel.badge === 0" class="absolute -top-1 -right-1" />
+            </UButton>
           </UChip>
         </FeatureTooltip>
+        <span
+          aria-hidden="true"
+          data-dock-rail-indicator
+          class="pointer-events-none absolute right-0 top-0 w-0.5 rounded-full bg-primary"
+          :style="collapsedRailIndicator.indicatorStyle.value"
+        />
       </div>
       <div v-if="companion.showInDock" class="mt-auto pt-1">
         <CompanionTrigger placement="dock-right-rail" :show-notice="sessions.status === 'connected'" />
@@ -518,11 +587,12 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
         @dblclick.self="collapsed = !collapsed"
       >
         <div
-          class="ferry-scroll-fade-x scrollbar-none flex min-w-0 flex-1 touch-pan-x items-center overflow-x-auto"
+          ref="dockTablistRef"
+          class="ferry-scroll-fade-x scrollbar-none relative flex min-w-0 flex-1 touch-pan-x items-center overflow-x-auto"
           :class="compactRightTabs ? 'gap-0.5' : 'gap-1'"
           role="tablist"
           aria-label="Dock panels"
-          @keydown="onTablistKeydown($event)"
+          @keydown="onDockTablistKeydown"
           @wheel="onTabStripWheel"
         >
           <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId">
@@ -549,6 +619,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
                 :class="!collapsed && tab === panel.id ? 'text-primary' : 'text-muted'"
               />
               <span v-if="!compactRightTabs || (!collapsed && tab === panel.id)">{{ panel.label }}</span>
+              <ProBadge v-if="panel.id === 'tunnels' || panel.id === 'monitor'" />
               <span
                 v-if="panel.badge > 0"
                 class="rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-3xs font-semibold tabular-nums text-primary"
@@ -557,6 +628,12 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               </span>
             </button>
           </FeatureTooltip>
+          <span
+            aria-hidden="true"
+            data-dock-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="dockTabIndicator.indicatorStyle.value"
+          />
         </div>
         <span class="mx-0.5 h-3.5 w-px shrink-0 border-l border-muted/70" aria-hidden="true" />
         <div class="flex shrink-0 items-center gap-0.5">
@@ -654,12 +731,13 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     >
       <!-- Tail Tabs Header Bar -->
       <div v-if="tailStreams.tabs.length > 0" class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-muted bg-muted/30 px-2 py-1">
-        <div ref="tailTablistRef" class="ferry-scroll-fade-x scrollbar-none flex min-w-[120px] flex-1 touch-pan-x items-center gap-1 overflow-x-auto" role="tablist" aria-label="Open log tails" @keydown="onTablistKeydown($event, true)" @wheel="onTabStripWheel">
+        <div ref="tailTablistRef" class="ferry-scroll-fade-x scrollbar-none relative flex min-w-[120px] flex-1 touch-pan-x items-center gap-1 overflow-x-auto" role="tablist" aria-label="Open log tails" @keydown="onTailTablistKeydown" @wheel="onTabStripWheel">
           <div
             v-for="openTail in tailStreams.tabs"
             :key="openTail.tailId"
             :data-tail-tab-id="openTail.tailId"
-            class="group flex shrink-0 items-center rounded-md border transition-all"
+            :data-active="tailStreams.activeTailId === openTail.tailId ? 'true' : 'false'"
+            class="group flex shrink-0 items-center rounded-md border transition-[background-color,border-color,color,box-shadow]"
             :class="
               tailStreams.activeTailId === openTail.tailId
                 ? 'bg-default border-default text-default font-medium shadow-xs ring-1 ring-primary/20'
@@ -733,6 +811,12 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               </button>
             </UTooltip>
           </div>
+          <span
+            aria-hidden="true"
+            data-tail-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="tailTabIndicator.indicatorStyle.value"
+          />
         </div>
 
         <div class="flex shrink-0 items-center gap-1">

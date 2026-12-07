@@ -4,12 +4,15 @@ import type { TunnelRule } from '@shared/contract'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
 const sites = useSitesStore()
+const license = useLicenseStore()
 const notify = useNotify()
 
 onMounted(() => {
@@ -204,7 +207,9 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
               "
               :aria-label="row.status === 'active' ? `Stop ${row.name}` : `Start ${row.name}`"
               @click="toggleTunnel(row)"
-            />
+            >
+              <template v-if="row.status !== 'active' && !license.isPro" #trailing><ProBadge /></template>
+            </UButton>
           </UTooltip>
         </div>
       </div>

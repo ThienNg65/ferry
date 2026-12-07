@@ -11,9 +11,12 @@ import { useConfirm } from '../../composables/useConfirm'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown } from '../../utils/tablistKeys'
+import { clearPendingSharedElementFlip } from '../../utils/sharedElementFlip'
 import { ENVIRONMENT_LABEL } from '../../utils/environment'
 import SiteRow from './SiteRow.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import { FREE_MAX_SAVED_SITES } from '@shared/license'
+import { useLicenseStore } from '../../stores/license.store'
 const SiteFormDialog = defineAsyncComponent(() => import('./SiteFormDialog.vue'))
 const ImportSessionsDialog = defineAsyncComponent(() => import('./ImportSessionsDialog.vue'))
 const ExportSshConfigDialog = defineAsyncComponent(() => import('./ExportSshConfigDialog.vue'))
@@ -103,6 +106,7 @@ const exportSshInitialIds = ref<string[] | undefined>(undefined)
 const duplicatingId = ref<string | null>(null)
 
 function openCreateDialog(): void {
+  if (sites.sites.length >= FREE_MAX_SAVED_SITES && !useLicenseStore().guard('sites_limit')) return
   editingSite.value = null
   formOpen.value = true
 }
@@ -115,6 +119,13 @@ function openEditDialog(site: Site): void {
 function openExportSshDialog(siteIds?: string[]): void {
   exportSshInitialIds.value = siteIds && siteIds.length > 0 ? [...siteIds] : undefined
   exportSshOpen.value = true
+}
+
+function onSitesListKeydown(event: KeyboardEvent): void {
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
+    clearPendingSharedElementFlip()
+  }
+  onTablistKeydown(event, !selectMode.value, true, '[data-site-row]')
 }
 
 function focusSiteRow(siteId: string | null): void {
@@ -139,6 +150,7 @@ async function copySiteAddress(site: Site): Promise<void> {
 
 async function onDuplicate(site: Site): Promise<void> {
   if (duplicatingId.value === site.id) return
+  if (sites.sites.length >= FREE_MAX_SAVED_SITES && !useLicenseStore().guard('sites_limit')) return
   duplicatingId.value = site.id
   try {
     await sites.duplicateSite(site.id)
@@ -583,7 +595,7 @@ defineExpose({
         </div>
         <div
           class="flex flex-col gap-1"
-          @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
+          @keydown="onSitesListKeydown"
         >
           <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
             <h3 v-if="section.name" class="mt-2 px-2 text-2xs font-medium text-muted first:mt-0">
@@ -760,7 +772,7 @@ defineExpose({
       </div>
       <div
         class="flex flex-col gap-1 pr-0.5 @[860px]:max-h-[58vh] @[860px]:overflow-y-auto"
-        @keydown="onTablistKeydown($event, !selectMode, true, '[data-site-row]')"
+        @keydown="onSitesListKeydown"
       >
         <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
           <h2 v-if="section.name" class="mt-2 px-2 text-xs font-medium text-muted first:mt-0">

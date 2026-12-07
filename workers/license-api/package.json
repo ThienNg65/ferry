@@ -1,0 +1,10 @@
+{
+  "name": "ferry-license-api",
+  "private": true,
+  "type": "module",
+  "description": "Ferry license API: Paddle webhook, trial, activation (Cloudflare Worker + KV).",
+  "scripts": {
+    "deploy": "npx wrangler deploy",
+    "dev": "npx wrangler dev"
+  }
+}

@@ -332,7 +332,7 @@ The table below was measured with the earlier `zinc` values and is kept for the 
 
 ### 6.1 Motion and spring CSS tokens (`:root`)
 
-All interactive transitions in [`src/renderer/src/assets/main.css`](../../src/renderer/src/assets/main.css) share one set of duration and easing tokens that combine Ferry's desktop baseline with Arc UI's critically damped `linear()` spring and faster-exit timing model (see [Motion system](../motion-system.md) for behavioral rules):
+All interactive transitions in [`src/renderer/src/assets/main.css`](../../src/renderer/src/assets/main.css) share one set of duration and easing tokens that combine Ferry's desktop baseline with Arc UI's critically damped `linear()` spring, strict `exit < enter` timing, and Golden Rule #14 Shared-Anchor Continuity ("One Thing Travels"; see [`DESIGN.md`](../../DESIGN.md) and [Motion system](../motion-system.md) for the Transition Decision Matrix, `.surface-settle-*`, `.anchor-pop-*`, `.slide-left-*`, and `useTravelingIndicator`):
 
 | CSS Token | Value | Purpose |
 | :--- | :--- | :--- |

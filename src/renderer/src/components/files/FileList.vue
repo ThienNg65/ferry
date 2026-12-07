@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import type { FileEntry } from '@shared/contract'
 import type { SortColumn, SortDirection } from '../../utils/fileSort'
-import { FERRY_MOTION_TOKENS, prefersReducedMotion } from '../../utils/motionTokens'
+import { FERRY_MOTION_TOKENS, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
 import { useUiStore } from '../../stores/ui.store'
 import FileRow from './FileRow.vue'
 
@@ -71,9 +71,10 @@ watch(
       return
     }
 
+    const offsetY = getDirectoryTransitionOffsetY(previousDirectory, path)
     directoryAnimation = viewport.animate(
       [
-        { opacity: 0.65, transform: 'translate3d(0, 6px, 0)' },
+        { opacity: 0.65, transform: `translate3d(0, ${offsetY}px, 0)` },
         { opacity: 1, transform: 'translate3d(0, 0, 0)' }
       ],
       { duration: FERRY_MOTION_TOKENS.duration.standard, easing: FERRY_MOTION_TOKENS.ease.out }

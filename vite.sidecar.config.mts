@@ -1,7 +1,21 @@
 import { readFileSync } from 'fs'
 import { defineConfig, type Plugin } from 'vite'
+// @ts-expect-error plain .mjs helper shared with its vitest test
+import { parseLicensePublicKey } from './scripts/lib/licensePublicKey.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
+
+// Release builds must embed the license public key, otherwise every purchased key would silently fail to verify.
+if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_LICENSE_PUBLIC_KEY) {
+  throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_PUBLIC_KEY (Ed25519 SPKI PEM) to be set')
+}
+const licensePublicKeyPem = process.env.FERRY_LICENSE_PUBLIC_KEY
+  ? (parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY) as string)
+  : ''
+const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || 'https://api.ferryssh.com'
+if (process.env.FERRY_RELEASE_BUILD === '1' && new URL(licenseApiUrl).protocol !== 'https:') {
+  throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_API_URL to use https')
+}
 
 const externalNativeAddons: Plugin = {
   name: 'external-native-addons',
@@ -16,7 +30,12 @@ const externalNativeAddons: Plugin = {
 
 export default defineConfig({
   define: {
-    __FERRY_APP_VERSION__: JSON.stringify(String(pkg.version || '0.0.0'))
+    __FERRY_APP_VERSION__: JSON.stringify(String(pkg.version || '0.0.0')),
+    // Compiles the Vitest-only license override branch out of the shipped bundle.
+    __FERRY_ALLOW_TEST_OVERRIDE__: 'false',
+    __FERRY_LICENSE_PUBLIC_KEY__: JSON.stringify(licensePublicKeyPem),
+    __FERRY_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
+    __FERRY_MAS_BUILD__: JSON.stringify(process.env.FERRY_MAS_BUILD === '1')
   },
   plugins: [externalNativeAddons],
   publicDir: false,

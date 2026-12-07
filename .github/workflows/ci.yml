@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   changes:
-    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:'))
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -71,7 +71,7 @@ jobs:
         run: node scripts/smoke-macos-external-url.mjs
 
   checks:
-    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:'))
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +80,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Typecheck license Worker
+        run: npm run typecheck:worker
 
       - name: Run tests
         run: npm test
@@ -150,7 +153,7 @@ jobs:
         run: npm run smoke:neutralino
 
   remote-shell-integration:
-    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:'))
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

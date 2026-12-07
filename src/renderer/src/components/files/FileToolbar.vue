@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProBadge from '../shell/ProBadge.vue'
 import { computed, nextTick, ref } from 'vue'
 import Popover from '@nuxt/ui/components/Popover.vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -62,8 +63,8 @@ const moreItems = computed<DropdownMenuItem[]>(() => {
     { label: 'New file', icon: 'i-lucide-file-plus', onSelect: () => emit('touch') }
   ]
   if (props.showSync) {
-    items.push({ label: 'Sync this folder…', icon: 'i-lucide-folder-sync', onSelect: () => emitAfterMenuClose('sync-folder') })
-    items.push({ label: 'Compare with local folder…', icon: 'i-lucide-columns-2', onSelect: () => emitAfterMenuClose('compare-folder') })
+    items.push({ label: 'Sync this folder…', icon: 'i-lucide-folder-sync', slot: 'pro' as const, onSelect: () => emitAfterMenuClose('sync-folder') })
+    items.push({ label: 'Compare with local folder…', icon: 'i-lucide-columns-2', slot: 'pro' as const, onSelect: () => emitAfterMenuClose('compare-folder') })
   }
   items.push({
     label: props.showHidden ? 'Hide hidden files (Ctrl+H)' : 'Show hidden files (Ctrl+H)',
@@ -223,6 +224,7 @@ function onFilterInput(value: string | number): void {
         </template>
       </Popover>
       <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
+        <template #pro-trailing><ProBadge /></template>
         <FeatureTooltip tooltip-id="fileMoreActions">
           <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
         </FeatureTooltip>

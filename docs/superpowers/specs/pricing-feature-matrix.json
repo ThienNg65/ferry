@@ -1,0 +1,348 @@
+{
+  "version": "2026-12-04",
+  "tiers": [
+    {
+      "id": "free",
+      "name": "Free",
+      "price": "$0",
+      "billing": "Free forever, no account required",
+      "devices": "Unlimited",
+      "updates": "All updates"
+    },
+    {
+      "id": "personal",
+      "name": "Pro Personal",
+      "price": "$29 one-time",
+      "pppPrice": "~$14.50 one-time",
+      "billing": "One-time purchase, individual-owned, usable at work",
+      "devices": "3 devices",
+      "updates": "1 year of updates included"
+    },
+    {
+      "id": "commercial",
+      "name": "Pro Commercial",
+      "price": "$59/seat one-time",
+      "billing": "One-time purchase per seat, company-owned, reassignable seats + VAT invoice",
+      "devices": "3 devices per seat",
+      "updates": "1 year of updates + VAT invoice"
+    }
+  ],
+  "categories": [
+    {
+      "id": "connections_workspace",
+      "name": "Connections & Workspace",
+      "features": [
+        {
+          "id": "sites_limit",
+          "name": "Saved sites",
+          "values": {
+            "free": "Up to 3 (existing >3 never locked)",
+            "personal": "Unlimited",
+            "commercial": "Unlimited"
+          },
+          "footnoteIds": ["zero_hostage"]
+        },
+        {
+          "id": "tabs_limit",
+          "name": "Simultaneous session tabs",
+          "values": {
+            "free": "Up to 2",
+            "personal": "Unlimited",
+            "commercial": "Unlimited"
+          }
+        },
+        {
+          "id": "quick_connect",
+          "name": "Quick Connect & browser-style tabs",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "jump_host",
+          "name": "Multi-hop SSH jump hosts (Bastions)",
+          "values": {
+            "free": "Saved configs keep working",
+            "personal": "Create & edit unlimited chains",
+            "commercial": "Create & edit unlimited chains"
+          },
+          "footnoteIds": ["zero_hostage"]
+        },
+        {
+          "id": "proxy_profile",
+          "name": "SOCKS5 & HTTP CONNECT proxy profiles",
+          "values": {
+            "free": "Saved configs keep working",
+            "personal": "Custom & default proxy profiles",
+            "commercial": "Custom & default proxy profiles"
+          },
+          "footnoteIds": ["zero_hostage"]
+        },
+        {
+          "id": "port_forwarding",
+          "name": "SSH Port Forwarding (Local & Remote Tunnels)",
+          "values": {
+            "free": "Saved rules viewable & editable; starting tunnels needs Pro (14-day trial)",
+            "personal": "Unlimited tunnels",
+            "commercial": "Unlimited tunnels"
+          },
+          "footnoteIds": ["zero_hostage"]
+        },
+        {
+          "id": "site_import",
+          "name": "WinSCP, PuTTY & ~/.ssh/config 1-click import",
+          "values": {
+            "free": "Imports that fit in your 3 free site slots",
+            "personal": "Unlimited",
+            "commercial": "Unlimited"
+          }
+        },
+        {
+          "id": "site_groups_vault",
+          "name": "Site groups, search, duplicate & vault export/import",
+          "values": {
+            "free": "Included (duplicate & import within 3 free site slots)",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "ssh_auth_keys",
+          "name": "Ed25519 SSH key generator, SSH Agent & 2FA/KBI",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        }
+      ]
+    },
+    {
+      "id": "file_management_transfers",
+      "name": "File Management & Transfers",
+      "features": [
+        {
+          "id": "sftp_browser",
+          "name": "Dual-pane SFTP browser & OS drag-and-drop",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "transfer_queue",
+          "name": "Recursive transfer queue, retry & bandwidth cap",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "file_editor",
+          "name": "Built-in CodeMirror editor & external editor sync",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "file_preview_ops",
+          "name": "File preview, rename, chmod permissions & symlinks",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "archives",
+          "name": "Archive Compress (.zip) & remote Extract Here",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "bookmarks_history",
+          "name": "Directory bookmarks & searchable transfer history",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "folder_sync",
+          "name": "One-way Folder Sync (preview, diff & mirror)",
+          "values": {
+            "free": "Not included (14-day trial)",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "file_filters",
+          "name": "File visibility filters (custom hide patterns)",
+          "values": {
+            "free": "Saved filters keep working",
+            "personal": "Create & edit filters",
+            "commercial": "Create & edit filters"
+          },
+          "footnoteIds": ["zero_hostage"]
+        }
+      ]
+    },
+    {
+      "id": "terminal_logs_monitoring",
+      "name": "Terminal, Logs & Monitoring",
+      "features": [
+        {
+          "id": "ssh_terminal",
+          "name": "GPU-accelerated interactive SSH Terminal (xterm.js)",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "log_tail",
+          "name": "Live Remote Log Tailing (tail -F, level filter & search)",
+          "values": {
+            "free": "Up to 3 concurrent logs",
+            "personal": "Unlimited concurrent logs",
+            "commercial": "Unlimited concurrent logs"
+          }
+        },
+        {
+          "id": "resource_monitor",
+          "name": "Live Remote Resource Monitor (CPU, RAM, disk, top processes, spike diagnostics)",
+          "values": {
+            "free": "CPU, RAM & Storage summary (30s refresh)",
+            "personal": "Live 1s-10s refresh, top processes & spike diagnostics",
+            "commercial": "Live 1s-10s refresh, top processes & spike diagnostics"
+          }
+        }
+      ]
+    },
+    {
+      "id": "companion_productivity",
+      "name": "Ferry Companion & Productivity",
+      "features": [
+        {
+          "id": "companion_offline",
+          "name": "What's New, Guided Tour & privacy-redacted Bug Report",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "companion_snippets_local",
+          "name": "Local shell Snippets, Command History & Pre-Flight Guardrails",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          },
+          "footnoteIds": ["phase2"]
+        },
+        {
+          "id": "companion_ai",
+          "name": "Companion AI Chat, Quick Command, Explain Log & Diagnose Spike (BYO Gemini key; each counts as one chat, failed requests are not counted)",
+          "values": {
+            "free": "10 AI chats / day",
+            "personal": "Unlimited AI chats",
+            "commercial": "Unlimited AI chats"
+          }
+        },
+        {
+          "id": "command_palette_themes",
+          "name": "Command Palette (Ctrl+K), Workbench/Classic/Glass UI & Accent Themes",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        }
+      ]
+    },
+    {
+      "id": "security_privacy_licensing",
+      "name": "Security, Privacy & Licensing",
+      "features": [
+        {
+          "id": "dpapi_zero_telemetry",
+          "name": "Local-first Windows DPAPI credential encryption & zero telemetry",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "tofu_host_keys",
+          "name": "Trust-on-first-use (TOFU) host-key verification",
+          "values": {
+            "free": "Included",
+            "personal": "Included",
+            "commercial": "Included"
+          }
+        },
+        {
+          "id": "commercial_usage",
+          "name": "Commercial / work usage",
+          "values": {
+            "free": "Allowed anywhere, including at work",
+            "personal": "Individual-owned, usable at work",
+            "commercial": "Company-owned, reassignable seats"
+          }
+        },
+        {
+          "id": "device_activations",
+          "name": "Device activations",
+          "values": {
+            "free": "Unlimited",
+            "personal": "3 devices",
+            "commercial": "3 devices per seat"
+          }
+        },
+        {
+          "id": "offline_execution",
+          "name": "Offline execution & corporate proxy offline token",
+          "values": {
+            "free": "Offline forever",
+            "personal": "100% offline after activation",
+            "commercial": "100% offline after activation"
+          }
+        },
+        {
+          "id": "updates_billing",
+          "name": "Updates & billing",
+          "values": {
+            "free": "All updates",
+            "personal": "1 year of updates included",
+            "commercial": "1 year of updates + VAT invoice"
+          }
+        }
+      ]
+    }
+  ],
+  "footnotes": [
+    {
+      "id": "zero_hostage",
+      "text": "Zero-hostage guarantee: existing >3 saved sites, saved jump-host/proxy configs, saved tunnel rules, and saved file filters remain viewable, editable (non-Pro fields), deletable, and exportable on Free. SSH connect is never blocked."
+    },
+    {
+      "id": "phase2",
+      "text": "Planned for Phase 2 (not an active tier): synced Command Snippets & Saved Workflows for Year-2 renewal (local Snippets stay Free), optional E2EE Cloud Sync & Team Shared Vaults ($5-$8/mo add-on), and macOS/Linux paid builds."
+    }
+  ]
+}

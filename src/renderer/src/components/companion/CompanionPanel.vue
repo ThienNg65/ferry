@@ -8,6 +8,9 @@ import { useCompanionStore, type CompanionView } from '../../stores/companion.st
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useUiStore } from '../../stores/ui.store'
+import { FREE_MAX_AI_CHATS_PER_DAY } from '@shared/license'
+import { effectiveAiChatsUsedToday, useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { OFFICIAL_RELEASES_URL } from '../../utils/companionChangelogFallback'
 import type { CompanionActionChip } from '../../utils/companionEngine'
 import { classifyCommandRisk, type CompanionSnippet } from '../../utils/companionSnippets'
@@ -29,6 +32,13 @@ const companion = useCompanionStore()
 const remoteFs = useRemoteFsStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
+
+const aiChatsDailyLimit = computed(() => license.status.aiChatsDailyLimit ?? FREE_MAX_AI_CHATS_PER_DAY)
+const aiChatsLeftToday = computed(() =>
+  Math.max(0, aiChatsDailyLimit.value - effectiveAiChatsUsedToday(license.status))
+)
 
 const draftInput = ref('')
 const inputFocused = ref(false)
@@ -86,6 +96,11 @@ const views: { id: CompanionView; label: string; icon: string }[] = [
   { id: 'report', label: 'Report', icon: 'i-lucide-bug' },
   { id: 'history', label: 'Updates', icon: 'i-lucide-bell' }
 ]
+
+const activeViewIndex = computed(() => {
+  const index = views.findIndex((v) => v.id === companion.activeView)
+  return index >= 0 ? index : 0
+})
 
 const filteredSnippets = computed(() => {
   const q = snippetFilter.value.trim().toLowerCase()
@@ -545,7 +560,7 @@ function openFullNotes(url?: string): void {
       :class="[
         isSplitMode
           ? 'relative z-20 flex h-full w-[380px] shrink-0 flex-col border-l border-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
-          : 'pointer-events-auto fixed top-9 right-0 bottom-0 z-[60] flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col border-l border-default shadow-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+          : 'pointer-events-auto fixed top-9 right-0 bottom-0 z-40 flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col border-l border-default shadow-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
         ui.glassUiEnabled
           ? 'ferry-glass-overlay rounded-l-[var(--ferry-radius-overlay)] rounded-r-none border-r-0 border-b-0'
           : 'bg-default'
@@ -672,33 +687,44 @@ function openFullNotes(url?: string): void {
         </div>
       </div>
 
-      <!-- View switcher -->
-      <div
-        class="flex items-center gap-1 border-b border-muted px-2 py-1.5"
-        role="tablist"
-        aria-label="Companion sections"
-        @keydown="onTablistKeydown($event, true)"
-      >
-        <button
-          v-for="v in views"
-          :id="`companion-tab-${v.id}`"
-          :key="v.id"
-          type="button"
-          role="tab"
-          :aria-selected="companion.activeView === v.id"
-          :aria-controls="`companion-panel-${v.id}`"
-          :tabindex="companion.activeView === v.id ? 0 : -1"
-          class="inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-md px-1 py-1 text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-          :class="
-            companion.activeView === v.id
-              ? 'bg-primary/12 text-primary'
-              : 'text-muted hover:bg-elevated/70 hover:text-default'
-          "
-          @click="companion.activeView = v.id"
+      <div class="border-b border-muted px-2 py-1.5">
+        <div
+          class="relative grid items-center"
+          :style="{ gridTemplateColumns: `repeat(${views.length}, minmax(0, 1fr))` }"
+          role="tablist"
+          aria-label="Companion sections"
+          @keydown="onTablistKeydown($event, true)"
         >
-          <UIcon :name="v.icon" class="size-3.5 shrink-0" />
-          <span class="truncate">{{ v.label }}</span>
-        </button>
+          <span
+            aria-hidden="true"
+            data-companion-tab-indicator
+            class="pointer-events-none absolute inset-y-0 left-0 rounded-md bg-primary/12 transition-transform duration-[var(--ferry-motion-spring)] ease-[var(--ferry-motion-ease-spring)]"
+            :style="{
+              width: `${100 / views.length}%`,
+              transform: `translate3d(${activeViewIndex * 100}%, 0, 0)`
+            }"
+          />
+          <button
+            v-for="v in views"
+            :id="`companion-tab-${v.id}`"
+            :key="v.id"
+            type="button"
+            role="tab"
+            :aria-selected="companion.activeView === v.id"
+            :aria-controls="`companion-panel-${v.id}`"
+            :tabindex="companion.activeView === v.id ? 0 : -1"
+            class="relative z-10 inline-flex min-w-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1 py-1 text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+            :class="
+              companion.activeView === v.id
+                ? 'text-primary'
+                : 'text-muted hover:bg-elevated/70 hover:text-default'
+            "
+            @click="companion.activeView = v.id"
+          >
+            <UIcon :name="v.icon" class="size-3.5 shrink-0" />
+            <span class="truncate">{{ v.label }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- Body -->
@@ -1370,6 +1396,23 @@ function openFullNotes(url?: string): void {
         {{ actionFeedback ?? '' }}
       </p>
 
+      <!-- Free daily AI chat counter (BYO Gemini key / legacy provider) -->
+      <div
+        v-if="companion.activeView === 'chat' && !license.isPro && companion.aiConfig.provider !== 'none'"
+        class="flex items-center justify-between gap-2 border-t border-muted/50 px-3 py-1 text-2xs text-muted"
+        data-ai-quota-counter
+      >
+        <span>{{ aiChatsLeftToday }} / {{ aiChatsDailyLimit }} free AI chats left today</span>
+        <button
+          v-if="aiChatsLeftToday === 0"
+          type="button"
+          class="cursor-pointer font-medium text-warning hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+          @click="upgradeDialog.open('companion_ai')"
+        >
+          Upgrade
+        </button>
+      </div>
+
       <!-- Footer input (Chat view) -->
       <form
         v-if="companion.activeView === 'chat'"
@@ -1415,7 +1458,7 @@ function openFullNotes(url?: string): void {
   <UModal
     v-model:open="runConfirmOpen"
     :title="`Run command on ${activeHostLabel}?`"
-    :ui="{ overlay: 'z-[70]', content: 'z-[70] max-w-md', footer: 'justify-end' }"
+    :ui="{ content: 'max-w-md', footer: 'justify-end' }"
   >
     <template #body>
       <div v-if="pendingRunCard" class="flex flex-col gap-3">

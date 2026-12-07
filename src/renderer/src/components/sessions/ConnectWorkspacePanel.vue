@@ -287,7 +287,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
     />
 
     <Transition name="slide-up" mode="out-in">
-      <section v-if="selectedSite" :key="selectedSite.id" aria-labelledby="connect-panel-heading">
+      <section v-if="selectedSite" key="site-details" aria-labelledby="connect-panel-heading">
         <SiteDetailsPanel
           :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''"
           :site="selectedSite"

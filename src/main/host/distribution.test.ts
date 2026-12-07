@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isMacAppStoreBuild, isStoreManaged } from './distribution'
 
 describe('isStoreManaged', () => {
@@ -39,5 +39,25 @@ describe('isMacAppStoreBuild', () => {
     process.env['FERRY_STORE_BUILD'] = '1'
     expect(isStoreManaged()).toBe(true)
     expect(isMacAppStoreBuild()).toBe(false)
+  })
+
+  it('ignores FERRY_DISTRIBUTION=mas in a bundled non-store build', () => {
+    vi.stubGlobal('__FERRY_MAS_BUILD__', false)
+    try {
+      process.env['FERRY_DISTRIBUTION'] = 'mas'
+      expect(isMacAppStoreBuild()).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('is true for a sidecar bundled as the store build', () => {
+    vi.stubGlobal('__FERRY_MAS_BUILD__', true)
+    try {
+      delete process.env['FERRY_DISTRIBUTION']
+      expect(isMacAppStoreBuild()).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

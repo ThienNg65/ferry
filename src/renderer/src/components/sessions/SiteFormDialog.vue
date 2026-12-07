@@ -5,8 +5,12 @@ import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyT
 import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
+import ProBadge from '../shell/ProBadge.vue'
 import { useConfirm } from '../../composables/useConfirm'
 import { useNotify } from '../../composables/useNotify'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { onTablistKeydown } from '../../utils/tablistKeys'
 // Not yet used elsewhere in the app, so not in the auto-generated global
 // components.d.ts yet — deep-import instead of relying on <USwitch>/<UCollapsible>
 // (see FileRow.vue's ContextMenu for the same pattern).
@@ -31,6 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const sites = useSitesStore()
+const license = useLicenseStore()
 const confirm = useConfirm()
 const generatingKey = ref(false)
 const generateKeyOpen = ref(false)
@@ -89,6 +94,21 @@ interface TunnelRuleForm {
 
 const activeTab = ref<'general' | 'tunnels'>('general')
 const tunnelRules = ref<TunnelRuleForm[]>([])
+const sectionTablistRef = ref<HTMLElement | null>(null)
+const sectionTabIndicator = useTravelingIndicator({
+  containerRef: sectionTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, () => tunnelRules.value.length],
+  axis: 'x',
+  mode: 'bar',
+  inset: 6,
+  disabled: () => !props.open
+})
+
+function onSectionTablistKeydown(event: KeyboardEvent): void {
+  sectionTabIndicator.onKeydown(event)
+  onTablistKeydown(event, true)
+}
 const tunnelTypeOptions: { label: string; value: TunnelType }[] = [
   { label: 'Local (-L)', value: 'local' },
   { label: 'Remote (-R)', value: 'remote' }
@@ -145,12 +165,25 @@ function moveHop(index: number, direction: -1 | 1): void {
 }
 
 watch(useJumpHost, (enabled) => {
+  // Soft gate: adding a new chain needs Pro (the sidecar re-checks); removing one stays free.
   if (enabled && jumpHops.value.length === 0) {
+    if (!license.guard('jump_host')) {
+      useJumpHost.value = false
+      return
+    }
     addHop()
   }
 })
 
 const proxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+const seedProxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+
+// Soft gate: choosing a custom proxy needs Pro (the sidecar re-checks); the dialog reverts to the previous mode.
+watch(proxyMode, (mode, prev) => {
+  if (mode === 'custom' && prev !== 'custom' && mode !== seedProxyMode.value && !license.guard('proxy_profile')) {
+    proxyMode.value = prev
+  }
+})
 const proxyType = ref<ProxyType>('socks5')
 const proxyHost = ref('')
 const proxyPort = ref(1080)
@@ -215,7 +248,8 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
     password: '',
     passphrase: ''
   }))
-  proxyMode.value = seed?.proxyMode ?? 'inherit'
+  seedProxyMode.value = seed?.proxyMode ?? 'inherit'
+  proxyMode.value = seedProxyMode.value
   proxyType.value = seed?.proxy?.type ?? 'socks5'
   proxyHost.value = seed?.proxy?.host ?? ''
   proxyPort.value = seed?.proxy?.port ?? 1080
@@ -532,7 +566,7 @@ async function save(andConnect = false): Promise<void> {
         @generated="onKeyGenerated"
       />
       <form v-else id="ferry-site-form" class="flex flex-col gap-3" @submit.prevent="save(false)">
-        <div role="tablist" aria-label="Site settings sections" class="flex gap-1 border-b border-default pb-2">
+        <div ref="sectionTablistRef" role="tablist" aria-label="Site settings sections" class="relative flex gap-1 border-b border-default pb-2" @keydown="onSectionTablistKeydown">
           <UButton
             type="button"
             role="tab"
@@ -563,6 +597,12 @@ async function save(andConnect = false): Promise<void> {
               {{ tunnelRules.length }}
             </span>
           </UButton>
+          <span
+            aria-hidden="true"
+            data-site-form-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="sectionTabIndicator.indicatorStyle.value"
+          />
         </div>
 
         <template v-if="activeTab === 'general'">
@@ -719,6 +759,7 @@ async function save(andConnect = false): Promise<void> {
                 <div>
                   <div class="flex items-center gap-1 text-sm font-medium text-highlighted">
                     <span>Connect through a jump host</span>
+                    <ProBadge />
                     <HelpTooltip tooltip-id="siteJumpHost" />
                   </div>
                   <div class="text-xs text-muted">Tunnels the connection through one or more bastion hosts first.</div>
@@ -757,7 +798,14 @@ async function save(andConnect = false): Promise<void> {
                   :items="proxyModeOptions"
                   orientation="horizontal"
                   :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                />
+                >
+                  <template #label="{ item }">
+                    <span class="inline-flex items-center gap-1">
+                      {{ item.label }}
+                      <ProBadge v-if="item.value === 'custom'" />
+                    </span>
+                  </template>
+                </URadioGroup>
               </UFormField>
               <template v-if="proxyMode === 'custom'">
                 <URadioGroup
@@ -913,9 +961,11 @@ async function save(andConnect = false): Promise<void> {
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-0.5">
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <USwitch v-model="rule.autoStart" :aria-label="`Auto-start ${rule.name || 'tunnel'}`" />
                 <span class="text-xs text-muted">Auto-start when connected</span>
+                <ProBadge />
+                <span v-if="!license.isPro" class="text-2xs text-warning">Auto-start needs Ferry Pro</span>
                 <HelpTooltip tooltip-id="tunnelAutoStart" />
               </div>
               <span

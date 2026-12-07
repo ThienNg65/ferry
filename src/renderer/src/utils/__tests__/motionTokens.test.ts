@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FERRY_MOTION_TOKENS, prefersReducedMotion } from '../motionTokens'
+import { FERRY_MOTION_TOKENS, getDirectoryDepth, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../motionTokens'
 
 function mockReducedMotion(matches: boolean): void {
   vi.stubGlobal(
@@ -52,5 +52,18 @@ describe('motionTokens', () => {
 
     mockReducedMotion(true)
     expect(prefersReducedMotion()).toBe(true)
+  })
+
+  it('computes normalized depth and directional vertical offset for directory navigation', () => {
+    expect(getDirectoryDepth('/')).toBe(0)
+    expect(getDirectoryDepth('C:\\')).toBe(0)
+    expect(getDirectoryDepth('/var/log/')).toBe(2)
+    expect(getDirectoryDepth('C:\\Users\\ferry\\logs')).toBe(3)
+
+    expect(getDirectoryTransitionOffsetY('/var', '/var/log')).toBe(6)
+    expect(getDirectoryTransitionOffsetY('/var/log', '/var')).toBe(-6)
+    expect(getDirectoryTransitionOffsetY('/var/log', '/var/tmp')).toBe(6)
+    expect(getDirectoryTransitionOffsetY('C:\\Users\\ferry', 'C:\\Users')).toBe(-6)
+    expect(getDirectoryTransitionOffsetY('C:\\', 'C:\\Users')).toBe(6)
   })
 })

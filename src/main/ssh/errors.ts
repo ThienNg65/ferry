@@ -1,4 +1,4 @@
-import type { IpcErrorCode } from '../../shared/contract'
+import type { IpcErrorCode, ProFeatureId } from '../../shared/contract'
 
 /**
  * Typed error for every failure originating in the SSH core.
@@ -14,19 +14,29 @@ export class SshError extends Error {
   public readonly transient: boolean
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
   public readonly hostKey?: { host: string; port: number }
+  /** Set only for `PRO_REQUIRED` — the gated feature. */
+  public readonly proFeature?: ProFeatureId
 
   /**
    * @param code      - stable error code
    * @param message   - human-readable description
    * @param transient - whether a retry might succeed
    * @param hostKey   - for `HOST_KEY_MISMATCH`, the specific host:port that mismatched
+   * @param proFeature - for `PRO_REQUIRED`, the gated feature
    */
-  constructor(code: IpcErrorCode, message: string, transient = false, hostKey?: { host: string; port: number }) {
+  constructor(
+    code: IpcErrorCode,
+    message: string,
+    transient = false,
+    hostKey?: { host: string; port: number },
+    proFeature?: ProFeatureId
+  ) {
     super(message)
     this.name = 'SshError'
     this.code = code
     this.transient = transient
     this.hostKey = hostKey
+    this.proFeature = proFeature
   }
 }
 
