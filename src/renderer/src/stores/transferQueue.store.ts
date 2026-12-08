@@ -109,6 +109,14 @@ function recordBatchOutcome(
     }
     batch.set(item.transferId, item)
   }
+  scheduleBatchSettle(sessionId, items, notify)
+}
+
+function scheduleBatchSettle(
+  sessionId: string,
+  items: Map<string, TransferItemState>,
+  notify: ReturnType<typeof useNotify>
+): void {
   const prev = batchTimers.get(sessionId)
   if (prev) clearTimeout(prev)
   batchTimers.set(
@@ -232,6 +240,8 @@ export const useTransferQueueStore = defineStore('transferQueue', {
         this.items.set(evt.transferId, item)
         if (evt.state === 'done' || evt.state === 'error' || evt.state === 'cancelled') {
           recordBatchOutcome({ ...item }, this.items, notify)
+        } else if (evt.state === 'paused' && batches.has(item.sessionId)) {
+          scheduleBatchSettle(item.sessionId, this.items, notify)
         }
         if (evt.state === 'done') {
           if (item.kind === 'upload' && item.sessionId && item.remotePath) {

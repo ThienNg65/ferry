@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { useUiStore } from '../../stores/ui.store'
@@ -9,6 +9,7 @@ const props = defineProps<{ path: string }>()
 const emit = defineEmits<{ navigate: [path: string] }>()
 
 const notify = useNotify()
+const copyKey = `breadcrumb-path-${useId()}`
 const ui = useUiStore()
 const editing = ref(false)
 const editFocusSettled = ref(false)
@@ -110,7 +111,7 @@ async function copyCurrentPath(): Promise<void> {
   if (!props.path) return
   try {
     await navigator.clipboard.writeText(props.path)
-    notify.success('Path copied', props.path, { log: false, copyKey: 'breadcrumb-path' })
+    notify.success('Path copied', props.path, { log: false, copyKey })
   } catch (e) {
     notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
   }
@@ -232,7 +233,7 @@ async function copyCurrentPath(): Promise<void> {
             @click="copyCurrentPath"
           >
             <template #leading>
-              <CopyIcon copy-key="breadcrumb-path" icon-class="size-4" />
+              <CopyIcon :copy-key="copyKey" icon-class="size-4" />
             </template>
           </UButton>
         </UTooltip>

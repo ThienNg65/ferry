@@ -1077,9 +1077,9 @@ watchEffect(() => {
                   type="button"
                   aria-label="Copy line"
                   class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
-                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${virtualRow.index}`)"
+                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${tailId}-${filteredLines[virtualRow.index].sequence}`)"
                 >
-                  <CopyIcon :copy-key="`line-${virtualRow.index}`" />
+                  <CopyIcon :copy-key="`line-${tailId}-${filteredLines[virtualRow.index].sequence}`" />
                 </button>
               </UTooltip>
             </div>

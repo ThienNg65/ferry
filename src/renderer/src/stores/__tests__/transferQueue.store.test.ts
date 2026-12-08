@@ -242,6 +242,19 @@ describe('transferQueue.store', () => {
       })
     })
 
+    it('re-arms settlement when pausing the last blocker after the timer expired', () => {
+      const emit = emitter()
+      emit({ transferId: 'a', state: 'error', error: 'denied' })
+      emit({ transferId: 'b', state: 'progress' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS * 2)
+      expect(notifyMock.error).not.toHaveBeenCalled()
+      emit({ transferId: 'b', state: 'paused' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS)
+      expect(notifyMock.error).toHaveBeenCalledWith('Upload failed', 'denied', {
+        action: expect.objectContaining({ label: 'Show' })
+      })
+    })
+
     it('a resumed paused item gets its own summary later', () => {
       const emit = emitter()
       emit({ transferId: 'p', kind: 'download', state: 'paused', localPath: 'C:\\dl\\big.iso', remotePath: '/srv/big.iso' })
