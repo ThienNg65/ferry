@@ -10,6 +10,7 @@ import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { formatSpeed } from '../../utils/format'
 import FeatureTooltip from './FeatureTooltip.vue'
 import HelpTooltip from './HelpTooltip.vue'
+import NotificationBell from './NotificationBell.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
@@ -291,6 +292,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           </div>
         </template>
       </UPopover>
+      <NotificationBell side="top" />
     </div>
   </footer>
 </template>
