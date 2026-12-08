@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useMonitorStore } from '../../stores/monitor.store'
 import { useUiStore } from '../../stores/ui.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { formatBytes } from '../../utils/format'
 import {
@@ -78,10 +79,10 @@ function selectRow(pid: number): void {
   selectedPid.value = selectedPid.value === pid ? null : pid
 }
 
-async function copyText(label: string, value: string): Promise<void> {
+async function copyText(label: string, value: string, copyKey: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(value)
-    notify.success(`Copied ${label}`, value)
+    notify.success(`Copied ${label}`, value, { log: false, copyKey })
   } catch {
     notify.error(`Failed to copy ${label}`)
   }
@@ -225,23 +226,29 @@ async function copyText(label: string, value: string): Promise<void> {
             >
               <UTooltip text="Copy PID">
                 <UButton
-                  icon="i-lucide-hash"
                   color="neutral"
                   variant="ghost"
                   size="xs"
                   aria-label="Copy PID"
-                  @click="copyText('PID', String(sortedProcesses[virtualRow.index].pid))"
-                />
+                  @click="copyText('PID', String(sortedProcesses[virtualRow.index].pid), `pid-${sortedProcesses[virtualRow.index].pid}`)"
+                >
+                  <template #leading>
+                    <CopyIcon :copy-key="`pid-${sortedProcesses[virtualRow.index].pid}`" icon="i-lucide-hash" icon-class="size-4" />
+                  </template>
+                </UButton>
               </UTooltip>
               <UTooltip text="Copy process name">
                 <UButton
-                  icon="i-lucide-copy"
                   color="neutral"
                   variant="ghost"
                   size="xs"
                   aria-label="Copy process name"
-                  @click="copyText('process name', sortedProcesses[virtualRow.index].name)"
-                />
+                  @click="copyText('process name', sortedProcesses[virtualRow.index].name, `name-${sortedProcesses[virtualRow.index].pid}`)"
+                >
+                  <template #leading>
+                    <CopyIcon :copy-key="`name-${sortedProcesses[virtualRow.index].pid}`" icon-class="size-4" />
+                  </template>
+                </UButton>
               </UTooltip>
             </div>
           </div>

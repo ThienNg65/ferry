@@ -95,7 +95,7 @@ const notify = useNotify()
 async function copyPath(): Promise<void> {
   try {
     await navigator.clipboard.writeText(props.entry.path)
-    notify.success('Path copied', props.entry.path)
+    notify.success('Path copied', props.entry.path, { log: false })
   } catch (e) {
     notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
   }

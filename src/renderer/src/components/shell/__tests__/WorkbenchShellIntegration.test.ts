@@ -42,6 +42,7 @@ vi.mock('@nuxt/ui/components/ColorPicker.vue', () => ({ default: { template: '<d
 vi.mock('@nuxt/ui/components/Popover.vue', () => ({ default: { template: '<div><slot /><slot name="content" /></div>' } }))
 vi.mock('@nuxt/ui/components/CommandPalette.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../../../composables/useNotify', () => ({
+  NOTIFY_LIVE_REGION_ID: 'ferry-notify-live',
   useNotify: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() })
 }))
 vi.mock('../../../composables/useConfirm', () => ({

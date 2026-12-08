@@ -92,6 +92,7 @@ vi.mock('../../../bridge/neutralinoApi', () => ({
 }))
 
 vi.mock('../../../composables/useNotify', () => ({
+  NOTIFY_LIVE_REGION_ID: 'ferry-notify-live',
   useNotify: () => notifyMock
 }))
 

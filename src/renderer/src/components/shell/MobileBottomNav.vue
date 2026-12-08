@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useUiStore, type CompactSurface } from '../../stores/ui.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
+import { useIpcActivityStore } from '../../stores/ipcActivity.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useOperationsStore } from '../../stores/operations.store'
@@ -15,12 +16,13 @@ import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { useLicenseStore } from '../../stores/license.store'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
-import { formatSpeed } from '../../utils/format'
+import { formatBytes, formatSpeed } from '../../utils/format'
 import ProBadge from './ProBadge.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const transfers = useTransferQueueStore()
+const ipcActivity = useIpcActivityStore()
 const tailStreams = useTailStreamsStore()
 const tunnels = useTunnelsStore()
 const operations = useOperationsStore()
@@ -78,6 +80,20 @@ function openUtility(action: () => void): void {
 <template>
   <div class="relative flex shrink-0 flex-col">
     <!-- Live Transfers bar in normal flex flow above <nav> (edge-to-edge Tier 1 chrome, >= 44px touch target) -->
+    <div
+      v-if="ipcActivity.stagingDropBytes !== null"
+      role="status"
+      data-compact-staging
+      class="flex min-h-11 w-full items-center gap-2 border-t px-3 text-xs font-medium text-highlighted"
+      :class="
+        ui.glassUiEnabled
+          ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
+          : 'border-muted bg-muted'
+      "
+    >
+      <UIcon name="i-lucide-loader-2" class="size-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />
+      <span class="truncate">Preparing dropped files… ({{ formatBytes(ipcActivity.stagingDropBytes) }})</span>
+    </div>
     <button
       v-if="transfers.activeCount > 0 && ui.compactSurface !== 'transfers'"
       type="button"

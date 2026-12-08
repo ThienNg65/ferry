@@ -27,6 +27,7 @@ import FerryLogo from './FerryLogo.vue'
 import ProBadge from './ProBadge.vue'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
+import NotificationBell from './NotificationBell.vue'
 
 const SiteFormDialog = defineAsyncComponent(() => import('../sessions/SiteFormDialog.vue'))
 
@@ -324,6 +325,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         data-compact-pro
         @click="settingsDialog.open('license')"
       />
+      <NotificationBell side="bottom" />
     </div>
     <div v-else class="flex min-w-0 flex-1 items-center gap-1">
       <UTooltip v-if="!ui.showActivityRail && ui.sitesSidebarEnabled" text="Toggle Sites sidebar (Ctrl+B)">
@@ -505,6 +507,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <span class="hidden md:inline">{{ updateStore.installing ? 'Restarting…' : 'Update ready' }}</span>
         </button>
       </UTooltip>
+      <NotificationBell v-if="!ui.showActivityRail" side="bottom" />
       <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
       <FeatureTooltip tooltip-id="commandPalette">
         <button

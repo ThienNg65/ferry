@@ -106,3 +106,25 @@ describe('BottomStatusBar', () => {
     expect(picker.isOpen.value).toBe(true)
   })
 })
+
+describe('BottomStatusBar notification bell', () => {
+  it('renders the notification bell', () => {
+    ;(window as unknown as { api: unknown }).api = {
+      invoke: vi.fn().mockResolvedValue({}),
+      on: vi.fn(() => () => {})
+    }
+    setActivePinia(createPinia())
+    const w = mount(BottomStatusBar, {
+      global: {
+        stubs: {
+          UIcon: true,
+          NotificationBell: { template: '<i data-bell />' },
+          UPopover: { template: '<div><slot /><slot name="content" /></div>' },
+          USwitch: true,
+          UButton: true
+        }
+      }
+    })
+    expect(w.find('[data-bell]').exists()).toBe(true)
+  })
+})

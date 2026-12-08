@@ -200,7 +200,7 @@ const groups = computed<PaletteGroup[]>(() => {
                 : 'You are running the latest version'
             )
           } else if (res.status === 'disabled') {
-            notify.error('Updates unavailable', 'Auto-update is disabled in development mode')
+            notify.error('Updates unavailable', 'Auto-update is disabled in development mode', { transient: true })
           } else if (res.status === 'error' && res.error) {
             notify.error('Update check failed', res.error)
           }
@@ -273,7 +273,7 @@ const groups = computed<PaletteGroup[]>(() => {
         if (sessions.status !== 'connected') {
           try {
             await navigator.clipboard.writeText(snip.command)
-            notify.success('Snippet copied', snip.label)
+            notify.success('Snippet copied', snip.label, { log: false })
           } catch {
             notify.error('Copy failed', 'Could not access clipboard.')
           }

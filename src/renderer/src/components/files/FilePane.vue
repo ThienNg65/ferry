@@ -26,6 +26,7 @@ import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { resolveConnectionFilterKey, resolveLegacyConnectionFilterKey, useFileFiltersStore } from '../../stores/fileFilters.store'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useNotify } from '../../composables/useNotify'
+import { useIpcActivityStore } from '../../stores/ipcActivity.store'
 import { useConfirm } from '../../composables/useConfirm'
 import { registerPaneActions } from '../../composables/usePaneActions'
 import { useDockState } from '../../composables/useDockState'
@@ -84,8 +85,6 @@ const {
   resolveTransferConflict,
   transferEntry
 } = useTransferIntents()
-
-const toast = useToast()
 
 const store = props.side === 'local' ? localFs : remoteFs
 
@@ -226,12 +225,6 @@ const canPaste = computed(
 function onCopyEntries(entries: FileEntry[]): void {
   if (entries.length === 0) return
   clipboard.copy(props.side, entries, props.side === 'remote' ? sessions.activeSessionId : null)
-  toast.add({
-    title: 'Copied to clipboard',
-    description: entries.length === 1 ? entries[0].name : `${entries.length} items`,
-    icon: 'i-lucide-copy',
-    color: 'info'
-  })
 }
 
 function onCopySelected(): void {
@@ -286,12 +279,7 @@ async function onPaste(): Promise<void> {
       notify.success('Pasted', res.copied.length === 1 ? res.copied[0].targetPath : `${res.copied.length} items`)
     }
     if (res.failures.length > 0) {
-      toast.add({
-        title: 'Some items could not be copied',
-        description: res.failures.map((f) => f.error).join('; '),
-        icon: 'i-lucide-triangle-alert',
-        color: 'warning'
-      })
+      notify.error('Some items could not be copied', res.failures.map((f) => f.error).join('; '))
     }
   } catch (e) {
     await refreshTarget().catch(() => undefined)
@@ -505,7 +493,7 @@ function onDiffWithOpposite(entry: FileEntry): void {
   if (entry.isDir || entry.symlinkBroken) return
   const sessionId = sessions.activeSessionId
   if (!sessionId || sessions.status !== 'connected') {
-    notify.error('Not connected', 'Connect to a server to compare local and remote files.')
+    notify.error('Not connected', 'Connect to a server to compare local and remote files.', { transient: true })
     return
   }
   const oppositeEntries = props.side === 'local' ? remoteFs.entries : localFs.entries
@@ -810,7 +798,7 @@ function onDragLeave(): void {
 
 const MAX_STAGE_DROP_BYTES = 16 * 1024 * 1024
 const STAGE_STREAM_CONCURRENCY = 4
-const LARGE_DROP_TOAST_BYTES = 32 * 1024 * 1024
+const LARGE_DROP_BUSY_BYTES = 32 * 1024 * 1024
 
 function dedupRelativeName(rawName: string, seen: Set<string>): string {
   const key = rawName.toLowerCase()
@@ -838,15 +826,8 @@ async function stageCollectedEntriesStreaming(
   const dirs = collected.filter((e) => e.isDir).map((e) => e.relativePath)
   const files = collected.filter((e): e is CollectedDropEntry & { file: File } => !e.isDir && Boolean(e.file))
   const { stageId } = await invoke<StageDropBeginResult>(INVOKE_CHANNELS.fsLocalStageDropBegin, { dirs })
-  const toastId =
-    totalBytes > LARGE_DROP_TOAST_BYTES
-      ? toast.add({
-          title: 'Preparing dropped files…',
-          description: `Staging ${formatBytes(totalBytes)} for upload`,
-          icon: 'i-lucide-loader-2',
-          duration: 0
-        }).id
-      : null
+  const ipcActivity = useIpcActivityStore()
+  const stagingToken = totalBytes > LARGE_DROP_BUSY_BYTES ? ipcActivity.beginStagingDrop(totalBytes) : null
 
   const controller = new AbortController()
   let firstError: unknown = null
@@ -876,9 +857,7 @@ async function stageCollectedEntriesStreaming(
     await invoke<void>(INVOKE_CHANNELS.fsLocalStageDropAbort, { stageId }).catch(() => undefined)
     throw err
   } finally {
-    if (toastId !== null) {
-      toast.remove(toastId)
-    }
+    if (stagingToken !== null) ipcActivity.endStagingDrop(stagingToken)
   }
 }
 
@@ -1134,12 +1113,16 @@ async function onRename(entry: FileEntry, newName: string): Promise<void> {
   const local = props.side === 'local'
   const windows = local && (/^[A-Za-z]:/.test(entry.path) || entry.path.startsWith('\\\\'))
   if (!newName.trim() || newName === '.' || newName === '..' || /[/\\]/.test(newName) || newName.includes('\0')) {
-    notify.error('Enter a single file or folder name', 'Use a name without path separators.')
+    notify.error('Enter a single file or folder name', 'Use a name without path separators.', { transient: true })
     return
   }
   if (windows && (/[<>:"|?*\x00-\x1f]|[. ]$/.test(newName) ||
     /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(newName))) {
-    notify.error('Invalid Windows filename', 'Choose a name without reserved characters, device names, or a trailing space or period.')
+    notify.error(
+      'Invalid Windows filename',
+      'Choose a name without reserved characters, device names, or a trailing space or period.',
+      { transient: true }
+    )
     return
   }
 

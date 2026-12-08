@@ -25,8 +25,9 @@ import { useEditorDialog } from './composables/useEditorDialog'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
 import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
-import { useNotify } from './composables/useNotify'
+import { NOTIFY_LIVE_REGION_ID, useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
+import CopyConfirmation from './components/shell/CopyConfirmation.vue'
 import { useLicenseStore } from './stores/license.store'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
 import TailLimitDialog from './components/shell/TailLimitDialog.vue'
@@ -448,7 +449,6 @@ onMounted(() => {
 })
 
 // Only ever fires in a packaged build — see AutoUpdater.ts's app.isPackaged guard.
-const toast = useToast()
 const appLocale = extendLocale(en, {
   messages: {
     modal: {
@@ -460,22 +460,7 @@ const unsubscribeUpdateAvailable = onEvent<UpdateAvailableEvent>(EVENT_CHANNELS.
   notify.success('Update available', `Ferry v${evt.version} is downloading in the background`)
 })
 const unsubscribeUpdateDownloaded = onEvent<UpdateDownloadedEvent>(EVENT_CHANNELS.updateDownloaded, (evt) => {
-  const { id } = toast.add({
-    title: 'Update ready',
-    description: `Restart Ferry to install v${evt.version}`,
-    color: 'success',
-    icon: 'i-lucide-check-circle',
-    duration: 0,
-    actions: [
-      {
-        label: 'Restart now',
-        onClick: () => {
-          toast.remove(id)
-          void updateStore.installNow()
-        }
-      }
-    ]
-  })
+  notify.success('Update ready', `Restart Ferry to install v${evt.version}`)
 })
 
 // The Companion notice waits for the first successful connect plus a quiet moment, so it never
@@ -572,6 +557,8 @@ watch(
       ui: { viewport: toasterViewportClass }
     }"
   >
+    <div :id="NOTIFY_LIVE_REGION_ID" class="sr-only" aria-live="polite" />
+    <CopyConfirmation />
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
       class="relative z-10 flex h-full flex-col text-default"
