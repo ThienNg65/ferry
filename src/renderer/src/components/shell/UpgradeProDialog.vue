@@ -38,7 +38,6 @@ watch(dialog.isOpen, (open) => {
   }
 })
 
-// A license that becomes active (trial, key, or a live status event) closes the dialog.
 watch(
   () => license.status.isPro,
   (isPro) => {

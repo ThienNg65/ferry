@@ -271,11 +271,12 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
   })
 
   it.each([
-    ['a jump host', { jumpHosts: [{ ...hop }] }, 'jump_host'],
-    ['a custom proxy', { proxyMode: 'custom', proxy }, 'proxy_profile']
-  ])('gates sites:import-json and sites:import-vault carrying %s', async (_n, extra, feature) => {
+    ['a jump host', { jumpHosts: [{ ...hop }] }],
+    ['a custom proxy', { proxyMode: 'custom', proxy }]
+  ])('sites:import-json and sites:import-vault skip entries carrying %s on Free and import the rest', async (_n, extra) => {
     goPro()
     await invoke(INVOKE_CHANNELS.sitesCreate, site(1, extra))
+    await invoke(INVOKE_CHANNELS.sitesCreate, site(2))
     const jsonPath = join(host().dataDir, 'gate-backup.json')
     writeFileSync(jsonPath, SiteStore.getInstance().exportSites())
     const vaultPath = join(host().dataDir, 'gate-backup.ferryvault')
@@ -283,9 +284,10 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
     SiteStore.getInstance().clear()
     await goFree()
 
-    expectPro(await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath), feature as string)
-    expectPro(await invoke(INVOKE_CHANNELS.sitesImportVault, { passphrase: 'correct horse', filePath: vaultPath }), feature as string)
-    expect(SiteStore.getInstance().list()).toHaveLength(0)
+    expect((await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath)).data).toEqual({ imported: 1, skipped: 1 })
+    SiteStore.getInstance().clear()
+    expect((await invoke(INVOKE_CHANNELS.sitesImportVault, { passphrase: 'correct horse', filePath: vaultPath })).data).toMatchObject({ imported: 1, skipped: 1 })
+    expect(SiteStore.getInstance().list().map((s) => s.host)).toEqual([site(2).host])
   })
 })
 

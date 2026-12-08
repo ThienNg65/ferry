@@ -7,6 +7,7 @@ import { LicenseService } from '../license/LicenseService'
 
 /** Registers the remote resource monitor's start/stop handlers. */
 export function registerMonitorHandlers(): void {
+  LicenseService.getInstance().onDowngrade(() => MonitorManager.getInstance().downgradeAll(FREE_MONITOR_INTERVAL_MS))
   handle<void>(INVOKE_CHANNELS.monitorStart, (req) => {
     const channel = INVOKE_CHANNELS.monitorStart
     const request = requireObject(req, channel) as unknown as MonitorStartRequest
@@ -24,7 +25,6 @@ export function registerMonitorHandlers(): void {
       intervalMs = request.intervalMs
     }
     const isPro = LicenseService.getInstance().isPro()
-    // Free tier gets CPU/memory/storage summary every 30s without process details; Pro unlocks full polling and processes.
     MonitorManager.getInstance().start(sessionId, isPro ? intervalMs : FREE_MONITOR_INTERVAL_MS, {
       includeProcesses: isPro
     })

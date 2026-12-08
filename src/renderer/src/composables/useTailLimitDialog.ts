@@ -8,7 +8,6 @@ const isOpen = ref(false)
 const pendingTarget = ref<PendingTailTarget | null>(null)
 const sidecarMessage = ref<string | null>(null)
 
-/** Singleton dialog state for the Free 3-live-log limit prompt. */
 export function useTailLimitDialog(): {
   isOpen: typeof isOpen
   pendingTarget: typeof pendingTarget

@@ -22,7 +22,7 @@ import { formatSitesAsSshConfig } from '../sites/sshConfigExporter'
 import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from '../sites/vaultCrypto'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { BookmarkStore } from '../bookmarks/BookmarkStore'
-import { requireJumpProxyForDuplicate, requireJumpProxyForNew, requireJumpProxyForUpdate, requireSiteSlots } from '../license/gates'
+import { requireJumpProxyForDuplicate, requireJumpProxyForNew, requireJumpProxyForUpdate, requireSiteSlots, withoutProOnlyConfigs } from '../license/gates'
 
 async function writeFileAtomically(filePath: string, content: string): Promise<void> {
   const dir = path.dirname(filePath)
@@ -134,9 +134,9 @@ export function registerSitesHandlers(): void {
       existing.add(k)
       toCreate.push(input)
     }
-    requireSiteSlots(toCreate.length)
-    toCreate.forEach(requireJumpProxyForNew)
-    const created = store.createMany(toCreate)
+    const allowed = withoutProOnlyConfigs(toCreate)
+    requireSiteSlots(allowed.length)
+    const created = store.createMany(allowed)
     return { imported: created.length, skipped: incoming.length - created.length }
   })
 
@@ -226,9 +226,9 @@ export function registerSitesHandlers(): void {
         existing.add(k)
         toCreate.push(input)
       }
-      requireSiteSlots(toCreate.length)
-      toCreate.forEach(requireJumpProxyForNew)
-      const created = store.createMany(toCreate)
+      const allowed = withoutProOnlyConfigs(toCreate)
+      requireSiteSlots(allowed.length)
+      const created = store.createMany(allowed)
       return {
         imported: created.length,
         skipped: payload.sites.length - created.length,

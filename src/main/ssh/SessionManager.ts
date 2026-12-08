@@ -407,7 +407,6 @@ export class SessionManager {
     return site.localInitialPath ? { ...result, localInitialPath: site.localInitialPath } : result
   }
 
-  /** Simultaneous connecting/connected sessions, not counting `exceptSessionId` (a reconnect replaces itself). */
   private activeSessionCount(exceptSessionId: string): number {
     const ids = new Set<string>(this.pendingConnects.keys())
     for (const [id, entry] of this.sessions) {
@@ -417,7 +416,6 @@ export class SessionManager {
     return ids.size
   }
 
-  /** Free allows `FREE_MAX_ACTIVE_TABS` simultaneous sessions; the rest needs Pro/trial. */
   private enforceTabLimit(sessionId: string): void {
     if (this.activeSessionCount(sessionId) >= FREE_MAX_ACTIVE_TABS) {
       requirePro('tabs_limit')
@@ -753,7 +751,6 @@ export class SessionManager {
     try {
       ;({ Client: SshClient } = await import('ssh2'))
     } finally {
-      // Also on a rejected import, otherwise the stale entry would hold a Free tab slot until restart.
       if (this.pendingConnects.get(sessionId) === cancelPending) {
         this.pendingConnects.delete(sessionId)
       }

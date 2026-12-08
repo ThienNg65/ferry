@@ -34,7 +34,6 @@ const FREE_STATUS: LicenseStatus = {
   aiChatsDailyLimit: FREE_MAX_AI_CHATS_PER_DAY
 }
 
-/** Renderer mirror of the sidecar's license status. The sidecar stays authoritative; this only drives friendly soft gates. */
 export const useLicenseStore = defineStore('license', {
   state: () => ({
     status: { ...FREE_STATUS } as LicenseStatus,
@@ -61,12 +60,10 @@ export const useLicenseStore = defineStore('license', {
         const next = await invoke<LicenseStatus | undefined>(INVOKE_CHANNELS.licenseGetStatus)
         if (next && typeof next.isPro === 'boolean') this.status = next
       } catch {
-        // Leave the Free default; the sidecar still enforces every gate.
       }
       this.loaded = true
     },
 
-    /** Idempotent: keeps the badge live (e.g. a trial ending while the app is open). */
     subscribe(): void {
       if (this.unsubscribe) return
       this.unsubscribe = onEvent<LicenseStatus>(EVENT_CHANNELS.licenseStatusChanged, (s) => {
@@ -92,7 +89,6 @@ export const useLicenseStore = defineStore('license', {
       return deactivateConfirmed
     },
 
-    /** Soft gate: returns true when allowed, otherwise opens the contextual upgrade dialog (no IPC sent). */
     guard(feature: ProFeatureId): boolean {
       if (this.status.isPro) return true
       void import('../composables/useUpgradeDialog').then((m) => m.useUpgradeDialog().open(feature))

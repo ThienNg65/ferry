@@ -165,7 +165,6 @@ function moveHop(index: number, direction: -1 | 1): void {
 }
 
 watch(useJumpHost, (enabled) => {
-  // Soft gate: adding a new chain needs Pro (the sidecar re-checks); removing one stays free.
   if (enabled && jumpHops.value.length === 0) {
     if (!license.guard('jump_host')) {
       useJumpHost.value = false
@@ -178,7 +177,6 @@ watch(useJumpHost, (enabled) => {
 const proxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
 const seedProxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
 
-// Soft gate: choosing a custom proxy needs Pro (the sidecar re-checks); the dialog reverts to the previous mode.
 watch(proxyMode, (mode, prev) => {
   if (mode === 'custom' && prev !== 'custom' && mode !== seedProxyMode.value && !license.guard('proxy_profile')) {
     proxyMode.value = prev
