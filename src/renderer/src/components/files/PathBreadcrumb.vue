@@ -109,7 +109,7 @@ async function copyCurrentPath(): Promise<void> {
   if (!props.path) return
   try {
     await navigator.clipboard.writeText(props.path)
-    notify.success('Path copied', props.path)
+    notify.success('Path copied', props.path, { log: false })
   } catch (e) {
     notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
   }

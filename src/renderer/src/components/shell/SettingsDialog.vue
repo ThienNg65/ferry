@@ -676,7 +676,7 @@ async function handleCheckUpdate(): Promise<void> {
       update.currentVersion ? `Ferry v${update.currentVersion} is the latest version` : 'You are running the latest version'
     )
   } else if (res.status === 'disabled') {
-    notify.error('Updates unavailable', 'Auto-update is disabled in development mode')
+    notify.error('Updates unavailable', 'Auto-update is disabled in development mode', { transient: true })
   } else if (res.status === 'error' && res.error) {
     notify.error('Update check failed', res.error)
   }

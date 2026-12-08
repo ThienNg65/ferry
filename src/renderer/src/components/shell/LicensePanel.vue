@@ -45,7 +45,7 @@ const deactivate = (): Promise<void> =>
 async function copyDeviceId(): Promise<void> {
   try {
     await navigator.clipboard.writeText(license.status.machineHash)
-    notify.success('Device ID copied')
+    notify.success('Device ID copied', undefined, { log: false })
   } catch {
     notify.error('Could not copy', 'Select the Device ID and copy it manually.')
   }

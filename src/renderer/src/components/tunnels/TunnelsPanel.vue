@@ -110,7 +110,7 @@ function specLabel(row: TunnelRow): string {
 async function copyAddress(address: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(address)
-    notify.success('Copied', address)
+    notify.success('Copied', address, { log: false })
   } catch {
     notify.error('Copy failed', `Could not copy ${address}`)
   }

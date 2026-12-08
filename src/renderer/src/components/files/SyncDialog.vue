@@ -166,7 +166,7 @@ function finishRun(title: string, description: string | undefined, completed: bo
   status.value = null
   if (completed) {
     status.value = description ? `${title}. ${description}` : title
-    if (!props.open) notify.success(title, description)
+    if (!props.open) notify.success(title, description, { unread: true })
   } else {
     error.value = description ? `${title}. ${description}` : title
     if (!props.open) notify.error(title, description?.split('\n', 1)[0])

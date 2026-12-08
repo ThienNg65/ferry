@@ -142,7 +142,7 @@ function focusSiteRow(siteId: string | null): void {
 async function copySiteAddress(site: Site): Promise<void> {
   try {
     await navigator.clipboard.writeText(`${site.username}@${site.host}`)
-    notify.success('Copied', `${site.username}@${site.host}`)
+    notify.success('Copied', `${site.username}@${site.host}`, { log: false })
   } catch (e) {
     notify.error('Could not copy address', e instanceof Error ? e.message : String(e))
   }

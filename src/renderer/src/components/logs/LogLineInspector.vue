@@ -115,7 +115,7 @@ const flattenedJson = computed<{ fields: Array<{ key: string; value: string }>; 
 async function copyValue(value: string, label = 'Copied to clipboard'): Promise<void> {
   try {
     await navigator.clipboard.writeText(value)
-    notify.success(label)
+    notify.success(label, undefined, { log: false })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }

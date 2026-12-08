@@ -136,7 +136,8 @@ async function onCopy(): Promise<void> {
     }, 2000)
     notify.success(
       'OpenSSH config copied',
-      `${exportResult.value?.exportedCount ?? 0} site${exportResult.value?.exportedCount === 1 ? '' : 's'} copied to clipboard`
+      `${exportResult.value?.exportedCount ?? 0} site${exportResult.value?.exportedCount === 1 ? '' : 's'} copied to clipboard`,
+      { log: false }
     )
   } catch (e) {
     notify.error('Could not copy config', e instanceof Error ? e.message : String(e))

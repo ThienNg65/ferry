@@ -115,7 +115,7 @@ async function browseQuickKey(): Promise<void> {
   if (picked) {
     form.privateKeyPath = picked
   } else if (!(window as { NL_ARGS?: unknown }).NL_ARGS) {
-    notify.error('Native picker unavailable', 'Type or paste the private key path in browser mode.')
+    notify.error('Native picker unavailable', 'Type or paste the private key path in browser mode.', { transient: true })
   }
 }
 

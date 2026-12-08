@@ -569,7 +569,7 @@ async function onRestart(): Promise<void> {
 async function copyText(text: string, title: string, description?: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    notify.success(title, description)
+    notify.success(title, description, { log: false })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
@@ -590,7 +590,7 @@ function explainLogEntry(originalIndex: number, lineText: string): void {
 async function onCopyAll(): Promise<void> {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to copy', 'Log view is empty')
+    notify.error('Nothing to copy', 'Log view is empty', { transient: true })
     return
   }
   await copyText(text, 'Copied to clipboard', `${filteredLines.value.length.toLocaleString()} lines copied`)
@@ -605,7 +605,7 @@ async function onCopyPath(): Promise<void> {
 function onExport(): void {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to export', 'Log view is empty')
+    notify.error('Nothing to export', 'Log view is empty', { transient: true })
     return
   }
   const filename = currentTab.value ? currentTab.value.remotePath.split(/[\\/]/).pop() || 'log' : 'tail'

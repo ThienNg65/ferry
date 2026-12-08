@@ -448,7 +448,6 @@ onMounted(() => {
 })
 
 // Only ever fires in a packaged build — see AutoUpdater.ts's app.isPackaged guard.
-const toast = useToast()
 const appLocale = extendLocale(en, {
   messages: {
     modal: {
@@ -460,22 +459,7 @@ const unsubscribeUpdateAvailable = onEvent<UpdateAvailableEvent>(EVENT_CHANNELS.
   notify.success('Update available', `Ferry v${evt.version} is downloading in the background`)
 })
 const unsubscribeUpdateDownloaded = onEvent<UpdateDownloadedEvent>(EVENT_CHANNELS.updateDownloaded, (evt) => {
-  const { id } = toast.add({
-    title: 'Update ready',
-    description: `Restart Ferry to install v${evt.version}`,
-    color: 'success',
-    icon: 'i-lucide-check-circle',
-    duration: 0,
-    actions: [
-      {
-        label: 'Restart now',
-        onClick: () => {
-          toast.remove(id)
-          void updateStore.installNow()
-        }
-      }
-    ]
-  })
+  notify.success('Update ready', `Restart Ferry to install v${evt.version}`)
 })
 
 // The Companion notice waits for the first successful connect plus a quiet moment, so it never

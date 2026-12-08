@@ -81,7 +81,7 @@ function selectRow(pid: number): void {
 async function copyText(label: string, value: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(value)
-    notify.success(`Copied ${label}`, value)
+    notify.success(`Copied ${label}`, value, { log: false })
   } catch {
     notify.error(`Failed to copy ${label}`)
   }

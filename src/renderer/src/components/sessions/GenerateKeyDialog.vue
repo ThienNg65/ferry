@@ -103,7 +103,7 @@ async function copyPublicKey(): Promise<void> {
   try {
     await navigator.clipboard.writeText(result.value.publicKey)
     copied.value = true
-    notify.success('Public key copied')
+    notify.success('Public key copied', undefined, { log: false })
   } catch (e) {
     notify.error('Could not copy public key', e instanceof Error ? e.message : String(e))
   }

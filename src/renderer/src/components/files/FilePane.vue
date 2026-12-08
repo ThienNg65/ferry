@@ -86,8 +86,6 @@ const {
   transferEntry
 } = useTransferIntents()
 
-const toast = useToast()
-
 const store = props.side === 'local' ? localFs : remoteFs
 
 const paneEl = ref<HTMLElement | null>(null)
@@ -227,12 +225,6 @@ const canPaste = computed(
 function onCopyEntries(entries: FileEntry[]): void {
   if (entries.length === 0) return
   clipboard.copy(props.side, entries, props.side === 'remote' ? sessions.activeSessionId : null)
-  toast.add({
-    title: 'Copied to clipboard',
-    description: entries.length === 1 ? entries[0].name : `${entries.length} items`,
-    icon: 'i-lucide-copy',
-    color: 'info'
-  })
 }
 
 function onCopySelected(): void {
@@ -287,12 +279,7 @@ async function onPaste(): Promise<void> {
       notify.success('Pasted', res.copied.length === 1 ? res.copied[0].targetPath : `${res.copied.length} items`)
     }
     if (res.failures.length > 0) {
-      toast.add({
-        title: 'Some items could not be copied',
-        description: res.failures.map((f) => f.error).join('; '),
-        icon: 'i-lucide-triangle-alert',
-        color: 'warning'
-      })
+      notify.error('Some items could not be copied', res.failures.map((f) => f.error).join('; '))
     }
   } catch (e) {
     await refreshTarget().catch(() => undefined)
@@ -506,7 +493,7 @@ function onDiffWithOpposite(entry: FileEntry): void {
   if (entry.isDir || entry.symlinkBroken) return
   const sessionId = sessions.activeSessionId
   if (!sessionId || sessions.status !== 'connected') {
-    notify.error('Not connected', 'Connect to a server to compare local and remote files.')
+    notify.error('Not connected', 'Connect to a server to compare local and remote files.', { transient: true })
     return
   }
   const oppositeEntries = props.side === 'local' ? remoteFs.entries : localFs.entries
@@ -1127,12 +1114,16 @@ async function onRename(entry: FileEntry, newName: string): Promise<void> {
   const local = props.side === 'local'
   const windows = local && (/^[A-Za-z]:/.test(entry.path) || entry.path.startsWith('\\\\'))
   if (!newName.trim() || newName === '.' || newName === '..' || /[/\\]/.test(newName) || newName.includes('\0')) {
-    notify.error('Enter a single file or folder name', 'Use a name without path separators.')
+    notify.error('Enter a single file or folder name', 'Use a name without path separators.', { transient: true })
     return
   }
   if (windows && (/[<>:"|?*\x00-\x1f]|[. ]$/.test(newName) ||
     /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(newName))) {
-    notify.error('Invalid Windows filename', 'Choose a name without reserved characters, device names, or a trailing space or period.')
+    notify.error(
+      'Invalid Windows filename',
+      'Choose a name without reserved characters, device names, or a trailing space or period.',
+      { transient: true }
+    )
     return
   }
 
