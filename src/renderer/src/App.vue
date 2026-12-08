@@ -25,7 +25,7 @@ import { useEditorDialog } from './composables/useEditorDialog'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
 import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
-import { useNotify } from './composables/useNotify'
+import { NOTIFY_LIVE_REGION_ID, useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
 import { useLicenseStore } from './stores/license.store'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
@@ -572,6 +572,7 @@ watch(
       ui: { viewport: toasterViewportClass }
     }"
   >
+    <div :id="NOTIFY_LIVE_REGION_ID" class="sr-only" aria-live="polite" />
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
       class="relative z-10 flex h-full flex-col text-default"
