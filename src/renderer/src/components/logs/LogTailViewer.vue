@@ -833,7 +833,7 @@ watchEffect(() => {
           <span
             aria-hidden="true"
             data-log-level-indicator
-            class="pointer-events-none absolute bg-default"
+            class="pointer-events-none absolute border border-default bg-default shadow-xs ring-1 ring-primary/40"
             :style="levelFilterIndicator.indicatorStyle.value"
           />
           <button
@@ -844,7 +844,7 @@ watchEffect(() => {
             class="relative z-10 flex cursor-pointer items-center gap-1 rounded border border-transparent px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
-                ? 'font-semibold text-default'
+                ? 'font-semibold text-highlighted'
                 : 'text-muted hover:bg-muted/40 hover:text-default'
             "
             @click="levelFilter = opt.id"

@@ -549,7 +549,7 @@ function openFullNotes(url?: string): void {
 
 <template>
   <Teleport to="body" :disabled="isSplitMode">
-  <Transition :name="isSplitMode ? '' : 'slide-right'">
+  <Transition name="slide-right">
     <aside
       v-if="companion.open"
       ref="panelRef"
@@ -1396,7 +1396,6 @@ function openFullNotes(url?: string): void {
         {{ actionFeedback ?? '' }}
       </p>
 
-      <!-- Free daily AI chat counter (BYO Gemini key / legacy provider) -->
       <div
         v-if="companion.activeView === 'chat' && !license.isPro && companion.aiConfig.provider !== 'none'"
         class="flex items-center justify-between gap-2 border-t border-muted/50 px-3 py-1 text-2xs text-muted"

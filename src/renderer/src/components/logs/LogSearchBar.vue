@@ -265,6 +265,7 @@ function onKeydown(e: KeyboardEvent): void {
     </div>
 
     <!-- Keyword Highlight Chips Row -->
+    <Transition name="slide-down">
     <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
       <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
         <UIcon name="i-lucide-highlighter" class="size-3.5" />
@@ -304,5 +305,6 @@ function onKeydown(e: KeyboardEvent): void {
         @click="emit('clearKeywords')"
       />
     </div>
+    </Transition>
   </div>
 </template>
