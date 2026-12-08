@@ -172,6 +172,22 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     license.status = { ...license.status, tier: 'free', isPro: false, trialActive: false }
     await flushPromises()
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+
+    // Exercise the compact layout too; it has separate CTA branches.
+    window.innerWidth = 600
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(bar.find('[data-compact-upgrade]').exists()).toBe(false)
+    expect(bar.find('[data-compact-trial]').exists()).toBe(false)
+    expect(bar.find('[data-compact-pro]').exists()).toBe(false)
+
+    license.status = { ...license.status, tier: 'trial', isPro: true, trialActive: true }
+    await flushPromises()
+    expect(bar.find('[data-compact-trial]').exists()).toBe(false)
+
+    license.status = { ...license.status, tier: 'commercial', isPro: true, trialActive: false }
+    await flushPromises()
+    expect(bar.find('[data-compact-pro]').exists()).toBe(false)
     bar.unmount()
   })
 })
