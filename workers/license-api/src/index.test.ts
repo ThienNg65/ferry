@@ -74,6 +74,9 @@ beforeEach(() => {
     LICENSE_RECORDS: records.namespace,
     PADDLE_PERSONAL_PRICE_ID: 'pri_personal',
     PADDLE_COMMERCIAL_PRICE_ID: 'pri_commercial',
+    PADDLE_MONTHLY_PRICE_ID: 'pri_monthly',
+    PADDLE_ANNUAL_PRICE_ID: 'pri_annual',
+    PADDLE_ONE_TIME_PRICE_ID: 'pri_onetime',
     EMAIL_FROM: 'Ferry <license@ferryssh.com>',
     RESEND_ORIGIN_ALLOW: 'https://ferryssh.com',
     LICENSE_PRIVATE_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
@@ -388,7 +391,7 @@ describe('adjustments', () => {
 })
 
 describe('trial', () => {
-  it('returns a Ed25519-signed 14-day token and schedules the Day-12 reminder', async () => {
+  it('returns a Ed25519-signed 7-day token and schedules the Day-5 reminder', async () => {
     const res = await call(post('/trial/start', { email: 'New@Example.com', machineHash: MACHINE }))
     expect(res.status).toBe(200)
     const { token } = (await res.json()) as { token: string }
@@ -396,10 +399,10 @@ describe('trial', () => {
     expect(parsed.payload).toMatchObject({ type: 'trial', tier: 'trial', machineHash: MACHINE })
     expect(verify(null, Buffer.from(parsed.payloadB64), publicKey, Buffer.from(parsed.sigB64, 'base64url'))).toBe(true)
     const days = (Date.parse(parsed.payload.expiresAt!) - Date.parse(parsed.payload.issuedAt)) / 86_400_000
-    expect(days).toBeCloseTo(14, 3)
+    expect(days).toBeCloseTo(7, 3)
     const reminder = emails()[0].body
     expect(reminder.to).toEqual(['new@example.com'])
-    expect(Date.parse(reminder.scheduled_at) - Date.parse(parsed.payload.issuedAt)).toBeCloseTo(12 * 86_400_000, -3)
+    expect(Date.parse(reminder.scheduled_at) - Date.parse(parsed.payload.issuedAt)).toBeCloseTo(5 * 86_400_000, -3)
     expect(reminder.headers['List-Unsubscribe']).toBeTruthy()
   })
 
@@ -613,6 +616,73 @@ describe('misc', () => {
   it('serves /health and 404s unknown routes', async () => {
     expect(await (await call(new Request('https://api.test/health'))).json()).toEqual({ ok: true })
     expect((await call(post('/nope', {}))).status).toBe(404)
+  })
+})
+
+describe('subscriptions and new catalog prices', () => {
+  it('issues personal keys for monthly, annual, and one-time prices and deduplicates renewals', async () => {
+    const initial = {
+      event_id: 'evt_sub_1',
+      event_type: 'transaction.completed',
+      data: {
+        id: 'txn_sub_1',
+        customer_id: 'ctm_1',
+        subscription_id: 'sub_123',
+        billing_period: { ends_at: '2027-01-08T00:00:00Z' },
+        items: [{ price: { id: 'pri_monthly' }, quantity: 1 }]
+      }
+    }
+    expect((await call(signed(initial))).status).toBe(200)
+    await flush()
+    expect(emails()).toHaveLength(1)
+    expect(keyRecords()[0]).toMatchObject({ tier: 'personal', subscriptionId: 'sub_123', updatesUntil: '2027-01-08', status: 'active' })
+
+    const renewal = {
+      event_id: 'evt_sub_2',
+      event_type: 'transaction.completed',
+      data: {
+        id: 'txn_sub_2',
+        customer_id: 'ctm_1',
+        subscription_id: 'sub_123',
+        billing_period: { ends_at: '2027-02-08T00:00:00Z' },
+        items: [{ price: { id: 'pri_monthly' }, quantity: 1 }]
+      }
+    }
+    expect((await call(signed(renewal))).status).toBe(200)
+    await flush()
+    expect(emails()).toHaveLength(1)
+    expect(keyRecords()).toHaveLength(1)
+    expect(keyRecords()[0]).toMatchObject({ updatesUntil: '2027-02-08', status: 'active' })
+
+    expect((await buy({ txn: 'txn_ot_1', event: 'evt_ot_1', price: 'pri_onetime' })).status).toBe(200)
+    expect(keyRecords()).toHaveLength(2)
+  })
+
+  it('revokes subscription license when subscription.canceled arrives', async () => {
+    const initial = {
+      event_id: 'evt_ann_1',
+      event_type: 'transaction.completed',
+      data: {
+        id: 'txn_ann_1',
+        customer_id: 'ctm_1',
+        subscription_id: 'sub_456',
+        items: [{ price: { id: 'pri_annual' }, quantity: 1 }]
+      }
+    }
+    await call(signed(initial))
+    await flush()
+    const key = emailedKey()
+    const { token } = (await (await call(post('/license/activate', { licenseKey: key, machineHash: MACHINE, deviceLabel: 'PC' }))).json()) as { token: string }
+    expect((await call(post('/license/validate', { token }))).status).toBe(200)
+
+    const canceled = {
+      event_id: 'evt_sub_cancel',
+      event_type: 'subscription.canceled',
+      data: { id: 'sub_456', status: 'canceled' }
+    }
+    expect((await call(signed(canceled))).status).toBe(200)
+    expect(keyRecords()[0].status).toBe('revoked')
+    expect((await call(post('/license/validate', { token }))).status).toBe(403)
   })
 })
 

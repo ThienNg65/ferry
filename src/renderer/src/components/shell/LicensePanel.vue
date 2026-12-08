@@ -29,7 +29,7 @@ async function run(kind: NonNullable<typeof busy.value>, fn: () => Promise<void 
 }
 
 const startTrial = (): Promise<void> =>
-  run('trial', async () => { await license.startTrial(email.value); email.value = '' }, 'Your 14-day Pro trial has started.')
+  run('trial', async () => { await license.startTrial(email.value); email.value = '' }, 'Your 7-day Pro trial has started.')
 const activate = (): Promise<void> =>
   run('key', async () => { await license.activate(key.value); key.value = '' }, 'Ferry Pro is activated on this device.')
 const importToken = (): Promise<void> =>
@@ -86,8 +86,8 @@ async function copyDeviceId(): Promise<void> {
     <template v-else>
       <SettingsRow
         v-if="!license.status.trialUsed"
-        label="Start a 14-day Pro trial"
-        description="We email you once, around day 12, before the trial ends. Reply unsubscribe to stop it. No card needed."
+        label="Start a 7-day Pro trial"
+        description="We email you once, around day 5, before the trial ends. Reply unsubscribe to stop it. No card needed."
         stacked
       >
         <form class="flex gap-2" @submit.prevent="startTrial">
@@ -103,7 +103,7 @@ async function copyDeviceId(): Promise<void> {
         </form>
       </SettingsRow>
 
-      <SettingsRow label="Buy Ferry Pro" description="Personal $29 (lower in many regions) or Commercial $59 per seat. 14-day refund.">
+      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or One-Time ($59.99). 14-day refund.">
         <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>

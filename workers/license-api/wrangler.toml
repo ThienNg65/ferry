@@ -19,8 +19,9 @@ tag = "v1"
 new_sqlite_classes = ["LicenseRecord"]
 
 [vars]
-PADDLE_PERSONAL_PRICE_ID = "pri_REPLACE_PERSONAL"
-PADDLE_COMMERCIAL_PRICE_ID = "pri_REPLACE_COMMERCIAL"
+PADDLE_MONTHLY_PRICE_ID = "pri_REPLACE_MONTHLY"
+PADDLE_ANNUAL_PRICE_ID = "pri_REPLACE_ANNUAL"
+PADDLE_ONE_TIME_PRICE_ID = "pri_REPLACE_ONE_TIME"
 PADDLE_API_BASE = "https://api.paddle.com"   # sandbox: https://sandbox-api.paddle.com
 EMAIL_FROM = "Ferry <license@ferryssh.com>"
 RESEND_ORIGIN_ALLOW = "https://ferryssh.com"
@@ -44,8 +45,9 @@ name = "LICENSE_RECORDS"
 class_name = "LicenseRecord"
 
 [env.sandbox.vars]
-PADDLE_PERSONAL_PRICE_ID = "pri_REPLACE_SANDBOX_PERSONAL"
-PADDLE_COMMERCIAL_PRICE_ID = "pri_REPLACE_SANDBOX_COMMERCIAL"
+PADDLE_MONTHLY_PRICE_ID = "pri_01m9b3f3vew6v6g03hkdw31yzy"
+PADDLE_ANNUAL_PRICE_ID = "pri_01m9b3f452xw1kmzjerbm89tpz"
+PADDLE_ONE_TIME_PRICE_ID = "pri_01m9b3f4ddqqwrj2pfv13zjcq7"
 PADDLE_API_BASE = "https://sandbox-api.paddle.com"
 EMAIL_FROM = "Ferry Sandbox <onboarding@resend.dev>"
 RESEND_ORIGIN_ALLOW = "https://REPLACE_WITH_VERCEL_BRANCH_ALIAS"

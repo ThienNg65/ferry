@@ -26,8 +26,11 @@ interface DurableObjectNamespace {
 export interface Env {
   LICENSE_KV: KVNamespace
   LICENSE_RECORDS: DurableObjectNamespace
-  PADDLE_PERSONAL_PRICE_ID: string
-  PADDLE_COMMERCIAL_PRICE_ID: string
+  PADDLE_PERSONAL_PRICE_ID?: string
+  PADDLE_COMMERCIAL_PRICE_ID?: string
+  PADDLE_MONTHLY_PRICE_ID?: string
+  PADDLE_ANNUAL_PRICE_ID?: string
+  PADDLE_ONE_TIME_PRICE_ID?: string
   PADDLE_API_BASE?: string
   EMAIL_FROM: string
   RESEND_ORIGIN_ALLOW: string
@@ -62,6 +65,7 @@ interface KeyRecord {
   purchasedAt: string
   updatesUntil: string
   status: 'active' | 'revoked'
+  subscriptionId?: string
   activations: Activation[]
   emailedAt?: string
 }
@@ -74,6 +78,7 @@ type RecordOp =
   | { op: 'setEmail'; email: string }
   | { op: 'markEmailed' }
   | { op: 'setStatus'; status: KeyRecord['status'] }
+  | { op: 'setUpdatesUntil'; updatesUntil: string }
   | { op: 'admin'; resetActivations: boolean; resendKey: boolean; maxDevices?: number }
 
 interface RecordOpResult {
@@ -92,8 +97,8 @@ interface PendingMarker {
 }
 
 const DEVICES_PER_SEAT = 3
-const TRIAL_DAYS = 14
-const TRIAL_REMINDER_DAY = 12
+const TRIAL_DAYS = 7
+const TRIAL_REMINDER_DAY = 5
 const WEBHOOK_TOLERANCE_S = 60
 const PENDING_GIVE_UP_MS = 24 * 3600_000
 const DEDUPE_TTL_S = 90 * 86400
@@ -293,6 +298,8 @@ export class LicenseRecord {
         return this.save({ ...record, emailedAt: new Date().toISOString() })
       case 'setStatus':
         return this.save({ ...record, status: op.status })
+      case 'setUpdatesUntil':
+        return this.save({ ...record, updatesUntil: op.updatesUntil })
       case 'admin': {
         const next: KeyRecord = {
           ...record,
@@ -382,27 +389,51 @@ function addYearsIso(iso: string, years: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+function matchPrice(env: Env, priceId: unknown): { tier: Tier; isSubscription: boolean } | null {
+  if (typeof priceId !== 'string' || !priceId) return null
+  if (priceId === env.PADDLE_MONTHLY_PRICE_ID || priceId === env.PADDLE_ANNUAL_PRICE_ID) {
+    return { tier: 'personal', isSubscription: true }
+  }
+  if (priceId === env.PADDLE_ONE_TIME_PRICE_ID || priceId === env.PADDLE_PERSONAL_PRICE_ID) {
+    return { tier: 'personal', isSubscription: false }
+  }
+  if (priceId === env.PADDLE_COMMERCIAL_PRICE_ID) {
+    return { tier: 'commercial', isSubscription: false }
+  }
+  return null
+}
+
 async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event: PaddleEvent): Promise<Response> {
   const data = event.data
   const txnId = String(data.id ?? '')
   if (!txnId) return json({ ok: true, ignored: 'no_txn' })
+  const subId = typeof data.subscription_id === 'string' && data.subscription_id ? data.subscription_id : null
 
   let licenseId = await env.LICENSE_KV.get(`txn:${txnId}`)
   let reused = Boolean(licenseId)
+  if (!licenseId && subId) {
+    const existingSubLicense = await env.LICENSE_KV.get(`sub:${subId}`)
+    if (existingSubLicense) {
+      licenseId = existingSubLicense
+      reused = true
+      await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+      await recordOp(env, licenseId, { op: 'setStatus', status: 'active' })
+      const periodEnd = typeof data.billing_period?.ends_at === 'string' ? data.billing_period.ends_at.slice(0, 10) : addYearsIso(new Date().toISOString(), 1)
+      await recordOp(env, licenseId, { op: 'setUpdatesUntil', updatesUntil: periodEnd })
+    }
+  }
   if (!licenseId) {
     const items: any[] = Array.isArray(data.items) ? data.items : []
-    let tier: Tier | null = null
+    let matched: { tier: Tier; isSubscription: boolean } | null = null
     let quantity = 1
     for (const item of items) {
-      const priceId = item?.price?.id ?? item?.price_id
-      if (priceId === env.PADDLE_PERSONAL_PRICE_ID) tier = 'personal'
-      else if (priceId === env.PADDLE_COMMERCIAL_PRICE_ID) tier = 'commercial'
-      if (tier) {
+      matched = matchPrice(env, item?.price?.id ?? item?.price_id)
+      if (matched) {
         quantity = Math.max(1, Math.min(1000, Number(item.quantity) || 1))
         break
       }
     }
-    if (!tier) {
+    if (!matched) {
       log('warn', 'paddle.unknown_price', { txnId, eventId: event.event_id })
       await env.LICENSE_KV.put(`txn-ignored:${txnId}`, '1')
       await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
@@ -411,22 +442,25 @@ async function handleTransactionCompleted(env: Env, ctx: ExecutionContext, event
     const key = await deriveLicenseKey(env, txnId)
     licenseId = await sha256Hex(key)
     const purchasedAt = new Date().toISOString()
+    const periodEnd = typeof data.billing_period?.ends_at === 'string' ? data.billing_period.ends_at.slice(0, 10) : null
     const record: KeyRecord = {
       licenseId,
       encryptedKey: await encryptKey(env, key),
       maskedKey: `FERRY-****-****-****-${key.slice(-4)}`,
-      tier,
+      tier: matched.tier,
       maxDevices: DEVICES_PER_SEAT * quantity,
       txnId,
       customerId: data.customer_id ? String(data.customer_id) : null,
       email: null,
       purchasedAt,
-      updatesUntil: addYearsIso(purchasedAt, 1),
+      updatesUntil: matched.isSubscription && periodEnd ? periodEnd : addYearsIso(purchasedAt, 1),
       status: 'active',
+      ...(subId ? { subscriptionId: subId } : {}),
       activations: []
     }
     reused = !(await recordOp(env, licenseId, { op: 'create', record })).created
     await env.LICENSE_KV.put(`txn:${txnId}`, licenseId)
+    if (subId) await env.LICENSE_KV.put(`sub:${subId}`, licenseId)
     if (!reused) {
       await putJson(env, `pending:${licenseId}`, {
         licenseId,
@@ -542,6 +576,28 @@ async function handleAdjustment(env: Env, event: PaddleEvent): Promise<Response>
   return json({ ok: true })
 }
 
+async function handleSubscriptionEvent(env: Env, event: PaddleEvent): Promise<Response> {
+  if (await env.LICENSE_KV.get(`event:${event.event_id}`)) return json({ ok: true, duplicate: true })
+  const data = event.data
+  const subId = typeof data.id === 'string' ? data.id : ''
+  const licenseId = subId ? await env.LICENSE_KV.get(`sub:${subId}`) : null
+  if (!licenseId) {
+    await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
+    return json({ ok: true, ignored: 'unknown_subscription' })
+  }
+  const subStatus = typeof data.status === 'string' ? data.status : ''
+  if (subStatus === 'active' || subStatus === 'trialing') {
+    await recordOp(env, licenseId, { op: 'setStatus', status: 'active' })
+    const endsAt = typeof data.current_billing_period?.ends_at === 'string' ? data.current_billing_period.ends_at.slice(0, 10) : null
+    if (endsAt) await recordOp(env, licenseId, { op: 'setUpdatesUntil', updatesUntil: endsAt })
+  } else if (subStatus === 'canceled' || subStatus === 'paused' || subStatus === 'past_due') {
+    await recordOp(env, licenseId, { op: 'setStatus', status: 'revoked' })
+    log('info', 'subscription_revoked', { licenseId, subId, subStatus })
+  }
+  await env.LICENSE_KV.put(`event:${event.event_id}`, '1', { expirationTtl: DEDUPE_TTL_S })
+  return json({ ok: true })
+}
+
 async function handleWebhook(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (declaredTooLarge(req, 1_000_000)) return json({ error: 'PAYLOAD_TOO_LARGE' }, 413)
   const raw = await req.text()
@@ -557,6 +613,15 @@ async function handleWebhook(req: Request, env: Env, ctx: ExecutionContext): Pro
   if (event.event_type === 'transaction.completed') {
     if (await env.LICENSE_KV.get(`event:${event.event_id}`)) return json({ ok: true, duplicate: true })
     return handleTransactionCompleted(env, ctx, event)
+  }
+  if (
+    event.event_type === 'subscription.created' ||
+    event.event_type === 'subscription.activated' ||
+    event.event_type === 'subscription.updated' ||
+    event.event_type === 'subscription.paused' ||
+    event.event_type === 'subscription.canceled'
+  ) {
+    return handleSubscriptionEvent(env, event)
   }
   if (event.event_type === 'adjustment.created' || event.event_type === 'adjustment.updated') {
     return handleAdjustment(env, event)
@@ -599,7 +664,7 @@ async function handleTrialStart(req: Request, env: Env): Promise<Response> {
       from: env.EMAIL_FROM,
       to: [email],
       subject: 'Your Ferry Pro trial ends in 2 days',
-      text: 'Your 14-day Ferry Pro trial ends in about two days. Ferry keeps working on the Free plan afterwards.\n\nBuy Ferry Pro: https://ferryssh.com/#pricing\n\nYou get this single reminder because you opted in when starting the trial. To stop it, reply "unsubscribe".',
+      text: 'Your 7-day Ferry Pro trial ends in about two days. Ferry keeps working on the Free plan afterwards.\n\nBuy Ferry Pro: https://ferryssh.com/#pricing\n\nYou get this single reminder because you opted in when starting the trial. To stop it, reply "unsubscribe".',
       scheduled_at: new Date(now + TRIAL_REMINDER_DAY * DAY_MS).toISOString(),
       headers: { 'List-Unsubscribe': `<${SUPPORT_UNSUBSCRIBE}>` }
     })

@@ -67,7 +67,7 @@ async function activateKey(): Promise<void> {
   <UModal
     :open="dialog.isOpen.value"
     title="Upgrade to Ferry Pro"
-    :description="meta ? meta.description : 'Compare Free and Ferry Pro, start a 14-day trial, or activate your license key.'"
+    :description="meta ? meta.description : 'Compare Free and Ferry Pro, start a 7-day trial, or activate your license key.'"
     :ui="{ overlay: 'z-[55]', content: 'z-[55] max-w-xl' }"
     @update:open="(v: boolean) => { if (!v) dialog.close() }"
   >
@@ -98,13 +98,13 @@ async function activateKey(): Promise<void> {
         </div>
 
         <form v-if="!license.status.trialUsed" class="flex flex-col gap-2" @submit.prevent="run('trial', () => license.startTrial(email))">
-          <label class="text-xs font-medium text-highlighted" for="upgrade-trial-email">Try Pro free for 14 days</label>
+          <label class="text-xs font-medium text-highlighted" for="upgrade-trial-email">Try Pro free for 7 days</label>
           <div class="flex gap-2">
             <UInput id="upgrade-trial-email" v-model="email" type="email" placeholder="you@example.com" class="flex-1" />
             <UButton type="submit" :disabled="!email.includes('@')" :loading="busy === 'trial'">Start trial</UButton>
           </div>
           <p class="text-xs text-muted">
-            By starting the trial you agree to one reminder email around day 12. Reply unsubscribe to stop it. No card needed.
+            By starting the trial you agree to one reminder email around day 5. Reply unsubscribe to stop it. No card needed.
           </p>
         </form>
 
