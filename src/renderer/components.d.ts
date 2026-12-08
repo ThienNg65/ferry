@@ -26,6 +26,8 @@ declare module 'vue' {
     ConfirmDialog: typeof import('./src/components/shell/ConfirmDialog.vue')['default']
     ConnectionModals: typeof import('./src/components/sessions/ConnectionModals.vue')['default']
     ConnectWorkspacePanel: typeof import('./src/components/sessions/ConnectWorkspacePanel.vue')['default']
+    CopyConfirmation: typeof import('./src/components/shell/CopyConfirmation.vue')['default']
+    CopyIcon: typeof import('./src/components/shell/CopyIcon.vue')['default']
     EditorCustomizePopover: typeof import('./src/components/files/editor/EditorCustomizePopover.vue')['default']
     EditorDialog: typeof import('./src/components/files/EditorDialog.vue')['default']
     EditorQuickOpen: typeof import('./src/components/files/editor/EditorQuickOpen.vue')['default']

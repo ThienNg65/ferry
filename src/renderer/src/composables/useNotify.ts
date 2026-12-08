@@ -1,5 +1,5 @@
 import { useNotificationsStore, type NotificationAction } from '../stores/notifications.store'
-import { showCopyConfirmation } from './useCopyConfirmation'
+import { flashCopied, showCopyConfirmation } from './useCopyConfirmation'
 
 export const NOTIFY_LIVE_REGION_ID = 'ferry-notify-live'
 const TRANSIENT_ERROR_MS = 5000
@@ -7,6 +7,7 @@ const TRANSIENT_ERROR_MS = 5000
 export interface SuccessOptions {
   log?: boolean
   unread?: boolean
+  copyKey?: string
 }
 
 export interface ErrorOptions {
@@ -38,7 +39,12 @@ export function useNotify() {
   return {
     success(title: string, description?: string, opts: SuccessOptions = {}): void {
       if (opts.log === false) {
-        showCopyConfirmation(title)
+        if (opts.copyKey) {
+          flashCopied(opts.copyKey)
+          announce(title)
+        } else {
+          showCopyConfirmation(title)
+        }
         return
       }
       history.add({ kind: 'success', title, description, unread: opts.unread === true })

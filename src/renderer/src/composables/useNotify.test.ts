@@ -3,7 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { NOTIFY_LIVE_REGION_ID, useNotify } from './useNotify'
 import { useNotificationsStore } from '../stores/notifications.store'
-import { copyConfirmation } from './useCopyConfirmation'
+import { copiedKey, copyConfirmation } from './useCopyConfirmation'
 
 const toastMock = { add: vi.fn(() => ({ id: 'x' })), remove: vi.fn() }
 
@@ -115,6 +115,13 @@ describe('useNotify', () => {
     const first = el.textContent
     notify.success('Pasted', 'same')
     expect(el.textContent).not.toBe(first)
+  })
+
+  it('success with log:false and copyKey flashes the icon instead of the chip', () => {
+    copyConfirmation.visible = false
+    useNotify().success('Path copied', undefined, { log: false, copyKey: 'k1' })
+    expect(copiedKey.value).toBe('k1')
+    expect(copyConfirmation.visible).toBe(false)
   })
 
   it('success with log:false shows the copy confirmation', () => {

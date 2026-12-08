@@ -32,6 +32,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { MAX_TAIL_LINES, useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
@@ -566,10 +567,10 @@ async function onRestart(): Promise<void> {
   }
 }
 
-async function copyText(text: string, title: string, description?: string): Promise<void> {
+async function copyText(text: string, title: string, description?: string, copyKey?: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    notify.success(title, description, { log: false })
+    notify.success(title, description, { log: false, copyKey })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
@@ -1076,9 +1077,9 @@ watchEffect(() => {
                   type="button"
                   aria-label="Copy line"
                   class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
-                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied')"
+                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${virtualRow.index}`)"
                 >
-                  <UIcon name="i-lucide-copy" class="size-3.5" />
+                  <CopyIcon :copy-key="`line-${virtualRow.index}`" />
                 </button>
               </UTooltip>
             </div>
@@ -1207,12 +1208,15 @@ watchEffect(() => {
         <UTooltip text="Copy error">
           <UButton
             aria-label="Copy error"
-            icon="i-lucide-copy"
             size="xs"
             color="error"
             variant="ghost"
-            @click="copyText(error, 'Error copied')"
-          />
+            @click="copyText(error, 'Error copied', undefined, 'tail-error')"
+          >
+            <template #leading>
+              <CopyIcon copy-key="tail-error" icon-class="size-4" />
+            </template>
+          </UButton>
         </UTooltip>
         <UButton
           label="Restart stream"

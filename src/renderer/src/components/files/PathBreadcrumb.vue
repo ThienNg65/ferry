@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { useUiStore } from '../../stores/ui.store'
 import { collapseBreadcrumbSegments, parseBreadcrumbSegments, type BreadcrumbSegment } from '../../utils/pathBreadcrumb'
@@ -109,7 +110,7 @@ async function copyCurrentPath(): Promise<void> {
   if (!props.path) return
   try {
     await navigator.clipboard.writeText(props.path)
-    notify.success('Path copied', props.path, { log: false })
+    notify.success('Path copied', props.path, { log: false, copyKey: 'breadcrumb-path' })
   } catch (e) {
     notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
   }
@@ -224,13 +225,16 @@ async function copyCurrentPath(): Promise<void> {
         </UTooltip>
         <UTooltip text="Copy path">
           <UButton
-            icon="i-lucide-copy"
             color="neutral"
             variant="ghost"
             size="xs"
             aria-label="Copy path"
             @click="copyCurrentPath"
-          />
+          >
+            <template #leading>
+              <CopyIcon copy-key="breadcrumb-path" icon-class="size-4" />
+            </template>
+          </UButton>
         </UTooltip>
       </div>
     </div>

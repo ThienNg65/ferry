@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useLicenseStore } from '../../stores/license.store'
+import CopyIcon from './CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import SettingsRow from './SettingsRow.vue'
@@ -45,7 +46,7 @@ const deactivate = (): Promise<void> =>
 async function copyDeviceId(): Promise<void> {
   try {
     await navigator.clipboard.writeText(license.status.machineHash)
-    notify.success('Device ID copied', undefined, { log: false })
+    notify.success('Device ID copied', undefined, { log: false, copyKey: 'device-id' })
   } catch {
     notify.error('Could not copy', 'Select the Device ID and copy it manually.')
   }
@@ -121,7 +122,11 @@ async function copyDeviceId(): Promise<void> {
     <SettingsRow label="Device ID" description="Share this with support if you need an offline token or a device reset.">
       <div class="flex items-center gap-2">
         <code class="max-w-48 truncate font-mono text-xs text-toned" :title="license.status.machineHash">{{ license.status.machineHash }}</code>
-        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-copy" aria-label="Copy Device ID" @click="copyDeviceId" />
+        <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
+          <template #leading>
+            <CopyIcon copy-key="device-id" icon-class="size-4" />
+          </template>
+        </UButton>
       </div>
     </SettingsRow>
   </div>

@@ -170,7 +170,7 @@ describe('ExportSshConfigDialog', () => {
     await flushPromises()
 
     expect(writeText).toHaveBeenCalledWith(content)
-    expect(notifyMock.success).toHaveBeenCalledWith('OpenSSH config copied', '1 site copied to clipboard', { log: false })
+    expect(notifyMock.success).toHaveBeenCalledWith('OpenSSH config copied', '1 site copied to clipboard', { log: false, copyKey: 'ssh-config' })
   })
 
   it('saves via native dialogPickSaveFile + fsLocalWriteFile in desktop mode', async () => {
