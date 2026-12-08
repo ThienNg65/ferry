@@ -7,6 +7,7 @@ import SiteTabBar from '../SiteTabBar.vue'
 import { useUiStore } from '../../../stores/ui.store'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('../../sessions/SiteFormDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
 
 const BellStub = { name: 'NotificationBell', props: ['side'], template: '<i data-bell :data-side="side" />' }
 
