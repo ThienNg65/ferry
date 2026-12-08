@@ -225,7 +225,7 @@ export class TailManager {
     try {
       const shell = SessionManager.getInstance().shell(entry.sessionId)
       const command = buildPosixShCommand(
-        `printf '${PID_MARKER}%s\\n' "$"; exec tail -n "$historyLines" -F -- "$remotePath"`,
+        `printf '${PID_MARKER}%s\\n' "$$"; exec tail -n "$historyLines" -F -- "$remotePath"`,
         { historyLines: String(historyLines), remotePath: entry.remotePath }
       )
       const exitCode = await shell.execLines(command, {
