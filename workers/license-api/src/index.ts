@@ -590,11 +590,11 @@ async function handleTrialStart(req: Request, env: Env): Promise<Response> {
   await putJson(env, machineKey, { createdAt, expiresAt, emailHash })
   await putJson(env, emailKey, trial)
 
-  if (!(await rateLimit(env, 'trial-reminder', 'global', TRIAL_REMINDER_DAILY_CAP, 86400))) {
-    log('warn', 'trial_reminder_daily_cap_reached')
-    return json({ token, expiresAt })
-  }
   try {
+    if (!(await rateLimit(env, 'trial-reminder', 'global', TRIAL_REMINDER_DAILY_CAP, 86400))) {
+      log('warn', 'trial_reminder_daily_cap_reached')
+      return json({ token, expiresAt })
+    }
     const sent = await resendFetch(env, '/emails', {
       from: env.EMAIL_FROM,
       to: [email],

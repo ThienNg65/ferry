@@ -284,10 +284,22 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
     SiteStore.getInstance().clear()
     await goFree()
 
-    expect((await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath)).data).toEqual({ imported: 1, skipped: 1 })
+    expect((await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath)).data).toEqual({ imported: 1, skipped: 0, skippedPro: 1 })
     SiteStore.getInstance().clear()
-    expect((await invoke(INVOKE_CHANNELS.sitesImportVault, { passphrase: 'correct horse', filePath: vaultPath })).data).toMatchObject({ imported: 1, skipped: 1 })
+    expect((await invoke(INVOKE_CHANNELS.sitesImportVault, { passphrase: 'correct horse', filePath: vaultPath })).data).toMatchObject({ imported: 1, skipped: 0, skippedPro: 1 })
     expect(SiteStore.getInstance().list().map((s) => s.host)).toEqual([site(2).host])
+  })
+
+  it('import on Free keeps a direct site that shares host/port/user with a jump-host entry', async () => {
+    goPro()
+    await invoke(INVOKE_CHANNELS.sitesCreate, site(1, { jumpHosts: [{ ...hop }] }))
+    await invoke(INVOKE_CHANNELS.sitesCreate, site(1))
+    const jsonPath = join(host().dataDir, 'gate-dup.json')
+    writeFileSync(jsonPath, SiteStore.getInstance().exportSites())
+    SiteStore.getInstance().clear()
+    await goFree()
+
+    expect((await invoke(INVOKE_CHANNELS.sitesImportJson, jsonPath)).data).toEqual({ imported: 1, skipped: 0, skippedPro: 1 })
   })
 })
 
