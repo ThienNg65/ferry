@@ -5,14 +5,14 @@ description: Handle Ferry Pro license support requests. Use when a customer lost
 
 # Ferry license support
 
-All tools live in the `ferry` repo under `workers/license-api/`. The Worker is `workers/license-api/src/index.ts`; the flows are in `docs/superpowers/specs/2026-12-04-monetization-phase1-flows.md`.
+All tools live in the `ferry` repo under `scripts/license/`. The backend API lives in `ferry-website/server/api/`.
 
 ## First, pin the environment
 
 Ask which Worker to act on and write the URL out in every command, using `--api <url>`:
 
-- Production: `https://api.ferryssh.com` (the script default, so never rely on the default).
-- Sandbox: `https://ferry-license-api-sandbox.<account>.workers.dev`.
+- Production: `https://www.ferryssh.com/api` (the script default, so never rely on the default).
+- Sandbox / Preview: your Vercel preview URL + `/api`.
 
 Any write against production needs the human's explicit yes, given for that exact command.
 
@@ -21,11 +21,11 @@ Any write against production needs the human's explicit yes, given for that exac
 | Customer says | Action |
 |---|---|
 | "I lost my key" (has the purchase email address) | Self-service first: the website "Resend my key" form, or `POST <api>/license/resend` with `{"email": "..."}`. It always answers `{ok:true}` and never reveals whether the address bought anything. 429 means the limit was hit (5 per IP, 3 per email, per hour). |
-| Lost key, the purchase address works, but the email never arrived | `node workers/license-api/scripts/reset-devices.mjs --api <url> --txn <txn_id> --resend-key`. It always sends to the address stored on the license; no tool changes that address. |
+| Lost key, the purchase address works, but the email never arrived | `node scripts/license/reset-devices.mjs --api <url> --txn <txn_id> --resend-key`. It always sends to the address stored on the license; no tool changes that address. |
 | Lost key and the purchase address doesn't work (typo, closed mailbox) | Don't use `--resend-key`: it sends to the same unusable address. First verify the buyer: they give the Paddle transaction id, and the purchase details they state (date, amount, last 4 card digits) match that transaction in the Paddle dashboard. Then give them Pro with an offline token per device: they copy the machine hash from Ferry > Settings > License, and you run `mint-offline-token.mjs` with `--machine <64-hex> --tier <the license's tier> --license-id <licenseId>` (see the corporate proxy row). Stay within the license's device limit. |
-| "My PC died" / "I hit the device limit" | `node workers/license-api/scripts/reset-devices.mjs --api <url> --txn <txn_id> --reset` (clears all activations; the customer re-activates on the devices they use) |
+| "My PC died" / "I hit the device limit" | `node scripts/license/reset-devices.mjs --api <url> --txn <txn_id> --reset` (clears all activations; the customer re-activates on the devices they use) |
 | Seat change or partial refund on Commercial | `... --txn <txn_id> --max-devices <N>`. Default is 3 per seat (`maxDevices = 3 × quantity`), allowed 1 to 3000. |
-| Corporate proxy, app can't reach the Worker | Offline token: the customer copies the machine hash from Ferry > Settings > License (the "Paste offline activation token" section has a copy button). Then `node workers/license-api/scripts/mint-offline-token.mjs --machine <64-hex> --tier personal\|commercial [--updates-until YYYY-MM-DD] [--license-id <id>]`. The customer pastes the printed token into that same section. |
+| Corporate proxy, app can't reach the Worker | Offline token: the customer copies the machine hash from Ferry > Settings > License (the "Paste offline activation token" section has a copy button). Then `node scripts/license/mint-offline-token.mjs --machine <64-hex> --tier personal\|commercial [--updates-until YYYY-MM-DD] [--license-id <id>]`. The customer pastes the printed token into that same section. |
 
 `--license <licenseId>` can replace `--txn` when you have the license id instead.
 

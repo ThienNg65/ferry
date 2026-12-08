@@ -11,7 +11,7 @@ if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_LICENSE_PUBLIC
 const licensePublicKeyPem = process.env.FERRY_LICENSE_PUBLIC_KEY
   ? (parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY) as string)
   : ''
-const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || 'https://api.ferryssh.com'
+const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || 'https://www.ferryssh.com/api'
 if (process.env.FERRY_RELEASE_BUILD === '1' && new URL(licenseApiUrl).protocol !== 'https:') {
   throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_API_URL to use https')
 }

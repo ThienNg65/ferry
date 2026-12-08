@@ -1,8 +1,8 @@
-// Prints a fresh Ed25519 keypair (PKCS8/SPKI PEM) and a random 32-byte KEY_ENCRYPTION_SECRET.
-// Nothing is written to disk: copy the values into your password manager and Cloudflare secrets.
-//   LICENSE_PRIVATE_KEY      -> wrangler secret put LICENSE_PRIVATE_KEY
-//   KEY_ENCRYPTION_SECRET    -> wrangler secret put KEY_ENCRYPTION_SECRET
-//   KEY_DERIVATION_SECRET    -> wrangler secret put KEY_DERIVATION_SECRET (a separate secret; never reuse the encryption one)
+// Prints a fresh Ed25519 keypair (PKCS8/SPKI PEM) and random 32-byte encryption/derivation secrets.
+// Nothing is written to disk: copy the values into your password manager and ferry-website env vars.
+//   LICENSE_PRIVATE_KEY      -> ferry-website server env / Vercel Secret
+//   KEY_ENCRYPTION_SECRET    -> ferry-website server env / Vercel Secret
+//   KEY_DERIVATION_SECRET    -> ferry-website server env / Vercel Secret (separate from encryption)
 //   LICENSE_PUBLIC_KEY       -> GitHub secret FERRY_LICENSE_PUBLIC_KEY (embedded in release builds)
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 

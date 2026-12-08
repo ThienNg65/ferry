@@ -1,10 +1,10 @@
 // Resets device activations and/or sets maxDevices for a license (dead-PC tickets, partial refunds).
-//   ADMIN_API_SECRET=... node reset-devices.mjs --api https://api.ferryssh.com (--txn txn_x | --license <licenseId>) [--reset] [--max-devices N] [--resend-key]
+//   ADMIN_API_SECRET=... node reset-devices.mjs --api https://www.ferryssh.com/api (--txn txn_x | --license <licenseId>) [--reset] [--max-devices N] [--resend-key]
 import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({
   options: {
-    api: { type: 'string', default: process.env.FERRY_LICENSE_API_URL ?? 'https://api.ferryssh.com' },
+    api: { type: 'string', default: process.env.FERRY_LICENSE_API_URL ?? 'https://www.ferryssh.com/api' },
     txn: { type: 'string' },
     license: { type: 'string' },
     reset: { type: 'boolean', default: false },

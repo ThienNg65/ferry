@@ -258,6 +258,33 @@ describe('LicenseService network flows', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('caches a successful Pro revalidation for 4 hours across restarts', async () => {
+    vi.useFakeTimers()
+    const t0 = new Date('2026-12-08T10:00:00Z').getTime()
+    vi.setSystemTime(t0)
+
+    svc().importOfflineToken(mint({}))
+    const fetchMock = reply(200, { ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await svc().revalidate()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Simulate closing and reopening the app 10 times within 4 hours
+    for (let i = 0; i < 10; i++) {
+      LicenseService.resetForTests()
+      vi.setSystemTime(t0 + (i + 1) * 10 * 60_000)
+      await svc().revalidate()
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // After 4 hours, revalidation hits the server again
+    LicenseService.resetForTests()
+    vi.setSystemTime(t0 + 4 * 60 * 60 * 1000 + 1000)
+    await svc().revalidate()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('notifies downgrade listeners only when Pro turns into Free', async () => {
     const listener = vi.fn()
     svc().onDowngrade(listener)

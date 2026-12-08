@@ -24,7 +24,6 @@
     "smoke:neutralino": "node scripts/smoke-neutralino-package.mjs",
     "smoke:sidecar": "node scripts/smoke-neutralino-package.mjs --sidecar-only",
     "typecheck": "vue-tsc --build --noEmit && tsc --build tsconfig.node.json --noEmit",
-    "typecheck:worker": "tsc -p workers/license-api/tsconfig.json --noEmit",
     "licenses:generate": "node scripts/generate-third-party-licenses.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
