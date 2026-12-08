@@ -641,7 +641,7 @@ watch(
     }
     syncOrientation()
     const requestedTab = settingsDialog.consumeRequestedTab()
-    activeTab.value = tabs.value.some((tab) => tab.id === requestedTab) ? requestedTab! : 'appearance'
+    activeTab.value = requestedTab && tabs.value.some((tab) => tab.id === requestedTab) ? requestedTab : 'appearance'
     legalDoc.value = null
     autoCheckUpdates.value = settings.autoCheckUpdates
     seedNetwork()
