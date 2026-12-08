@@ -280,11 +280,13 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
       />
     </div>
 
-    <ReconnectBanner
-      v-if="showBanner"
-      @connect-site="(site) => emit('connectSite', site)"
-      @edit-quick-connect="editQuickConnectFromBanner"
-    />
+    <Transition name="slide-down">
+      <ReconnectBanner
+        v-if="showBanner"
+        @connect-site="(site) => emit('connectSite', site)"
+        @edit-quick-connect="editQuickConnectFromBanner"
+      />
+    </Transition>
 
     <Transition name="slide-up" mode="out-in">
       <section v-if="selectedSite" key="site-details" aria-labelledby="connect-panel-heading">

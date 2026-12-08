@@ -283,10 +283,11 @@ async function onExportSites(): Promise<void> {
 
 async function onImportSitesJson(): Promise<void> {
   try {
-    const result = await invoke<{ imported: number; skipped: number } | null>(INVOKE_CHANNELS.sitesImportJson)
+    const result = await invoke<{ imported: number; skipped: number; skippedPro: number } | null>(INVOKE_CHANNELS.sitesImportJson)
     if (!result) return
     await sites.fetchSites()
-    notify.success('Sites imported', `${result.imported} added, ${result.skipped} already saved`)
+    const proNote = result.skippedPro > 0 ? `, ${result.skippedPro} skipped (jump host/proxy needs Pro)` : ''
+    notify.success('Sites imported', `${result.imported} added, ${result.skipped} already saved${proNote}`)
   } catch (e) {
     notify.error('Import failed', e instanceof Error ? e.message : String(e))
   }

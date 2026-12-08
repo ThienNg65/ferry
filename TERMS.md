@@ -19,7 +19,7 @@ All local SSH/SFTP features, local Companion snippets, offline diagnostics, and 
 - **Ferry Pro Personal:** bought and owned by an individual. The license stays with that person and may be used anywhere, including at work, on up to 3 of their devices (the same ownership model as JetBrains and Sublime individual licenses).
 - **Ferry Pro Commercial:** bought and owned by a company, priced per seat, with a VAT invoice. Each seat may be reassigned between staff and includes 3 device activations.
 - **Updates:** a Pro license includes one year of updates and keeps working on every version you have installed. A discounted renewal may be offered later.
-- **Trials, refunds and revocation:** the 14-day trial is available once per person and device. Purchases can be refunded within 14 days through Paddle; a fully refunded or charged-back key is revoked for new activations. Tokens already activated on a device keep working offline.
+- **Trials, refunds and revocation:** the 14-day trial is available once per person and device. Purchases can be refunded within 14 days through Paddle; a fully refunded or charged-back key is revoked for new activations, and an activated device returns to Free the next time Ferry starts with a connection to the license service. Offline devices keep working until then.
 - **Your data stays yours:** if a trial ends or Pro lapses, you keep access to everything you saved. You can still view, connect to, edit, delete and export your sites.
 - **Payments:** handled by Paddle as merchant of record; Paddle's terms apply to the purchase.
 

@@ -10,6 +10,14 @@ crons = ["*/15 * * * *"]
 binding = "LICENSE_KV"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
 
+[[durable_objects.bindings]]
+name = "LICENSE_RECORDS"
+class_name = "LicenseRecord"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LicenseRecord"]
+
 [vars]
 PADDLE_PERSONAL_PRICE_ID = "pri_REPLACE_PERSONAL"
 PADDLE_COMMERCIAL_PRICE_ID = "pri_REPLACE_COMMERCIAL"
@@ -30,6 +38,10 @@ crons = ["*/15 * * * *"]
 [[env.sandbox.kv_namespaces]]
 binding = "LICENSE_KV"
 id = "REPLACE_WITH_SANDBOX_KV_NAMESPACE_ID"
+
+[[env.sandbox.durable_objects.bindings]]
+name = "LICENSE_RECORDS"
+class_name = "LicenseRecord"
 
 [env.sandbox.vars]
 PADDLE_PERSONAL_PRICE_ID = "pri_REPLACE_SANDBOX_PERSONAL"

@@ -62,7 +62,6 @@ export interface IpcErr {
    * user-confirmed retry can scope its trust override to that host:port alone instead of every
    * hop in the connection. */
   hostKey?: { host: string; port: number }
-  /** Set only for `PRO_REQUIRED` — the gated feature, so the renderer can open a contextual upgrade dialog. */
   proFeature?: ProFeatureId
 }
 
@@ -1231,7 +1230,6 @@ export interface NativeDisplayInfo {
  * `window.api.invoke(channel, …)` and always receives an {@link IpcResult}.
  */
 export const INVOKE_CHANNELS = {
-  // license (Phase 1 monetization)
   licenseGetStatus: 'license:getStatus',
   licenseStartTrial: 'license:startTrial',
   licenseActivate: 'license:activate',
@@ -1636,7 +1634,6 @@ export interface LicenseActivateRequest {
 export interface LicenseImportTokenRequest {
   token: string
 }
-/** Payload of the `license:status-change` event. */
 export type LicenseStatusEvent = LicenseStatus
 
 /** Union of every valid invoke channel string. */

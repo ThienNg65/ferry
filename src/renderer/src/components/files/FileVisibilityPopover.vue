@@ -70,7 +70,6 @@ watch(
 
 const license = useLicenseStore()
 
-/** Renderer-only soft gate: editing filters needs Pro; existing filters keep working and stay clearable. */
 function canEditFilters(): boolean {
   return license.guard('file_filters')
 }

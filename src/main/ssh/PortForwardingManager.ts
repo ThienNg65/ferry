@@ -603,7 +603,6 @@ export class PortForwardingManager {
     return { started, failed }
   }
 
-  /** Emits a visible error status for an auto-start rule skipped on the Free tier. */
   emitSkipped(sessionId: string, rule: TunnelRule, message = 'Port forwarding requires Ferry Pro.'): void {
     this.emit({
       sessionId,

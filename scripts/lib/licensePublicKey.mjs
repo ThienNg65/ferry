@@ -1,6 +1,5 @@
 import { createPrivateKey, createPublicKey } from 'node:crypto'
 
-/** Parses the embedded license public key (SPKI PEM, or bare base64 DER like LicenseService accepts) and returns the derived SPKI PEM. Throws a clear error when invalid or when a private key was supplied. */
 export function parseLicensePublicKey(raw) {
   const text = String(raw ?? '').trim()
   if (text.includes('PRIVATE KEY')) {

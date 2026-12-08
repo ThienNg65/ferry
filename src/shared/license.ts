@@ -1,12 +1,3 @@
-/**
- * Shared license types and the canonical signed-token codec (Phase 1 monetization).
- *
- * Pure and dependency-free so the sidecar, renderer and tests all agree on the
- * token format `ferry1.<payloadB64url>.<sigB64url>`. Signature verification itself
- * (Ed25519) lives in the sidecar (`node:crypto`); this module only parses and
- * evaluates already-verified payloads.
- */
-
 export const FREE_MAX_SAVED_SITES = 3
 export const FREE_MAX_ACTIVE_TABS = 2
 export const FREE_MAX_ACTIVE_TAILS = 3
@@ -34,11 +25,8 @@ export interface LicenseTokenPayload {
   tier: 'trial' | 'personal' | 'commercial'
   machineHash: string
   issuedAt: string
-  /** ISO timestamp, required when `type === 'trial'`. */
   expiresAt?: string
-  /** YYYY-MM-DD. Stored for the Month-10 renewal / updater check; not enforced in Phase 1. */
   updatesUntil?: string
-  /** sha256(licenseKey), the key id in the Worker's KV. */
   licenseId?: string
   activationId?: string
 }
@@ -107,7 +95,6 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
 
 export interface ParsedSignedToken {
   payload: LicenseTokenPayload
-  /** The exact base64url segment that was signed (signature covers its ASCII bytes). */
   payloadB64: string
   sigB64: string
 }
@@ -127,7 +114,6 @@ function isIso(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
 
-/** Structural check of a decoded payload. Returns null when it is not a valid v1 payload. */
 export function validatePayload(raw: unknown): LicenseTokenPayload | null {
   if (!raw || typeof raw !== 'object') return null
   const p = raw as Record<string, unknown>
@@ -149,7 +135,6 @@ export function validatePayload(raw: unknown): LicenseTokenPayload | null {
   return p as unknown as LicenseTokenPayload
 }
 
-/** Splits and decodes `ferry1.<payload>.<sig>`. Returns null on any malformed input. Does NOT verify the signature. */
 export function parseSignedToken(token: string): ParsedSignedToken | null {
   if (typeof token !== 'string') return null
   const parts = token.trim().split('.')
@@ -167,7 +152,6 @@ export function parseSignedToken(token: string): ParsedSignedToken | null {
 export interface EvaluateContext {
   machineHash: string
   nowMs: number
-  /** Highest wall-clock time ever observed; used as a monotonic floor against clock rollback. */
   lastSeenAtMs: number
 }
 
@@ -186,7 +170,6 @@ export type LicenseEvaluation =
 
 const DAY_MS = 86_400_000
 
-/** Evaluates an already signature-verified payload. No build-date comparison in Phase 1 (Pro stays active on every build). */
 export function evaluateLicensePayload(payload: LicenseTokenPayload, ctx: EvaluateContext): LicenseEvaluation {
   if (payload.machineHash !== ctx.machineHash) return { valid: false, reason: 'machine_mismatch' }
   if (payload.type === 'trial') {

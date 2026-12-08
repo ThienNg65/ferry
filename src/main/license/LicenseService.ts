@@ -24,8 +24,6 @@ declare const __FERRY_ALLOW_TEST_OVERRIDE__: boolean | undefined
 declare const __FERRY_LICENSE_PUBLIC_KEY__: string | undefined
 declare const __FERRY_LICENSE_API_URL__: string | undefined
 
-// `typeof` on an undeclared identifier is safe: undefined under Vitest, compiled to `false` in the shipped
-// sidecar bundle (vite.sidecar.config.mts), so the override branch is stripped from release builds.
 const ALLOW_TEST_OVERRIDE = typeof __FERRY_ALLOW_TEST_OVERRIDE__ === 'undefined' && Boolean(process.env.VITEST)
 
 const MAX_TIMER_MS = 2_147_483_647
@@ -85,12 +83,6 @@ interface ActivationResponse {
   maskedKey?: string
 }
 
-/**
- * Offline Ed25519 license verification and persistence (`license.json`).
- *
- * Free is the default; a valid signed trial/pro token bound to this machine unlocks Pro. Pro verification
- * is 100% offline after activation. Only the Worker ever sees the key/email/machine hash.
- */
 export class LicenseService {
   private static instance: LicenseService | null = null
   private _store: Conf<StoreSchema> | null = null
@@ -98,6 +90,8 @@ export class LicenseService {
   private expiryTimer: ReturnType<typeof setTimeout> | null = null
   private lastFlushMs = 0
   private maxSeenMs = 0
+  private lastBroadcastPro: boolean | null = null
+  private readonly downgradeListeners: (() => void)[] = []
 
   static getInstance(): LicenseService {
     if (LicenseService.instance === null) {
@@ -106,7 +100,6 @@ export class LicenseService {
     return LicenseService.instance
   }
 
-  /** Test helper: drop the singleton and any pending timer. */
   static resetForTests(): void {
     LicenseService.instance?.dispose()
     LicenseService.instance = null
@@ -142,7 +135,6 @@ export class LicenseService {
     return this._publicKey
   }
 
-  /** Returns the payload only when the Ed25519 signature checks out against the embedded public key. */
   private verifyToken(token: string): LicenseTokenPayload | null {
     const key = this.publicKey
     const parsed = parseSignedToken(token)
@@ -160,7 +152,6 @@ export class LicenseService {
     return Math.max(this.maxSeenMs, typeof v === 'number' && Number.isFinite(v) ? v : 0)
   }
 
-  /** Advances the monotonic clock floor, writing to disk at most once a minute unless forced. */
   private advanceLastSeen(force = false): void {
     const now = Date.now()
     if (now <= this.lastSeenMs()) return
@@ -234,7 +225,6 @@ export class LicenseService {
     return status
   }
 
-  /** Arms (or clears) the timer that flips an active trial to Free while the app stays open. */
   private armExpiryTimer(): void {
     if (this.expiryTimer) {
       clearTimeout(this.expiryTimer)
@@ -249,7 +239,7 @@ export class LicenseService {
       this.advanceLastSeen(true)
       const next = this.getStatus()
       if (next.trialActive) {
-        this.armExpiryTimer() // delay was clamped; keep waiting
+        this.armExpiryTimer()
         return
       }
       this.broadcast(next)
@@ -257,11 +247,19 @@ export class LicenseService {
     this.expiryTimer.unref?.()
   }
 
+  onDowngrade(listener: () => void): void {
+    this.downgradeListeners.push(listener)
+  }
+
   private broadcast(status: LicenseStatus): void {
+    const wasPro = this.lastBroadcastPro
+    this.lastBroadcastPro = status.isPro
+    if (wasPro && !status.isPro) {
+      for (const listener of this.downgradeListeners) listener()
+    }
     try {
       host().broadcast(EVENT_CHANNELS.licenseStatusChanged, status)
     } catch {
-      // Host is not initialised in isolated unit tests.
     }
   }
 
@@ -273,7 +271,6 @@ export class LicenseService {
     return status
   }
 
-  /** Verifies signature + machine + validity BEFORE saving; shared by trial, activation and offline import. */
   private verifyAndPersistToken(
     token: string,
     meta: { maskedKey?: string; activationId?: string; markTrialUsed?: boolean }
@@ -311,7 +308,6 @@ export class LicenseService {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       })
     } catch (e) {
-      // Offline, corporate proxy or timeout: never touch an existing valid token.
       logAppEvent('warn', 'license.request_failed', { path, message: e instanceof Error ? e.message : String(e) })
       throw licenseError('Could not reach the Ferry license server. Check your connection, or paste an offline activation token.')
     }
@@ -373,7 +369,6 @@ export class LicenseService {
     return this.verifyAndPersistToken(res.token, { maskedKey: res.maskedKey, activationId: res.activationId })
   }
 
-  /** Corporate-proxy fallback: paste a token minted by support (`mint-offline-token.mjs`). */
   importOfflineToken(token: string): LicenseStatus {
     rejectInStoreBuild()
     if (typeof token !== 'string' || !parseSignedToken(token)) {
@@ -386,18 +381,16 @@ export class LicenseService {
     })
   }
 
-  /** Releases this device's slot (best effort, authenticated by the signed token) and returns to Free. */
   async deactivate(): Promise<LicenseDeactivateResult> {
     rejectInStoreBuild()
     const token = this.store.get('signedToken')
     const payload = token ? this.verifyToken(token) : null
     let deactivateConfirmed = true
-    if (token && payload?.type === 'pro') {
+    if (token && payload?.type === 'pro' && payload.licenseId && payload.activationId) {
       try {
         deactivateConfirmed = (await this.post('/license/deactivate', { token })).status < 300
       } catch {
         deactivateConfirmed = false
-        // Worker unreachable: the slot stays used until support resets it; local state still clears.
       }
     }
     this.store.delete('signedToken')
@@ -406,9 +399,30 @@ export class LicenseService {
     return { ...this.publish(), deactivateConfirmed }
   }
 
-  /** Arms the live trial-expiry timer for a trial token persisted by a previous run. */
+  async revalidate(): Promise<void> {
+    if (isMacAppStoreBuild()) return
+    const token = this.store.get('signedToken')
+    const payload = token ? this.verifyToken(token) : null
+    if (!token || payload?.type !== 'pro' || !payload.licenseId || !payload.activationId) return
+    let res: { status: number; json: Record<string, unknown> }
+    try {
+      res = await this.post('/license/validate', { token })
+    } catch {
+      return
+    }
+    if (res.status !== 403 || (res.json.error !== 'REVOKED' && res.json.error !== 'DEACTIVATED')) return
+    if (this.store.get('signedToken') !== token) return
+    logAppEvent('warn', 'license.revalidate_rejected', { reason: res.json.error })
+    this.store.delete('signedToken')
+    this.store.delete('maskedKey')
+    this.store.delete('activationId')
+    this.publish()
+  }
+
   start(): void {
+    this.lastBroadcastPro = this.getStatus().isPro
     this.armExpiryTimer()
+    void this.revalidate()
   }
 
   isPro(): boolean {
@@ -421,10 +435,6 @@ export class LicenseService {
     return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0
   }
 
-  /**
-   * Synchronously reserves one Free daily AI chat before any async work.
-   * Returns the reserved local day (`YYYY-MM-DD`) on Free, or `null` on Pro/Trial (unmetered); throws `PRO_REQUIRED` at the cap.
-   */
   reserveFreeAiChat(): string | null {
     if (this.isPro()) return null
     const today = localDayString()
@@ -438,7 +448,6 @@ export class LicenseService {
     return today
   }
 
-  /** Refunds one previously reserved Free daily AI chat when a request fails or is cancelled. */
   refundFreeAiChat(reservedDay?: string): void {
     const today = localDayString()
     if (reservedDay && reservedDay !== today) return
@@ -449,7 +458,6 @@ export class LicenseService {
     this.broadcast(this.getStatus())
   }
 
-  /** Throws `PRO_REQUIRED` (carrying the feature id) unless a valid trial/Pro license is active. */
   requirePro(feature: ProFeatureId): void {
     if (!this.isPro()) {
       throw new SshError('PRO_REQUIRED', `${PRO_FEATURE_META[feature].title} requires Ferry Pro.`, false, undefined, feature)
@@ -464,7 +472,6 @@ export class LicenseService {
   }
 }
 
-/** Convenience wrapper used by IPC gates. */
 export function requirePro(feature: ProFeatureId): void {
   LicenseService.getInstance().requirePro(feature)
 }
