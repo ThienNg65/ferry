@@ -1,7 +1,7 @@
 import { createHmac, generateKeyPairSync, verify } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseSignedToken } from '../../../src/shared/license'
-import worker, { runPendingRetry, type Env } from './index'
+import worker, { LicenseRecord, runPendingRetry, type Env } from './index'
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519')
 const WEBHOOK_SECRET = 'pdl_ntfset_test_secret'
@@ -22,7 +22,40 @@ function makeKv() {
   }
 }
 
+function makeRecords(getEnv: () => Env) {
+  const objects = new Map<string, { storage: Map<string, unknown>; instance: LicenseRecord }>()
+  const object = (name: string) => {
+    let entry = objects.get(name)
+    if (!entry) {
+      const storage = new Map<string, unknown>()
+      let chain: Promise<unknown> = Promise.resolve()
+      const state = {
+        storage: {
+          get: async <T,>(k: string) => structuredClone(storage.get(k)) as T | undefined,
+          put: async (k: string, v: unknown) => void storage.set(k, structuredClone(v))
+        },
+        blockConcurrencyWhile: <T,>(fn: () => Promise<T>) => {
+          const run = chain.then(fn)
+          chain = run.catch(() => {})
+          return run
+        }
+      }
+      entry = { storage, instance: new LicenseRecord(state, getEnv()) }
+      objects.set(name, entry)
+    }
+    return entry
+  }
+  return {
+    objects,
+    namespace: {
+      idFromName: (name: string) => name,
+      get: (id: unknown) => ({ fetch: (url: string, init?: RequestInit) => object(String(id)).instance.fetch(new Request(url, init)) })
+    }
+  }
+}
+
 let kv: ReturnType<typeof makeKv>
+let records: ReturnType<typeof makeRecords>
 let env: Env
 let pending: Promise<unknown>[]
 let ctx: { waitUntil: (p: Promise<unknown>) => void }
@@ -35,8 +68,10 @@ let onFetch: ((url: string) => void) | null = null
 
 beforeEach(() => {
   kv = makeKv()
+  records = makeRecords(() => env)
   env = {
     LICENSE_KV: kv,
+    LICENSE_RECORDS: records.namespace,
     PADDLE_PERSONAL_PRICE_ID: 'pri_personal',
     PADDLE_COMMERCIAL_PRICE_ID: 'pri_commercial',
     EMAIL_FROM: 'Ferry <license@ferryssh.com>',
@@ -70,6 +105,10 @@ beforeEach(() => {
   })
 })
 
+const cutOff = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  pending.length = 0
+}
 const flush = async () => {
   while (pending.length) await pending.shift()
 }
@@ -109,7 +148,11 @@ async function buy(o: Parameters<typeof purchaseEvent>[0] = {}) {
   await flush()
   return res
 }
-const keyRecords = () => [...kv.store.entries()].filter(([k]) => k.startsWith('key:')).map(([, v]) => JSON.parse(v))
+const keyRecords = () => [...records.objects.values()].map((o) => o.storage.get('record') as any).filter(Boolean)
+const patchRecord = (patch: Record<string, unknown>) => {
+  const storage = [...records.objects.values()].find((o) => o.storage.has('record'))!.storage
+  storage.set('record', { ...(storage.get('record') as object), ...patch })
+}
 const emailedKey = () => /FERRY(-[A-Z0-9]{4}){4}/.exec(emails().at(-1)!.body.text)![0]
 
 describe('Paddle webhook signature', () => {
@@ -195,7 +238,7 @@ describe('crash-safe delivery (F1)', () => {
   it('writes a pending marker before answering so a cut-off waitUntil is retried by the cron', async () => {
     hangFetch = true // simulates the isolate being cut off during the customer lookup
     expect((await call(signed(purchaseEvent()))).status).toBe(200)
-    pending.length = 0 // the cut-off work is gone for good
+    await cutOff() // the cut-off work is gone for good
     const marker = [...kv.store.entries()].find(([k]) => k.startsWith('pending:'))
     expect(marker && JSON.parse(marker[1])).toMatchObject({ attempts: 0 })
     expect(emails()).toHaveLength(0)
@@ -211,11 +254,11 @@ describe('reused key without a marker', () => {
   it('re-creates the pending marker when a replay finds an undelivered key', async () => {
     hangFetch = true
     await call(signed(purchaseEvent({ event: 'evt_a' })))
-    pending.length = 0
+    await cutOff()
     const [name] = [...kv.store.keys()].filter((k) => k.startsWith('pending:'))
     kv.store.delete(name) // crash after saving the key, before the marker
     await call(signed(purchaseEvent({ event: 'evt_b' })))
-    pending.length = 0
+    await cutOff()
     expect(kv.store.has(name)).toBe(true)
     hangFetch = false
     await runPendingRetry(env)
@@ -286,10 +329,7 @@ describe('body size caps (F10)', () => {
 })
 
 describe('key delivery vs revocation', () => {
-  const revokeNow = () => {
-    const [[k, v]] = [...kv.store.entries()].filter(([key]) => key.startsWith('key:'))
-    kv.store.set(k, JSON.stringify({ ...JSON.parse(v), status: 'revoked' }))
-  }
+  const revokeNow = () => patchRecord({ status: 'revoked' })
   it('keeps a revocation that lands during the customer lookup and skips the e-mail', async () => {
     onFetch = (url) => url.includes('/customers/') && revokeNow()
     await buy()
@@ -341,8 +381,7 @@ describe('adjustments', () => {
   it('dedupes a replayed adjustment on adjustment:<id>:<status>', async () => {
     const ev = adjustment('refund', 'approved', [{ type: 'full' }], 'adj_x')
     await call(signed(ev))
-    const rec = keyRecords()[0]
-    kv.store.set(`key:${rec.licenseId}`, JSON.stringify({ ...rec, status: 'active' })) // support restored it manually
+    patchRecord({ status: 'active' })
     expect(await (await call(signed(ev))).json()).toMatchObject({ duplicate: true })
     expect(status()).toBe('active')
   })
@@ -518,6 +557,55 @@ describe('/admin/reset-devices', () => {
     expect(await (await admin({ licenseId: keyRecords()[0].licenseId, maxDevices: 2 })).json()).toMatchObject({ maxDevices: 2 })
     expect((await admin({ txnId: 'txn_1', maxDevices: 0 })).status).toBe(400)
     expect((await admin({ txnId: 'missing' })).status).toBe(404)
+  })
+})
+
+describe('review fixes', () => {
+  const activate = (licenseKey: string, machineHash: string) => call(post('/license/activate', { licenseKey, machineHash, deviceLabel: 'PC' }))
+  const validate = (token: string) => call(post('/license/validate', { token }))
+
+  it('acknowledges adjustments for a transaction ignored as an unknown price', async () => {
+    await buy({ txn: 'txn_other', price: 'pri_other' })
+    const ev = { ...adjustment('refund', 'approved', [{ type: 'full' }], 'adj_other'), data: { id: 'adj_other', action: 'refund', status: 'approved', transaction_id: 'txn_other', items: [{ type: 'full' }] } }
+    expect(await (await call(signed(ev))).json()).toMatchObject({ ok: true, ignored: 'unknown_price' })
+    expect(kv.store.has('adjustment:adj_other:approved')).toBe(true)
+  })
+
+  it('never exceeds maxDevices under parallel activations', async () => {
+    await buy()
+    const key = emailedKey()
+    const statuses = await Promise.all(['1', '2', '3', '4', '5', '6'].map(async (h) => (await activate(key, h.repeat(64))).status))
+    expect(statuses.filter((s) => s === 200)).toHaveLength(3)
+    expect(keyRecords()[0].activations).toHaveLength(3)
+  })
+
+  it('keeps a revocation that lands between parallel activations', async () => {
+    await buy()
+    const key = emailedKey()
+    await Promise.all([activate(key, '1'.repeat(64)), call(signed(adjustment('chargeback', 'approved', [{ type: 'full' }]))), activate(key, '2'.repeat(64))])
+    expect(keyRecords()[0].status).toBe('revoked')
+  })
+
+  it('validates a live activation and reports deactivated or revoked tokens', async () => {
+    await buy()
+    const { token } = (await (await activate(emailedKey(), MACHINE)).json()) as { token: string }
+    expect((await validate(token)).status).toBe(200)
+    expect((await validate('garbage')).status).toBe(400)
+    await call(post('/license/deactivate', { token }))
+    expect(await (await validate(token)).json()).toEqual({ error: 'DEACTIVATED' })
+    const again = (await (await activate(emailedKey(), MACHINE)).json()) as { token: string }
+    await call(signed(adjustment('refund', 'approved', [{ type: 'full' }])))
+    const res = await validate(again.token)
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'REVOKED' })
+  })
+
+  it('grants the trial but skips the reminder once the global daily cap is reached', async () => {
+    const bucket = Math.floor(Date.now() / 1000 / 86400)
+    kv.store.set(`rl:trial-reminder:global:${bucket}`, '200')
+    const res = await call(post('/trial/start', { email: 'cap@example.com', machineHash: MACHINE }))
+    expect(res.status).toBe(200)
+    expect(emails()).toHaveLength(0)
   })
 })
 

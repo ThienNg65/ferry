@@ -109,8 +109,13 @@ function close(): void {
 }
 
 async function importSelected(): Promise<void> {
-  const targets = rows.value.filter((r) => selected.has(r.index))
-  // Free-slot pre-check so a batch never half-imports and then fails on the 4th site.
+  const picked = rows.value.filter((r) => selected.has(r.index))
+  const proOnly = license.isPro ? [] : picked.filter((r) => (r.candidate.jumpHosts?.length ?? 0) > 0)
+  const targets = picked.filter((r) => !proOnly.includes(r))
+  if (proOnly.length > 0 && targets.length === 0) {
+    license.guard('jump_host')
+    return
+  }
   const freeSlots = Math.max(0, FREE_MAX_SAVED_SITES - sites.sites.length)
   if (!license.isPro && targets.length > freeSlots) {
     error.value = `Free includes ${FREE_MAX_SAVED_SITES} saved sites (${freeSlots} free). Deselect ${targets.length - freeSlots} or upgrade to import them all.`
@@ -137,7 +142,11 @@ async function importSelected(): Promise<void> {
       // doesn't re-create the ones that already went through.
       selected.delete(index)
     }
-    close()
+    if (proOnly.length > 0) {
+      error.value = `Imported ${targets.length}. Skipped ${proOnly.length} with jump hosts, which need Ferry Pro.`
+    } else {
+      close()
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {

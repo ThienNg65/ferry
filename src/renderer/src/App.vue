@@ -592,15 +592,19 @@ watch(
         ]"
       />
       <div class="relative flex min-h-0 flex-1 overflow-hidden">
-        <ActivityRail v-if="!isCompact && ui.showActivityRail" />
-        <SitesSidebar
-          v-if="!isCompact && showSitesSidebar"
-          ref="sidebarRef"
-          v-model:selected-site-id="selectedSiteId"
-          :is-connected="isConnected"
-          :overlay="isTablet && isConnected"
-          @close="ui.setSitesSidebarOpen(false)"
-        />
+        <Transition name="slide-left">
+          <ActivityRail v-if="!isCompact && ui.showActivityRail" />
+        </Transition>
+        <Transition :name="isTablet && isConnected ? '' : 'slide-left'">
+          <SitesSidebar
+            v-if="!isCompact && showSitesSidebar"
+            ref="sidebarRef"
+            v-model:selected-site-id="selectedSiteId"
+            :is-connected="isConnected"
+            :overlay="isTablet && isConnected"
+            @close="ui.setSitesSidebarOpen(false)"
+          />
+        </Transition>
         <main class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <!--
           The connected view is hoisted out of the Transition/v-if instead of toggling with
@@ -610,6 +614,7 @@ watch(
           instance, which xterm.js does not support (see PROJECT_MAP.md Gotcha #9). v-show only
           toggles CSS display, so the subtree — and its terminal containers — never unmounts.
         -->
+        <Transition name="surface-settle">
         <section
           v-if="isConnecting"
           aria-label="Connection progress"
@@ -631,6 +636,7 @@ watch(
             </UButton>
           </div>
         </section>
+        </Transition>
         <Transition name="surface-settle">
           <div
             v-if="!isConnected && !isConnecting"
@@ -762,7 +768,9 @@ watch(
               class="flex-1"
             />
           </div>
-          <BottomDock />
+          <Transition name="dock-fade">
+            <BottomDock />
+          </Transition>
         </div>
         <!-- Compact (< 768px) Sites surface when connected -->
         <div
@@ -781,7 +789,9 @@ watch(
       </main>
       <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'split'" mode="split" />
       </div>
-      <BottomStatusBar v-if="!isCompact && ui.showActivityRail" />
+      <Transition name="dock-fade">
+        <BottomStatusBar v-if="!isCompact && ui.showActivityRail" />
+      </Transition>
       <MobileBottomNav v-if="isCompact" />
       <CompanionTrigger v-if="isCompact" placement="compact-banner" :show-notice="true" />
     </div>

@@ -172,7 +172,6 @@ const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }
   if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
     opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
   }
-  // Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
   return opts.filter((o) => companion.availableAiProviders.includes(o.value))
 })
 const aiProvider = ref<CompanionAiProvider>('none')
@@ -334,6 +333,7 @@ async function submitVaultAction(): Promise<void> {
       const res = await invoke<{
         imported: number
         skipped: number
+        skippedPro: number
         customSnippets: Array<{ label: string; command: string; description: string }>
       } | null>(INVOKE_CHANNELS.sitesImportVault, {
         passphrase: vaultPassphrase.value
@@ -341,9 +341,10 @@ async function submitVaultAction(): Promise<void> {
       if (res) {
         const snippetsAdded = companion.mergeImportedSnippets(res.customSnippets)
         await useSitesStore().fetchSites()
+        const proNote = res.skippedPro > 0 ? `, ${res.skippedPro} skipped: jump host/proxy needs Pro` : ''
         notify.success(
           'Encrypted vault imported',
-          `Imported ${res.imported} site(s) (${res.skipped} duplicate skipped) and ${snippetsAdded} snippet(s).`
+          `Imported ${res.imported} site(s) (${res.skipped} duplicate skipped${proNote}) and ${snippetsAdded} snippet(s).`
         )
         vaultMode.value = null
       }

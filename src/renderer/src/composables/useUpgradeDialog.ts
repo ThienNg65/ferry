@@ -4,7 +4,6 @@ import type { ProFeatureId } from '@shared/license'
 const isOpen = ref(false)
 const feature = ref<ProFeatureId | null>(null)
 
-/** Singleton state for the contextual "Upgrade to Ferry Pro" dialog. */
 export function useUpgradeDialog(): {
   isOpen: typeof isOpen
   feature: typeof feature

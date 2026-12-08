@@ -223,6 +223,53 @@ describe('LicenseService network flows', () => {
     expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
   })
 
+  it('deactivating a support-minted token without an activation confirms without calling the Worker', async () => {
+    svc().importOfflineToken(mint({ activationId: undefined }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('revalidate drops a token the Worker reports as deactivated or revoked', async () => {
+    for (const error of ['DEACTIVATED', 'REVOKED']) {
+      const token = mint({})
+      svc().importOfflineToken(token)
+      const fetchMock = reply(403, { error })
+      vi.stubGlobal('fetch', fetchMock)
+      await svc().revalidate()
+      expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/license\/validate$/)
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token })
+      expect(svc().getStatus()).toMatchObject({ isPro: false, maskedKey: null })
+    }
+  })
+
+  it('revalidate keeps Pro on network errors, 5xx, 429 and tokens without an activation', async () => {
+    svc().importOfflineToken(mint({}))
+    for (const fetchMock of [vi.fn().mockRejectedValue(new TypeError('offline')), reply(503, {}), reply(429, { error: 'RATE_LIMITED' }), reply(200, { ok: true })]) {
+      vi.stubGlobal('fetch', fetchMock)
+      await svc().revalidate()
+      expect(svc().getStatus().isPro).toBe(true)
+    }
+    svc().importOfflineToken(mint({ activationId: undefined }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await svc().revalidate()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('notifies downgrade listeners only when Pro turns into Free', async () => {
+    const listener = vi.fn()
+    svc().onDowngrade(listener)
+    svc().importOfflineToken(mint({}))
+    expect(listener).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch', reply(200, { ok: true }))
+    await svc().deactivate()
+    expect(listener).toHaveBeenCalledTimes(1)
+    await svc().deactivate()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the clock floor in memory between throttled disk flushes', () => {
     vi.useFakeTimers()
     const t0 = new Date(2026, 11, 4, 10, 0, 0).getTime()

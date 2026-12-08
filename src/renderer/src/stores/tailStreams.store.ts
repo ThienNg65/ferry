@@ -442,7 +442,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
   }
 
-  /** Stops a stream on the sidecar and marks its tab ended while preserving its lines. */
   async function stop(tailId: string): Promise<void> {
     if (!tabs.value.some((t) => t.tailId === tailId)) return
     flushNow(tailId)
@@ -451,11 +450,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     try {
       await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
     } catch {
-      // Stream may have already ended or session closed
     }
   }
 
-  /** Stops every live tail belonging to any session other than `keepSessionId`. */
   async function stopOtherSessions(keepSessionId: string): Promise<void> {
     const targets = liveTabs.value.filter((t) => t.sessionId !== keepSessionId)
     await Promise.all(targets.map((t) => stop(t.tailId)))

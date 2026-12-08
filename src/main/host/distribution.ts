@@ -14,9 +14,7 @@ export function isStoreManaged(): boolean {
 declare const __FERRY_MAS_BUILD__: boolean | undefined
 
 /**
- * True for the Mac App Store build: a sidecar bundled with `FERRY_MAS_BUILD=1` (by pack-macos) or an
  * installed copy carrying Apple's receipt. Unlike `isStoreManaged`, MSIX installs do not count.
- * `FERRY_DISTRIBUTION=mas` counts only in unbundled runs (tests), so a launch variable cannot unlock Pro.
  */
 export function isMacAppStoreBuild(): boolean {
   if (typeof __FERRY_MAS_BUILD__ === 'boolean') return __FERRY_MAS_BUILD__ || isMacAppStoreInstall()

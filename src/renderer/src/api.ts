@@ -19,7 +19,6 @@ export class IpcError extends Error {
   readonly code: IpcErrorCode
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
   readonly hostKey?: { host: string; port: number }
-  /** Set only for PRO_REQUIRED — the gated feature, for the contextual upgrade dialog. */
   readonly proFeature?: ProFeatureId
   constructor(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }, proFeature?: ProFeatureId) {
     super(message)
@@ -131,7 +130,6 @@ export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T>
   try {
     const res = (await window.api.invoke(channel, ...args.map(toCloneable))) as IpcResult<T>
     if (!res.ok) {
-      // The sidecar is authoritative: route PRO_REQUIRED to the matching dialog (Companion handles its own quota inline).
       if (res.code === 'PRO_REQUIRED') {
         if (res.proFeature === 'log_tail') {
           useTailLimitDialog().open(undefined, res.message)
