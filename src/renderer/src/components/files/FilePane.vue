@@ -26,6 +26,7 @@ import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { resolveConnectionFilterKey, resolveLegacyConnectionFilterKey, useFileFiltersStore } from '../../stores/fileFilters.store'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useNotify } from '../../composables/useNotify'
+import { useIpcActivityStore } from '../../stores/ipcActivity.store'
 import { useConfirm } from '../../composables/useConfirm'
 import { registerPaneActions } from '../../composables/usePaneActions'
 import { useDockState } from '../../composables/useDockState'
@@ -810,7 +811,7 @@ function onDragLeave(): void {
 
 const MAX_STAGE_DROP_BYTES = 16 * 1024 * 1024
 const STAGE_STREAM_CONCURRENCY = 4
-const LARGE_DROP_TOAST_BYTES = 32 * 1024 * 1024
+const LARGE_DROP_BUSY_BYTES = 32 * 1024 * 1024
 
 function dedupRelativeName(rawName: string, seen: Set<string>): string {
   const key = rawName.toLowerCase()
@@ -838,15 +839,9 @@ async function stageCollectedEntriesStreaming(
   const dirs = collected.filter((e) => e.isDir).map((e) => e.relativePath)
   const files = collected.filter((e): e is CollectedDropEntry & { file: File } => !e.isDir && Boolean(e.file))
   const { stageId } = await invoke<StageDropBeginResult>(INVOKE_CHANNELS.fsLocalStageDropBegin, { dirs })
-  const toastId =
-    totalBytes > LARGE_DROP_TOAST_BYTES
-      ? toast.add({
-          title: 'Preparing dropped files…',
-          description: `Staging ${formatBytes(totalBytes)} for upload`,
-          icon: 'i-lucide-loader-2',
-          duration: 0
-        }).id
-      : null
+  const ipcActivity = useIpcActivityStore()
+  const showStaging = totalBytes > LARGE_DROP_BUSY_BYTES
+  if (showStaging) ipcActivity.beginStagingDrop(totalBytes)
 
   const controller = new AbortController()
   let firstError: unknown = null
@@ -876,9 +871,7 @@ async function stageCollectedEntriesStreaming(
     await invoke<void>(INVOKE_CHANNELS.fsLocalStageDropAbort, { stageId }).catch(() => undefined)
     throw err
   } finally {
-    if (toastId !== null) {
-      toast.remove(toastId)
-    }
+    if (showStaging) ipcActivity.endStagingDrop()
   }
 }
 
