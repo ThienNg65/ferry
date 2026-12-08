@@ -827,8 +827,7 @@ async function stageCollectedEntriesStreaming(
   const files = collected.filter((e): e is CollectedDropEntry & { file: File } => !e.isDir && Boolean(e.file))
   const { stageId } = await invoke<StageDropBeginResult>(INVOKE_CHANNELS.fsLocalStageDropBegin, { dirs })
   const ipcActivity = useIpcActivityStore()
-  const showStaging = totalBytes > LARGE_DROP_BUSY_BYTES
-  if (showStaging) ipcActivity.beginStagingDrop(totalBytes)
+  const stagingToken = totalBytes > LARGE_DROP_BUSY_BYTES ? ipcActivity.beginStagingDrop(totalBytes) : null
 
   const controller = new AbortController()
   let firstError: unknown = null
@@ -858,7 +857,7 @@ async function stageCollectedEntriesStreaming(
     await invoke<void>(INVOKE_CHANNELS.fsLocalStageDropAbort, { stageId }).catch(() => undefined)
     throw err
   } finally {
-    if (showStaging) ipcActivity.endStagingDrop()
+    if (stagingToken !== null) ipcActivity.endStagingDrop(stagingToken)
   }
 }
 

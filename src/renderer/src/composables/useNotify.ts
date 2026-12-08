@@ -1,4 +1,5 @@
 import { useNotificationsStore, type NotificationAction } from '../stores/notifications.store'
+import { showCopyConfirmation } from './useCopyConfirmation'
 
 export const NOTIFY_LIVE_REGION_ID = 'ferry-notify-live'
 const TRANSIENT_ERROR_MS = 5000
@@ -13,6 +14,8 @@ export interface ErrorOptions {
   action?: NotificationAction
 }
 
+let lastAnnouncement = ''
+
 function announce(text: string): void {
   const doc = document as Document & { ariaNotify?: (message: string) => void }
   if (typeof doc.ariaNotify === 'function') {
@@ -20,7 +23,13 @@ function announce(text: string): void {
     return
   }
   const region = document.getElementById(NOTIFY_LIVE_REGION_ID)
-  if (region) region.textContent = text
+  if (!region) return
+  const message = text === lastAnnouncement ? text + '\u00A0' : text
+  lastAnnouncement = message
+  region.textContent = ''
+  requestAnimationFrame(() => {
+    region.textContent = message
+  })
 }
 
 export function useNotify() {
@@ -28,7 +37,10 @@ export function useNotify() {
   const history = useNotificationsStore()
   return {
     success(title: string, description?: string, opts: SuccessOptions = {}): void {
-      if (opts.log === false) return
+      if (opts.log === false) {
+        showCopyConfirmation(title)
+        return
+      }
       history.add({ kind: 'success', title, description, unread: opts.unread === true })
       announce(description ? `${title}. ${description}` : title)
     },

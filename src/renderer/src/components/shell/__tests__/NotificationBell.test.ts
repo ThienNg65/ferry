@@ -77,6 +77,16 @@ describe('NotificationBell', () => {
     expect(onClick).toHaveBeenCalledOnce()
   })
 
+  it('closes the panel after an entry action runs', async () => {
+    const store = useNotificationsStore()
+    store.add({ kind: 'error', title: 'Transfers failed', unread: true, action: { label: 'Show', onClick: vi.fn() } })
+    const w = mountBell()
+    await w.get('[data-trigger]').trigger('click')
+    await w.get('[data-notification-action]').trigger('click')
+    await nextTick()
+    expect(w.find('[data-panel]').exists()).toBe(false)
+  })
+
   it('Clear all empties the list and shows the empty state', async () => {
     const store = useNotificationsStore()
     store.add({ kind: 'success', title: 'Saved', unread: false })

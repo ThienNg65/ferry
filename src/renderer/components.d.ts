@@ -57,6 +57,7 @@ declare module 'vue' {
     LogTailViewer: typeof import('./src/components/logs/LogTailViewer.vue')['default']
     MobileBottomNav: typeof import('./src/components/shell/MobileBottomNav.vue')['default']
     MonitorPanel: typeof import('./src/components/monitor/MonitorPanel.vue')['default']
+    NotificationBell: typeof import('./src/components/shell/NotificationBell.vue')['default']
     OpenEditsPanel: typeof import('./src/components/edits/OpenEditsPanel.vue')['default']
     PasswordInput: typeof import('./src/components/shell/PasswordInput.vue')['default']
     PathBreadcrumb: typeof import('./src/components/files/PathBreadcrumb.vue')['default']

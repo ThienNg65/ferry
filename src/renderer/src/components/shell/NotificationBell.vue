@@ -26,6 +26,11 @@ const kindClass: Record<NotificationKind, string> = {
 
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' })
 
+function runAction(action: { onClick: () => void }): void {
+  action.onClick()
+  open.value = false
+}
+
 function relativeTime(at: number): string {
   const seconds = Math.round((now.value - at) / 1000)
   if (seconds < 60) return 'now'
@@ -102,7 +107,7 @@ watch(
                 type="button"
                 data-notification-action
                 class="mt-1 cursor-pointer rounded border border-muted px-1.5 py-0.5 text-2xs font-medium text-default hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
-                @click="entry.action.onClick()"
+                @click="runAction(entry.action)"
               >
                 {{ entry.action.label }}
               </button>

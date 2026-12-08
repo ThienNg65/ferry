@@ -202,10 +202,10 @@ describe('transferQueue.store', () => {
       expect(notifyMock.success).toHaveBeenCalledWith('Download complete', 'report.csv', { unread: true })
     })
 
-    it('does not close the batch while an item is still queued or paused', () => {
+    it('does not close the batch while an item is still queued', () => {
       const emit = emitter()
       emit({ transferId: 'a', state: 'done' })
-      emit({ transferId: 'b', state: 'paused' })
+      emit({ transferId: 'b', state: 'queued' })
       vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS * 3)
       expect(notifyMock.success).not.toHaveBeenCalled()
       emit({ transferId: 'b', state: 'done' })
@@ -224,9 +224,49 @@ describe('transferQueue.store', () => {
       expect(notifyMock.error).toHaveBeenCalledWith('2 of 3 transfers failed', 'disk full', {
         action: expect.objectContaining({ label: 'Show' })
       })
-      expect(notifyMock.success).not.toHaveBeenCalled()
+      expect(notifyMock.success).toHaveBeenCalledTimes(1)
+      expect(notifyMock.success).toHaveBeenCalledWith('Upload complete', 'a', { unread: true })
       notifyMock.error.mock.calls[0][2].action.onClick()
       expect(openDockMock).toHaveBeenCalledWith('transfers')
+    })
+
+    it('a paused item does not hold back a failure summary', () => {
+      const emit = emitter()
+      emit({ transferId: 'p', kind: 'download', state: 'paused' })
+      emit({ transferId: 'a', state: 'error', error: 'denied' })
+      emit({ transferId: 'b', state: 'error', error: 'denied' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS)
+      expect(notifyMock.error).toHaveBeenCalledTimes(1)
+      expect(notifyMock.error).toHaveBeenCalledWith('2 of 2 transfers failed', 'denied', {
+        action: expect.objectContaining({ label: 'Show' })
+      })
+    })
+
+    it('a resumed paused item gets its own summary later', () => {
+      const emit = emitter()
+      emit({ transferId: 'p', kind: 'download', state: 'paused', localPath: 'C:\\dl\\big.iso', remotePath: '/srv/big.iso' })
+      emit({ transferId: 'a', state: 'done' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS)
+      expect(notifyMock.success).toHaveBeenCalledTimes(1)
+      emit({ transferId: 'p', kind: 'download', state: 'done', localPath: 'C:\\dl\\big.iso', remotePath: '/srv/big.iso' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS)
+      expect(notifyMock.success).toHaveBeenCalledTimes(2)
+      expect(notifyMock.success).toHaveBeenLastCalledWith('Download complete', 'big.iso', { unread: true })
+    })
+
+    it('excludes sync transfers from the success summary but still reports their failures', () => {
+      const emit = emitter()
+      const queue = useTransferQueueStore()
+      queue.excludeFromSummary(['s1', 's2', 's3'])
+      emit({ transferId: 's1', state: 'done' })
+      emit({ transferId: 's2', state: 'done' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS)
+      expect(notifyMock.success).not.toHaveBeenCalled()
+      emit({ transferId: 's3', state: 'error', error: 'denied' })
+      vi.advanceTimersByTime(TRANSFER_BATCH_SETTLE_MS)
+      expect(notifyMock.error).toHaveBeenCalledWith('Upload failed', 'denied', {
+        action: expect.objectContaining({ label: 'Show' })
+      })
     })
 
     it('uses the single-failure wording', () => {

@@ -3,6 +3,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { NOTIFY_LIVE_REGION_ID, useNotify } from './useNotify'
 import { useNotificationsStore } from '../stores/notifications.store'
+import { copyConfirmation } from './useCopyConfirmation'
 
 const toastMock = { add: vi.fn(() => ({ id: 'x' })), remove: vi.fn() }
 
@@ -90,10 +91,40 @@ describe('useNotify', () => {
   })
 
   it('success falls back to the live region', () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 0
+    })
     const el = document.createElement('div')
     el.id = NOTIFY_LIVE_REGION_ID
     document.body.appendChild(el)
     useNotify().success('Saved', 'x')
     expect(el.textContent).toBe('Saved. x')
+  })
+
+  it('repeating the same live-region text still changes it', () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 0
+    })
+    const el = document.createElement('div')
+    el.id = NOTIFY_LIVE_REGION_ID
+    document.body.appendChild(el)
+    const notify = useNotify()
+    notify.success('Pasted', 'same')
+    const first = el.textContent
+    notify.success('Pasted', 'same')
+    expect(el.textContent).not.toBe(first)
+  })
+
+  it('success with log:false shows the copy confirmation', () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 0
+    })
+    useNotify().success('Path copied', '/srv/x', { log: false })
+    expect(copyConfirmation.visible).toBe(true)
+    expect(copyConfirmation.message.trim()).toBe('Path copied')
+    expect(toastMock.add).not.toHaveBeenCalled()
   })
 })

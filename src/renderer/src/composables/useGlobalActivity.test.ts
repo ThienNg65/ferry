@@ -28,9 +28,21 @@ describe('useGlobalActivity staging drop', () => {
   it('endStagingDrop clears it', () => {
     const activity = useIpcActivityStore()
     const { isBusy } = useGlobalActivity()
-    activity.beginStagingDrop(100)
+    const token = activity.beginStagingDrop(100)
     expect(isBusy.value).toBe(true)
-    activity.endStagingDrop()
+    activity.endStagingDrop(token)
+    expect(isBusy.value).toBe(false)
+  })
+
+  it('stays busy until every concurrent staging drop has ended', () => {
+    const activity = useIpcActivityStore()
+    const { isBusy, label } = useGlobalActivity()
+    const first = activity.beginStagingDrop(1000)
+    const second = activity.beginStagingDrop(2000)
+    activity.endStagingDrop(first)
+    expect(isBusy.value).toBe(true)
+    expect(label.value).toBe('Preparing dropped files… (' + formatBytes(2000) + ')')
+    activity.endStagingDrop(second)
     expect(isBusy.value).toBe(false)
   })
 })

@@ -13,6 +13,8 @@ const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const batches = new Map<string, Map<string, TransferItemState>>()
 const batchTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const IN_FLIGHT_STATES: TransferState[] = ['queued', 'started', 'progress', 'paused']
+const SETTLE_BLOCKING_STATES: TransferState[] = ['queued', 'started', 'progress']
+const summaryExcludedIds = new Set<string>()
 
 function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path
@@ -50,7 +52,9 @@ function destinationDir(item: TransferItemState): string {
   return item.kind === 'upload' ? parentPosixDir(item.remotePath) : parentLocalDir(item.localPath)
 }
 
-function emitBatchSummary(outcomes: TransferItemState[], notify: ReturnType<typeof useNotify>): void {
+function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<typeof useNotify>): void {
+  const outcomes = allOutcomes.filter((i) => i.state === 'error' || !summaryExcludedIds.has(i.transferId))
+  for (const item of allOutcomes) summaryExcludedIds.delete(item.transferId)
   const failed = outcomes.filter((i) => i.state === 'error')
   const done = outcomes.filter((i) => i.state === 'done')
   const total = outcomes.length
@@ -66,7 +70,6 @@ function emitBatchSummary(outcomes: TransferItemState[], notify: ReturnType<type
     } else {
       notify.error(`${failed.length} of ${total} transfers failed`, failed[0].error, { action })
     }
-    return
   }
   if (done.length === 0) return
   if (done.length === 1) {
@@ -113,7 +116,7 @@ function recordBatchOutcome(
     setTimeout(() => {
       batchTimers.delete(sessionId)
       for (const other of items.values()) {
-        if (other.sessionId === sessionId && IN_FLIGHT_STATES.includes(other.state)) return
+        if (other.sessionId === sessionId && SETTLE_BLOCKING_STATES.includes(other.state)) return
       }
       const outcomes = batches.get(sessionId)
       batches.delete(sessionId)
@@ -205,6 +208,7 @@ export const useTransferQueueStore = defineStore('transferQueue', {
       for (const timer of batchTimers.values()) clearTimeout(timer)
       batchTimers.clear()
       batches.clear()
+      summaryExcludedIds.clear()
       this.unsubscribe = onEvent<TransferEvent>(EVENT_CHANNELS.transferEvent, (evt) => {
         const existing = this.items.get(evt.transferId)
         const item: TransferItemState = {
@@ -247,6 +251,10 @@ export const useTransferQueueStore = defineStore('transferQueue', {
           }
         }
       })
+    },
+
+    excludeFromSummary(transferIds: string[]): void {
+      for (const id of transferIds) summaryExcludedIds.add(id)
     },
 
     async enqueue(

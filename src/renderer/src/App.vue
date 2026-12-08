@@ -27,6 +27,7 @@ import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
 import { NOTIFY_LIVE_REGION_ID, useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
+import CopyConfirmation from './components/shell/CopyConfirmation.vue'
 import { useLicenseStore } from './stores/license.store'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
 import TailLimitDialog from './components/shell/TailLimitDialog.vue'
@@ -557,6 +558,7 @@ watch(
     }"
   >
     <div :id="NOTIFY_LIVE_REGION_ID" class="sr-only" aria-live="polite" />
+    <CopyConfirmation />
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
       class="relative z-10 flex h-full flex-col text-default"
