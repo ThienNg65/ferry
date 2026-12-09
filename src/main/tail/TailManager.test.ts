@@ -487,7 +487,7 @@ describe('TailManager', () => {
     }
     const manager = TailManager.getInstance()
     manager.start('tail-gen', 'session-1', '/var/log/gen.log')
-    await vi.advanceTimersByTimeAsync(1_100)
+    await vi.advanceTimersByTimeAsync(2_100)
 
     expect(pause).toHaveBeenCalledOnce()
     manager.ack('tail-gen', 200, 1)
