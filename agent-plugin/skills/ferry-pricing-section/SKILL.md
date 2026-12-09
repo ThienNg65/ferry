@@ -9,7 +9,7 @@ The full spec is §5.3 of `docs/superpowers/specs/2026-12-05-paddle-sandbox-pric
 
 ## Where it goes
 
-- `ferry-website/app/components/PricingSection.vue`, root element `id="pricing"` (Ferry's Upgrade dialog links to `https://ferryssh.com/#pricing`).
+- `ferry-website/app/components/PricingSection.vue`, root element `id="pricing"` (Ferry's Upgrade dialog links to `https://www.ferryssh.com/pricing`).
 - Placed in `ferry-website/app/pages/index.vue` after `CompareTable`, before `DownloadPanel`.
 - Work on branch `pricing-sandbox` cut from ferry-website `main`, not from `feat/redesign-tasteskill`.
 - Styling: `main`'s Nuxt UI plus `app/assets/css/main.css`, per `DESIGN.md`, `docs/STYLING_GUIDE.md` and `docs/COMPONENT_GUIDE.md`, in Ferry's own colours. `main` has no `public/assets/` design-system CSS. Light and dark. Read `DESIGN.md` before writing markup.

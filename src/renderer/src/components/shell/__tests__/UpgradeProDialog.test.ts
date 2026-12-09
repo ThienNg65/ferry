@@ -100,11 +100,11 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
 
     const joinBtn = wrapper.findAll('button').find((b) => b.text().includes('Join the Pros now'))!
     await joinBtn.trigger('click')
-    expect(openExternal).toHaveBeenCalledWith('https://ferryssh.com/#pricing')
+    expect(openExternal).toHaveBeenCalledWith('https://www.ferryssh.com/pricing')
 
     const seeMoreBtn = wrapper.findAll('button').find((b) => b.text().includes('See full feature comparison'))!
     await seeMoreBtn.trigger('click')
-    expect(openExternal).toHaveBeenLastCalledWith('https://ferryssh.com/#pricing')
+    expect(openExternal).toHaveBeenLastCalledWith('https://www.ferryssh.com/pricing')
 
     // Activating a key while already on Trial (isPro stays true -> true) must still close the dialog.
     await wrapper.find('#upgrade-license-key').setValue('FERRY-1111-2222-3333-4444')

@@ -131,7 +131,7 @@ Replace every misleading source or license badge with accurate copy about securi
 | Hero badge | `Free · MIT licensed · No account required` | `Free tier + Pro · Verified on Microsoft Store · No account required` |
 | Feature pill strip | `MIT licence` | `DPAPI encrypted locally` |
 | Download section card | `Ready to install — Free & MIT` | `Free + Pro for Windows · Store or Portable` |
-| Download FAQ (`Is Ferry free?`) | `Yes. Ferry is released under the MIT licence...` | `Ferry has a Free tier (3 sites, 2 tabs, 3 live logs, full SFTP & SSH terminal, usable at work) and a one-time Ferry Pro upgrade ($29 Personal / $59 per seat Commercial) with a 14-day trial. Releases up to v1.9.1 remain under MIT; current releases ship under TERMS.md.` |
+| Download FAQ (`Is Ferry free?`) | `Yes. Ferry is released under the MIT licence...` | `Ferry has a Free tier (3 sites, 2 tabs, 3 live logs, full SFTP & SSH terminal, usable at work) and Ferry Pro ($4.99 monthly, $29.99 yearly, or $59.99 one-time Lifetime) with a 7-day trial. Releases up to v1.9.1 remain under MIT; current releases ship under TERMS.md.` |
 | Footer GitHub button | `Ferry on GitHub — View source & releases` | `Ferry on GitHub — Releases & issue tracker` |
 | Footer copyright line | `© 2026 Ferry. Released under the MIT licence.` | `© 2026 Ferry. Local-first Windows SSH/SFTP workspace.` *(with a subtle `Release notes & Terms` link)* |
 

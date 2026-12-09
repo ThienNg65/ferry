@@ -6,7 +6,7 @@ import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import SettingsRow from './SettingsRow.vue'
 
-const PRICING_URL = 'https://ferryssh.com/#pricing'
+const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
 const license = useLicenseStore()
 const notify = useNotify()
@@ -103,7 +103,7 @@ async function copyDeviceId(): Promise<void> {
         </form>
       </SettingsRow>
 
-      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or One-Time ($59.99). 14-day refund.">
+      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or One-Time ($59.99). 7-day refund.">
         <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>

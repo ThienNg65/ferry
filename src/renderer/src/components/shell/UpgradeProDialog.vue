@@ -7,7 +7,7 @@ import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
-const PRICING_URL = 'https://ferryssh.com/#pricing'
+const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
 const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
   { feature: 'Saved Sites', free: 'Up to 3', pro: 'Unlimited' },
