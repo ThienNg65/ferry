@@ -28,6 +28,18 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 - Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
 - Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
 
+## [1.11.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.1...ferry-v1.11.0) (2026-12-09)
+
+
+### Features
+
+* **license:** refine Free/Pro limits, add Pro customization gates, and update paywall copy ([e2f56ca](https://github.com/ThienNg65/ferry/commit/e2f56ca7a4a87e21ffbeefb15ea2b9ee8161bce6))
+
+
+### Bug Fixes
+
+* **license:** align in-app refund window (7-day), AI quota copy, and TERMS.md ([0321e84](https://github.com/ThienNg65/ferry/commit/0321e84fb97ea706359ac96fe224e62e14d45f91))
+
 ## [1.10.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.0...ferry-v1.10.1) (2026-12-09)
 
 
