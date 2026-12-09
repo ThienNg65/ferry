@@ -138,7 +138,7 @@ describe('SessionManager close hooks', () => {
       registerSessionTeardown()
       manager.close('hooks-transfer')
       expect(phases).toEqual(['transfer:hooks-transfer:connected'])
-      expect(transferSpy).toHaveBeenCalledWith('hooks-transfer')
+      expect(transferSpy).toHaveBeenCalledWith('hooks-transfer', undefined)
       await manager.closeAll()
     } finally {
       transferSpy.mockRestore()
