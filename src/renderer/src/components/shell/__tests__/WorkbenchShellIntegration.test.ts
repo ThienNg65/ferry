@@ -372,6 +372,8 @@ describe('WorkbenchShellIntegration', () => {
 
   it('SettingsDialog changing Tool placement flips ui.layoutPreset to custom', async () => {
     const ui = useUiStore()
+    const { useLicenseStore } = await import('../../../stores/license.store')
+    useLicenseStore().status = { ...useLicenseStore().status, tier: 'personal', isPro: true }
     ui.applyLayoutPreset('workbench')
     expect(ui.layoutPreset).toBe('workbench')
 

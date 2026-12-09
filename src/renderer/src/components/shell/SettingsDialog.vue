@@ -20,6 +20,8 @@ import SettingsRow from './SettingsRow.vue'
 import LicensePanel from './LicensePanel.vue'
 import ProBadge from './ProBadge.vue'
 import { useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import { FREE_MAX_ACCENT_PRESETS } from '@shared/license'
 import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
@@ -73,6 +75,7 @@ const ui = useUiStore()
 const editorPrefs = useEditorPrefsStore()
 const editorDialog = useEditorDialog()
 const licenseStore = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
 
 const allTabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
@@ -153,8 +156,19 @@ function onLayoutPresetChange(preset: string): void {
   if (preset === 'workbench' || preset === 'classic') {
     ui.applyLayoutPreset(preset)
   } else if (preset === 'custom') {
+    if (!licenseStore.status.isPro) {
+      upgradeDialog.open('custom_layout')
+      return
+    }
     ui.setShowActivityRail(ui.showActivityRail, true)
   }
+}
+function onCustomLayoutToggle(fn: () => void): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_layout')
+    return
+  }
+  fn()
 }
 function openVisualLayoutPicker(): void {
   emit('update:open', false)
@@ -167,7 +181,7 @@ const proxyTypeOptions: { label: string; value: ProxyType }[] = [
 const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }[]>(() => {
   const opts: { label: string; value: CompanionAiProvider }[] = [
     { label: 'Off (Local engine)', value: 'none' },
-    { label: 'Google Gemini (BYO Key · 10/day Free)', value: 'gemini' }
+    { label: 'Google Gemini (BYO Key, 3/day Free)', value: 'gemini' }
   ]
   if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
     opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
@@ -404,6 +418,10 @@ function normalizeHex(raw: string, allowShort = false): string | null {
 }
 
 function onCustomHexInput(val: string): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
   customHexInput.value = val
   const normalized = normalizeHex(val, false)
   if (normalized) {
@@ -412,13 +430,29 @@ function onCustomHexInput(val: string): void {
   }
 }
 
-function selectAccentPreset(hex: string): void {
+function selectAccentPreset(hex: string, index: number): void {
+  if (index >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
   ui.setAccentColor(hex)
   customHexInput.value = hex
   hexInputInvalid.value = false
 }
 
+function toggleCustomPicker(): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
+  showCustomPicker.value = !showCustomPicker.value
+}
+
 function commitCustomHex(): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
   const normalized = normalizeHex(customHexInput.value, true)
   if (normalized) {
     hexInputInvalid.value = false
@@ -943,13 +977,17 @@ async function saveNetwork(): Promise<void> {
                     </UButton>
                   </div>
                   <div class="divide-y divide-muted/60 rounded-xl border border-muted/80 bg-muted/20 px-3.5 text-xs">
+                    <div v-if="!licenseStore.status.isPro" class="flex items-center justify-between gap-2 py-2 text-2xs text-muted">
+                      <span>Custom layout controls require Ferry Pro.</span>
+                      <ProBadge />
+                    </div>
                     <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
                       <span class="text-default">Activity rail</span>
                       <USwitch
                         :model-value="ui.showActivityRail"
                         aria-label="Activity rail"
                         size="xs"
-                        @update:model-value="(v: boolean) => ui.setShowActivityRail(v, true)"
+                        @update:model-value="(v: boolean) => onCustomLayoutToggle(() => ui.setShowActivityRail(v, true))"
                       />
                     </label>
                     <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
@@ -958,7 +996,7 @@ async function saveNetwork(): Promise<void> {
                         :model-value="ui.showLocalPane"
                         aria-label="Dual-pane files"
                         size="xs"
-                        @update:model-value="(v: boolean) => ui.setShowLocalPane(v, true)"
+                        @update:model-value="(v: boolean) => onCustomLayoutToggle(() => ui.setShowLocalPane(v, true))"
                       />
                     </label>
                     <div class="flex items-center justify-between gap-3 py-2.5">
@@ -969,7 +1007,7 @@ async function saveNetwork(): Promise<void> {
                         orientation="horizontal"
                         size="xs"
                         :ui="{ fieldset: 'flex-wrap gap-y-1' }"
-                        @update:model-value="(v: string) => ui.setSitesSidebarMode(v as SitesSidebarMode, true)"
+                        @update:model-value="(v: string) => onCustomLayoutToggle(() => ui.setSitesSidebarMode(v as SitesSidebarMode, true))"
                       />
                     </div>
                     <div class="flex items-center justify-between gap-3 py-2.5">
@@ -980,7 +1018,7 @@ async function saveNetwork(): Promise<void> {
                         orientation="horizontal"
                         size="xs"
                         :ui="{ fieldset: 'flex-wrap gap-y-1' }"
-                        @update:model-value="(v: string) => ui.setToolPlacement(v as ToolPlacement, true)"
+                        @update:model-value="(v: string) => onCustomLayoutToggle(() => ui.setToolPlacement(v as ToolPlacement, true))"
                       />
                     </div>
                   </div>
@@ -1009,15 +1047,18 @@ async function saveNetwork(): Promise<void> {
                 <div class="flex flex-wrap items-start justify-between gap-4">
                   <div class="flex flex-col gap-2.5">
                     <div class="flex flex-wrap items-center gap-2">
-                      <UTooltip v-for="preset in ACCENT_PRESETS" :key="preset.hex" :text="preset.label">
+                      <UTooltip v-for="(preset, idx) in ACCENT_PRESETS" :key="preset.hex" :text="idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? `${preset.label} (Pro)` : preset.label">
                         <button
                           type="button"
-                          class="flex size-6 shrink-0 items-center justify-center rounded-full ring-2 ring-offset-2 ring-offset-default focus-visible:outline-2 focus-visible:outline-primary"
-                          :class="ui.accentColor === preset.hex ? 'ring-primary' : 'ring-transparent'"
+                          class="relative flex size-6 shrink-0 items-center justify-center rounded-full ring-2 ring-offset-2 ring-offset-default focus-visible:outline-2 focus-visible:outline-primary"
+                          :class="[
+                            ui.accentColor === preset.hex ? 'ring-primary' : 'ring-transparent',
+                            idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? 'opacity-75' : ''
+                          ]"
                           :style="{ backgroundColor: preset.hex }"
-                          :aria-label="preset.label"
+                          :aria-label="idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? `${preset.label} (Pro)` : preset.label"
                           :aria-pressed="ui.accentColor === preset.hex"
-                          @click="selectAccentPreset(preset.hex)"
+                          @click="selectAccentPreset(preset.hex, idx)"
                         >
                           <UIcon v-if="ui.accentColor === preset.hex" name="i-lucide-check" class="size-3.5 text-white" />
                         </button>
@@ -1026,10 +1067,11 @@ async function saveNetwork(): Promise<void> {
                         type="button"
                         class="flex h-6 items-center gap-1 rounded-full border border-default px-2 text-2xs text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
                         :aria-expanded="showCustomPicker"
-                        @click="showCustomPicker = !showCustomPicker"
+                        @click="toggleCustomPicker"
                       >
                         <UIcon name="i-lucide-pipette" class="size-3" />
-                        Custom…
+                        <span>Custom</span>
+                        <ProBadge />
                       </button>
                     </div>
                     <div class="flex items-center gap-2">

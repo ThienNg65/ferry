@@ -313,16 +313,16 @@ describe('LicenseService network flows', () => {
 })
 
 describe('LicenseService daily Companion AI quota', () => {
-  it('allows 10 chats per day on Free, gates the 11th with companion_ai, and exposes counts in getStatus', () => {
+  it('allows 3 chats per day on Free, gates the 4th with companion_ai, and exposes counts in getStatus', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 3; i++) {
       expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     }
     expect(svc().getStatus()).toMatchObject({
-      aiChatsUsedToday: 10,
-      aiChatsDailyLimit: 10,
+      aiChatsUsedToday: 3,
+      aiChatsDailyLimit: 3,
       aiChatsDay: '2026-12-04'
     })
     expect(() => svc().reserveFreeAiChat()).toThrowError(
@@ -356,8 +356,8 @@ describe('LicenseService daily Companion AI quota', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 23, 55, 0))
 
-    for (let i = 0; i < 10; i++) svc().reserveFreeAiChat()
-    expect(svc().getAiChatsUsedToday()).toBe(10)
+    for (let i = 0; i < 3; i++) svc().reserveFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(3)
 
     vi.setSystemTime(new Date(2026, 11, 5, 0, 5, 0))
     expect(svc().getAiChatsUsedToday()).toBe(0)

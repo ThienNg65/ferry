@@ -1,7 +1,9 @@
-export const FREE_MAX_SAVED_SITES = 3
+export const FREE_MAX_SAVED_SITES = 4
 export const FREE_MAX_ACTIVE_TABS = 2
-export const FREE_MAX_ACTIVE_TAILS = 3
-export const FREE_MAX_AI_CHATS_PER_DAY = 10
+export const FREE_MAX_ACTIVE_TAILS = 1
+export const FREE_MAX_AI_CHATS_PER_DAY = 3
+export const FREE_MAX_ACCENT_PRESETS = 3
+export const FREE_MAX_SCROLLBACK = 5000
 export const FREE_MONITOR_INTERVAL_MS = 30_000
 export const LICENSE_TOKEN_PREFIX = 'ferry1'
 
@@ -16,6 +18,10 @@ export type ProFeatureId =
   | 'file_filters'
   | 'port_forwarding'
   | 'companion_ai'
+  | 'custom_accent'
+  | 'custom_layout'
+  | 'terminal_customization'
+  | 'editor_power_customization'
 
 export type LicenseTier = 'free' | 'trial' | 'personal' | 'commercial'
 
@@ -90,6 +96,22 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
   companion_ai: {
     title: 'Unlimited Companion AI',
     description: `Free includes ${FREE_MAX_AI_CHATS_PER_DAY} AI chats per day. Pro unlocks unlimited AI chats.`
+  },
+  custom_accent: {
+    title: 'Custom accent colors',
+    description: 'Free includes the first 3 accent presets. Pro unlocks all presets and the custom color picker.'
+  },
+  custom_layout: {
+    title: 'Custom workspace layout',
+    description: 'Free includes Modern Workbench and Classic layouts. Pro unlocks per-element custom layout controls.'
+  },
+  terminal_customization: {
+    title: 'Pro terminal and editor themes',
+    description: 'Unlock Dracula, One Dark, Nord, Gruvbox, Solarized, custom fonts, and 10k/50k scrollback.'
+  },
+  editor_power_customization: {
+    title: 'Power editor customization',
+    description: 'Unlock custom.css, macros.js, snippets.json, and raw config.json editing.'
   }
 }
 

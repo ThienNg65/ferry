@@ -92,9 +92,9 @@ beforeEach(async () => {
 })
 
 describe('Free-tier gates (authoritative sidecar enforcement)', () => {
-  it('allows 3 saved sites and blocks the 4th, including duplicate', async () => {
-    for (let i = 1; i <= 3; i++) expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(i))).ok).toBe(true)
-    expectPro(await invoke(INVOKE_CHANNELS.sitesCreate, site(4)), 'sites_limit')
+  it('allows 4 saved sites and blocks the 5th, including duplicate', async () => {
+    for (let i = 1; i <= 4; i++) expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(i))).ok).toBe(true)
+    expectPro(await invoke(INVOKE_CHANNELS.sitesCreate, site(5)), 'sites_limit')
     const [first] = (await invoke(INVOKE_CHANNELS.sitesList)).data
     expectPro(await invoke(INVOKE_CHANNELS.sitesDuplicate, first.id), 'sites_limit')
   })
@@ -123,11 +123,11 @@ describe('Free-tier gates (authoritative sidecar enforcement)', () => {
     expect((await invoke(INVOKE_CHANNELS.sessionOpen, { sessionId: 's1', quickConnect: qc })).ok).toBe(true)
   })
 
-  it('gates sync preview/compare/run, tunnels:start, 4th tail, and setting a default proxy, and clamps monitor:start on Free to 30s summary mode', async () => {
-    tailMock.activeCount.mockReturnValue(3)
+  it('gates sync preview/compare/run, tunnels:start, 2nd tail, and setting a default proxy, and clamps monitor:start on Free to 30s summary mode', async () => {
+    tailMock.activeCount.mockReturnValue(1)
     const tailRes = await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/x' })
     expectPro(tailRes, 'log_tail')
-    expect((tailRes as { message: string }).message).toContain('3 of 3')
+    expect((tailRes as { message: string }).message).toContain('1 of 1')
 
     const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
     expectPro(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule }), 'port_forwarding')
@@ -314,16 +314,16 @@ describe('Tail 3-log cap and Companion AI 10/day quota', () => {
       active = Math.max(0, active - 1)
     })
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 1; i++) {
       expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: `/var/log/${i}` })).ok).toBe(true)
     }
-    expectPro(await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/3' }), 'log_tail')
+    expectPro(await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/1' }), 'log_tail')
 
     await invoke(INVOKE_CHANNELS.tailStop, 'tail-1')
-    expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/3' })).ok).toBe(true)
+    expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/1' })).ok).toBe(true)
   })
 
-  it('allows 10 AI chats/day on Free, refunds failures, skips quota when provider is none, and is unlimited on Pro', async () => {
+  it('allows 3 AI chats/day on Free, refunds failures, skips quota when provider is none, and is unlimited on Pro', async () => {
     const { AppSettingsStore } = await import('../app/AppSettingsStore')
     const { AiCompanionService } = await import('../companion/AiCompanionService')
 
@@ -349,14 +349,14 @@ describe('Tail 3-log cap and Companion AI 10/day quota', () => {
     await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'fail-throw' })
     expect(license().getStatus().aiChatsUsedToday).toBe(0)
 
-    // 10 successful chats succeed; 11th returns PRO_REQUIRED without calling chat().
+    // 3 successful chats succeed; 4th returns PRO_REQUIRED without calling chat().
     chatSpy.mockResolvedValue({ ok: true, provider: 'gemini', text: 'ok' })
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 3; i++) {
       expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: `msg-${i}` })).ok).toBe(true)
     }
-    expect(license().getStatus().aiChatsUsedToday).toBe(10)
+    expect(license().getStatus().aiChatsUsedToday).toBe(3)
     chatSpy.mockClear()
-    expectPro(await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-11' }), 'companion_ai')
+    expectPro(await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-4' }), 'companion_ai')
     expect(chatSpy).not.toHaveBeenCalled()
 
     // Pro unlocks unlimited AI chats.

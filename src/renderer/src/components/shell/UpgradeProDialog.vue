@@ -10,15 +10,14 @@ import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
 const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
-  { feature: 'Saved Sites', free: 'Up to 3', pro: 'Unlimited' },
+  { feature: 'Saved Sites', free: 'Up to 4', pro: 'Unlimited' },
   { feature: 'Session Tabs', free: 'Up to 2', pro: 'Unlimited' },
-  { feature: 'Live Log Tail', free: 'Up to 3 logs', pro: 'Unlimited' },
-  { feature: 'Companion AI', free: '10 / day', pro: 'Unlimited' },
+  { feature: 'Live Server Logs', free: '1 active log', pro: 'Unlimited + filters' },
+  { feature: 'Companion AI', free: '3 / day', pro: 'Unlimited' },
   { feature: 'Folder Sync', free: 'Not included', pro: 'Included' },
-  { feature: 'Resource Monitor', free: '30s summary', pro: 'Live + processes' },
-  { feature: 'SSH Tunnels', free: 'View & edit', pro: 'Unlimited' },
-  { feature: 'Jump Hosts & Proxies', free: 'Saved only', pro: 'Unlimited' },
-  { feature: 'File Filters', free: 'Saved only', pro: 'Unlimited' }
+  { feature: 'Resource Monitor', free: '30s summary', pro: 'Live 1s + processes' },
+  { feature: 'Tunnels, Jump Hosts & Proxies', free: 'Saved only', pro: 'Unlimited' },
+  { feature: 'Customization', free: 'Glass UI, 3 accents, 2 layouts', pro: 'All themes, custom layout & CSS/macros' }
 ]
 
 const dialog = useUpgradeDialog()
@@ -77,6 +76,9 @@ async function activateKey(): Promise<void> {
         <p class="text-xs text-muted">
           Everything you have saved stays yours: you can still view, connect, edit, delete and export it.
         </p>
+        <p class="rounded-md border border-primary/25 bg-primary/8 px-3 py-2 text-xs font-medium text-highlighted">
+          Pro from $4.99/mo, $29.99/yr, or $39 Lifetime (all future updates included). 14-day refund.
+        </p>
 
         <div class="overflow-hidden rounded-lg border border-default">
           <table class="w-full text-left text-xs" data-pro-comparison-table>
@@ -126,7 +128,7 @@ async function activateKey(): Promise<void> {
         </UButton>
         <div class="flex items-center gap-2">
           <UButton color="neutral" variant="ghost" @click="dialog.close()">Not now</UButton>
-          <UButton icon="i-lucide-crown" @click="openExternal(PRICING_URL)">Join the Pros now</UButton>
+          <UButton icon="i-lucide-crown" @click="openExternal(PRICING_URL)">Unlock Pro ($39 once or $4.99/mo)</UButton>
         </div>
       </div>
     </template>

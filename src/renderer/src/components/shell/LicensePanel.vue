@@ -55,7 +55,7 @@ async function copyDeviceId(): Promise<void> {
 
 <template>
   <div>
-    <SettingsRow label="Plan" description="Free includes 3 saved sites, 2 tabs, SFTP and the SSH Terminal. It is allowed at work.">
+    <SettingsRow label="Plan" description="Free includes 4 saved sites, 2 tabs, 1 live log, SFTP, and the SSH Terminal. Allowed at work.">
       <span class="rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary" data-testid="license-tier">
         {{ license.tierLabel }}
       </span>
@@ -103,7 +103,7 @@ async function copyDeviceId(): Promise<void> {
         </form>
       </SettingsRow>
 
-      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or One-Time ($59.99). 7-day refund.">
+      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 14-day refund.">
         <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>

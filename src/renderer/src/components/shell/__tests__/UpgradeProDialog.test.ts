@@ -94,11 +94,12 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     const wrapper = mount(UpgradeProDialog, { global: { stubs } })
     const tableText = wrapper.find('[data-pro-comparison-table]').text()
     expect(tableText).toContain('Saved Sites')
-    expect(tableText).toContain('Up to 3 logs')
-    expect(tableText).toContain('10 / day')
-    expect(tableText).toContain('SSH Tunnels')
+    expect(tableText).toContain('Up to 4')
+    expect(tableText).toContain('1 active log')
+    expect(tableText).toContain('3 / day')
+    expect(tableText).toContain('Customization')
 
-    const joinBtn = wrapper.findAll('button').find((b) => b.text().includes('Join the Pros now'))!
+    const joinBtn = wrapper.findAll('button').find((b) => b.text().includes('Unlock Pro'))!
     await joinBtn.trigger('click')
     expect(openExternal).toHaveBeenCalledWith('https://www.ferryssh.com/pricing')
 
