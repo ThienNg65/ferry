@@ -77,7 +77,7 @@ async function activateKey(): Promise<void> {
           Everything you have saved stays yours: you can still view, connect, edit, delete and export it.
         </p>
         <p class="rounded-md border border-primary/25 bg-primary/8 px-3 py-2 text-xs font-medium text-highlighted">
-          Pro from $4.99/mo, $29.99/yr, or $39 Lifetime (all future updates included). 14-day refund.
+          Pro from $4.99/mo, $29.99/yr, or $39 Lifetime (all future updates included). 7-day refund.
         </p>
 
         <div class="overflow-hidden rounded-lg border border-default">

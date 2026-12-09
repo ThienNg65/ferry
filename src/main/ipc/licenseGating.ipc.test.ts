@@ -303,7 +303,7 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
   })
 })
 
-describe('Tail 3-log cap and Companion AI 10/day quota', () => {
+describe('Tail 1-log cap and Companion AI 3/day quota', () => {
   it('allows 3 active tails on Free, gates the 4th, and frees a slot on stop', async () => {
     let active = 0
     tailMock.activeCount.mockImplementation(() => active)
