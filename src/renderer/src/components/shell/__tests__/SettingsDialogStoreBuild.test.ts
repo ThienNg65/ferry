@@ -76,7 +76,7 @@ describe('SettingsDialog Mac App Store licensing visibility', () => {
 
     expect(wrapper.find('#settings-tab-license').exists()).toBe(false)
     expect(wrapper.find('#settings-panel-license').exists()).toBe(false)
-    expect(wrapper.find('#settings-panel-appearance').attributes('style')).not.toContain('display: none')
+    expect(wrapper.get('#settings-panel-appearance').isVisible()).toBe(true)
     wrapper.unmount()
   })
 })
