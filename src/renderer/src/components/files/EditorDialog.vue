@@ -36,7 +36,7 @@ import {
   lineNumbers,
   rectangularSelection
 } from '@codemirror/view'
-import { INVOKE_CHANNELS, type FileReadResult } from '@shared/contract'
+import { INVOKE_CHANNELS, MAX_TEXT_EDITOR_BYTES, type FileReadResult } from '@shared/contract'
 import { invoke } from '../../api'
 import { useConfirm } from '../../composables/useConfirm'
 import { useEditorDialog, VIRTUAL_TAB_META, type EditorTabDescriptor, type EditorVirtualId } from '../../composables/useEditorDialog'
@@ -384,7 +384,7 @@ async function loadTab(tab: EditorTabDescriptor, forceReload = false): Promise<v
   const token = ++buf.loadToken
   buf.loading = true
   try {
-    const res = await invoke<FileReadResult>(INVOKE_CHANNELS.fsLocalReadFile, tab.localTempPath)
+    const res = await invoke<FileReadResult>(INVOKE_CHANNELS.fsLocalReadFile, tab.localTempPath, MAX_TEXT_EDITOR_BYTES)
     if (token !== buf.loadToken || !props.open) return
     if (res.truncated) {
       notify.error('File too large', 'This file is too large to edit in the built-in editor. Opening externally...')

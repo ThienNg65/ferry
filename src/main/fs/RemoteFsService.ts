@@ -16,21 +16,19 @@ import {
   type SftpReadStreamTimeouts
 } from '../ssh/sftpReadStream'
 import type { RemoteShell, SftpEntry } from '../ssh/RemoteShell'
-import type {
-  CopyManyResult,
-  FileEntry,
-  FileListResult,
-  FileReadResult,
-  MonitorDiskUsage,
-  RemoteAdminRequest
+import {
+  MAX_TEXT_PREVIEW_BYTES,
+  type CopyManyResult,
+  type FileEntry,
+  type FileListResult,
+  type FileReadResult,
+  type MonitorDiskUsage,
+  type RemoteAdminRequest
 } from '../../shared/contract'
 import { parseDiskUsage, splitSections } from '../monitor/procParse'
 import { pickUniqueName } from '../../shared/uniqueName'
 import { buildChmodCommand, buildChownCommand } from './permissionCommands'
 import { buildRemoteListCommand, parseRemoteListOutput } from './remoteExecList'
-
-/** Cap on how much of a file is read for preview — huge logs are truncated, not rejected. */
-const MAX_TEXT_PREVIEW_BYTES = 1_048_576
 
 function toFileEntry(basePath: string, entry: SftpEntry): FileEntry | null {
   if (

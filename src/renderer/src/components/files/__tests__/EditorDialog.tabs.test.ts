@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { INVOKE_CHANNELS } from '@shared/contract'
+import { INVOKE_CHANNELS, MAX_TEXT_EDITOR_BYTES } from '@shared/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '../../../api'
 import type { ConfirmOptions } from '../../../composables/useConfirm'
@@ -93,6 +93,8 @@ describe('EditorDialog multi-tab & virtual config', () => {
     dialog.openFile({ editId: 'e1', localTempPath: '/tmp/b.yml', remotePath: '/srv/b.yml' })
     await flushPromises()
     expect(dialog.tabs.value).toHaveLength(2)
+    expect(invoke).toHaveBeenNthCalledWith(1, INVOKE_CHANNELS.fsLocalReadFile, '/local/a.txt', MAX_TEXT_EDITOR_BYTES)
+    expect(invoke).toHaveBeenNthCalledWith(2, INVOKE_CHANNELS.fsLocalReadFile, '/tmp/b.yml', MAX_TEXT_EDITOR_BYTES)
     expect(wrapper.get('textarea').element.value).toBe('remote B')
 
     // Re-focusing local tab must preserve unsaved edits
@@ -108,6 +110,53 @@ describe('EditorDialog multi-tab & virtual config', () => {
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.editOpenExternal, { editId: 'e1' })
     expect(dialog.tabs.value).toHaveLength(1)
     expect(dialog.tabs.value[0].localTempPath).toBe('/local/a.txt')
+  })
+
+  it.each([
+    {
+      kind: 'local',
+      editId: null,
+      localTempPath: '/local/oversized.txt',
+      remotePath: null,
+      expectedChannel: INVOKE_CHANNELS.editOpenLocal,
+      expectedPayload: '/local/oversized.txt'
+    },
+    {
+      kind: 'remote',
+      editId: 'e2',
+      localTempPath: '/tmp/oversized.txt',
+      remotePath: '/remote/oversized.txt',
+      expectedChannel: INVOKE_CHANNELS.editOpenExternal,
+      expectedPayload: { editId: 'e2' }
+    }
+  ])('opens the external editor when a $kind file exceeds the editor limit', async ({
+    editId,
+    localTempPath,
+    remotePath,
+    expectedChannel,
+    expectedPayload
+  }) => {
+    const dialog = useEditorDialog()
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({
+        path: localTempPath,
+        content: 'partial content',
+        truncated: true,
+        size: MAX_TEXT_EDITOR_BYTES + 1
+      } as never)
+      .mockResolvedValueOnce(undefined as never)
+
+    wrapper = mount(EditorDialog, {
+      props: { open: true, editId: null, localTempPath: null, remotePath: null },
+      global: { stubs }
+    })
+    dialog.openFile({ editId, localTempPath, remotePath })
+    await flushPromises()
+
+    expect(invoke).toHaveBeenNthCalledWith(1, INVOKE_CHANNELS.fsLocalReadFile, localTempPath, MAX_TEXT_EDITOR_BYTES)
+    expect(invoke).toHaveBeenNthCalledWith(2, expectedChannel, expectedPayload)
+    expect(dialog.tabs.value).toHaveLength(0)
+    expect(notifyError).toHaveBeenCalledWith('File too large', expect.any(String))
   })
 
   it('applies virtual editor.config.json live on Save', async () => {
