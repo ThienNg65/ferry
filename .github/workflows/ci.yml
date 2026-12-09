@@ -97,6 +97,19 @@ jobs:
           FERRY_ALLOW_INSECURE_KEYFILE: '1'
         run: npm run smoke:sidecar
 
+  release-pr-checks:
+    if: github.event.pull_request.draft == false && startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+
+      - name: Test release automation scripts
+        run: node --test .github/scripts/*.test.mjs
+
   verify:
     needs: changes
     if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:')) && (needs.changes.outputs.windows == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:full'))

@@ -33,7 +33,6 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 
 ### Features
 
-* **macos:** hide Ferry Pro Managed AI in the Mac App Store build ([7f59210](https://github.com/ThienNg65/ferry/commit/7f5921054f209bda74f106fcb763ecca82002d48))
 * **macos:** hide Ferry Pro Managed AI in the Mac App Store build ([c338ea8](https://github.com/ThienNg65/ferry/commit/c338ea872a628cb0a28158136bea6832b56d636a))
 * **motion:** roll out Shared-Anchor Continuity across shell, secondary tabs, and site FLIP ([#368](https://github.com/ThienNg65/ferry/issues/368)) ([f413e0b](https://github.com/ThienNg65/ferry/commit/f413e0b7f60bb538eceeb6d7ebaa70f9f140a74c))
 * **notify:** quiet notifications with history bell ([#378](https://github.com/ThienNg65/ferry/issues/378)) ([f98cc3b](https://github.com/ThienNg65/ferry/commit/f98cc3b57939469f4336173eb4dd0cf9c1c887e6))
@@ -46,7 +45,6 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 * **companion:** offer Ferry Pro only after the sidecar lists it ([a18af5b](https://github.com/ThienNg65/ferry/commit/a18af5bd71d681116bc04a09bedb3fa4e0bc9e68))
 * **fs:** validate remote listings and protect local symlink operations ([#349](https://github.com/ThienNg65/ferry/issues/349)) ([2350014](https://github.com/ThienNg65/ferry/commit/2350014040e0ac7600953fa6b96e7cbfbf2822ba))
 * harden licensing from review and restore monitor/log UI polish ([#377](https://github.com/ThienNg65/ferry/issues/377)) ([18d84c4](https://github.com/ThienNg65/ferry/commit/18d84c49727411d4fa33f9ef8c38cce32a110a6c))
-* **mas:** build releases unsigned while signing secrets are missing ([c8e7386](https://github.com/ThienNg65/ferry/commit/c8e7386c1b990a649234895999035de37b4908ba))
 * **mas:** build releases unsigned while signing secrets are missing ([d3453e7](https://github.com/ThienNg65/ferry/commit/d3453e71270dc75c4c69f57452b3f5e5a48460e4))
 * **mas:** explain how to retry a failed App Store upload safely ([c8dc934](https://github.com/ThienNg65/ferry/commit/c8dc9349b04a4081eef49df2c5266ed9afc5d118))
 * **mas:** isolate rehearsal output and fail on leftover certificate trust ([5c0b89b](https://github.com/ThienNg65/ferry/commit/5c0b89b250237bf383861cbab2e1aac8bccc0568))
@@ -60,7 +58,6 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 
 ### Documentation
 
-* **mas:** add Mac App Store submission kit ([c7494a4](https://github.com/ThienNg65/ferry/commit/c7494a46198a900ccfdcf5500a1c85b5bb8dc08b))
 * **mas:** add Mac App Store submission kit ([ac9c40c](https://github.com/ThienNg65/ferry/commit/ac9c40cbb00709da1ff342f0963592eb02f5bf53))
 * **mas:** address store kit review findings ([1ec3469](https://github.com/ThienNg65/ferry/commit/1ec34695b288f61734e2a33caf97e70d6e8a8b94))
 * **mas:** cover the keep-France build change and the purchase claim ([04e4b3c](https://github.com/ThienNg65/ferry/commit/04e4b3cd1479758893c37afbf10861993c772fc2))
@@ -74,9 +71,7 @@ All notable changes to Ferry are documented in this file, in Keep a Changelog st
 
 ### Continuous Integration
 
-* **mas:** rehearse the signed path with self-signed identities ([be692a1](https://github.com/ThienNg65/ferry/commit/be692a1bb95896bfc37031525f1cdf6862753146))
 * **mas:** rehearse the signed path with self-signed identities ([18b18d3](https://github.com/ThienNg65/ferry/commit/18b18d3c5561620dc4536633a655e8689d175fa1))
-* **mas:** upload signed packages to App Store Connect ([6ed6310](https://github.com/ThienNg65/ferry/commit/6ed6310d01ed1e6d5c8f652aced3d58aebacf534))
 * **mas:** upload signed packages to App Store Connect ([d92e655](https://github.com/ThienNg65/ferry/commit/d92e6550e9521e599cbe23ae15a67ec0a423edb0))
 
 ## [1.9.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.0...ferry-v1.9.1) (2026-12-03)
