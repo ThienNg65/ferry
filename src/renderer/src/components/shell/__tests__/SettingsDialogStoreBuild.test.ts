@@ -71,7 +71,11 @@ describe('SettingsDialog Mac App Store licensing visibility', () => {
     }
     useSettingsDialog().open('license')
 
-    const wrapper = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
+    const wrapper = mount(SettingsDialog, {
+      attachTo: document.body,
+      props: { open: true },
+      global: { stubs }
+    })
     await flushPromises()
 
     expect(wrapper.find('#settings-tab-license').exists()).toBe(false)
