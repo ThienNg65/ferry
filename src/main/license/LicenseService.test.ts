@@ -206,7 +206,7 @@ describe('LicenseService network flows', () => {
     await expect(svc().startTrial('not-an-email')).rejects.toMatchObject({ code: 'VALIDATION' })
   })
 
-  it('deactivate posts the signed token and clears local state even when the Worker is down', async () => {
+  it('deactivate posts the signed token and clears local state even when the license server is down', async () => {
     const token = mint({})
     svc().importOfflineToken(token)
     const fetchMock = reply(200, { ok: true })
@@ -223,7 +223,7 @@ describe('LicenseService network flows', () => {
     expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
   })
 
-  it('deactivating a support-minted token without an activation confirms without calling the Worker', async () => {
+  it('deactivating a support-minted token without an activation confirms without calling the license server', async () => {
     svc().importOfflineToken(mint({ activationId: undefined }))
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -231,7 +231,7 @@ describe('LicenseService network flows', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('revalidate drops a token the Worker reports as deactivated or revoked', async () => {
+  it('revalidate drops a token the license server reports as deactivated or revoked', async () => {
     for (const error of ['DEACTIVATED', 'REVOKED']) {
       const token = mint({})
       svc().importOfflineToken(token)

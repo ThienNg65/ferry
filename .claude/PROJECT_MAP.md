@@ -323,7 +323,7 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 ## Licensing (Phase 1 monetization)
 - Shared token codec + types: `src/shared/license.ts`; sidecar: `src/main/license/` (`LicenseService` offline Ed25519 verify, `gates.ts`). Gates throw `SshError('PRO_REQUIRED', ..., proFeature)`; renderer `api.ts` auto-opens `UpgradeProDialog` on it.
 - The Vitest-only override (`FERRY_TEST_LICENSE_PUBLIC_KEY`) is compiled out via `__FERRY_ALLOW_TEST_OVERRIDE__` in `vite.sidecar.config.mts`; verify `out/sidecar/index.cjs` after build.
-- License API Worker lives in `workers/license-api/` (`npm run typecheck:worker`). Run vitest with `--exclude '.claude/**' --exclude 'scratch/**'` or stale worktree copies are collected.
+- The license API is not in this repo: it lives in `ferry-website` (`server/api/`, Nitro + Neon). Support and key scripts are in `scripts/license/`. Run vitest with `--exclude '.claude/**' --exclude 'scratch/**'` or stale worktree copies are collected.
 - `npm run package` needs Node 24.22.3 (local default may be 22).
 
 ## UI conventions from the UI audit (branch feat/ui-audit)

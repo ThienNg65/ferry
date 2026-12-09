@@ -1,6 +1,6 @@
 ---
 name: ferry-license-support
-description: Handle Ferry Pro license support requests. Use when a customer lost their Ferry license key, needs the key resent, changed or lost a PC, hit the device limit, changed seat count, got a partial refund, or sits behind a corporate proxy and needs an offline activation token. Covers reset-devices.mjs, mint-offline-token.mjs and the /license/resend endpoint of the Ferry license Worker.
+description: Handle Ferry Pro license support requests. Use when a customer lost their Ferry license key, needs the key resent, changed or lost a PC, hit the device limit, changed seat count, got a partial refund, or sits behind a corporate proxy and needs an offline activation token. Covers reset-devices.mjs, mint-offline-token.mjs and the /license/resend endpoint of the Ferry license API (`ferry-website`).
 ---
 
 # Ferry license support
@@ -9,7 +9,7 @@ All tools live in the `ferry` repo under `scripts/license/`. The backend API liv
 
 ## First, pin the environment
 
-Ask which Worker to act on and write the URL out in every command, using `--api <url>`:
+Ask which environment to act on and write the URL out in every command, using `--api <url>`:
 
 - Production: `https://www.ferryssh.com/api` (the script default, so never rely on the default).
 - Sandbox / Preview: your Vercel preview URL + `/api`.
@@ -25,7 +25,7 @@ Any write against production needs the human's explicit yes, given for that exac
 | Lost key and the purchase address doesn't work (typo, closed mailbox) | Don't use `--resend-key`: it sends to the same unusable address. First verify the buyer: they give the Paddle transaction id, and the purchase details they state (date, amount, last 4 card digits) match that transaction in the Paddle dashboard. Then give them Pro with an offline token per device: they copy the machine hash from Ferry > Settings > License, and you run `mint-offline-token.mjs` with `--machine <64-hex> --tier <the license's tier> --license-id <licenseId>` (see the corporate proxy row). Stay within the license's device limit. |
 | "My PC died" / "I hit the device limit" | `node scripts/license/reset-devices.mjs --api <url> --txn <txn_id> --reset` (clears all activations; the customer re-activates on the devices they use) |
 | Seat change or partial refund on Commercial | `... --txn <txn_id> --max-devices <N>`. Default is 3 per seat (`maxDevices = 3 × quantity`), allowed 1 to 3000. |
-| Corporate proxy, app can't reach the Worker | Offline token: the customer copies the machine hash from Ferry > Settings > License (the "Paste offline activation token" section has a copy button). Then `node scripts/license/mint-offline-token.mjs --machine <64-hex> --tier personal\|commercial [--updates-until YYYY-MM-DD] [--license-id <id>]`. The customer pastes the printed token into that same section. |
+| Corporate proxy, app can't reach the license server | Offline token: the customer copies the machine hash from Ferry > Settings > License (the "Paste offline activation token" section has a copy button). Then `node scripts/license/mint-offline-token.mjs --machine <64-hex> --tier personal\|commercial [--updates-until YYYY-MM-DD] [--license-id <id>]`. The customer pastes the printed token into that same section. |
 
 `--license <licenseId>` can replace `--txn` when you have the license id instead.
 
@@ -37,7 +37,7 @@ Give the human the full command and let them run it in their own terminal, where
 
 ## Reading the result
 
-`reset-devices.mjs` prints the HTTP status and body, e.g. `200 {"ok":true,"licenseId":"...","activations":0,"maxDevices":3,"emailed":true}`. `401` = wrong or missing secret. `404` = no license for that txn/license id (check the environment). `emailed:false` = delivery failed; the Worker's 15-minute cron retries pending deliveries for 24 h.
+`reset-devices.mjs` prints the HTTP status and body, e.g. `200 {"ok":true,"licenseId":"...","activations":0,"maxDevices":3,"emailed":true}`. `401` = wrong or missing secret. `404` = no license for that txn/license id (check the environment). `emailed:false` = delivery failed; run `--resend-key` again.
 
 ## Never
 
