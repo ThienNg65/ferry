@@ -1,7 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
-import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
-import type { TailEndEvent, TailLineEvent, TailNoticeEvent, TailReadyEvent, TailStartResult } from '@shared/contract'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, SEND_CHANNELS } from '@shared/contract'
+import type {
+  TailAckEvent,
+  TailEndEvent,
+  TailLineEvent,
+  TailNoticeEvent,
+  TailReadyEvent,
+  TailStartResult
+} from '@shared/contract'
 import { FREE_MAX_ACTIVE_TAILS } from '@shared/license'
 import { IpcError, invoke, onEvent } from '../api'
 import { useLicenseStore } from './license.store'
@@ -85,14 +92,32 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
+  const pendingAckBytes = new Map<string, number>()
+
+  function sendAck(tailId: string, bytes: number): void {
+    if (bytes > 0) {
+      const ack: TailAckEvent = { tailId, bytes }
+      window.api.send(SEND_CHANNELS.tailAck, ack)
+    }
+  }
+
+  function releasePendingAck(tailId: string): void {
+    const bytes = pendingAckBytes.get(tailId)
+    if (bytes === undefined) return
+    pendingAckBytes.delete(tailId)
+    sendAck(tailId, bytes)
+  }
+
   function flushNow(tailId: string): void {
     clearFlushTimer(tailId)
     if (closedIds.has(tailId)) {
       buffers.delete(tailId)
+      releasePendingAck(tailId)
       return
     }
     const buffer = buffers.get(tailId)
     if (!buffer || buffer.length === 0) {
+      releasePendingAck(tailId)
       return
     }
     const addedCount = buffer.length
@@ -129,6 +154,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         [tailId]: (unreadMap.value[tailId] || 0) + addedCount
       }
     }
+    releasePendingAck(tailId)
   }
 
   function scheduleFlush(tailId: string): void {
@@ -156,7 +182,11 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   })
 
   onEvent<TailLineEvent>(EVENT_CHANNELS.tailLine, (evt) => {
-    if (closedIds.has(evt.tailId)) return
+    const bytes = typeof evt.bytes === 'number' && evt.bytes > 0 ? evt.bytes : 0
+    if (closedIds.has(evt.tailId)) {
+      sendAck(evt.tailId, bytes)
+      return
+    }
     let buf = buffers.get(evt.tailId)
     if (!buf) {
       buf = []
@@ -164,6 +194,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
     const incoming = evt.lines && evt.lines.length > 0 ? evt.lines : [evt.line]
     buf.push(...incoming)
+    if (bytes > 0) {
+      pendingAckBytes.set(evt.tailId, (pendingAckBytes.get(evt.tailId) ?? 0) + bytes)
+    }
     markStreaming(evt.tailId)
     scheduleFlush(evt.tailId)
   })
@@ -262,6 +295,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
     buffers.delete(tailId)
     clearFlushTimer(tailId)
+    releasePendingAck(tailId)
   }
 
   async function open(sessionId: string, remotePath: string): Promise<boolean> {
@@ -366,6 +400,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       } catch (e) {
         buffers.delete(tailId)
         clearFlushTimer(tailId)
+        releasePendingAck(tailId)
         if (e instanceof IpcError && e.code === 'PRO_REQUIRED' && e.proFeature === 'log_tail') {
           if (tabs.value.some((t) => t.tailId === tailId)) {
             endedMap.value[tailId] = true
@@ -421,6 +456,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
   function clear(tailId: string): void {
     clearFlushTimer(tailId)
+    releasePendingAck(tailId)
     linesMap.value = { ...linesMap.value, [tailId]: [] }
     buffers.set(tailId, [])
     unreadMap.value = { ...unreadMap.value, [tailId]: 0 }

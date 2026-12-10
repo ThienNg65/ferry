@@ -37,6 +37,7 @@ const ALLOWED_SEND_CHANNELS = new Set<string>(Object.values(SEND_CHANNELS))
 const ALLOWED_ON_CHANNELS = new Set<string>(Object.values(EVENT_CHANNELS))
 const HOST_CHANNEL_SET = new Set<string>(HOST_INVOKE_CHANNELS)
 const PLAIN_SEND_CHANNELS = new Set<string>([
+  SEND_CHANNELS.tailAck,
   SEND_CHANNELS.terminalInput,
   SEND_CHANNELS.terminalResize,
   SEND_CHANNELS.terminalAck
