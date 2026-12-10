@@ -110,10 +110,20 @@ describe('editorTransforms & customCss', () => {
     expect(decodeBase64Utf8(encodeBase64Utf8('Ferry 🚀'))).toBe('Ferry 🚀')
   })
 
-  it('strips @import and external http(s) url() from custom CSS', () => {
+  it('strips @import and URL functions from custom CSS', () => {
     const safe = sanitizeEditorCustomCss('@import url("https://evil.test/x.css"); .cm-editor { background: url(https://evil.test/bg.png); color: red; }')
     expect(safe).not.toContain('https://')
     expect(safe).toContain('color: red;')
+    expect(sanitizeEditorCustomCss('.cm-editor { background: image-set(url(x) 1x); }')).not.toContain('image-set')
+  })
+
+  it('rejects scope breakout, malformed blocks, and CSS escape bypasses', () => {
+    expect(sanitizeEditorCustomCss('} body { background: red; }')).toBe('')
+    expect(sanitizeEditorCustomCss('.cm-editor { color: red; }} body { color: blue; }')).toBe('')
+    expect(sanitizeEditorCustomCss('.cm-editor { color: red;')).toBe('')
+    expect(sanitizeEditorCustomCss('.cm-editor\\7d body { color: red; }')).toBe('')
+    expect(sanitizeEditorCustomCss('.cm-editor { content: "}"; color: red; }')).toContain('color: red;')
+    expect(sanitizeEditorCustomCss('/* } */ .cm-editor { color: red; }')).toContain('color: red;')
   })
 
   it('terminates runaway user macros on timeout and resolves valid worker responses', async () => {
