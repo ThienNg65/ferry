@@ -405,4 +405,72 @@ describe('tailStreams.store', () => {
     expect(await store.open('s2', '/var/log/6.log')).toBe(true)
     expect(await store.open('s2', '/var/log/7.log')).toBe(true)
   })
+
+  describe('tail:ack flow control', () => {
+    let send: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      send = vi.fn()
+      vi.stubGlobal('window', { api: { send } })
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    async function openTail(tailId: string) {
+      vi.mocked(api.invoke).mockResolvedValue({ tailId })
+      const { useTailStreamsStore } = await import('./tailStreams.store')
+      const store = useTailStreamsStore()
+      await store.open('sess-1', '/var/log/app.log')
+      return store
+    }
+
+    it('acknowledges committed lines once per flush, with the byte total main reported', async () => {
+      await openTail('tail-ack')
+
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-ack', line: 'a', lines: ['a', 'b'], bytes: 100 })
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-ack', line: 'c', bytes: 200 })
+      expect(send).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(50)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-ack', bytes: 300 })
+
+      vi.advanceTimersByTime(500)
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('acknowledges pending bytes when tail:end flushes the buffer', async () => {
+      await openTail('tail-end')
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-end', line: 'a', bytes: 64 })
+      emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 'tail-end' })
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-end', bytes: 64 })
+    })
+
+    it('acknowledges bytes it throws away on clear() so the stream is not left paused', async () => {
+      const store = await openTail('tail-clear')
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-clear', line: 'a', bytes: 77 })
+      store.clear('tail-clear')
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-clear', bytes: 77 })
+      vi.advanceTimersByTime(500)
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('acknowledges late lines for a closed tail immediately instead of buffering them', async () => {
+      const store = await openTail('tail-closed')
+      await store.close('tail-closed')
+      send.mockClear()
+
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-closed', line: 'late', bytes: 42 })
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-closed', bytes: 42 })
+    })
+
+    it('sends nothing for line events that carry no byte count', async () => {
+      await openTail('tail-nobytes')
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-nobytes', line: 'a' })
+      vi.advanceTimersByTime(100)
+      expect(send).not.toHaveBeenCalled()
+    })
+  })
 })

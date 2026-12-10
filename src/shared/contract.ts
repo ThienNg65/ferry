@@ -813,6 +813,8 @@ export interface TailLineEvent {
   line: string
   /** Optional batched lines when multiple lines arrive within a flush window. */
   lines?: string[]
+  /** UTF-8 byte size of the lines in this event; the renderer echoes it back on `tail:ack`. */
+  bytes?: number
 }
 
 /** Payload for the `tail:notice` channel (e.g. remote file truncated/rotated). */
@@ -1693,6 +1695,7 @@ export const EVENT_CHANNELS = {
 } as const
 
 export const SEND_CHANNELS = {
+  tailAck: 'tail:ack',
   terminalAck: 'terminal:ack',
   terminalInput: 'terminal:input',
   terminalResize: 'terminal:resize'
@@ -1703,6 +1706,11 @@ export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]
 
 export interface TerminalAckEvent {
   terminalId: string
+  bytes: number
+}
+
+export interface TailAckEvent {
+  tailId: string
   bytes: number
 }
 
