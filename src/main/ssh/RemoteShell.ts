@@ -260,6 +260,7 @@ export class RemoteShell {
         destroyStdinStream()
         cleanup()
         activeStream?.destroy()
+        opts.stdoutStream?.on('error', () => undefined)
         maybeDestroy(opts.stdoutStream)
         reject(e)
       }

@@ -74,6 +74,7 @@ export function monitorSftpReadStream(stream: Readable, options: SftpReadStreamO
       if (settled) return
       settled = true
       cleanup()
+      stream.on('error', () => undefined)
       stream.destroy()
       reject(error)
     }
