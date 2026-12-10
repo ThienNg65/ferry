@@ -75,6 +75,7 @@ const TREE_ITEM_CONCURRENCY = 4
 /** Minimum gap between progress broadcasts for a single transfer. */
 const PROGRESS_THROTTLE_MS = 200
 const MAX_RETRYABLE = 200
+const MAX_PENDING_REMOTE_CLEANUP = 500
 const PAUSE_REASON = 'pause'
 
 class TransferRestartRequired extends SshError {
@@ -191,6 +192,7 @@ export class TransferQueue {
   private readonly active = new Map<string, TransferJob>()
   private readonly retryable = new Map<string, TransferJob>()
   private readonly paused = new Set<string>()
+  private readonly pendingRemoteCleanup = new Map<string, { sessionId: string; identity?: string; paths: Set<string> }>()
   private readonly rateLimiter = new RateLimiter()
   /** Additive side-channel for terminal (done/error/cancelled) events — currently just HistoryRecorder. Never allowed to affect a transfer's own outcome (see `notifyTerminal`). */
   private readonly terminalListeners: Array<(job: TransferJob, evt: TransferEvent) => void> = []
@@ -223,6 +225,7 @@ export class TransferQueue {
     const queue = TransferQueue.instance
     if (!queue) return
     const sessions = SessionManager.getInstance()
+    queue.drainRemoteCleanup()
     for (const job of queue.retryable.values()) {
       const reconnectRequired = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity) === null
       if (job.reconnectRequired === reconnectRequired) continue
@@ -382,18 +385,46 @@ export class TransferQueue {
       try {
         const sessions = SessionManager.getInstance()
         const sessionId = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        if (job.kind === 'upload' && !sessionId) {
+          this.deferRemoteCleanup(job, part.path)
+          continue
+        }
         const op = job.kind === 'upload'
-          ? sessionId && sessions.shell(sessionId).unlink(part.path)
+          ? sessions.shell(sessionId!).unlink(part.path)
           : job.localDownloadRoot
             ? assertSafeLocalDownloadPath(job.localDownloadRoot, part.path).then(() => unlink(part.path))
             : unlink(part.path)
-        if (!op) continue
         void op.catch(() => undefined)
       } catch {
-        // The session may already be closed.
+        this.deferRemoteCleanup(job, part.path)
       }
     }
     job.staging?.clear()
+  }
+
+  private deferRemoteCleanup(job: TransferJob, partPath: string): void {
+    if (job.kind !== 'upload') return
+    const key = job.connectionIdentity ?? `session:${job.sessionId}`
+    const entry = this.pendingRemoteCleanup.get(key) ?? { sessionId: job.sessionId, identity: job.connectionIdentity, paths: new Set<string>() }
+    if (entry.paths.size < MAX_PENDING_REMOTE_CLEANUP) entry.paths.add(partPath)
+    this.pendingRemoteCleanup.set(key, entry)
+  }
+
+  private drainRemoteCleanup(): void {
+    if (this.pendingRemoteCleanup.size === 0) return
+    const sessions = SessionManager.getInstance()
+    for (const [key, entry] of [...this.pendingRemoteCleanup]) {
+      const sessionId = sessions.connectedTransferSession(entry.sessionId, entry.identity)
+      if (!sessionId) continue
+      let shell: RemoteShell
+      try {
+        shell = sessions.shell(sessionId)
+      } catch {
+        continue
+      }
+      this.pendingRemoteCleanup.delete(key)
+      for (const partPath of entry.paths) void shell.unlink(partPath).catch(() => undefined)
+    }
   }
 
   /** Cancels a transfer, whether still queued or actively streaming. */
