@@ -3,6 +3,7 @@ import { isCompanionAiProviderAvailable } from '../companion/availableProviders'
 import { host } from '../host/host'
 import { decrypt, encrypt } from '../host/secrets'
 import { openSafeConf } from '../host/storeHelpers'
+import { keepSecretIfSameEndpoint } from '../sites/SiteStore'
 import {
   DEFAULT_GEMINI_ENDPOINT,
   normalizeGeminiModel,
@@ -383,7 +384,7 @@ export class AppSettingsStore {
       host: proxy.host,
       port: proxy.port,
       username: proxy.username,
-      secretPassword: proxy.password !== undefined ? encrypt(proxy.password) : existing?.secretPassword
+      secretPassword: proxy.password !== undefined ? encrypt(proxy.password) : keepSecretIfSameEndpoint(proxy, existing, existing?.secretPassword)
     })
   }
 
