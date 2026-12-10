@@ -43,7 +43,7 @@ jobs:
       # a release build uploads as 123.2 after 123.1 instead of reusing 123.
       FERRY_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - uses: ./.github/actions/setup-node-deps
 
@@ -122,7 +122,7 @@ jobs:
 
       - name: Upload package
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ env.SIGN == 'true' && 'Ferry-mas-signed' || 'Ferry-mas-unsigned' }}
           path: dist/macos/*.pkg
@@ -138,9 +138,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Ferry-mas-signed
           path: dist/macos
@@ -163,7 +163,7 @@ jobs:
     env:
       MAS_REHEARSAL_TRUST: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - uses: ./.github/actions/setup-node-deps
 

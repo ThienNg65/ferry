@@ -21,7 +21,7 @@ jobs:
           node -e "const e=require('./thienlabs-event/event.json'); if(!e.client_payload || !e.client_payload.event_version) process.exit(1); console.log('Validated event:', e.action, e.client_payload.event_type || e.client_payload.decision || 'task');"
 
       - name: Preserve the event for an agent runner
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: thienlabs-agent-event-${{ github.run_id }}
           path: thienlabs-event/event.json

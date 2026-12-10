@@ -24,17 +24,17 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         id: release
         with:
           token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.release.outputs.release_created != 'true'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.release.outputs.release_created != 'true'
         with:
           node-version: 24.22.3
@@ -57,9 +57,9 @@ jobs:
     env:
       PUBLIC_REPO: ThienNg65/ferry-release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24.22.3
 
@@ -104,7 +104,7 @@ jobs:
           fi
           echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#ferry-v}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ steps.target.outputs.tag_name }}
 
@@ -144,6 +144,25 @@ jobs:
         run: |
           node -e 'const version = require("./package.json").version; if (version !== process.env.RELEASE_VERSION) throw new Error(`Package version ${version} does not match release tag version ${process.env.RELEASE_VERSION}`)'
 
+      - name: Detect published assets
+        id: published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          TAG: ${{ steps.target.outputs.tag_name }}
+        run: |
+          lookup_err="$RUNNER_TEMP/release-lookup.err"
+          if json=$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets 2>"$lookup_err"); then
+            :
+          elif grep -qi "release not found" "$lookup_err"; then
+            json='{"assets":[]}'
+          else
+            cat "$lookup_err"
+            echo "::error::Unable to look up release $TAG in $PUBLIC_REPO."
+            exit 1
+          fi
+          printf '%s' "$json" | node .github/scripts/published-assets.mjs --github-output "$GITHUB_OUTPUT"
+
       # Fail closed before any publishing side effects. This runs on the exact
       # checked-out tag for both release-please and workflow_dispatch recovery.
       - name: Typecheck release commit
@@ -157,6 +176,7 @@ jobs:
         run: node --test .github/scripts/*.test.mjs
 
       - name: Install and verify NSIS compiler
+        if: steps.published.outputs.published != 'true'
         shell: pwsh
         run: |
           choco install nsis.install --version=3.12.0 --yes --no-progress
@@ -173,6 +193,7 @@ jobs:
 
       # Build and package the canonical Neutralino desktop shell + Node sidecar.
       - name: Build and Package Neutralino
+        if: steps.published.outputs.published != 'true'
         shell: bash
         env:
           FERRY_RELEASE_BUILD: '1'
@@ -182,21 +203,22 @@ jobs:
         run: npm run package
 
       - name: Smoke test Neutralino package
+        if: steps.published.outputs.published != 'true'
         shell: bash
         run: npm run smoke:neutralino
 
       # Dormant SignPath stage: active only when the organization ID is configured.
       - name: Upload unsigned installer for signing
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: steps.published.outputs.published != 'true' && vars.SIGNPATH_ORGANIZATION_ID != ''
         id: unsigned-artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: unsigned-installer
           path: dist/Ferry-Setup-*.exe
 
       - name: Submit signing request to SignPath
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
-        uses: signpath/github-action-submit-signing-request@v2
+        if: steps.published.outputs.published != 'true' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -207,8 +229,18 @@ jobs:
           output-artifact-directory: dist
 
       - name: Regenerate update metadata for signed binary
-        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        if: steps.published.outputs.published != 'true' && vars.SIGNPATH_ORGANIZATION_ID != ''
         run: node ./.github/scripts/regenerate-update-yml.js
+
+      - name: Download published assets
+        if: steps.published.outputs.published == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          TAG: ${{ steps.target.outputs.tag_name }}
+        run: |
+          mkdir -p dist
+          gh release download "$TAG" --repo "$PUBLIC_REPO" --dir dist --pattern 'Ferry-Setup-*.exe' --pattern 'Ferry-Portable-*-win-x64.zip' --pattern latest.yml --pattern latest.yml.sig
 
       - name: Verify complete installer and update metadata
         shell: bash
@@ -230,6 +262,7 @@ jobs:
           node ./.github/scripts/regenerate-update-yml.js --verify --version "$EXPECTED_VERSION"
 
       - name: Sign update manifest
+        if: steps.published.outputs.published != 'true'
         shell: bash
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
@@ -264,7 +297,7 @@ jobs:
 
       - name: Upload WinGet manifests
         if: ${{ !contains(steps.target.outputs.version, '-') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: winget-manifests-${{ steps.target.outputs.version }}
           path: dist/winget/manifests/t/ThienNg65/Ferry/${{ steps.target.outputs.version }}/
@@ -288,6 +321,7 @@ jobs:
           VERSION: ${{ steps.target.outputs.version }}
           VERIFIED_SHA: ${{ steps.public-release.outputs.commit_sha }}
           NOTES_FILE: ${{ steps.public-release.outputs.notes_file }}
+          PUBLISHED: ${{ steps.published.outputs.published }}
         run: |
           shopt -s nullglob
           assets=(dist/Ferry-Setup-*.exe dist/Ferry-Portable-*-win-x64.zip dist/latest.yml dist/latest.yml.sig)
@@ -303,7 +337,9 @@ jobs:
           fi
           if gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
             gh release edit "$TAG" --repo "$PUBLIC_REPO" --title "Ferry $VERSION" --notes-file "$NOTES_FILE"
-            gh release upload "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO" --clobber
+            if [ "$PUBLISHED" != "true" ]; then
+              gh release upload "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO"
+            fi
           else
             gh release create "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO" --title "Ferry $VERSION" --notes-file "$NOTES_FILE" --target "$VERIFIED_SHA" --discussion-category "Announcements"
           fi
@@ -332,4 +368,12 @@ jobs:
         run: |
           shopt -s nullglob
           assets=(dist/Ferry-Setup-*.exe dist/Ferry-Portable-*-win-x64.zip dist/latest.yml dist/latest.yml.sig)
-          GH_TOKEN="$LEGACY_TOKEN" gh release upload "$TAG" "${assets[@]}" --repo "${{ github.repository }}" --clobber
+          existing=$(GH_TOKEN="$LEGACY_TOKEN" gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name')
+          for file in "${assets[@]}"; do
+            name=$(basename "$file")
+            if grep -Fxq "$name" <<<"$existing"; then
+              echo "Legacy release already has $name; leaving it untouched."
+            else
+              GH_TOKEN="$LEGACY_TOKEN" gh release upload "$TAG" "$file" --repo "${{ github.repository }}"
+            fi
+          done
