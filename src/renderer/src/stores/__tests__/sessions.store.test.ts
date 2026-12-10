@@ -1176,4 +1176,45 @@ describe('sessions.store quick connect and promotion', () => {
     expect(mockTailStreams.closeForSession).toHaveBeenCalledWith(firstSid)
     expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.sessionClose, firstSid)
   })
+
+  it('keeps Quick Connect secrets out of Pinia state while preserving host-key retry', async () => {
+    const { useSessionsStore } = await import('../sessions.store')
+    const store = useSessionsStore()
+    const secret = {
+      name: 'Quick Connect',
+      host: 'changed-key.example.com',
+      port: 2222,
+      username: 'alice',
+      authMethod: 'password' as const,
+      password: 'host-key-password',
+      passphrase: 'private-key-passphrase'
+    }
+    vi.mocked(api.invoke).mockRejectedValueOnce(new api.IpcError('HOST_KEY_MISMATCH', 'Host key changed'))
+    await expect(store.connect(secret)).rejects.toThrow('Host key changed')
+
+    const serializedState = JSON.stringify(store.$state)
+    expect(serializedState).not.toContain(secret.password)
+    expect(serializedState).not.toContain(secret.passphrase)
+    expect(store.activeTab.pendingHostKeyMismatch?.request).toEqual({
+      quickConnect: expect.not.objectContaining({
+        password: expect.any(String),
+        passphrase: expect.any(String)
+      })
+    })
+
+    vi.mocked(api.invoke).mockResolvedValueOnce({ sessionId: 'sess-retried', status: 'connected' })
+    await store.acceptHostKeyAndRetry(store.activeTab.tabId)
+
+    expect(api.invoke).toHaveBeenLastCalledWith(
+      INVOKE_CHANNELS.sessionOpen,
+      expect.objectContaining({
+        quickConnect: expect.objectContaining({
+          host: secret.host,
+          password: secret.password,
+          passphrase: secret.passphrase
+        }),
+        trustedHostKey: undefined
+      })
+    )
+  })
 })
