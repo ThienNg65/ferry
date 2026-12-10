@@ -658,7 +658,7 @@ export const useSessionsStore = defineStore('sessions', {
       } catch (e) {
         if (startedSessionId) {
           this.clearPromptsForSession(startedSessionId)
-          void teardownSession(startedSessionId).catch(() => {})
+          void teardownSession(startedSessionId, undefined, { preserveTails: true }).catch(() => {})
         }
         if (isAbandoned()) {
           return
@@ -863,6 +863,8 @@ export const useSessionsStore = defineStore('sessions', {
       }
       const sessionId = tab.sessionId
       const snap = tab.preConnectSnapshot
+      const preserveTails = snap?.hadConnected === true
+      if (preserveTails) tab.disconnectedSessionId = sessionId
       tab.sessionId = null
       tab.status = snap?.status ?? null
       tab.statusMessage = null
@@ -883,7 +885,7 @@ export const useSessionsStore = defineStore('sessions', {
       try {
         await invoke<void>(INVOKE_CHANNELS.sessionClose, sessionId)
       } finally {
-        await teardownSession(sessionId)
+        await teardownSession(sessionId, undefined, { preserveTails })
       }
     },
 
