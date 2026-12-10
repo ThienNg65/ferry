@@ -215,7 +215,17 @@ If `publish-assets` fails after Release Please has already created `ferry-vX.Y.Z
 - `secrets.VERCEL_DEPLOY_HOOK_URL`: Optional website rebuild trigger after public release publication.
 - `secrets.FERRY_LICENSE_PUBLIC_KEY`: Ed25519 SPKI public key embedded in the sidecar. Required when `FERRY_RELEASE_BUILD=1`; the build rejects private keys.
 - `secrets.FERRY_LICENSE_API_URL`: License service base URL embedded in the sidecar. Must use `https://` when `FERRY_RELEASE_BUILD=1`.
+- `secrets.FERRY_UPDATE_PUBLIC_KEY`: Ed25519 SPKI public key the updater uses to verify `latest.yml.sig`. Embedded in the sidecar; required when `FERRY_RELEASE_BUILD=1` (also for `msix.yml`). Must be a dedicated key, not the license key.
+- `secrets.UPDATE_SIGNING_PRIVATE_KEY`: The matching Ed25519 private key (PKCS8 PEM). Read only by the "Sign update manifest" step, never written to disk. The release fails when it is missing.
 - `vars.PUBLISH_LEGACY_FERRY`: Set to `'false'` only when disabling legacy bridge asset uploads to `ThienNg65/ferry`.
+
+#### Update manifest signing
+The installer hash in `latest.yml` is only as trustworthy as `latest.yml` itself, so the release publishes `latest.yml.sig`: a base64url Ed25519 signature over the exact bytes of `latest.yml`. A build that embeds `FERRY_UPDATE_PUBLIC_KEY` fetches the `.sig` from the same feed (same host and redirect checks, 1 KB cap), verifies it **before** parsing the manifest, and refuses to update when it is missing, malformed or does not verify (security log event `updater.manifest_signature_invalid`). Builds without the key (dev builds) skip the check. Clients built before this feature ignore the `.sig`; they install the first signed release through the existing SHA-512 check.
+
+- **Generate the keypair** once with `node scripts/license/generate-keypair.mjs`, which prints a fresh Ed25519 pair. Use only the `LICENSE_PUBLIC_KEY`/`LICENSE_PRIVATE_KEY` blocks and ignore the website secrets it also prints; store the private key as `UPDATE_SIGNING_PRIVATE_KEY` and the public key as `FERRY_UPDATE_PUBLIC_KEY`. Keep a copy of the private key in the password manager: losing it means no further updates can be signed for builds that embed the matching public key.
+- **Signing step**: `node ./.github/scripts/regenerate-update-yml.js --sign` runs after "Verify complete installer and update metadata". It also verifies the new signature against `FERRY_UPDATE_PUBLIC_KEY`, so a private key that does not pair with the embedded public key fails the release instead of publishing an update nobody can install.
+- **Rotation**: ship the new public key in a release signed with the old key, wait until users have updated, and only then switch `UPDATE_SIGNING_PRIVATE_KEY`. Switching both at once strands every client that still embeds the old key.
+- **Failure symptoms**: "Sign update manifest" fails with "UPDATE_SIGNING_PRIVATE_KEY is not configured" or "does not match FERRY_UPDATE_PUBLIC_KEY" (fix the secrets, re-run). In the app, a bad or missing `.sig` makes update checks fail with "Update manifest signature is invalid (...)" and writes `updater.manifest_signature_invalid` to the security log.
 
 ---
 

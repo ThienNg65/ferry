@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import updaterTool from './regenerate-update-yml.js'
 
-const { regenerateUpdateYml, verifyUpdateYml } = updaterTool
+const { regenerateUpdateYml, verifyUpdateYml, signUpdateYml } = updaterTool
 
 let tmpDir
 
@@ -82,4 +82,55 @@ test('verifyUpdateYml detects tampered installer bytes or mismatched latest.yml 
     () => verifyUpdateYml({ distDir: tmpDir, expectedVersion: '0.29.1' }),
     /version "0\.28\.0" !== expected "0\.29\.1"/
   )
+})
+
+function writeSignableDist(version = '0.30.0') {
+  fs.writeFileSync(path.join(tmpDir, `Ferry-Setup-${version}.exe`), Buffer.from('MZ-installer'))
+  regenerateUpdateYml({ distDir: tmpDir, version, releaseDate: '2026-12-10T00:00:00.000Z' })
+}
+
+function keyPair() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
+  return {
+    publicPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    publicKey
+  }
+}
+
+test('signUpdateYml writes a base64url Ed25519 signature over the exact latest.yml bytes', () => {
+  writeSignableDist()
+  const pair = keyPair()
+
+  const result = signUpdateYml({ distDir: tmpDir, privateKeyPem: pair.privatePem, expectedPublicKeyPem: pair.publicPem })
+
+  const sigText = fs.readFileSync(path.join(tmpDir, 'latest.yml.sig'), 'utf8')
+  assert.equal(sigText, result.signature)
+  assert.match(sigText, /^[A-Za-z0-9_-]{86}$/)
+  const manifest = fs.readFileSync(path.join(tmpDir, 'latest.yml'))
+  assert.equal(crypto.verify(null, manifest, pair.publicKey, Buffer.from(sigText, 'base64url')), true)
+
+  const edited = Buffer.from(manifest.toString().replace('0.30.0', '9.9.9'))
+  assert.equal(crypto.verify(null, edited, pair.publicKey, Buffer.from(sigText, 'base64url')), false)
+})
+
+test('signUpdateYml refuses a signing key that does not match the public key embedded in the app', () => {
+  writeSignableDist()
+  const signer = keyPair()
+  const embedded = keyPair()
+
+  assert.throws(
+    () => signUpdateYml({ distDir: tmpDir, privateKeyPem: signer.privatePem, expectedPublicKeyPem: embedded.publicPem }),
+    /does not match FERRY_UPDATE_PUBLIC_KEY/
+  )
+  assert.equal(fs.existsSync(path.join(tmpDir, 'latest.yml.sig')), false)
+})
+
+test('signUpdateYml fails clearly without latest.yml or with a bad private key', () => {
+  const pair = keyPair()
+  assert.throws(() => signUpdateYml({ distDir: tmpDir, privateKeyPem: pair.privatePem }), /missing .*latest\.yml/)
+
+  writeSignableDist()
+  assert.throws(() => signUpdateYml({ distDir: tmpDir, privateKeyPem: 'not a key' }), /UPDATE_SIGNING_PRIVATE_KEY/)
+  assert.throws(() => signUpdateYml({ distDir: tmpDir, privateKeyPem: '' }), /UPDATE_SIGNING_PRIVATE_KEY/)
 })

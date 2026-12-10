@@ -30,8 +30,9 @@ jobs:
       - name: Build and pack MSIX
         env:
           # Only require the license public key on PRs once the secret is configured; manual runs always require it.
-          FERRY_RELEASE_BUILD: ${{ (github.event_name != 'pull_request' || secrets.FERRY_LICENSE_PUBLIC_KEY != '') && '1' || '' }}
+          FERRY_RELEASE_BUILD: ${{ (github.event_name != 'pull_request' || (secrets.FERRY_LICENSE_PUBLIC_KEY != '' && secrets.FERRY_UPDATE_PUBLIC_KEY != '')) && '1' || '' }}
           FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
+          FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
           FERRY_LICENSE_API_URL: ${{ secrets.FERRY_LICENSE_API_URL }}
         run: npm run package:msix
 
