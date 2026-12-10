@@ -2,7 +2,7 @@ import { host } from '../host/host'
 import { BoundedLineBuffer } from '../ssh/BoundedLineBuffer'
 import { SessionManager } from '../ssh/SessionManager'
 import { isTransient } from '../ssh/errors'
-import { shellEscape } from '../ssh/shellEscape'
+import { buildPosixShCommand } from '../ssh/shellEscape'
 import {
   EVENT_CHANNELS,
   type TailEndEvent,
@@ -224,7 +224,10 @@ export class TailManager {
     }
     try {
       const shell = SessionManager.getInstance().shell(entry.sessionId)
-      const command = `printf '${PID_MARKER}%s\\n' $$; exec tail -n ${historyLines} -F -- ${shellEscape(entry.remotePath)}`
+      const command = buildPosixShCommand(
+        `printf '${PID_MARKER}%s\\n' "$$"; exec tail -n "$historyLines" -F -- "$remotePath"`,
+        { historyLines: String(historyLines), remotePath: entry.remotePath }
+      )
       const exitCode = await shell.execLines(command, {
         signal: entry.controller.signal,
         timeoutMs: null,

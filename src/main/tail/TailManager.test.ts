@@ -281,11 +281,11 @@ describe('TailManager', () => {
     manager.start('tail-2', 'session-1', '/var/log/app.log', 500)
     await vi.advanceTimersByTimeAsync(0)
     expect(execLinesCommands).toHaveLength(1)
-    expect(execLinesCommands[0]).toContain('tail -n 500 -F')
+    expect(execLinesCommands[0]).toContain('tail -n "$historyLines" -F -- "$remotePath"')
 
     await vi.advanceTimersByTimeAsync(2000) // attempt 0's backoff: 2000 * 2^0
     expect(execLinesCommands).toHaveLength(2)
-    expect(execLinesCommands[1]).toContain('tail -n 0 -F')
+    expect(execLinesCommands[1]).toContain('tail -n "$historyLines" -F -- "$remotePath"')
     expect(readyEvents()).toEqual([{ tailId: 'tail-2' }])
     expect(endEvents()).toEqual([])
   })
