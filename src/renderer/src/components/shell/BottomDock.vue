@@ -116,12 +116,21 @@ let dragStartWidth = 0
 let dragRaf: number | null = null
 let latestPointerY = 0
 let latestPointerX = 0
+let activePointerId: number | null = null
+let dragContainer = { width: 0, height: 0 }
+
+function measureContainer(): { width: number; height: number } {
+  const rect = dockEl.value?.parentElement?.getBoundingClientRect()
+  return { width: rect?.width || window.innerWidth, height: rect?.height || window.innerHeight }
+}
 
 function onResizeStart(e: PointerEvent): void {
-  if (e.button !== 0) return
+  if (e.button !== 0 || activePointerId !== null) return
   e.preventDefault()
   isMaximized.value = false
   dragging.value = true
+  activePointerId = e.pointerId
+  dragContainer = measureContainer()
   dragStartY = e.clientY
   dragStartX = e.clientX
   latestPointerY = e.clientY
@@ -134,7 +143,7 @@ function onResizeStart(e: PointerEvent): void {
 }
 
 function onResizeMove(e: PointerEvent): void {
-  if (!dragging.value) {
+  if (!dragging.value || e.pointerId !== activePointerId) {
     return
   }
   latestPointerY = e.clientY
@@ -147,10 +156,10 @@ function onResizeMove(e: PointerEvent): void {
     if (!dragging.value) return
     if (isRight.value) {
       // Dragging the left handle further left makes the right dock wider.
-      liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), window.innerWidth)
+      liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), dragContainer.width)
     } else {
       // Dragging the handle up makes the bottom dock taller.
-      liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), window.innerHeight)
+      liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), dragContainer.height)
     }
   })
 }
@@ -161,8 +170,8 @@ function detachResizeListeners(): void {
   window.removeEventListener('pointercancel', onResizeEnd)
 }
 
-function onResizeEnd(): void {
-  if (!dragging.value) {
+function onResizeEnd(e: PointerEvent): void {
+  if (!dragging.value || e.pointerId !== activePointerId) {
     return
   }
   if (dragRaf !== null) {
@@ -170,13 +179,14 @@ function onResizeEnd(): void {
     dragRaf = null
   }
   dragging.value = false
+  activePointerId = null
   detachResizeListeners()
   if (isRight.value) {
-    liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), window.innerWidth)
+    liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), dragContainer.width)
     ui.setDockWidth(liveWidth.value)
     liveWidth.value = ui.dockWidth
   } else {
-    liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), window.innerHeight)
+    liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), dragContainer.height)
     ui.setDockHeight(liveHeight.value)
     liveHeight.value = ui.dockHeight
   }
@@ -195,16 +205,17 @@ function setWidth(px: number): void {
 }
 
 function onResizeKey(e: KeyboardEvent): void {
+  const container = measureContainer()
   if (isRight.value) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
-      setWidth(clampDockWidth(ui.dockWidth + (e.key === 'ArrowLeft' ? 16 : -16), window.innerWidth))
+      setWidth(clampDockWidth(ui.dockWidth + (e.key === 'ArrowLeft' ? 16 : -16), container.width))
     }
     return
   }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault()
-    setHeight(clampDockHeight(ui.dockHeight + (e.key === 'ArrowUp' ? 16 : -16), window.innerHeight))
+    setHeight(clampDockHeight(ui.dockHeight + (e.key === 'ArrowUp' ? 16 : -16), container.height))
   }
 }
 
@@ -228,6 +239,7 @@ onMounted(() => window.addEventListener('resize', onWindowResize))
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
   detachResizeListeners()
+  activePointerId = null
   if (dragRaf !== null) {
     cancelAnimationFrame(dragRaf)
     dragRaf = null
@@ -288,7 +300,8 @@ function onDockKeydown(e: KeyboardEvent): void {
 const dockSizePx = computed(() => {
   if (collapsed.value) return COLLAPSED_SIZE
   if (isMaximized.value) {
-    return maxPx.value || Math.round((isRight.value ? window.innerWidth : window.innerHeight) * 0.8)
+    const container = measureContainer()
+    return maxPx.value || Math.round((isRight.value ? container.width : container.height) * 0.8)
   }
   return isRight.value ? liveWidth.value : liveHeight.value
 })

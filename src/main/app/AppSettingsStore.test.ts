@@ -105,15 +105,27 @@ describe('AppSettingsStore', () => {
     expect(new AppSettingsStore().get().defaultProxy).toBeUndefined()
   })
 
-  it('preserves the existing encrypted password when updating a proxy without providing a new one', () => {
+  it('preserves the existing encrypted password when the proxy endpoint is unchanged and no new one is provided', () => {
     const store = new AppSettingsStore()
     store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'bob', password: 'hunter2' })
-    // Update host only, omitting `password` entirely (not an empty string) — should preserve the old secret.
-    store.setDefaultProxy({ type: 'http', host: 'proxy2.example.com', port: 8080, username: 'bob' })
+    store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'robert' })
 
     const decrypted = store.getDecryptedDefaultProxy()
-    expect(decrypted?.host).toBe('proxy2.example.com')
+    expect(decrypted?.username).toBe('robert')
     expect(decrypted?.password).toBe('hunter2')
+  })
+
+  it.each([
+    ['host', { host: 'proxy2.example.com' }],
+    ['port', { port: 3128 }],
+    ['type', { type: 'socks5' as const }]
+  ])('drops the saved password when the proxy %s changes without a new one', (_name, change) => {
+    const store = new AppSettingsStore()
+    store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'bob', password: 'hunter2' })
+    store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'bob', ...change })
+
+    expect(store.getDecryptedDefaultProxy()?.password).toBeUndefined()
+    expect(new AppSettingsStore().get().defaultProxy?.hasPassword).toBe(false)
   })
 
   it('decrypts a saved default proxy password via getDecryptedDefaultProxy', () => {

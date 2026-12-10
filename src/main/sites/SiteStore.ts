@@ -80,6 +80,17 @@ export function pickSecret(wants: boolean, provided: string | undefined, existin
   return provided !== undefined ? encrypt(provided) : existing
 }
 
+/** A saved proxy password is only carried over while it still points at the same proxy; otherwise it would be replayed to a different server. */
+export function keepSecretIfSameEndpoint(
+  next: { type: string; host: string; port: number },
+  existing: { type: string; host: string; port: number } | null | undefined,
+  existingSecret: string | undefined
+): string | undefined {
+  if (!existing) return undefined
+  const sameHost = existing.host.trim().toLowerCase() === next.host.trim().toLowerCase()
+  return existing.type === next.type && sameHost && existing.port === next.port ? existingSecret : undefined
+}
+
 function toPublicJumpHost(j: StoredJumpHost): JumpHostInfo {
   return {
     host: j.host,
@@ -139,7 +150,7 @@ function toStoredProxy(p: ProxyConfig, existing?: StoredProxy): StoredProxy {
     username: p.username,
     // A proxy always uses its password (no auth-method branch to gate on,
     // unlike sites/jump-hosts) — `wants` is unconditionally true.
-    secretPassword: pickSecret(true, p.password, existing?.secretPassword)
+    secretPassword: pickSecret(true, p.password, keepSecretIfSameEndpoint(p, existing, existing?.secretPassword))
   }
 }
 

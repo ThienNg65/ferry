@@ -173,6 +173,7 @@ export function registerCompanionHandlers(): void {
     const reservedDay = savedConfig && savedConfig.provider !== 'none'
       ? LicenseService.getInstance().reserveFreeAiChat()
       : null
+    let streamed = false
 
     try {
       const result = await AiCompanionService.getInstance().chat(
@@ -193,6 +194,7 @@ export function registerCompanionHandlers(): void {
           ? {
               stream: true,
               onStreamSummary: (summaryText) => {
+                streamed = true
                 try {
                   const payload: CompanionAiStreamEvent = { requestId, summaryText }
                   host().broadcast(EVENT_CHANNELS.companionAiStream, payload)
@@ -203,12 +205,12 @@ export function registerCompanionHandlers(): void {
             }
           : undefined
       )
-      if (reservedDay && !result.ok) {
+      if (reservedDay && !result.ok && !streamed) {
         LicenseService.getInstance().refundFreeAiChat(reservedDay)
       }
       return result
     } catch (err) {
-      if (reservedDay) {
+      if (reservedDay && !streamed) {
         LicenseService.getInstance().refundFreeAiChat(reservedDay)
       }
       throw err

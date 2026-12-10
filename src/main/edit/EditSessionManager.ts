@@ -19,6 +19,20 @@ import { EVENT_CHANNELS, type EditEvent, type OpenEditSnapshot } from '../../sha
 
 const WINDOWS_RESERVED_NAME_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i
 
+const UNSAFE_OPEN_EXTENSIONS = new Set([
+  '.exe', '.com', '.bat', '.cmd', '.msc', '.wsh',
+  '.hta', '.lnk', '.url', '.scr', '.js', '.jse', '.vbs', '.vbe', '.wsf', '.ps1', '.msi', '.msp', '.cpl', '.reg', '.jar'
+])
+
+/** True when the OS default verb for this file would run code, so it must not be opened from a remote download. */
+export function isUnsafeToOpenExternally(filePath: string, pathExt: string | undefined = process.env.PATHEXT): boolean {
+  const ext = path.extname(filePath).toLowerCase()
+  if (!ext) return false
+  return UNSAFE_OPEN_EXTENSIONS.has(ext) || (pathExt ?? '').toLowerCase().split(';').includes(ext)
+}
+
+const EXECUTABLE_EXTERNAL_OPEN_MESSAGE = 'Executable files open in the built-in editor only'
+
 /** Sanitizes a remote filename for safe local temp-file creation (strips POSIX/Windows separators, traversal, and reserved/control chars). */
 export function sanitizeEditFilename(remotePath: string): string {
   const raw = remotePath.split(/[/\\]/).filter(Boolean).pop() ?? 'file'
@@ -123,6 +137,16 @@ export class EditSessionManager {
     }
   }
 
+  private async openTempExternally(localTempPath: string): Promise<void> {
+    if (isUnsafeToOpenExternally(localTempPath)) {
+      throw new SshError('VALIDATION', EXECUTABLE_EXTERNAL_OPEN_MESSAGE)
+    }
+    const result = await host().openPath(localTempPath)
+    if (result) {
+      throw new SshError('UNKNOWN', `Could not open "${localTempPath}": ${result}`)
+    }
+  }
+
   private getEditTempRoot(): string {
     return path.join(host().dataDir, 'edit-sessions')
   }
@@ -151,13 +175,13 @@ export class EditSessionManager {
 
   /** Opens a REMOTE file: downloads it in full to a temp path, opens it in the OS default app (unless builtin is true), then watches it and re-uploads on every save. */
   async openRemote(sessionId: string, remotePath: string, builtin: boolean = false, viaSudo: boolean = false): Promise<{ editId: string; localTempPath: string }> {
+    if (!builtin && isUnsafeToOpenExternally(sanitizeEditFilename(remotePath))) {
+      throw new SshError('VALIDATION', EXECUTABLE_EXTERNAL_OPEN_MESSAGE)
+    }
     const existing = [...this.edits.values()].find((e) => e.sessionId === sessionId && e.remotePath === remotePath && e.viaSudo === viaSudo)
     if (existing) {
       if (!builtin) {
-        const result = await host().openPath(existing.localTempPath)
-        if (result) {
-          throw new SshError('UNKNOWN', `Could not open "${existing.localTempPath}": ${result}`)
-        }
+        await this.openTempExternally(existing.localTempPath)
       }
       return { editId: existing.editId, localTempPath: existing.localTempPath }
     }
@@ -167,10 +191,7 @@ export class EditSessionManager {
     if (inflight) {
       const opened = await inflight.promise
       if (!builtin) {
-        const result = await host().openPath(opened.localTempPath)
-        if (result) {
-          throw new SshError('UNKNOWN', `Could not open "${opened.localTempPath}": ${result}`)
-        }
+        await this.openTempExternally(opened.localTempPath)
       }
       return opened
     }
@@ -230,11 +251,11 @@ export class EditSessionManager {
         if (controller.signal.aborted) {
           throw new SshError('CANCELLED', 'Edit cancelled')
         }
+        if (process.platform === 'win32') {
+          await fs.writeFile(`${localTempPath}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => undefined)
+        }
         if (!builtin) {
-          const result = await host().openPath(localTempPath)
-          if (result) {
-            throw new SshError('UNKNOWN', `Could not open "${localTempPath}": ${result}`)
-          }
+          await this.openTempExternally(localTempPath)
         }
         if (controller.signal.aborted) {
           throw new SshError('CANCELLED', 'Edit cancelled')
@@ -315,10 +336,7 @@ export class EditSessionManager {
     if (!entry) {
       throw new SshError('NOT_FOUND', `Edit session ${editId} not found`)
     }
-    const result = await host().openPath(entry.localTempPath)
-    if (result) {
-      throw new SshError('UNKNOWN', `Could not open "${entry.localTempPath}": ${result}`)
-    }
+    await this.openTempExternally(entry.localTempPath)
   }
 
   // Watches the containing directory rather than the temp file path itself. Editors that

@@ -134,6 +134,59 @@ describe('companion.ipc & settingsSetUiPref', () => {
     expect(await invoke(INVOKE_CHANNELS.companionAiCancel, 'bad')).toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
+  describe('free AI chat quota refund', () => {
+    const DAY = '2026-12-10'
+    let refund: ReturnType<typeof vi.spyOn>
+
+    beforeEach(async () => {
+      const { LicenseService } = await import('../license/LicenseService')
+      const license = LicenseService.getInstance()
+      vi.spyOn(license, 'reserveFreeAiChat').mockReturnValue(DAY)
+      refund = vi.spyOn(license, 'refundFreeAiChat').mockImplementation(() => undefined)
+      appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'gemini' })
+    })
+
+    const chatWith = (impl: (stream: (text: string) => void) => unknown) => {
+      aiServiceMock.chat.mockImplementation(async (_req: unknown, _cfg: unknown, opts?: { onStreamSummary?: (t: string) => void }) =>
+        impl((text) => opts?.onStreamSummary?.(text))
+      )
+      return invoke(INVOKE_CHANNELS.companionAiChat, { requestId: 'req-q', prompt: 'hello' })
+    }
+
+    it('refunds when the provider fails before anything streamed', async () => {
+      await chatWith(() => ({ ok: false, error: 'boom' }))
+      expect(refund).toHaveBeenCalledWith(DAY)
+    })
+
+    it('refunds when the call throws before anything streamed', async () => {
+      await chatWith(() => {
+        throw new Error('network down')
+      })
+      expect(refund).toHaveBeenCalledWith(DAY)
+    })
+
+    it('does not refund when the user cancels after text already streamed', async () => {
+      await chatWith((stream) => {
+        stream('partial answer')
+        return { ok: false, error: 'cancelled' }
+      })
+      expect(refund).not.toHaveBeenCalled()
+    })
+
+    it('does not refund when the call throws after text already streamed', async () => {
+      await chatWith((stream) => {
+        stream('partial answer')
+        throw new Error('stream reset')
+      })
+      expect(refund).not.toHaveBeenCalled()
+    })
+
+    it('does not refund a successful chat', async () => {
+      await chatWith(() => ({ ok: true, text: 'done' }))
+      expect(refund).not.toHaveBeenCalled()
+    })
+  })
+
   describe('Mac App Store build', () => {
     const prev = process.env['FERRY_DISTRIBUTION']
     beforeEach(() => {
