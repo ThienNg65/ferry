@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events'
-import { createHash, randomBytes } from 'crypto'
+import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'crypto'
 import { copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, type WriteStream } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -11,6 +11,9 @@ import { logSecurityEvent } from '../host/securityLog'
 export const DEFAULT_UPDATE_FEED_URL =
   'https://github.com/ThienNg65/ferry-release/releases/latest/download'
 export const UPDATE_MANIFEST_FILE = 'latest.yml'
+export const UPDATE_MANIFEST_SIGNATURE_FILE = `${UPDATE_MANIFEST_FILE}.sig`
+
+declare const __FERRY_UPDATE_PUBLIC_KEY__: string | undefined
 export const FALLBACK_APP_VERSION = '0.0.0'
 
 const TRUSTED_GITHUB_HOSTS = new Set([
@@ -323,6 +326,7 @@ export interface SidecarUpdaterDeps {
   manifestTimeoutMs?: number
   downloadIdleTimeoutMs?: number
   exitDelayMs?: number
+  updatePublicKey?: string
 }
 
 export interface CheckForUpdatesResult {
@@ -335,6 +339,43 @@ const DEFAULT_DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
 const DEFAULT_EXIT_DELAY_MS = 1_500
 const MAX_REDIRECTS = 5
 const MAX_MANIFEST_BYTES = 64 * 1024
+const MAX_MANIFEST_SIGNATURE_BYTES = 1024
+const ED25519_SIGNATURE_BASE64URL = /^[A-Za-z0-9_-]{86}$/
+
+class ResponseTooLargeError extends Error {}
+
+function embeddedUpdatePublicKey(): string {
+  return typeof __FERRY_UPDATE_PUBLIC_KEY__ === 'string' ? __FERRY_UPDATE_PUBLIC_KEY__ : ''
+}
+
+async function readBoundedBody(res: Response, maxBytes: number, label: string): Promise<Buffer> {
+  if (!res.body) {
+    const bytes = Buffer.from(await res.text(), 'utf8')
+    if (bytes.length > maxBytes) {
+      throw new ResponseTooLargeError(`${label} exceeded ${maxBytes} bytes`)
+    }
+    return bytes
+  }
+  const reader = res.body.getReader()
+  const chunks: Buffer[] = []
+  let totalBytes = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const chunk = Buffer.from(value)
+      totalBytes += chunk.length
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new ResponseTooLargeError(`${label} exceeded ${maxBytes} bytes`)
+      }
+      chunks.push(chunk)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks, totalBytes)
+}
 const MAX_INSTALLER_BYTES = 512 * 1024 * 1024
 
 type ExitShutdownHandler = (code: number) => Promise<void> | void
@@ -511,7 +552,8 @@ export class SidecarUpdater extends EventEmitter {
         }),
       manifestTimeoutMs: deps.manifestTimeoutMs ?? DEFAULT_MANIFEST_TIMEOUT_MS,
       downloadIdleTimeoutMs: deps.downloadIdleTimeoutMs ?? DEFAULT_DOWNLOAD_IDLE_TIMEOUT_MS,
-      exitDelayMs: deps.exitDelayMs ?? DEFAULT_EXIT_DELAY_MS
+      exitDelayMs: deps.exitDelayMs ?? DEFAULT_EXIT_DELAY_MS,
+      updatePublicKey: deps.updatePublicKey ?? embeddedUpdatePublicKey()
     }
     this.reapStaleTempFiles()
   }
@@ -662,6 +704,34 @@ export class SidecarUpdater extends EventEmitter {
     throw new Error(`Too many redirects (${MAX_REDIRECTS}) while fetching update`)
   }
 
+  private assertManifestSignature(
+    publicKeyPem: string,
+    manifestBytes: Buffer,
+    signature: Buffer | null,
+    problem: string | null
+  ): void {
+    const reject = (reason: string): never => {
+      logSecurityEvent('updater.manifest_signature_invalid', { reason })
+      throw new Error(`Update manifest signature is invalid (${reason}); refusing to update`)
+    }
+    if (problem || !signature) {
+      return reject(problem ?? 'missing')
+    }
+    const encoded = signature.toString('utf8').trim()
+    if (!ED25519_SIGNATURE_BASE64URL.test(encoded)) {
+      return reject('malformed')
+    }
+    let ok = false
+    try {
+      ok = verifySignature(null, manifestBytes, createPublicKey(publicKeyPem), Buffer.from(encoded, 'base64url'))
+    } catch {
+      return reject('verification error')
+    }
+    if (!ok) {
+      return reject('does not match')
+    }
+  }
+
   private async fetchManifest(): Promise<UpdateManifest> {
     const base = this.getFeedBase()
     const feedOrigin = new URL(base).origin
@@ -670,7 +740,9 @@ export class SidecarUpdater extends EventEmitter {
       () => controller.abort(new Error(`Update manifest request timed out after ${this.deps.manifestTimeoutMs}ms`)),
       this.deps.manifestTimeoutMs
     )
-    let manifestText: string
+    let manifestBytes: Buffer
+    let signature: Buffer | null = null
+    let signatureProblem: string | null = null
     try {
       const res = await this.fetchWithValidatedRedirects(
         `${base}/${UPDATE_MANIFEST_FILE}`,
@@ -685,35 +757,36 @@ export class SidecarUpdater extends EventEmitter {
         await res.body?.cancel().catch(() => undefined)
         throw new Error(`Update manifest fetch failed (${res.status} ${res.statusText})`)
       }
-      if (res.body) {
-        const reader = res.body.getReader()
-        const chunks: Buffer[] = []
-        let totalBytes = 0
-        try {
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            const chunk = Buffer.from(value)
-            totalBytes += chunk.length
-            if (totalBytes > MAX_MANIFEST_BYTES) {
-              await reader.cancel().catch(() => undefined)
-              throw new Error(`Update manifest (${UPDATE_MANIFEST_FILE}) exceeded ${MAX_MANIFEST_BYTES} bytes`)
-            }
-            chunks.push(chunk)
+      manifestBytes = await readBoundedBody(res, MAX_MANIFEST_BYTES, `Update manifest (${UPDATE_MANIFEST_FILE})`)
+      if (this.deps.updatePublicKey) {
+        const sigRes = await this.fetchWithValidatedRedirects(
+          `${base}/${UPDATE_MANIFEST_SIGNATURE_FILE}`,
+          controller.signal,
+          feedOrigin
+        )
+        if (!sigRes.ok) {
+          await sigRes.body?.cancel().catch(() => undefined)
+          signatureProblem = sigRes.status === 404 ? 'missing' : `unavailable (${sigRes.status})`
+        } else {
+          try {
+            signature = await readBoundedBody(
+              sigRes,
+              MAX_MANIFEST_SIGNATURE_BYTES,
+              `Update manifest signature (${UPDATE_MANIFEST_SIGNATURE_FILE})`
+            )
+          } catch (e) {
+            if (!(e instanceof ResponseTooLargeError)) throw e
+            signatureProblem = 'oversized'
           }
-        } finally {
-          reader.releaseLock()
-        }
-        manifestText = Buffer.concat(chunks, totalBytes).toString('utf8')
-      } else {
-        manifestText = await res.text()
-        if (Buffer.byteLength(manifestText, 'utf8') > MAX_MANIFEST_BYTES) {
-          throw new Error(`Update manifest (${UPDATE_MANIFEST_FILE}) exceeded ${MAX_MANIFEST_BYTES} bytes`)
         }
       }
     } finally {
       clearTimeout(timer)
     }
+    if (this.deps.updatePublicKey) {
+      this.assertManifestSignature(this.deps.updatePublicKey, manifestBytes, signature, signatureProblem)
+    }
+    const manifestText = manifestBytes.toString('utf8')
     const parsed = parseUpdateManifest(manifestText)
     if (!parsed) {
       throw new Error(`Invalid update manifest in ${UPDATE_MANIFEST_FILE}`)

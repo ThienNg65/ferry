@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { defineConfig, type Plugin } from 'vite'
 // @ts-expect-error plain .mjs helper shared with its vitest test
-import { parseLicensePublicKey } from './scripts/lib/licensePublicKey.mjs'
+import { parseEd25519PublicKey, parseLicensePublicKey } from './scripts/lib/licensePublicKey.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
 
@@ -10,6 +10,12 @@ if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_LICENSE_PUBLIC
 }
 const licensePublicKeyPem = process.env.FERRY_LICENSE_PUBLIC_KEY
   ? (parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY) as string)
+  : ''
+if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_UPDATE_PUBLIC_KEY) {
+  throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_UPDATE_PUBLIC_KEY (Ed25519 SPKI PEM) to be set')
+}
+const updatePublicKeyPem = process.env.FERRY_UPDATE_PUBLIC_KEY
+  ? (parseEd25519PublicKey(process.env.FERRY_UPDATE_PUBLIC_KEY, 'FERRY_UPDATE_PUBLIC_KEY') as string)
   : ''
 const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || 'https://www.ferryssh.com/api'
 if (process.env.FERRY_RELEASE_BUILD === '1' && new URL(licenseApiUrl).protocol !== 'https:') {
@@ -32,6 +38,7 @@ export default defineConfig({
     __FERRY_APP_VERSION__: JSON.stringify(String(pkg.version || '0.0.0')),
     __FERRY_ALLOW_TEST_OVERRIDE__: 'false',
     __FERRY_LICENSE_PUBLIC_KEY__: JSON.stringify(licensePublicKeyPem),
+    __FERRY_UPDATE_PUBLIC_KEY__: JSON.stringify(updatePublicKeyPem),
     __FERRY_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
     __FERRY_MAS_BUILD__: JSON.stringify(process.env.FERRY_MAS_BUILD === '1')
   },
