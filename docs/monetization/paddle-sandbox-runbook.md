@@ -140,7 +140,7 @@ Always pass `--api`: without it the script uses `FERRY_LICENSE_API_URL` if set, 
 Offline token (check 8): copy the **sandbox** `LICENSE_PRIVATE_KEY` PEM from the password manager, then pipe it in on stdin (never a file in the repo) and clear the clipboard. Windows clipboard history (Win+V) keeps a copy; delete that entry or turn history off for the run.
 
 ```powershell
-Get-Clipboard -Raw | node scripts/license/mint-offline-token.mjs --machine <64-hex machine hash> --tier personal
+Get-Clipboard -Raw | node scripts/license/mint-offline-token.mjs --machine <64-hex machine hash> --tier personal --billing one-time
 Set-Clipboard -Value ' '
 ```
 

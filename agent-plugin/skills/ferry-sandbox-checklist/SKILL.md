@@ -54,7 +54,7 @@ Each item: do it, compare with the expected result, log it.
 | 5 | Chargeback, then reversal | Revoked, then restored |
 | 6 | Start a trial in the app | Trial active; day-5 reminder scheduled; buying cancels it |
 | 7 | "Resend my key" on the preview site | Generic message; email arrives for an address with a purchase |
-| 8 | Offline token paste | Token from `mint-offline-token.mjs` (sandbox key, owner runs it) activates |
+| 8 | Offline token paste | Token from `mint-offline-token.mjs --billing one-time` (sandbox key, owner runs it) activates |
 | 9 | `reset-devices.mjs --api https://<alias>/api --txn <id> --resend-key` (owner runs it) | `200`, `emailed:true` |
 | 10 | Replay a webhook from Paddle | `duplicate:true`; no new key or email |
 | 11 | Close an unpaid checkout, then open `https://<alias>/?_ptxn=<its txn id>` | Checkout opens without clicking Buy (proves the default payment link) |
