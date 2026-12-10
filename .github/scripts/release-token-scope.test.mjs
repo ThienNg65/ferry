@@ -43,7 +43,9 @@ function step(jobLines, name) {
 }
 
 function stepUsing(jobLines, action) {
-  const start = jobLines.findIndex(line => line === `      - uses: ${action}`)
+  const [name, ref] = action.split('@')
+  const pinned = new RegExp(`^      - uses: ${name}@[0-9a-f]{40} # ${ref}$`)
+  const start = jobLines.findIndex(line => line === `      - uses: ${action}` || pinned.test(line))
   assert.notEqual(start, -1, `Missing workflow action: ${action}`)
   return [jobLines[start], ...blockAfter(jobLines, start, 6)]
 }

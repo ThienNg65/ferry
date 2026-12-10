@@ -241,6 +241,8 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 
 34. **Update manifests are signed (root cause R7 of the 2026-12 repo review).** `latest.yml.sig` (base64url Ed25519 over the exact `latest.yml` bytes) is produced by `regenerate-update-yml.js --sign` in `release.yml` and verified in `SidecarUpdater.fetchManifest` before the manifest is parsed; a build embedding `FERRY_UPDATE_PUBLIC_KEY` fails closed, a dev build without it skips the check. Release builds (`FERRY_RELEASE_BUILD=1`, including `msix.yml`) require the key, and every release asset list must carry the `.sig` (guarded by `release-signing-workflow.test.mjs`). What the two keys are, why, how to generate them, rotation and failure symptoms: `docs/ci-cd-release-workflow.md` "Update manifest signing".
 
+35. **Release re-runs never replace published assets, and release inputs are pinned (root cause R8 of the 2026-12 repo review).** `release.yml` runs "Detect published assets" (`.github/scripts/published-assets.mjs`) first: with all four assets already on `ferry-release` it downloads and re-verifies them and skips NSIS, build, smoke, SignPath and signing; a partial publish fails closed; nothing uses `--clobber`, and the legacy bridge only adds missing assets. Every `uses:` in `.github/` is a commit SHA plus a `# vX` comment (re-resolve with `git ls-remote --tags`). `scripts/pack-neutralino.mjs` refuses to package unless `bin/neutralino-win_x64.exe` matches `NEUTRALINO_BINARY_SHA256` in `scripts/lib/neutralinoBinary.mjs`, so bumping `cli.binaryVersion` in `neutralino.config.json` also means adding that version's hash. Guards: `release-idempotent-workflow.test.mjs`, `published-assets.test.mjs`, `neutralinoBinary.test.mjs`.
+
 ## Where to go for X
 
 | Task | Files |

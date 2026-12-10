@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from 'child_process'
 import { dirname, join, resolve } from 'path'
 import { fileURLToPath } from 'url'
 import { buildPortableZip } from './lib/portable-zip.mjs'
+import { assertNeutralinoBinary } from './lib/neutralinoBinary.mjs'
 import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit'
 
 const MAX_COMPRESSED_BYTES = 45 * 1024 * 1024 // 45 MB installer size budget
@@ -117,6 +118,7 @@ if (!existsSync(join(rootDir, 'bin', 'neutralino-win_x64.exe')) || cachedNlVersi
   mkdirSync(join(rootDir, 'bin'), { recursive: true })
   writeFileSync(nlVersionMarker, expectedNlVersion, 'utf8')
 }
+assertNeutralinoBinary({ file: join(rootDir, 'bin', 'neutralino-win_x64.exe'), version: expectedNlVersion })
 
 rmSync(join(distDir, 'ferry'), { recursive: true, force: true })
 if (nlConfigNeedsVersionSync) {
