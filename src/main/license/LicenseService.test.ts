@@ -285,6 +285,72 @@ describe('LicenseService network flows', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  describe('periodic revalidation while the app stays open', () => {
+    const HOUR = 60 * 60 * 1000
+    const respond = (status: number, body: unknown) =>
+      vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), { status }))
+
+    it('re-checks the license server every 4 hours without a restart', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      const fetchMock = respond(200, { ok: true })
+      vi.stubGlobal('fetch', fetchMock)
+
+      svc().start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(3 * HOUR)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(HOUR + 1000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/license\/validate$/)
+    })
+
+    it('drops Pro when a later periodic check reports the license revoked', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      vi.stubGlobal('fetch', respond(200, { ok: true }))
+      svc().start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(svc().getStatus().isPro).toBe(true)
+
+      vi.stubGlobal('fetch', respond(403, { error: 'REVOKED' }))
+      await vi.advanceTimersByTimeAsync(5 * HOUR)
+      expect(svc().getStatus()).toMatchObject({ isPro: false, maskedKey: null })
+    })
+
+    it('stops checking after dispose', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      const fetchMock = respond(200, { ok: true })
+      vi.stubGlobal('fetch', fetchMock)
+      svc().start()
+      await vi.advanceTimersByTimeAsync(0)
+      svc().dispose()
+      expect(vi.getTimerCount()).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(24 * HOUR)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not stack timers when start is called twice', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      vi.stubGlobal('fetch', respond(200, { ok: true }))
+      svc().start()
+      const timers = vi.getTimerCount()
+      svc().start()
+      expect(vi.getTimerCount()).toBe(timers)
+      svc().dispose()
+    })
+  })
+
   it('notifies downgrade listeners only when Pro turns into Free', async () => {
     const listener = vi.fn()
     svc().onDowngrade(listener)
