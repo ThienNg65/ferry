@@ -31,6 +31,7 @@ const REQUEST_TIMEOUT_MS = 15_000
 const MAX_RESPONSE_BYTES = 64 * 1024
 const LAST_SEEN_FLUSH_MS = 60_000
 const REVALIDATE_INTERVAL_MS = 4 * 60 * 60 * 1000
+const REVALIDATE_CHECK_MS = 60 * 60 * 1000
 
 type StoreSchema = {
   schemaVersion?: number
@@ -90,6 +91,7 @@ export class LicenseService {
   private _store: Conf<StoreSchema> | null = null
   private _publicKey: KeyObject | null | undefined
   private expiryTimer: ReturnType<typeof setTimeout> | null = null
+  private revalidateTimer: ReturnType<typeof setInterval> | null = null
   private lastFlushMs = 0
   private maxSeenMs = 0
   private lastBroadcastPro: boolean | null = null
@@ -476,6 +478,9 @@ export class LicenseService {
     this.lastBroadcastPro = this.getStatus().isPro
     this.armExpiryTimer()
     void this.revalidate()
+    if (this.revalidateTimer) clearInterval(this.revalidateTimer)
+    this.revalidateTimer = setInterval(() => void this.revalidate(), REVALIDATE_CHECK_MS)
+    this.revalidateTimer.unref?.()
   }
 
   isPro(): boolean {
@@ -521,6 +526,10 @@ export class LicenseService {
     if (this.expiryTimer) {
       clearTimeout(this.expiryTimer)
       this.expiryTimer = null
+    }
+    if (this.revalidateTimer) {
+      clearInterval(this.revalidateTimer)
+      this.revalidateTimer = null
     }
   }
 }
