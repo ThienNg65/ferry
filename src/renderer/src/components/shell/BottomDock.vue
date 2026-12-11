@@ -461,7 +461,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     >
       <UTooltip text="Expand dock" :content="{ side: 'left' }">
         <UButton
-          icon="i-lucide-chevron-left"
+          icon="i-lucide-panel-right-open"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -581,14 +581,20 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               @click="toggleMaximize"
             />
           </UTooltip>
-          <UTooltip text="Close panel">
+          <span
+            role="separator"
+            aria-orientation="vertical"
+            class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
+            aria-hidden="true"
+          />
+          <UTooltip text="Hide panel (Ctrl+`)">
             <UButton
               class="ferry-pressable"
-              icon="i-lucide-x"
+              :icon="ui.dockPosition === 'right' ? 'i-lucide-panel-right-close' : 'i-lucide-panel-bottom-close'"
               color="neutral"
               variant="ghost"
               size="xs"
-              aria-label="Close panel"
+              aria-label="Hide panel"
               @click="collapseDock"
             />
           </UTooltip>
@@ -709,7 +715,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
           <UTooltip :text="collapsed ? 'Expand dock' : 'Collapse dock'">
             <UButton
               class="ferry-pressable"
-              :icon="isRight ? 'i-lucide-chevron-right' : (collapsed ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down')"
+              :icon="`i-lucide-panel-${isRight ? 'right' : 'bottom'}-${collapsed ? 'open' : 'close'}`"
               color="neutral"
               variant="ghost"
               size="xs"

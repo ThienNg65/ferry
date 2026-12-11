@@ -126,6 +126,8 @@ describe('BottomDock Workbench dual-mode & FilePane remote-only toggle', () => {
     expect(w.get('.ferry-dock-shell').attributes('style')).not.toContain('display: none')
     expect(w.find('[role="tablist"][aria-label="Dock panels"]').exists()).toBe(false)
     expect(w.text()).toContain('Terminal')
+    expect(w.find('[aria-label="Hide panel"]').exists()).toBe(true)
+    expect(w.find('[aria-label="Close panel"]').exists()).toBe(false)
   })
 
   it('sets isMaximized when toolPlacement is full and Escape/collapseDock preserves toolPlacement', async () => {

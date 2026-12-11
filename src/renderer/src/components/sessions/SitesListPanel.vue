@@ -474,6 +474,10 @@ defineExpose({
           />
         </UTooltip>
         <template v-if="showPinControls">
+          <span
+            class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
+            aria-hidden="true"
+          />
           <UTooltip :text="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'">
             <UButton
               icon="i-lucide-pin"
