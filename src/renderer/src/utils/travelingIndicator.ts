@@ -55,7 +55,10 @@ export interface BuildIndicatorStyleInput {
 }
 
 const ROW_CHANGE_THRESHOLD_PX = 2
-const BAR_MOVE_TRANSITION = 'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring)'
+const HORIZONTAL_BAR_MOVE_TRANSITION =
+  'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), width var(--ferry-motion-spring) var(--ferry-motion-ease-spring)'
+const VERTICAL_BAR_MOVE_TRANSITION =
+  'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), height var(--ferry-motion-spring) var(--ferry-motion-ease-spring)'
 const PILL_MOVE_TRANSITION = 'clip-path var(--ferry-motion-spring) var(--ferry-motion-ease-spring)'
 const OPACITY_ENTER_TRANSITION = 'opacity var(--ferry-motion-fast) var(--ferry-motion-ease-out)'
 const OPACITY_EXIT_TRANSITION = 'opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
@@ -155,8 +158,8 @@ export function computeIndicatorGeometry(input: IndicatorGeometryInput): Indicat
   if (mode === 'bar') {
     const transform =
       axis === 'x'
-        ? `translate3d(${offset}px, 0, 0) scaleX(${size})`
-        : `translate3d(0, ${offset}px, 0) scaleY(${size})`
+        ? `translate3d(${offset}px, 0, 0)`
+        : `translate3d(0, ${offset}px, 0)`
     return {
       visible: true,
       offset,
@@ -224,14 +227,19 @@ export function buildIndicatorStyle(input: BuildIndicatorStyleInput): Record<str
   }
 
   if (mode === 'bar') {
-    style.transformOrigin = axis === 'x' ? 'left center' : 'center top'
-    if (axis === 'x') {
-      style.width = '1px'
+    if (anchor) {
+      if (axis === 'x') {
+        style.width = `${anchor.size}px`
+      } else {
+        style.height = `${anchor.size}px`
+      }
+      if (anchor.transform) {
+        style.transform = anchor.transform
+      }
+    } else if (axis === 'x') {
+      style.width = '0px'
     } else {
-      style.height = '1px'
-    }
-    if (anchor?.transform) {
-      style.transform = anchor.transform
+      style.height = '0px'
     }
   } else {
     style.top = '0'
@@ -245,7 +253,12 @@ export function buildIndicatorStyle(input: BuildIndicatorStyleInput): Record<str
     }
   }
 
-  const moveTransition = mode === 'bar' ? BAR_MOVE_TRANSITION : PILL_MOVE_TRANSITION
+  const moveTransition =
+    mode === 'bar'
+      ? axis === 'x'
+        ? HORIZONTAL_BAR_MOVE_TRANSITION
+        : VERTICAL_BAR_MOVE_TRANSITION
+      : PILL_MOVE_TRANSITION
 
   if (!geometry.visible) {
     if (snapOpacity) {

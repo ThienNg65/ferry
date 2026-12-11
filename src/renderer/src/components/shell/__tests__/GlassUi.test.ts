@@ -298,18 +298,18 @@ describe('Modern Glass UI rollout', () => {
     expect(toastMock.add).not.toHaveBeenCalled()
   })
 
-  it('SiteTabBar uses floating pill tabs with inset indicator and hides FerryLogo in Glass mode (outside fullscreen)', async () => {
+  it('SiteTabBar uses inset indicator without pinched border-t-2 and hides FerryLogo outside fullscreen in both modes', async () => {
     localStorage.setItem('ferry:ui:glassUi', 'false')
     const ui = useUiStore()
     const sessions = useSessionsStore()
     const w = trackMount(mount(SiteTabBar, { global: { stubs: commonStubs } }))
 
-    // Classic mode: folder tab + FerryLogo visible
-    expect(w.find('[data-ferry-logo]').exists()).toBe(true)
-    expect(w.find('[data-site-tab-indicator]').exists()).toBe(false)
+    // Classic mode: folder tab without pinched border-t-2, inset bottom indicator, FerryLogo hidden outside fullscreen
+    expect(w.find('[data-ferry-logo]').exists()).toBe(false)
+    expect(w.find('[data-site-tab-indicator]').exists()).toBe(true)
     const classicTab = w.get('.ferry-site-tab')
     expect(classicTab.classes()).toContain('rounded-t-md')
-    expect(classicTab.classes()).toContain('border-t-2')
+    expect(classicTab.classes()).not.toContain('border-t-2')
 
     // Glass mode: centered floating pill tab, no pinched border-t-2, inset bottom indicator, FerryLogo hidden
     ui.setGlassUiEnabled(true)
