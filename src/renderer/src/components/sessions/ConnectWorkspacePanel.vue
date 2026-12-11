@@ -22,13 +22,15 @@ const props = withDefaults(
     showVersionFooter?: boolean
     showBanner?: boolean
     equalHeight?: boolean
+    headingTag?: 'h1' | 'h2'
   }>(),
   {
     duplicatingId: null,
     showBackButton: false,
     showVersionFooter: true,
     showBanner: true,
-    equalHeight: false
+    equalHeight: false,
+    headingTag: 'h2'
   }
 )
 
@@ -75,12 +77,28 @@ const quickAuthOptions: { label: string; value: AuthMethod }[] = [
   { label: 'Private key', value: 'privateKey' },
   { label: 'SSH agent', value: 'agent' }
 ]
+const authMethodIndex = computed(() => {
+  const idx = quickAuthOptions.findIndex((o) => o.value === form.authMethod)
+  return idx >= 0 ? idx : 0
+})
+const portInput = ref(String(form.port))
 const savePassword = ref(false)
-const quickHostInput = ref<{ inputRef?: HTMLInputElement } | null>(null)
-const quickPasswordInput = ref<{ inputRef?: HTMLInputElement } | null>(null)
+type InputFieldRef = { inputRef?: HTMLInputElement; $el?: HTMLElement }
+const quickHostInput = ref<InputFieldRef | null>(null)
+const quickPortInput = ref<InputFieldRef | null>(null)
+const quickUsernameInput = ref<InputFieldRef | null>(null)
+const quickPrivateKeyInput = ref<InputFieldRef | null>(null)
+const quickPasswordInput = ref<InputFieldRef | null>(null)
 const quickSubmitted = ref(false)
 const quickTouched = reactive({ host: false, port: false, username: false, privateKeyPath: false })
 let pendingFocusQuickPassword = false
+
+function focusFieldRef(fieldRef: InputFieldRef | null): void {
+  const target =
+    fieldRef?.inputRef ??
+    (fieldRef?.$el instanceof HTMLInputElement ? fieldRef.$el : fieldRef?.$el?.querySelector('input'))
+  target?.focus()
+}
 
 const recentQuickMenuItems = computed(() =>
   sessions.recentQuickConnects.map((entry) => ({
@@ -93,6 +111,7 @@ const recentQuickMenuItems = computed(() =>
 function applyRecentQuickConnect(entry: RecentQuickConnect): void {
   form.host = entry.host
   form.port = entry.port
+  portInput.value = String(entry.port)
   form.username = entry.username
   form.authMethod = entry.authMethod
   form.privateKeyPath = entry.privateKeyPath ?? ''
@@ -107,7 +126,7 @@ function onRecentMenuCloseAutoFocus(event: Event): void {
   if (!pendingFocusQuickPassword) return
   pendingFocusQuickPassword = false
   event.preventDefault()
-  void nextTick(() => quickPasswordInput.value?.inputRef?.focus())
+  void nextTick(() => focusFieldRef(quickPasswordInput.value))
 }
 
 async function browseQuickKey(): Promise<void> {
@@ -119,9 +138,22 @@ async function browseQuickKey(): Promise<void> {
   }
 }
 
+const parsedPort = computed(() => {
+  const trimmed = portInput.value.trim()
+  if (!/^\d+$/.test(trimmed)) return NaN
+  return Number(trimmed)
+})
+
 const isPortValid = computed(() => {
-  const port = Number(form.port)
+  const port = parsedPort.value
   return Number.isInteger(port) && port >= 1 && port <= 65535
+})
+
+watch(portInput, (val) => {
+  const trimmed = val.trim()
+  if (/^\d+$/.test(trimmed)) {
+    form.port = Number(trimmed)
+  }
 })
 const hostError = computed(() =>
   (quickTouched.host || quickSubmitted.value) && !form.host.trim() ? 'Host is required' : ''
@@ -150,9 +182,19 @@ const canQuickConnect = computed(() => {
   )
 })
 
+function focusFirstInvalidField(): void {
+  if (hostError.value) focusFieldRef(quickHostInput.value)
+  else if (portError.value) focusFieldRef(quickPortInput.value)
+  else if (usernameError.value) focusFieldRef(quickUsernameInput.value)
+  else if (privateKeyError.value) focusFieldRef(quickPrivateKeyInput.value)
+}
+
 async function onSaveQuickAsSite(): Promise<void> {
   quickSubmitted.value = true
-  if (!canQuickConnect.value || savingQuickSite.value) return
+  if (!canQuickConnect.value || savingQuickSite.value) {
+    if (!canQuickConnect.value) focusFirstInvalidField()
+    return
+  }
   savingQuickSite.value = true
   try {
     await sites.createSite({
@@ -194,6 +236,7 @@ const showQuickConnectBanner = computed(() =>
 function prefillQuickConnect(qc: NonNullable<typeof activeTabQuickConnect.value>): void {
   form.host = qc.host
   form.port = qc.port
+  portInput.value = String(qc.port)
   form.username = qc.username
   form.authMethod = qc.authMethod
   form.privateKeyPath = qc.privateKeyPath ?? ''
@@ -201,8 +244,8 @@ function prefillQuickConnect(qc: NonNullable<typeof activeTabQuickConnect.value>
   form.passphrase = ''
   bypassDefaultProxy.value = qc.proxyMode === 'none'
   void nextTick(() => {
-    if (qc.authMethod === 'password') quickPasswordInput.value?.inputRef?.focus()
-    else quickHostInput.value?.inputRef?.focus()
+    if (qc.authMethod === 'password') focusFieldRef(quickPasswordInput.value)
+    else focusFieldRef(quickHostInput.value)
   })
 }
 
@@ -230,7 +273,10 @@ watch(
 
 async function onConnect(): Promise<void> {
   quickSubmitted.value = true
-  if (!canQuickConnect.value || sessions.connecting) return
+  if (!canQuickConnect.value || sessions.connecting) {
+    if (!canQuickConnect.value) focusFirstInvalidField()
+    return
+  }
   try {
     await sessions.connect({
       ...form,
@@ -244,13 +290,6 @@ async function onConnect(): Promise<void> {
   }
 }
 
-function siteIcon(site: Site): string {
-  if (site.jumpHosts && site.jumpHosts.length > 0) return 'i-lucide-waypoints'
-  if (site.authMethod === 'privateKey') return 'i-lucide-key-round'
-  if (site.authMethod === 'agent') return 'i-lucide-shield-check'
-  return 'i-lucide-server'
-}
-
 function isSiteOpenInTab(siteId: string): boolean {
   return sessions.tabs.some((t) => t.siteId === siteId && t.status === 'connected')
 }
@@ -260,7 +299,7 @@ function isSiteConnecting(siteId: string): boolean {
 }
 
 function focusHostInput(): void {
-  void nextTick(() => quickHostInput.value?.inputRef?.focus())
+  void nextTick(() => focusFieldRef(quickHostInput.value))
 }
 
 defineExpose({ focusHostInput, editQuickConnectFromBanner })
@@ -288,67 +327,83 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
       />
     </Transition>
 
-    <Transition name="slide-up" mode="out-in">
-      <section v-if="selectedSite" key="site-details" aria-labelledby="connect-panel-heading">
-        <SiteDetailsPanel
-          :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''"
-          :site="selectedSite"
-          :icon="siteIcon(selectedSite)"
-          :connected="isSiteOpenInTab(selectedSite.id)"
-          :connecting="isSiteConnecting(selectedSite.id)"
-          :busy="sessions.connecting"
-          :duplicating="duplicatingId === selectedSite.id"
-          @connect="emit('connectSite', selectedSite)"
-          @connect-new-tab="emit('connectSite', selectedSite, { forceNewTab: true })"
-          @disconnect="emit('disconnectSite', selectedSite)"
-          @edit="emit('editSite', selectedSite)"
-          @duplicate="emit('duplicateSite', selectedSite)"
-          @delete="emit('deleteSite', selectedSite)"
-          @close="emit('closeDetails')"
-        />
-      </section>
-      <section v-else key="quick-connect" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
-        <UCard :class="[ui.glassUiEnabled ? 'ferry-glass-card' : '', equalHeight ? 'h-full' : '']">
-          <template #header>
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <h2 id="connect-panel-heading" class="text-base font-medium text-highlighted">Quick Connect</h2>
-                <HelpTooltip tooltip-id="quickConnect" />
+    <div class="ferry-pane-swap relative flex flex-col" :class="equalHeight ? 'flex-1' : ''">
+      <Transition name="surface-settle">
+        <section v-if="selectedSite" :key="`site-details-${selectedSite.id}`" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
+          <SiteDetailsPanel
+            :class="[ui.glassUiEnabled ? 'ferry-glass-card' : '', equalHeight ? 'h-full' : '']"
+            :site="selectedSite"
+            :connected="isSiteOpenInTab(selectedSite.id)"
+            :connecting="isSiteConnecting(selectedSite.id)"
+            :busy="sessions.connecting"
+            :duplicating="duplicatingId === selectedSite.id"
+            :close-label="showBackButton ? 'Back to Sites' : 'Back to Quick Connect'"
+            :equal-height="equalHeight"
+            :heading-tag="headingTag"
+            @connect="emit('connectSite', selectedSite)"
+            @connect-new-tab="emit('connectSite', selectedSite, { forceNewTab: true })"
+            @disconnect="emit('disconnectSite', selectedSite)"
+            @edit="emit('editSite', selectedSite)"
+            @duplicate="emit('duplicateSite', selectedSite)"
+            @delete="emit('deleteSite', selectedSite)"
+            @close="emit('closeDetails')"
+          />
+        </section>
+        <section v-else key="quick-connect" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
+          <UCard
+            :class="[ui.glassUiEnabled ? 'ferry-glass-card' : '', equalHeight ? 'h-full' : '']"
+            :ui="equalHeight ? { root: 'h-full flex flex-col', body: 'flex-1' } : undefined"
+          >
+            <template #header>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <component :is="headingTag" id="connect-panel-heading" class="text-base font-semibold tracking-[-0.015em] text-highlighted">Quick Connect</component>
+                  <HelpTooltip tooltip-id="quickConnect" />
+                </div>
+                <UDropdownMenu
+                  v-if="sessions.recentQuickConnects.length > 0"
+                  :items="recentQuickMenuItems"
+                  :content="{ onCloseAutoFocus: onRecentMenuCloseAutoFocus }"
+                >
+                  <UButton
+                    label="Recent"
+                    icon="i-lucide-clock"
+                    trailing-icon="i-lucide-chevron-down"
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    class="max-md:min-h-11"
+                  />
+                </UDropdownMenu>
               </div>
-              <UDropdownMenu
-                v-if="sessions.recentQuickConnects.length > 0"
-                :items="recentQuickMenuItems"
-                :content="{ onCloseAutoFocus: onRecentMenuCloseAutoFocus }"
-              >
-                <UButton
-                  label="Recent"
-                  icon="i-lucide-clock"
-                  trailing-icon="i-lucide-chevron-down"
-                  size="sm"
-                  color="neutral"
-                  variant="ghost"
-                />
-              </UDropdownMenu>
-            </div>
-          </template>
+            </template>
 
-          <form id="ferry-quick-connect-form" class="flex flex-col gap-3" @submit.prevent="onConnect">
-            <div class="flex flex-col gap-3 sm:flex-row">
-              <UFormField label="Host" required :error="hostError || undefined" class="flex-1">
+          <form id="ferry-quick-connect-form" aria-labelledby="connect-panel-heading" novalidate class="flex flex-col gap-3.5" @submit.prevent="onConnect">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_6.5rem]">
+              <UFormField label="Host" required :error="hostError || undefined">
                 <UInput
                   ref="quickHostInput"
                   v-model="form.host"
                   placeholder="example.com"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  enterkeyhint="next"
+                  :ui="{ base: 'font-mono' }"
                   class="w-full"
                   @blur="quickTouched.host = true"
                 />
               </UFormField>
-              <UFormField label="Port" required :error="portError || undefined" class="w-full sm:w-28" :ui="{ error: 'text-xs leading-tight' }">
+              <UFormField label="Port" required :error="portError || undefined" :ui="{ error: 'text-xs leading-tight' }">
                 <UInput
-                  v-model.number="form.port"
-                  type="number"
-                  min="1"
-                  max="65535"
+                  ref="quickPortInput"
+                  v-model="portInput"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  enterkeyhint="next"
+                  :ui="{ base: 'font-mono tabular-nums' }"
                   class="w-full"
                   @blur="quickTouched.port = true"
                 />
@@ -356,25 +411,48 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
             </div>
             <UFormField label="Username" required :error="usernameError || undefined">
               <UInput
+                ref="quickUsernameInput"
                 v-model="form.username"
                 placeholder="e.g. root"
+                autocomplete="username"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                enterkeyhint="next"
                 class="w-full"
                 @blur="quickTouched.username = true"
               />
             </UFormField>
-            <UFormField label="Authentication">
+            <UFormField>
               <template #label>
-                <span class="inline-flex items-center gap-1">
+                <span id="quick-auth-label" class="inline-flex items-center gap-1">
                   <span>Authentication</span>
                   <HelpTooltip tooltip-id="siteAuthMethod" />
                 </span>
               </template>
-              <URadioGroup
-                v-model="form.authMethod"
-                :items="quickAuthOptions"
-                orientation="horizontal"
-                :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-              />
+              <div class="ferry-segmented-track" role="radiogroup" aria-labelledby="quick-auth-label">
+                <span
+                  aria-hidden="true"
+                  class="ferry-segmented-indicator"
+                  :style="{ transform: `translate3d(calc(${authMethodIndex} * 100%), 0, 0)` }"
+                />
+                <label
+                  v-for="opt in quickAuthOptions"
+                  :key="opt.value"
+                  class="ferry-segmented-label"
+                  :data-checked="form.authMethod === opt.value ? 'true' : 'false'"
+                >
+                  <input
+                    type="radio"
+                    name="quick-auth-method"
+                    :value="opt.value"
+                    :checked="form.authMethod === opt.value"
+                    class="sr-only"
+                    @change="form.authMethod = opt.value"
+                  />
+                  <span>{{ opt.label }}</span>
+                </label>
+              </div>
             </UFormField>
             <UFormField v-if="form.authMethod === 'password'" label="Password">
               <PasswordInput ref="quickPasswordInput" v-model="form.password" label="password" class="w-full" />
@@ -383,8 +461,13 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
               <UFormField label="Private key file" required :error="privateKeyError || undefined">
                 <div class="flex flex-col gap-2 sm:flex-row">
                   <UInput
+                    ref="quickPrivateKeyInput"
                     v-model="form.privateKeyPath"
                     placeholder="Path to private key"
+                    autocorrect="off"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    :ui="{ base: 'font-mono' }"
                     class="w-full flex-1"
                     @blur="quickTouched.privateKeyPath = true"
                   />
@@ -397,12 +480,13 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
                 <PasswordInput v-model="form.passphrase" label="passphrase" placeholder="Optional" class="w-full" />
               </UFormField>
             </template>
-            <UCheckbox
-              v-if="form.authMethod === 'password'"
-              v-model="savePassword"
-              :disabled="!form.password"
-              label="Also save the password when saving as a site"
-            />
+            <Transition name="slide-down">
+              <UCheckbox
+                v-if="form.authMethod === 'password' && Boolean(form.password)"
+                v-model="savePassword"
+                label="Also save the password when saving as a site"
+              />
+            </Transition>
             <UCheckbox
               v-if="settings.defaultProxy"
               v-model="bypassDefaultProxy"
@@ -424,7 +508,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
               <UButton
                 type="submit"
                 form="ferry-quick-connect-form"
-                class="flex-1 justify-center"
+                class="flex-1 justify-center max-md:min-h-11"
                 :disabled="sessions.connecting"
                 :loading="sessions.connecting"
                 :aria-busy="sessions.connecting || undefined"
@@ -435,6 +519,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
                 color="neutral"
                 variant="outline"
                 icon="i-lucide-save"
+                class="max-md:min-h-11"
                 :loading="savingQuickSite"
                 :disabled="savingQuickSite"
                 :aria-busy="savingQuickSite || undefined"
@@ -446,8 +531,9 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
           </template>
         </UCard>
       </section>
-    </Transition>
+      </Transition>
+    </div>
 
-    <p v-if="showVersionFooter && version" class="text-center text-xs text-muted">Ferry v{{ version }}</p>
+    <p v-if="showVersionFooter && version" class="text-center font-mono text-2xs tabular-nums text-muted">Ferry v{{ version }}</p>
   </div>
 </template>

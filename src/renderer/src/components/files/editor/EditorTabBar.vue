@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { useScrollFade } from '../../../composables/useScrollFade'
 import { useTravelingIndicator } from '../../../composables/useTravelingIndicator'
 import { colorForFile, iconForFile } from '../../../utils/fileTypes'
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const tablistRef = ref<HTMLElement | null>(null)
+useScrollFade(tablistRef, [() => props.tabs.length, () => props.activeKey])
 const tabIndicator = useTravelingIndicator({
   containerRef: tablistRef,
   activeSelector: '[data-editor-tab][data-active="true"]',

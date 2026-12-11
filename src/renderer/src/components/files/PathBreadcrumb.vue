@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
+import { useScrollFade } from '../../composables/useScrollFade'
 import { useUiStore } from '../../stores/ui.store'
 import { collapseBreadcrumbSegments, parseBreadcrumbSegments, type BreadcrumbSegment } from '../../utils/pathBreadcrumb'
 
@@ -27,6 +28,7 @@ const collapsedMenuItems = computed(() =>
   }))
 )
 const strip = ref<HTMLElement | null>(null)
+useScrollFade(strip, () => props.path)
 const stripWidth = ref(0)
 const effectiveShorten = computed(
   () => ui.shortenPath || (stripWidth.value > 0 && stripWidth.value < 300 && segments.value.length > 2)

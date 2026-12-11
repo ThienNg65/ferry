@@ -82,11 +82,11 @@ Always load the specific sub-document that matches your task rather than guessin
 
 | Utility Class / Token | Elevation Tier | Blur & Saturation | Alpha (Light / Dark) | Primary Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| `.ferry-ambient-canvas` | Layer 0 Backdrop | None (Static `oklch` Mesh) | `1.0` (Opaque Base) | Fixed backdrop behind `#app` in `App.vue` when `ui.glassUiEnabled` is `true`. |
+| `.ferry-ambient-canvas` | Layer 0 Backdrop | None (Single subtle vertical wash) | `1.0` (Opaque Base) | Fixed backdrop behind `#app` in `App.vue` when `ui.glassUiEnabled` is `true`. |
 | `--ferry-caption-bg` | Win11 Native Frame | None (DWM `COLORREF`) | `1.0` (`alpha === 255`) | Read by `resolveCaptionColorRef()` in `ui.store.ts` for seamless Win11 titlebar tinting. |
 | `.ferry-glass-chrome` | Tier 1 Chrome | `blur(18px) saturate(180%)` | `0.68` / `0.62` | `SiteTabBar.vue`, `FileToolbar.vue`, `PathBreadcrumb.vue`, `BottomDock.vue` header. |
-| `.ferry-glass-card` | Tier 2A Showcase Card | `blur(20px) saturate(180%)` | `0.68` / `0.60` | `SessionManagerView.vue` cards (`Sites`, `Quick Connect`, reconnect banner, `SiteDetailsPanel.vue`). |
-| `.ferry-glass-well` | Tier 2B Content Well | Container tint only | `0.82` / `0.78` | `FileList.vue`, `LogTailViewer.vue`, `TransferQueue.vue`, `ActivityPanel.vue`, `MonitorPanel.vue`. |
+| `.ferry-glass-card` | Tier 2A Showcase Card | Elevated tint (no card blur) | `0.88` / `0.78` | `SessionManagerView.vue` cards (`Sites`, `Quick Connect`, reconnect banner, `SiteDetailsPanel.vue`). |
+| `.ferry-glass-well` | Tier 2B Content Well | Container tint only | `0.90` / `0.78` | `FileList.vue`, `LogTailViewer.vue`, `TransferQueue.vue`, `ActivityPanel.vue`, `MonitorPanel.vue`. |
 | `.ferry-glass-overlay` | Tier 3 Floating Overlay | `blur(24px) saturate(180%)` | `0.78` / `0.72` | `SettingsDialog.vue`, `CommandPalette.vue`, `HistoryDialog.vue`, popovers, context menus, toasts. |
 | `--ferry-skeleton-*` | Loading Skeleton Shimmer | None (Gradient Shimmer) | `0.11–0.22` / `0.18–0.34` | High-contrast `<USkeleton>` shimmer inside Tier 2A/2B/3 glass containers (`FilePreviewDialog`, `FileList`, `EditorDialog`). |
 | `ferry:ui:glassUi` | `localStorage` Key | — | Default on (only a stored `'false'` turns Glass off) | Persists `ui.glassUiEnabled` in `ui.store.ts`; the Settings switch is "Reduce transparency". |

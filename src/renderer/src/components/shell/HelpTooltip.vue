@@ -99,7 +99,7 @@ onBeforeUnmount(clearTimers)
       type="button"
       :aria-label="buttonAriaLabel"
       :aria-expanded="open"
-      class="ferry-toggletip-trigger inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted/70 transition-colors hover:text-highlighted focus-visible:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+      class="ferry-toggletip-trigger relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition-colors hover:text-highlighted focus-visible:text-primary focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-11 max-md:min-w-11 max-md:-my-3.5 max-md:-mx-2"
       @click.stop.prevent="onToggle"
       @pointerenter="onPointerEnter"
       @pointerleave="onPointerLeave"

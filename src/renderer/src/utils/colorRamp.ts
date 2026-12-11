@@ -19,12 +19,12 @@ const SHADE_LUMINANCE: Record<ShadeKey, number> = {
   200: 0.7,
   300: 0.52,
   400: 0.34,
-  500: 0.23,
-  600: 0.155,
-  700: 0.105,
-  800: 0.07,
-  900: 0.045,
-  950: 0.024
+  500: 0.175,
+  600: 0.125,
+  700: 0.085,
+  800: 0.06,
+  900: 0.04,
+  950: 0.022
 }
 
 export function relativeLuminance(r: number, g: number, b: number): number {

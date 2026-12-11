@@ -17,6 +17,7 @@ import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
+import { useScrollFade } from '../../composables/useScrollFade'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
@@ -338,6 +339,8 @@ function openTerminalSearch(): void {
 const collapsedRailRef = ref<HTMLElement | null>(null)
 const dockTablistRef = ref<HTMLElement | null>(null)
 const tailTablistRef = ref<HTMLElement | null>(null)
+useScrollFade(dockTablistRef, [compactRightTabs, () => dockTabs.value.length])
+useScrollFade(tailTablistRef, () => tailStreams.tabs.length)
 
 const collapsedRailIndicator = useTravelingIndicator({
   containerRef: collapsedRailRef,

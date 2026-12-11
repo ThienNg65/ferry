@@ -83,6 +83,27 @@ const isConnected = computed(() => sessions.status === 'connected')
 const isConnecting = computed(() => sessions.connecting && sessions.status === 'connecting')
 const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!isConnected.value || ui.sitesSidebarOpen))
 
+function closeSiteDetails(): void {
+  const prevId = selectedSiteId.value
+  selectedSiteId.value = null
+  if (isCompact.value) {
+    compactShowConnect.value = false
+    compactSitesRef.value?.focusSiteRow(prevId)
+  } else {
+    sidebarRef.value?.listPanelRef?.focusSiteRow(prevId)
+  }
+}
+
+function onWorkbenchPickerEsc(event: KeyboardEvent): void {
+  if (isConnected.value || isConnecting.value || !ui.sitesSidebarEnabled) return
+  if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="menu"]:not([data-state="closed"]), [data-reka-popper-content-wrapper]')) {
+    return
+  }
+  if (sidebarRef.value?.listPanelRef?.hasOpenModal() || compactSitesRef.value?.hasOpenModal() || !selectedSiteId.value) return
+  event.stopPropagation()
+  closeSiteDetails()
+}
+
 watch(
   [() => settingsStore.loaded, needsLegalConsent, () => ui.layoutPickerSeen],
   ([loaded, consentNeeded, seen]) => {
@@ -580,7 +601,7 @@ watch(
           { label: 'Quit Ferry', color: 'neutral', variant: 'outline', onClick: quitApp }
         ]"
       />
-      <div class="relative flex min-h-0 flex-1 overflow-hidden">
+      <div class="relative flex min-h-0 flex-1 overflow-hidden" @keydown.esc="onWorkbenchPickerEsc">
         <Transition name="slide-left">
           <ActivityRail v-if="!isCompact && ui.showActivityRail" />
         </Transition>
@@ -638,8 +659,9 @@ watch(
                   :selected-site="selectedSite"
                   :duplicating-id="compactSitesRef?.duplicatingId ?? null"
                   :show-back-button="true"
-                  @back-to-sites="compactShowConnect = false; selectedSiteId = null"
-                  @close-details="selectedSiteId = null; compactShowConnect = false"
+                  heading-tag="h1"
+                  @back-to-sites="closeSiteDetails"
+                  @close-details="closeSiteDetails"
                   @edit-site="(site) => compactSitesRef?.openEditDialog(site)"
                   @duplicate-site="(site) => compactSitesRef?.onDuplicate(site)"
                   @delete-site="(site) => compactSitesRef?.confirmDelete(site)"
@@ -657,12 +679,13 @@ watch(
                 @quick-connect="selectedSiteId = null; compactShowConnect = true"
               />
             </template>
-            <div v-else-if="ui.sitesSidebarEnabled" class="flex min-h-full items-start justify-center p-4 sm:p-6">
-              <div class="my-auto w-full max-w-xl">
+            <div v-else-if="ui.sitesSidebarEnabled" class="flex min-h-full items-start justify-center px-5 py-6 sm:px-6 sm:py-8">
+              <div class="my-auto w-full max-w-[520px]">
                 <ConnectWorkspacePanel
                   :selected-site="selectedSite"
                   :duplicating-id="sidebarRef?.listPanelRef?.duplicatingId ?? null"
-                  @close-details="selectedSiteId = null"
+                  heading-tag="h1"
+                  @close-details="closeSiteDetails"
                   @edit-site="(site) => sidebarRef?.listPanelRef?.openEditDialog(site)"
                   @duplicate-site="(site) => sidebarRef?.listPanelRef?.onDuplicate(site)"
                   @delete-site="(site) => sidebarRef?.listPanelRef?.confirmDelete(site)"
