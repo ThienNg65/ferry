@@ -66,14 +66,15 @@ function openCodeTab(id: EditorVirtualId): void {
 
 <template>
   <UPopover :content="{ align: 'end', sideOffset: 6 }">
-    <UButton
-      icon="i-lucide-sliders-horizontal"
-      size="xs"
-      color="neutral"
-      variant="ghost"
-      aria-label="Customize editor"
-      title="Customize editor"
-    />
+    <UTooltip text="Customize editor">
+      <UButton
+        icon="i-lucide-sliders-horizontal"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        aria-label="Customize editor"
+      />
+    </UTooltip>
 
     <template #content>
       <div class="flex w-80 max-h-[70vh] flex-col gap-3 overflow-y-auto p-3 text-xs">

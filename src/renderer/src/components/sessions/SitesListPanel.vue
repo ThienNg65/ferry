@@ -428,28 +428,28 @@ defineExpose({
         </span>
       </div>
       <div class="flex shrink-0 items-center" :class="isCompact ? 'gap-1' : 'gap-0.5'">
-        <UButton
-          v-if="showQuickConnectAction"
-          icon="i-lucide-plug"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          aria-label="Quick Connect"
-          title="Quick Connect (new tab)"
-          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          @click="emit('quickConnect')"
-        />
-        <UButton
-          v-if="sites.sites.length > 0"
-          :icon="selectMode ? 'i-lucide-x' : 'i-lucide-check-square'"
-          size="xs"
-          variant="ghost"
-          :color="selectMode ? 'primary' : 'neutral'"
-          :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
-          :title="selectMode ? 'Cancel selection' : 'Select sites'"
-          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          @click="toggleSelectMode"
-        />
+        <UTooltip v-if="showQuickConnectAction" text="Quick Connect (new tab)">
+          <UButton
+            icon="i-lucide-plug"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Quick Connect"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            @click="emit('quickConnect')"
+          />
+        </UTooltip>
+        <UTooltip v-if="sites.sites.length > 0" :text="selectMode ? 'Cancel selection' : 'Select sites'">
+          <UButton
+            :icon="selectMode ? 'i-lucide-x' : 'i-lucide-check-square'"
+            size="xs"
+            variant="ghost"
+            :color="selectMode ? 'primary' : 'neutral'"
+            :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            @click="toggleSelectMode"
+          />
+        </UTooltip>
         <UDropdownMenu :items="importExportMenuItems">
           <FeatureTooltip tooltip-id="sitesImportExport">
             <UButton
@@ -462,38 +462,41 @@ defineExpose({
             />
           </FeatureTooltip>
         </UDropdownMenu>
-        <UButton
-          icon="i-lucide-plus"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          aria-label="Add site"
-          title="Add site"
-          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          @click="openCreateDialog"
-        />
-        <template v-if="showPinControls">
+        <UTooltip text="Add site">
           <UButton
-            icon="i-lucide-pin"
-            size="xs"
-            :variant="pinned ? 'soft' : 'ghost'"
-            :color="pinned ? 'primary' : 'neutral'"
-            aria-label="Pin Sites sidebar"
-            :aria-pressed="pinned"
-            :title="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'"
-            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-            @click="emit('togglePin')"
-          />
-          <UButton
-            icon="i-lucide-panel-left-close"
+            icon="i-lucide-plus"
             size="xs"
             variant="ghost"
             color="neutral"
-            aria-label="Close Sites sidebar"
-            title="Close Sites sidebar (Ctrl+B)"
+            aria-label="Add site"
             :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-            @click="emit('closeSidebar')"
+            @click="openCreateDialog"
           />
+        </UTooltip>
+        <template v-if="showPinControls">
+          <UTooltip :text="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'">
+            <UButton
+              icon="i-lucide-pin"
+              size="xs"
+              :variant="pinned ? 'soft' : 'ghost'"
+              :color="pinned ? 'primary' : 'neutral'"
+              aria-label="Pin Sites sidebar"
+              :aria-pressed="pinned"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              @click="emit('togglePin')"
+            />
+          </UTooltip>
+          <UTooltip text="Close Sites sidebar (Ctrl+B)">
+            <UButton
+              icon="i-lucide-panel-left-close"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              aria-label="Close Sites sidebar"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              @click="emit('closeSidebar')"
+            />
+          </UTooltip>
         </template>
       </div>
     </div>
@@ -539,16 +542,18 @@ defineExpose({
           @keydown.esc.stop="searchQuery = ''"
         >
           <template v-if="searchQuery.length > 0" #trailing>
-            <UButton
-              type="button"
-              icon="i-lucide-x"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              aria-label="Clear search"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-              @click="searchQuery = ''"
-            />
+            <UTooltip text="Clear search">
+              <UButton
+                type="button"
+                icon="i-lucide-x"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                aria-label="Clear search"
+                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                @click="searchQuery = ''"
+              />
+            </UTooltip>
           </template>
         </UInput>
         <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
@@ -572,26 +577,30 @@ defineExpose({
             />
           </div>
           <div class="flex items-center gap-1">
-            <UButton
-              icon="i-lucide-file-code-2"
-              size="xs"
-              color="neutral"
-              variant="soft"
-              aria-label="Export SSH config"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-              :disabled="selectedSiteIds.size === 0"
-              @click="openExportSshDialog(Array.from(selectedSiteIds))"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              size="xs"
-              color="error"
-              variant="soft"
-              aria-label="Delete selected"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-              :disabled="selectedSiteIds.size === 0"
-              @click="openBulkDeleteConfirm"
-            />
+            <UTooltip text="Export SSH config">
+              <UButton
+                icon="i-lucide-file-code-2"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                aria-label="Export SSH config"
+                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                :disabled="selectedSiteIds.size === 0"
+                @click="openExportSshDialog(Array.from(selectedSiteIds))"
+              />
+            </UTooltip>
+            <UTooltip text="Delete selected">
+              <UButton
+                icon="i-lucide-trash-2"
+                size="xs"
+                color="error"
+                variant="soft"
+                aria-label="Delete selected"
+                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                :disabled="selectedSiteIds.size === 0"
+                @click="openBulkDeleteConfirm"
+              />
+            </UTooltip>
           </div>
         </div>
         <div
@@ -720,15 +729,17 @@ defineExpose({
         @keydown.esc.stop="searchQuery = ''"
       >
         <template v-if="searchQuery.length > 0" #trailing>
-          <UButton
-            type="button"
-            icon="i-lucide-x"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Clear search"
-            @click="searchQuery = ''"
-          />
+          <UTooltip text="Clear search">
+            <UButton
+              type="button"
+              icon="i-lucide-x"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              aria-label="Clear search"
+              @click="searchQuery = ''"
+            />
+          </UTooltip>
         </template>
       </UInput>
       <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">

@@ -136,14 +136,16 @@ function onRowClick(event: MouseEvent): void {
       </span>
     </button>
     <UDropdownMenu v-if="!selectMode" :items="menuItems">
-      <UButton
-        icon="i-lucide-ellipsis"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        :aria-label="`Actions for ${site.name}`"
-        :loading="busy"
-      />
+      <UTooltip :text="`Actions for ${site.name}`">
+        <UButton
+          icon="i-lucide-ellipsis"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          :aria-label="`Actions for ${site.name}`"
+          :loading="busy"
+        />
+      </UTooltip>
     </UDropdownMenu>
   </li>
 </template>

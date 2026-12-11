@@ -222,7 +222,7 @@ const groups = computed<PaletteGroup[]>(() => {
 
   if (sessions.status === 'connected') {
     actionItems.push(
-      { id: 'act-dock-terminal', label: 'Open Terminal dock', icon: 'i-lucide-terminal', onSelect: () => run(() => openDock('terminal')) },
+      { id: 'act-dock-terminal', label: 'Open Terminal dock', icon: 'i-lucide-terminal', suffix: 'Ctrl+`', onSelect: () => run(() => openDock('terminal')) },
       { id: 'act-dock-tail', label: 'Open Log Tail dock', icon: 'i-lucide-scroll-text', onSelect: () => run(() => openDock('tail')) },
       { id: 'act-dock-monitor', label: 'Open Resource Monitor dock', icon: 'i-lucide-activity', onSelect: () => run(() => openDock('monitor')) },
       { id: 'act-dock-transfers', label: 'Open Transfers dock', icon: 'i-lucide-arrow-down-up', onSelect: () => run(() => openDock('transfers')) }
@@ -240,25 +240,27 @@ const groups = computed<PaletteGroup[]>(() => {
   const fileItems: PaletteItem[] = []
   if (sessions.status === 'connected' && paneActions && count > 0) {
     if (count === 1) {
-      fileItems.push({ id: 'file-rename', label: 'Rename selected', icon: 'i-lucide-pencil', onSelect: () => run(paneActions.rename) })
+      fileItems.push({ id: 'file-rename', label: 'Rename selected', icon: 'i-lucide-pencil', suffix: 'F2', onSelect: () => run(paneActions.rename) })
       fileItems.push({ id: 'file-edit', label: 'Edit selected', icon: 'i-lucide-file-pen', onSelect: () => run(paneActions.edit) })
     }
     if (paneActions.copy) {
-      fileItems.push({ id: 'file-copy', label: `Copy ${count} selected`, icon: 'i-lucide-copy', onSelect: () => run(paneActions.copy!) })
+      fileItems.push({ id: 'file-copy', label: `Copy ${count} selected`, icon: 'i-lucide-copy', suffix: 'Ctrl+C', onSelect: () => run(paneActions.copy!) })
     }
     fileItems.push({
       id: 'file-transfer',
       label: side === 'local' ? `Upload ${count} selected` : `Download ${count} selected`,
       icon: side === 'local' ? 'i-lucide-upload' : 'i-lucide-download',
+      suffix: 'F5',
       onSelect: () => run(paneActions.transfer)
     })
-    fileItems.push({ id: 'file-delete', label: `Delete ${count} selected`, icon: 'i-lucide-trash-2', onSelect: () => run(paneActions.remove) })
+    fileItems.push({ id: 'file-delete', label: `Delete ${count} selected`, icon: 'i-lucide-trash-2', suffix: 'Delete', onSelect: () => run(paneActions.remove) })
   }
   if (sessions.status === 'connected' && paneActions?.canPaste?.() && paneActions.paste) {
     fileItems.push({
       id: 'file-paste',
       label: `Paste ${fileClipboard.count} copied`,
       icon: 'i-lucide-clipboard-paste',
+      suffix: 'Ctrl+V',
       onSelect: () => run(paneActions.paste!)
     })
   }

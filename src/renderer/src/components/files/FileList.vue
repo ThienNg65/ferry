@@ -125,6 +125,7 @@ const emit = defineEmits<{
 }>()
 import { COLUMN_HIDE } from '../../utils/paneColumns'
 import { DEFAULT_COLUMN_WIDTHS, type ColumnKey } from '../../utils/columnPrefs'
+import { createFrameCoalescer } from '../../utils/frameCoalesce'
 
 const band = ref<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
 const bandStyle = computed(() => {
@@ -227,8 +228,10 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
   activeResizeCleanup?.()
   const startX = event.clientX
   const startWidth = ui.columns.widths[key] ?? DEFAULT_COLUMN_WIDTHS[key]
-  const onMove = (e: PointerEvent): void => ui.setColumnWidth(key, startWidth + (startX - e.clientX))
+  const coalescer = createFrameCoalescer<number>((x) => ui.setColumnWidth(key, startWidth + (startX - x)))
+  const onMove = (e: PointerEvent): void => coalescer.push(e.clientX)
   const cleanup = (persist: boolean): void => {
+    coalescer.cancel()
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onCancel)
@@ -344,12 +347,14 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </span>
         <span role="columnheader" aria-label="Actions" class="flex w-14 shrink-0 justify-end">
           <UDropdownMenu :items="columnMenuItems">
-            <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" size="xs" aria-label="Choose columns" />
+            <UTooltip text="Choose columns">
+              <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" size="xs" aria-label="Choose columns" />
+            </UTooltip>
           </UDropdownMenu>
         </span>
       </div>
       <div aria-hidden="true" class="h-0.5 shrink-0">
-        <UProgress v-if="loading && entries.length > 0" size="xs" />
+        <UProgress v-if="loading && entries.length > 0" class="ferry-delayed-reveal" size="xs" />
       </div>
       <ContextMenu :items="paneContextMenuItems">
       <div ref="scrollEl" role="rowgroup" v-show="entries.length > 0" class="relative flex-1 overflow-y-auto [scrollbar-gutter:stable]" @mousedown="onBandStart">
@@ -418,7 +423,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
     </div>
     <ContextMenu v-if="!entries.length" :items="paneContextMenuItems">
     <div class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div v-if="loading" role="status" aria-label="Loading directory" class="flex flex-col gap-1 px-2 py-2">
+      <div v-if="loading" role="status" aria-label="Loading directory" class="ferry-delayed-reveal flex flex-col gap-1 px-2 py-2">
         <div
           v-for="i in 10"
           :key="i"
@@ -453,6 +458,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
       <div v-else-if="directoryPath" class="flex flex-col items-center gap-1 px-3 py-6 text-center">
         <UIcon name="i-lucide-folder-open" class="size-8 text-muted" />
         <p class="text-xs text-muted">Empty folder</p>
+        <p class="text-2xs text-muted">Drop files here to copy them in</p>
       </div>
     </div>
     </ContextMenu>

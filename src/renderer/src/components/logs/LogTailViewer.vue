@@ -1185,9 +1185,9 @@ watchEffect(() => {
         <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
           <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
             <div
-              class="h-full rounded-full transition-[width,background-color] duration-300"
+              class="h-full w-full origin-left transition-[transform,background-color] duration-[var(--ferry-motion-standard)]"
               :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-              :style="{ width: `${bufferPct}%` }"
+              :style="{ transform: `scaleX(${bufferPct / 100})` }"
             />
           </div>
         </UTooltip>
