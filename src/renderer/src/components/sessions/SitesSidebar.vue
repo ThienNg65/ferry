@@ -60,6 +60,7 @@ function onResizeMove(e: PointerEvent): void {
 }
 
 function detachResizeListeners(): void {
+  delete document.documentElement.dataset.resizing
   window.removeEventListener('pointermove', onResizeMove)
   window.removeEventListener('pointerup', onResizeEnd)
   window.removeEventListener('pointercancel', onResizeEnd)
@@ -87,6 +88,7 @@ function onResizePointerDown(event: PointerEvent): void {
   if (props.overlay || event.button !== 0) return
   event.preventDefault()
   dragging.value = true
+  document.documentElement.dataset.resizing = 'true'
   dragStartX = event.clientX
   latestPointerX = event.clientX
   dragStartWidth = liveWidth.value

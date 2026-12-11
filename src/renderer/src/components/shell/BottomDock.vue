@@ -129,6 +129,7 @@ function onResizeStart(e: PointerEvent): void {
   e.preventDefault()
   isMaximized.value = false
   dragging.value = true
+  document.documentElement.dataset.resizing = 'true'
   activePointerId = e.pointerId
   dragContainer = measureContainer()
   dragStartY = e.clientY
@@ -165,6 +166,7 @@ function onResizeMove(e: PointerEvent): void {
 }
 
 function detachResizeListeners(): void {
+  delete document.documentElement.dataset.resizing
   window.removeEventListener('pointermove', onResizeMove)
   window.removeEventListener('pointerup', onResizeEnd)
   window.removeEventListener('pointercancel', onResizeEnd)
@@ -442,7 +444,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
       tabindex="0"
       :aria-valuenow="isRight ? liveWidth : liveHeight"
       :aria-valuemin="isRight ? MIN_DOCK_WIDTH : MIN_DOCK_HEIGHT"
-      class="shrink-0 touch-none select-none hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:outline-none transition-colors"
+      class="shrink-0 touch-none select-none hover:bg-primary/50 focus-visible:bg-primary/60 focus-visible:outline-none transition-colors"
       :class="[
         isRight ? 'h-full w-1.5 cursor-col-resize' : 'h-1.5 w-full cursor-row-resize',
         dragging ? 'bg-primary' : ''
