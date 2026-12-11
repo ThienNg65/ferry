@@ -139,6 +139,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     label: 'Delete',
     icon: 'i-lucide-trash-2',
     color: 'error',
+    kbds: ['Delete'],
     onSelect: () => emit('remove', props.entry)
   })
   return items

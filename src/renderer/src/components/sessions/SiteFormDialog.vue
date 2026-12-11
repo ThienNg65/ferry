@@ -901,15 +901,17 @@ async function save(andConnect = false): Promise<void> {
                 size="sm"
                 class="w-32"
               />
-              <UButton
-                type="button"
-                icon="i-lucide-trash-2"
-                color="error"
-                variant="ghost"
-                size="xs"
-                aria-label="Remove tunnel rule"
-                @click="removeTunnelRule(index)"
-              />
+              <UTooltip text="Remove tunnel rule">
+                <UButton
+                  type="button"
+                  icon="i-lucide-trash-2"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Remove tunnel rule"
+                  @click="removeTunnelRule(index)"
+                />
+              </UTooltip>
             </div>
 
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">

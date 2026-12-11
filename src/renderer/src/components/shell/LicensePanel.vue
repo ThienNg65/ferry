@@ -122,11 +122,13 @@ async function copyDeviceId(): Promise<void> {
     <SettingsRow label="Device ID" description="Share this with support if you need an offline token or a device reset.">
       <div class="flex items-center gap-2">
         <code class="max-w-48 truncate font-mono text-xs text-toned" :title="license.status.machineHash">{{ license.status.machineHash }}</code>
-        <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
-          <template #leading>
-            <CopyIcon copy-key="device-id" icon-class="size-4" />
-          </template>
-        </UButton>
+        <UTooltip text="Copy Device ID">
+          <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
+            <template #leading>
+              <CopyIcon copy-key="device-id" icon-class="size-4" />
+            </template>
+          </UButton>
+        </UTooltip>
       </div>
     </SettingsRow>
   </div>

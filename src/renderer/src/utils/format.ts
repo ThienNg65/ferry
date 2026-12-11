@@ -13,11 +13,13 @@ export function formatBytes(n: number): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`
 }
 
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
 export function formatDateTime(value: string | number | null): string {
   if (value === null || value === '') {
     return ''
   }
-  return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return dateTimeFormat.format(new Date(value))
 }
 
 export function formatSpeed(bytesPerSec: number): string {

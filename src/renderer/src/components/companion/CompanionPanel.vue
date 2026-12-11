@@ -984,26 +984,30 @@ function openFullNotes(url?: string): void {
               <!-- Local-only response feedback & source badge -->
               <div v-if="msg.role === 'assistant'" class="flex items-center gap-1.5 px-0.5 text-2xs text-muted">
                 <span v-if="msg.source === 'ai'" class="rounded bg-primary/12 px-1 py-0.2 font-mono text-primary">AI</span>
-                <button
-                  type="button"
-                  aria-label="Mark reply helpful"
-                  :aria-pressed="msg.feedback === 'helpful'"
-                  class="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-elevated hover:text-default"
-                  :class="msg.feedback === 'helpful' ? 'text-primary' : ''"
-                  @click="companion.setMessageFeedback(msg.id, 'helpful')"
-                >
-                  <UIcon name="i-lucide-thumbs-up" class="size-3" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Mark reply not helpful"
-                  :aria-pressed="msg.feedback === 'not-helpful'"
-                  class="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-elevated hover:text-default"
-                  :class="msg.feedback === 'not-helpful' ? 'text-warning' : ''"
-                  @click="companion.setMessageFeedback(msg.id, 'not-helpful')"
-                >
-                  <UIcon name="i-lucide-thumbs-down" class="size-3" />
-                </button>
+                <UTooltip text="Mark reply helpful">
+                  <button
+                    type="button"
+                    aria-label="Mark reply helpful"
+                    :aria-pressed="msg.feedback === 'helpful'"
+                    class="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-elevated hover:text-default"
+                    :class="msg.feedback === 'helpful' ? 'text-primary' : ''"
+                    @click="companion.setMessageFeedback(msg.id, 'helpful')"
+                  >
+                    <UIcon name="i-lucide-thumbs-up" class="size-3" />
+                  </button>
+                </UTooltip>
+                <UTooltip text="Mark reply not helpful">
+                  <button
+                    type="button"
+                    aria-label="Mark reply not helpful"
+                    :aria-pressed="msg.feedback === 'not-helpful'"
+                    class="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-elevated hover:text-default"
+                    :class="msg.feedback === 'not-helpful' ? 'text-warning' : ''"
+                    @click="companion.setMessageFeedback(msg.id, 'not-helpful')"
+                  >
+                    <UIcon name="i-lucide-thumbs-down" class="size-3" />
+                  </button>
+                </UTooltip>
               </div>
               </template>
             </div>
@@ -1165,24 +1169,26 @@ function openFullNotes(url?: string): void {
                   >
                     {{ riskBadgeLabel(snip.risk) }}
                   </span>
-                  <button
-                    v-if="!snip.builtIn"
-                    type="button"
-                    aria-label="Edit snippet"
-                    class="cursor-pointer rounded p-0.5 text-muted hover:text-primary"
-                    @click="startEditSnippet(snip)"
-                  >
-                    <UIcon name="i-lucide-pencil" class="size-3" />
-                  </button>
-                  <button
-                    v-if="!snip.builtIn"
-                    type="button"
-                    aria-label="Delete snippet"
-                    class="cursor-pointer rounded p-0.5 text-muted hover:text-error"
-                    @click="companion.deleteCustomSnippet(snip.id)"
-                  >
-                    <UIcon name="i-lucide-trash-2" class="size-3" />
-                  </button>
+                  <UTooltip v-if="!snip.builtIn" text="Edit snippet">
+                    <button
+                      type="button"
+                      aria-label="Edit snippet"
+                      class="cursor-pointer rounded p-0.5 text-muted hover:text-primary"
+                      @click="startEditSnippet(snip)"
+                    >
+                      <UIcon name="i-lucide-pencil" class="size-3" />
+                    </button>
+                  </UTooltip>
+                  <UTooltip v-if="!snip.builtIn" text="Delete snippet">
+                    <button
+                      type="button"
+                      aria-label="Delete snippet"
+                      class="cursor-pointer rounded p-0.5 text-muted hover:text-error"
+                      @click="companion.deleteCustomSnippet(snip.id)"
+                    >
+                      <UIcon name="i-lucide-trash-2" class="size-3" />
+                    </button>
+                  </UTooltip>
                 </div>
               </div>
               <pre class="mt-1.5 overflow-x-auto rounded bg-default/80 px-2 py-1 font-mono text-2xs text-default select-text">{{ snip.command }}</pre>
@@ -1244,14 +1250,16 @@ function openFullNotes(url?: string): void {
                   <code class="block truncate font-mono text-default">{{ item.command }}</code>
                   <span v-if="item.hostLabel" class="text-2xs text-muted">{{ item.hostLabel }}</span>
                 </div>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-lucide-play"
-                  aria-label="Re-run command"
-                  @click="onRunCommandCard({ command: item.command, description: 'Re-run from history', risk: item.risk })"
-                />
+                <UTooltip text="Re-run command">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-play"
+                    aria-label="Re-run command"
+                    @click="onRunCommandCard({ command: item.command, description: 'Re-run from history', risk: item.risk })"
+                  />
+                </UTooltip>
               </div>
             </div>
           </div>
@@ -1428,26 +1436,28 @@ function openFullNotes(url?: string): void {
           placeholder="Ask what's new, how to use Ferry, or report a bug…"
           class="min-w-0 flex-1 rounded-md border border-default bg-default/70 px-2.5 py-1.5 text-xs text-default placeholder:text-muted focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
         />
-        <UButton
-          v-if="companion.aiBusy"
-          type="button"
-          size="xs"
-          color="neutral"
-          variant="soft"
-          icon="i-lucide-square"
-          aria-label="Stop response"
-          data-stop-ai-footer
-          @click="onStopAi"
-        />
-        <UButton
-          v-else
-          type="submit"
-          size="xs"
-          color="primary"
-          icon="i-lucide-send"
-          aria-label="Send message"
-          :disabled="!draftInput.trim()"
-        />
+        <UTooltip v-if="companion.aiBusy" text="Stop response">
+          <UButton
+            type="button"
+            size="xs"
+            color="neutral"
+            variant="soft"
+            icon="i-lucide-square"
+            aria-label="Stop response"
+            data-stop-ai-footer
+            @click="onStopAi"
+          />
+        </UTooltip>
+        <UTooltip v-else text="Send message">
+          <UButton
+            type="submit"
+            size="xs"
+            color="primary"
+            icon="i-lucide-send"
+            aria-label="Send message"
+            :disabled="!draftInput.trim()"
+          />
+        </UTooltip>
       </form>
     </aside>
   </Transition>

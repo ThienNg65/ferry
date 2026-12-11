@@ -1068,36 +1068,37 @@ const modalTitle = computed(() => {
   >
     <template #actions>
       <UBadge v-if="isDirty" color="warning" variant="subtle" size="sm">Unsaved</UBadge>
-      <UButton
-        v-if="canDiff"
-        icon="i-lucide-file-diff"
-        size="xs"
-        :color="hasConflict ? 'warning' : 'neutral'"
-        :variant="hasConflict ? 'soft' : 'ghost'"
-        title="View diff against server"
-        aria-label="View diff against server"
-        @click="diffOpen = true"
-      />
-      <UButton
-        v-if="!isVirtual"
-        icon="i-lucide-external-link"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        title="Open in external editor"
-        aria-label="Open in external editor"
-        @click="onOpenExternal"
-      />
+      <UTooltip v-if="canDiff" text="View diff against server">
+        <UButton
+          icon="i-lucide-file-diff"
+          size="xs"
+          :color="hasConflict ? 'warning' : 'neutral'"
+          :variant="hasConflict ? 'soft' : 'ghost'"
+          aria-label="View diff against server"
+          @click="diffOpen = true"
+        />
+      </UTooltip>
+      <UTooltip v-if="!isVirtual" text="Open in external editor">
+        <UButton
+          icon="i-lucide-external-link"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="Open in external editor"
+          @click="onOpenExternal"
+        />
+      </UTooltip>
       <EditorCustomizePopover @set-size-preset="setSizePreset" />
-      <UButton
-        :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        :title="isFullscreen ? 'Exit fullscreen (F11)' : 'Fullscreen (F11)'"
-        :aria-label="isFullscreen ? 'Exit fullscreen' : 'Fullscreen'"
-        @click="toggleFullscreen"
-      />
+      <UTooltip :text="isFullscreen ? 'Exit fullscreen (F11)' : 'Fullscreen (F11)'">
+        <UButton
+          :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :aria-label="isFullscreen ? 'Exit fullscreen' : 'Fullscreen'"
+          @click="toggleFullscreen"
+        />
+      </UTooltip>
       <UButton
         icon="i-lucide-save"
         size="xs"
@@ -1208,7 +1209,7 @@ const modalTitle = computed(() => {
             tabindex="0"
             aria-orientation="vertical"
             aria-label="Resize editor left edge"
-            class="absolute inset-y-0 left-0 z-20 w-2 cursor-ew-resize hover:bg-primary/20 focus-visible:bg-primary/30 focus-visible:outline-none"
+            class="absolute inset-y-0 left-0 z-20 w-2 cursor-ew-resize hover:bg-primary/20 focus-visible:bg-primary/60 focus-visible:outline-none"
             @pointerdown="onResizePointerDown('left', $event)"
             @dblclick="setSizePreset('medium')"
             @keydown="onResizeKeydown('x', $event)"
@@ -1218,7 +1219,7 @@ const modalTitle = computed(() => {
             tabindex="0"
             aria-orientation="vertical"
             aria-label="Resize editor right edge"
-            class="absolute inset-y-0 right-0 z-20 w-2 cursor-ew-resize hover:bg-primary/20 focus-visible:bg-primary/30 focus-visible:outline-none"
+            class="absolute inset-y-0 right-0 z-20 w-2 cursor-ew-resize hover:bg-primary/20 focus-visible:bg-primary/60 focus-visible:outline-none"
             @pointerdown="onResizePointerDown('right', $event)"
             @dblclick="setSizePreset('medium')"
             @keydown="onResizeKeydown('x', $event)"
@@ -1228,7 +1229,7 @@ const modalTitle = computed(() => {
             tabindex="0"
             aria-orientation="horizontal"
             aria-label="Resize editor bottom edge"
-            class="absolute inset-x-0 bottom-0 z-20 h-2 cursor-ns-resize hover:bg-primary/20 focus-visible:bg-primary/30 focus-visible:outline-none"
+            class="absolute inset-x-0 bottom-0 z-20 h-2 cursor-ns-resize hover:bg-primary/20 focus-visible:bg-primary/60 focus-visible:outline-none"
             @pointerdown="onResizePointerDown('bottom', $event)"
             @dblclick="setSizePreset('medium')"
             @keydown="onResizeKeydown('y', $event)"

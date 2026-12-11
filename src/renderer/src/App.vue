@@ -238,6 +238,7 @@ function onPaneResizerPointerDown(e: PointerEvent) {
   dragRectWidth = rect?.width || window.innerWidth
   latestPanePointerX = e.clientX
   isResizingPane.value = true
+  document.documentElement.dataset.resizing = 'true'
   liveLocalWidth.value = effectiveLocalWidth.value
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
@@ -258,6 +259,7 @@ function onPaneResizerPointerMove(e: PointerEvent) {
 }
 
 function detachPaneResizeListeners(): void {
+  delete document.documentElement.dataset.resizing
   window.removeEventListener('pointermove', onPaneResizerPointerMove)
   window.removeEventListener('pointerup', onPaneResizerPointerUp)
   window.removeEventListener('pointercancel', onPaneResizerPointerUp)

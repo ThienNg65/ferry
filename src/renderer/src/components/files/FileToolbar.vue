@@ -210,15 +210,17 @@ function onFilterInput(value: string | number): void {
               >
                 <span class="truncate">{{ b.label }}</span>
               </UButton>
-              <UButton
-                icon="i-lucide-x"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                aria-label="Remove bookmark"
-                class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-                @click="emit('remove-bookmark', b.id)"
-              />
+              <UTooltip text="Remove bookmark">
+                <UButton
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Remove bookmark"
+                  class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                  @click="emit('remove-bookmark', b.id)"
+                />
+              </UTooltip>
             </div>
           </div>
         </template>
@@ -240,23 +242,24 @@ function onFilterInput(value: string | number): void {
         icon="i-lucide-search"
         placeholder="Search…"
         size="xs"
-        :class="ui.compactHeader ? 'w-full' : 'w-36 focus-within:w-44'"
-        class="transition-[width] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)]"
+        :class="ui.compactHeader ? 'w-full' : 'w-40'"
         :ui="{ trailing: 'pointer-events-auto' }"
         @update:model-value="onFilterInput"
         @keydown.esc.stop="clearAndCollapseFilter"
       >
         <template v-if="filterText" #trailing>
-          <UButton
-            icon="i-lucide-x"
-            color="neutral"
-            variant="link"
-            size="xs"
-            aria-label="Clear search"
-            :padded="false"
-            @mousedown.prevent
-            @click="clearAndCollapseFilter"
-          />
+          <UTooltip text="Clear search">
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="link"
+              size="xs"
+              aria-label="Clear search"
+              :padded="false"
+              @mousedown.prevent
+              @click="clearAndCollapseFilter"
+            />
+          </UTooltip>
         </template>
       </UInput>
     </div>

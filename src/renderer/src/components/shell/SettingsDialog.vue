@@ -1593,8 +1593,8 @@ async function saveNetwork(): Promise<void> {
                   class="h-1.5 w-full overflow-hidden rounded bg-muted"
                 >
                   <div
-                    class="h-full bg-primary transition-[width] duration-300"
-                    :style="{ width: `${downloadPercent}%` }"
+                    class="h-full w-full origin-left bg-primary transition-transform duration-[var(--ferry-motion-standard)]"
+                    :style="{ transform: `scaleX(${downloadPercent / 100})` }"
                   />
                 </div>
               </div>

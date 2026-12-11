@@ -274,57 +274,67 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <UIcon name="i-lucide-chevron-down" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
         </button>
       </UDropdownMenu>
-      <UButton
-        icon="i-lucide-plus"
-        class="min-h-11 min-w-11 shrink-0 justify-center"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        aria-label="New tab"
-        @click="sessions.openNewTab()"
-      />
-      <UButton
-        icon="i-lucide-search"
-        class="min-h-11 min-w-11 shrink-0 justify-center"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        aria-label="Open command palette"
-        @click="commandPalette.open()"
-      />
-      <UButton
-        v-if="!license.isPro"
-        icon="i-lucide-crown"
-        class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
-        size="sm"
-        variant="soft"
-        color="warning"
-        aria-label="Upgrade to Ferry Pro"
-        data-compact-upgrade
-        @click="upgradeDialog.open()"
-      />
-      <UButton
+      <UTooltip text="New tab">
+        <UButton
+          icon="i-lucide-plus"
+          class="min-h-11 min-w-11 shrink-0 justify-center"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label="New tab"
+          @click="sessions.openNewTab()"
+        />
+      </UTooltip>
+      <FeatureTooltip tooltip-id="commandPalette">
+        <UButton
+          icon="i-lucide-search"
+          class="min-h-11 min-w-11 shrink-0 justify-center"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label="Open command palette"
+          @click="commandPalette.open()"
+        />
+      </FeatureTooltip>
+      <UTooltip v-if="!license.isPro" text="Upgrade to Ferry Pro">
+        <UButton
+          icon="i-lucide-crown"
+          class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
+          size="sm"
+          variant="soft"
+          color="warning"
+          aria-label="Upgrade to Ferry Pro"
+          data-compact-upgrade
+          @click="upgradeDialog.open()"
+        />
+      </UTooltip>
+      <UTooltip
         v-else-if="license.status.tier === 'trial'"
-        icon="i-lucide-sparkles"
-        class="min-h-11 min-w-11 shrink-0 justify-center"
-        size="sm"
-        variant="soft"
-        color="primary"
-        aria-label="Pro Trial status, open upgrade"
-        data-compact-trial
-        @click="upgradeDialog.open()"
-      />
-      <UButton
-        v-else
-        icon="i-lucide-crown"
-        class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        aria-label="Ferry Pro license settings"
-        data-compact-pro
-        @click="settingsDialog.open('license')"
-      />
+        :text="`Pro Trial active${license.status.trialDaysLeft ? `, ${license.status.trialDaysLeft}d left` : ''}. Click to upgrade`"
+      >
+        <UButton
+          icon="i-lucide-sparkles"
+          class="min-h-11 min-w-11 shrink-0 justify-center"
+          size="sm"
+          variant="soft"
+          color="primary"
+          aria-label="Pro Trial status, open upgrade"
+          data-compact-trial
+          @click="upgradeDialog.open()"
+        />
+      </UTooltip>
+      <UTooltip v-else text="Ferry Pro active. Open license settings">
+        <UButton
+          icon="i-lucide-crown"
+          class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label="Ferry Pro license settings"
+          data-compact-pro
+          @click="settingsDialog.open('license')"
+        />
+      </UTooltip>
       <NotificationBell side="bottom" />
     </div>
     <div v-else class="flex min-w-0 flex-1 items-center gap-1">
@@ -386,7 +396,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                     role="tab"
                     :aria-selected="tab.tabId === sessions.activeTabId"
                     :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                    class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 pl-2.5 pr-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                    class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 pl-2.5 pr-1 text-left focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.glassUiEnabled ? 'rounded-l-lg py-1' : 'rounded-tl-md py-1.5'"
                     @click="sessions.setActiveTab(tab.tabId)"
                     @keydown.enter.self="sessions.setActiveTab(tab.tabId)"
@@ -424,7 +434,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                       type="button"
                       :aria-label="`Close ${tab.label ?? tab.hostLabel ?? 'New Tab'}`"
                       :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                      class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+                      class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
                       :class="[
                         ui.glassUiEnabled ? 'hover:bg-black/10 dark:hover:bg-white/15' : 'hover:bg-default',
                         tab.tabId === sessions.activeTabId
@@ -473,7 +483,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           class="flex size-6 cursor-pointer items-center justify-center rounded-md hover:bg-accented focus-visible:outline-2 focus-visible:outline-primary"
           @click="showActivity"
         >
-          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
+          <span class="ferry-delayed-reveal size-2 rounded-full bg-primary" aria-hidden="true" />
         </button>
         <div
           v-else
@@ -481,7 +491,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           :aria-label="activityLabel"
           class="flex size-6 items-center justify-center rounded-md"
         >
-          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
+          <span class="ferry-delayed-reveal size-2 rounded-full bg-primary" aria-hidden="true" />
         </div>
       </UTooltip>
       <UTooltip
