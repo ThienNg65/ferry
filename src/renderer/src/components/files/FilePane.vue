@@ -1280,7 +1280,9 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
     <template v-else>
       <div
         ref="headerRef"
-        class="flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
+        role="toolbar"
+        :aria-label="`${side === 'local' ? 'Local' : 'Remote'} file actions`"
+        class="@container flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
         :class="[
           ui.compactHeader ? 'flex-wrap' : 'flex-nowrap',
           ui.glassUiEnabled ? 'ferry-glass-chrome' : ui.activePane === side ? 'bg-elevated' : 'bg-default',
@@ -1300,10 +1302,44 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             @click="ui.toggleLocalPane()"
           />
         </FeatureTooltip>
+        <UTooltip v-if="side === 'local'" text="Hide Local pane">
+          <UButton
+            class="ferry-pressable"
+            icon="i-lucide-panel-left-close"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Hide Local pane"
+            @click="ui.toggleLocalPane()"
+          />
+        </UTooltip>
+        <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
+          <UTooltip text="Back (Alt+Left)">
+            <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!store.canGoBack" @click="store.goBack()" />
+          </UTooltip>
+          <UTooltip text="Forward (Alt+Right)">
+            <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!store.canGoForward" @click="store.goForward()" />
+          </UTooltip>
+          <UTooltip text="Go up one level (Backspace)">
+            <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="store.goUp()" />
+          </UTooltip>
+          <UTooltip text="Refresh (Ctrl+R)">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-refresh-cw"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Refresh"
+              :ui="{ leadingIcon: store.loading ? 'animate-spin' : '' }"
+              @click="store.load(store.currentPath, { forceRefresh: true })"
+            />
+          </UTooltip>
+        </div>
         <div
           class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
           :class="[
-            ui.compactHeader ? 'min-w-[160px] basis-full' : 'min-w-24 basis-0',
+            ui.compactHeader ? 'order-first min-w-[160px] basis-full' : 'min-w-24 basis-0',
             ui.glassUiEnabled
               ? 'border border-[var(--ferry-glass-chrome-border)] bg-[var(--ferry-surface-subtle)] hover:bg-[var(--ui-bg)]/55 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]/90'
               : 'bg-muted/35 ring-1 ring-inset ring-muted/60 hover:bg-muted/55 focus-within:bg-default focus-within:ring-primary/50'
@@ -1320,7 +1356,6 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         <FileToolbar
         ref="toolbarRef"
         :side="side"
-        :loading="store.loading"
         :selected-count="visibleSelectedEntries.length"
         :transfer-icon="transferIcon"
         v-model:filter-text="filterText"
@@ -1328,14 +1363,8 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         :bookmarks="currentBookmarks"
         :can-bookmark="canBookmark"
         :show-sync="showTail"
-        :can-go-back="store.canGoBack"
-        :can-go-forward="store.canGoForward"
         @update:visibility-filter="updateVisibilityFilter"
         @clear-visibility-filter="clearVisibilityFilter"
-        @back="store.goBack"
-        @forward="store.goForward"
-        @up="store.goUp"
-        @refresh="store.load(store.currentPath, { forceRefresh: true })"
         @mkdir="onMkdirClick"
         @touch="onTouchClick"
         :show-hidden="ui.showHidden"
@@ -1347,7 +1376,6 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @remove-bookmark="onRemoveBookmark"
         @sync-folder="license.guard('folder_sync') && (syncDialogOpen = true)"
         @compare-folder="license.guard('folder_sync') && (compareDialogOpen = true)"
-        @hide-pane="ui.toggleLocalPane()"
         />
       </div>
       <Transition name="slide-down">

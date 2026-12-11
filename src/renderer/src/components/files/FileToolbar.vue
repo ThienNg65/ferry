@@ -11,7 +11,6 @@ import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const props = defineProps<{
   side: 'local' | 'remote'
-  loading?: boolean
   selectedCount?: number
   transferIcon?: string
   filterText?: string
@@ -21,16 +20,10 @@ const props = defineProps<{
   canBookmark?: boolean
   /** Shows the "Sync this folder" button — only meaningful on the remote pane while connected. */
   showSync?: boolean
-  canGoBack?: boolean
   showHidden?: boolean
-  canGoForward?: boolean
 }>()
 
 const emit = defineEmits<{
-  back: []
-  forward: []
-  up: []
-  refresh: []
   mkdir: []
   touch: []
   'toggle-hidden': []
@@ -44,7 +37,6 @@ const emit = defineEmits<{
   'remove-bookmark': [id: string]
   'sync-folder': []
   'compare-folder': []
-  'hide-pane': []
 }>()
 
 const ui = useUiStore()
@@ -111,130 +103,110 @@ function onFilterInput(value: string | number): void {
 
 <template>
   <div
-    role="toolbar"
-    :aria-label="`${side === 'local' ? 'Local' : 'Remote'} file actions`"
+    role="group"
+    aria-label="File actions"
     class="flex min-w-0 shrink-0 items-center"
-    :class="ui.compactHeader ? 'basis-full flex-wrap justify-between gap-1' : 'flex-nowrap gap-0.5'"
+    :class="ui.compactHeader ? 'ml-auto flex-wrap justify-end gap-1' : 'flex-nowrap gap-0.5'"
   >
-    <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
-      <UTooltip text="Back (Alt+Left)">
-        <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!canGoBack" @click="emit('back')" />
-      </UTooltip>
-      <UTooltip text="Forward (Alt+Right)">
-        <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!canGoForward" @click="emit('forward')" />
-      </UTooltip>
-      <UTooltip text="Go up one level (Backspace)">
-        <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="emit('up')" />
-      </UTooltip>
-      <UTooltip text="Refresh (Ctrl+R)">
-        <UButton
-          class="ferry-pressable"
-          icon="i-lucide-refresh-cw"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="Refresh"
-          :ui="{ leadingIcon: loading ? 'animate-spin' : '' }"
-          @click="emit('refresh')"
-        />
-      </UTooltip>
-    </div>
+    <UTooltip
+      v-if="selectedCount && transferIcon"
+      :text="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"
+    >
+      <UButton
+        :icon="transferIcon"
+        color="primary"
+        variant="solid"
+        size="xs"
+        class="ferry-pressable tabular-nums"
+        :aria-label="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"
+        @click="emit('transfer-selected')"
+      >
+        <span class="hidden @[460px]:inline">{{ side === 'local' ? 'Upload' : 'Download' }}</span>
+        {{ selectedCount }}
+      </UButton>
+    </UTooltip>
+    <UTooltip :text="showFilterInput ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
+      <UButton
+        icon="i-lucide-search"
+        :color="showFilterInput ? 'primary' : 'neutral'"
+        :variant="showFilterInput ? 'soft' : 'ghost'"
+        size="xs"
+        aria-label="Search files"
+        :aria-pressed="showFilterInput"
+        class="ferry-pressable"
+        @mousedown.prevent
+        @click="showFilterInput ? clearAndCollapseFilter() : focusFilter()"
+      />
+    </UTooltip>
+    <FileVisibilityPopover
+      v-if="visibilityFilter"
+      :model-value="visibilityFilter"
+      @update:model-value="emit('update:visibilityFilter', $event)"
+      @clear="emit('clear-visibility-filter')"
+    />
     <span
       role="separator"
       aria-orientation="vertical"
       class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
-      :class="ui.compactHeader ? 'hidden' : 'inline-block'"
       aria-hidden="true"
     />
-    <div role="group" aria-label="File actions" class="flex shrink-0 items-center gap-0.5">
-      <UTooltip text="New folder">
-        <UButton class="ferry-pressable" icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
-      </UTooltip>
-      <UTooltip :text="showFilterInput ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
-        <UButton
-          icon="i-lucide-search"
-          :color="showFilterInput ? 'primary' : 'neutral'"
-          :variant="showFilterInput ? 'soft' : 'ghost'"
-          size="xs"
-          aria-label="Search files"
-          :aria-pressed="showFilterInput"
-          class="ferry-pressable"
-          @mousedown.prevent
-          @click="showFilterInput ? clearAndCollapseFilter() : focusFilter()"
-        />
-      </UTooltip>
-      <FileVisibilityPopover
-        v-if="visibilityFilter"
-        :model-value="visibilityFilter"
-        @update:model-value="emit('update:visibilityFilter', $event)"
-        @clear="emit('clear-visibility-filter')"
-      />
-      <UTooltip
-        v-if="selectedCount && transferIcon"
-        :text="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"
-      >
-        <UButton :icon="transferIcon" color="primary" variant="soft" size="xs" class="ferry-pressable tabular-nums" @click="emit('transfer-selected')">
-          {{ selectedCount }}
-        </UButton>
-      </UTooltip>
-      <Popover v-if="canBookmark !== false">
-        <FeatureTooltip tooltip-id="fileBookmarks">
-          <UButton class="ferry-pressable" icon="i-lucide-bookmark" color="neutral" variant="ghost" size="xs" aria-label="Bookmarks" />
-        </FeatureTooltip>
-        <template #content>
-          <div class="flex w-64 flex-col gap-1 p-2">
+    <UTooltip text="New folder">
+      <UButton class="ferry-pressable" icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
+    </UTooltip>
+    <Popover v-if="canBookmark !== false">
+      <FeatureTooltip tooltip-id="fileBookmarks">
+        <UButton class="ferry-pressable" icon="i-lucide-bookmark" color="neutral" variant="ghost" size="xs" aria-label="Bookmarks" />
+      </FeatureTooltip>
+      <template #content>
+        <div class="flex w-64 flex-col gap-1 p-2">
+          <UButton
+            icon="i-lucide-bookmark-plus"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            class="justify-start"
+            @click="emit('bookmark')"
+          >
+            Bookmark this folder
+          </UButton>
+          <div v-if="bookmarks && bookmarks.length > 0" class="my-1 border-t border-muted"></div>
+          <div
+            v-for="b in bookmarks"
+            :key="b.id"
+            class="group flex items-center gap-1 rounded-md px-2 py-1 hover:bg-muted"
+          >
             <UButton
-              icon="i-lucide-bookmark-plus"
+              icon="i-lucide-folder"
               color="neutral"
               variant="ghost"
               size="xs"
-              class="justify-start"
-              @click="emit('bookmark')"
+              class="min-w-0 flex-1 justify-start truncate"
+              :title="b.path"
+              @click="emit('jump-bookmark', b.path)"
             >
-              Bookmark this folder
+              <span class="truncate">{{ b.label }}</span>
             </UButton>
-            <div v-if="bookmarks && bookmarks.length > 0" class="my-1 border-t border-muted"></div>
-            <div
-              v-for="b in bookmarks"
-              :key="b.id"
-              class="group flex items-center gap-1 rounded-md px-2 py-1 hover:bg-muted"
-            >
+            <UTooltip text="Remove bookmark">
               <UButton
-                icon="i-lucide-folder"
+                icon="i-lucide-x"
                 color="neutral"
                 variant="ghost"
                 size="xs"
-                class="min-w-0 flex-1 justify-start truncate"
-                :title="b.path"
-                @click="emit('jump-bookmark', b.path)"
-              >
-                <span class="truncate">{{ b.label }}</span>
-              </UButton>
-              <UTooltip text="Remove bookmark">
-                <UButton
-                  icon="i-lucide-x"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  aria-label="Remove bookmark"
-                  class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-                  @click="emit('remove-bookmark', b.id)"
-                />
-              </UTooltip>
-            </div>
+                aria-label="Remove bookmark"
+                class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                @click="emit('remove-bookmark', b.id)"
+              />
+            </UTooltip>
           </div>
-        </template>
-      </Popover>
-      <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
-        <template #pro-trailing><ProBadge /></template>
-        <FeatureTooltip tooltip-id="fileMoreActions">
-          <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
-        </FeatureTooltip>
-      </UDropdownMenu>
-      <UTooltip v-if="side === 'local'" text="Hide Local pane">
-        <UButton class="ferry-pressable" icon="i-lucide-panel-left-close" color="neutral" variant="ghost" size="xs" aria-label="Hide Local pane" @click="emit('hide-pane')" />
-      </UTooltip>
-    </div>
+        </div>
+      </template>
+    </Popover>
+    <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
+      <template #pro-trailing><ProBadge /></template>
+      <FeatureTooltip tooltip-id="fileMoreActions">
+        <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
+      </FeatureTooltip>
+    </UDropdownMenu>
     <div v-if="showFilterInput" :class="ui.compactHeader ? 'basis-full pt-0.5' : 'basis-auto'">
       <UInput
         ref="filterInputRef"

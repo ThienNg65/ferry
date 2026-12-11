@@ -67,6 +67,14 @@ Always load the specific sub-document that matches your task rather than guessin
     - Nested rounded corners obey `innerRadius = max(0px, outerRadius - padding)`. Use container queries (`@container` / `ResizeObserver`) rather than viewport-only media queries for resizable panes (`FilePane`, `BottomDock`), and wrap hover-only effects in `@media (hover: hover) and (pointer: fine)`.
 14. **Shared-Anchor Continuity ("One Thing Travels"):**
     - Never use bare opacity cross-fades (`.fade`) on spatial, tab, view, or master-detail boundaries—overlapping two text surfaces creates a blurry "muddy middle." Restrict `.fade` strictly to non-spatial status dots, overlay backdrops, and `prefers-reduced-motion: reduce` fallbacks. For every navigation change, designate **one** anchor element (single traveling tab indicator, segmented pill, rail bar, or pointer-only FLIP icon badge) moving via GPU-composited `transform`/`translate`/`scale`/`clip-path`, keep replacement swaps directionally symmetric on one axis (`enter: +dx`, `leave: -dx`), set `pointer-events: none` on departing overlays, enforce strict `exit < enter` on every transition, never use `transition-all`, and always snap without animation on initial mount and container resize (see `docs/motion-system.md`).
+15. **Edge-Anchored Collapse Controls & File Pane Header Order:**
+    - A region that collapses toward a screen edge has its hide control in its own header as the outermost button on that edge's side, and its show control appears in the same screen spot once collapsed so the toggle stays under the pointer. Icons are always `i-lucide-panel-{left|right|bottom}-{close|open}`; chevrons are for sort and disclosure only, and `X` is only for dismissing transient things (tabs, overlays, search). Never animate `width`/`height` on these headers.
+    - File pane header order (`FilePane.vue`, `FileToolbar.vue`):
+      ```
+      [hide-local*] [Back Forward Up Refresh] [path / breadcrumb, flex-1] [Upload|Download n] [Search] [Filter] | [New folder] [Bookmarks] [More]
+      * local pane only
+      ```
+      The selection transfer is the single solid primary button, labelled at `@[460px]` and icon plus count below. In the compact header the breadcrumb takes row 1 and navigation plus actions share row 2.
 
 ---
 
