@@ -401,9 +401,11 @@ body,
   outline: none;
 }
 
-:where(button, [role='button'], [role='tab'], a[href], summary, [tabindex]:not([tabindex='-1'])):focus-visible {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
+@layer base {
+  :where(button, [role='button'], [role='tab'], a[href], summary, [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 2px;
+  }
 }
 
 .ferry-delayed-reveal {

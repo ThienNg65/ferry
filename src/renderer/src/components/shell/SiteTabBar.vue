@@ -396,7 +396,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                     role="tab"
                     :aria-selected="tab.tabId === sessions.activeTabId"
                     :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                    class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 pl-2.5 pr-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
+                    class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 pl-2.5 pr-1 text-left focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.glassUiEnabled ? 'rounded-l-lg py-1' : 'rounded-tl-md py-1.5'"
                     @click="sessions.setActiveTab(tab.tabId)"
                     @keydown.enter.self="sessions.setActiveTab(tab.tabId)"
@@ -434,7 +434,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                       type="button"
                       :aria-label="`Close ${tab.label ?? tab.hostLabel ?? 'New Tab'}`"
                       :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                      class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+                      class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
                       :class="[
                         ui.glassUiEnabled ? 'hover:bg-black/10 dark:hover:bg-white/15' : 'hover:bg-default',
                         tab.tabId === sessions.activeTabId

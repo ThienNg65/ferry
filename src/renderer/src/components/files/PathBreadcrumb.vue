@@ -142,7 +142,7 @@ async function copyCurrentPath(): Promise<void> {
           <button
             v-if="breadcrumbs.root"
             type="button"
-            class="shrink-0 min-h-6 rounded px-1 transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+            class="shrink-0 min-h-6 rounded px-1 transition-colors hover:bg-elevated focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
             :class="
               !breadcrumbs.current
                 ? 'font-medium text-highlighted'
@@ -165,7 +165,7 @@ async function copyCurrentPath(): Promise<void> {
                 type="button"
                 aria-label="Parent directories"
                 title="Parent directories"
-                class="shrink-0 min-h-6 rounded px-1 text-default/80 transition-colors hover:bg-elevated hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                class="shrink-0 min-h-6 rounded px-1 text-default/80 transition-colors hover:bg-elevated hover:text-highlighted focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
               >
                 …
               </button>
@@ -175,7 +175,7 @@ async function copyCurrentPath(): Promise<void> {
           <button
             v-if="breadcrumbs.current"
             type="button"
-            class="min-w-0 truncate min-h-6 rounded px-1 font-medium text-highlighted transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+            class="min-w-0 truncate min-h-6 rounded px-1 font-medium text-highlighted transition-colors hover:bg-elevated focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
             :title="`${breadcrumbs.current.fullPath} (click to edit path)`"
             @click="onSegmentClick(breadcrumbs.current, true)"
           >
@@ -186,7 +186,7 @@ async function copyCurrentPath(): Promise<void> {
           <template v-for="(seg, idx) in segments" :key="seg.fullPath">
             <button
               type="button"
-              class="shrink-0 min-h-6 rounded px-1 transition-colors hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
+              class="shrink-0 min-h-6 rounded px-1 transition-colors hover:bg-elevated focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
               :class="
                 idx === segments.length - 1
                   ? 'font-medium text-highlighted'
