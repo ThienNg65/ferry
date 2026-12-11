@@ -2,7 +2,8 @@ import { reactive } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import { invoke } from './api'
+import { invoke, invokeQuiet } from './api'
+import { useIpcActivityStore } from './stores/ipcActivity.store'
 import { useUpgradeDialog } from './composables/useUpgradeDialog'
 import { useTailLimitDialog } from './composables/useTailLimitDialog'
 
@@ -59,5 +60,26 @@ describe('api invoke toCloneable', () => {
     await expect(invoke(INVOKE_CHANNELS.syncPreview, {})).rejects.toMatchObject({ code: 'PRO_REQUIRED', proFeature: 'folder_sync' })
     expect(upgrade.isOpen.value).toBe(true)
     expect(upgrade.feature.value).toBe('folder_sync')
+  })
+})
+
+describe('api invokeQuiet', () => {
+  it('leaves the busy counter alone while invoke raises it', async () => {
+    setActivePinia(createPinia())
+    const activity = useIpcActivityStore()
+    const seen: number[] = []
+    const mockInvoke = vi.fn(async () => {
+      seen.push(activity.count)
+      return { ok: true, data: [] }
+    })
+    Object.assign(globalThis, {
+      window: { api: { invoke: mockInvoke, on: vi.fn(), off: vi.fn(), send: vi.fn() } }
+    })
+
+    await invokeQuiet(INVOKE_CHANNELS.fsRemoteList, 's', '/', false)
+    await invoke(INVOKE_CHANNELS.fsRemoteList, 's', '/', false)
+
+    expect(seen).toEqual([0, 1])
+    expect(activity.count).toBe(0)
   })
 })

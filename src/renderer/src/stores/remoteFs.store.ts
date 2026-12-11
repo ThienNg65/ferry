@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { DeleteManyResult, FileEntry, FileListResult } from '@shared/contract'
-import { invoke } from '../api'
+import { invoke, invokeQuiet } from '../api'
 import { useSessionsStore } from './sessions.store'
 import { compareEntries, type SortColumn, type SortDirection } from '../utils/fileSort'
 import { selectAll, selectOnly, selectRange, toggleSelect } from '../utils/fileSelection'
@@ -340,7 +340,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       inFlightPrefetches.add(prefetchKey)
 
       try {
-        const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, true)
+        const result = await invokeQuiet<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, true)
         if (this.bySession[sessionId] === entry && result?.path) {
           setCache(entry, result.path, result.entries, dirPath)
         }
