@@ -4,7 +4,7 @@ import type { Client, ClientChannel, SFTPWrapper, Stats } from 'ssh2'
 import { BoundedLineBuffer } from './BoundedLineBuffer'
 import { SshError } from './errors'
 import { withRetry } from './retry'
-import { shellEscape } from './shellEscape'
+import { buildPosixShCommand, shellEscape } from './shellEscape'
 import { monitorSftpReadStream, type SftpReadStreamTimeouts } from './sftpReadStream'
 
 /** Result of a buffered remote command. */
@@ -577,7 +577,7 @@ export class RemoteShell {
 
   openShellAt(cwd: string, opts: { cols: number; rows: number }): Promise<ClientChannel> {
     return new Promise((resolve, reject) => {
-      const command = `cd ${shellEscape(cwd)} 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l`
+      const command = buildPosixShCommand('cd -- "$cwd" 2>/dev/null; exec "${SHELL:-/bin/sh}" -l', { cwd })
       this.client.exec(command, { pty: { term: 'xterm-256color', cols: opts.cols, rows: opts.rows } }, (err, stream) => {
         if (err) {
           reject(new SshError('SSH_EXEC', err.message))
