@@ -39,6 +39,7 @@ export default defineConfig({
       '@shared': resolve(__dirname, 'src/shared')
     }
   },
+  worker: { format: 'es' },
   build: {
     outDir: resolve(__dirname, 'out/renderer'),
     emptyOutDir: true,
