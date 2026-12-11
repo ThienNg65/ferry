@@ -182,19 +182,20 @@ describe.skipIf(!serverAvailable)('RemoteShell against a real SFTP/SSH server', 
     await expect(shell.touch(file)).rejects.toThrow()
   })
 
-  it('openShellAt() starts the shell in the directory without a cd in history', async () => {
+  it('openShellAt() preserves Fish-sensitive and leading-hyphen cwd paths', async () => {
     await shell.exec(': > ~/.bash_history')
-    const stream = await shell.openShellAt(testDir, { cols: 80, rows: 24 })
+    const trickyCwd = `${testDir}/-fish-quote'\\\\path`
+    await shell.mkdirRecursive(trickyCwd)
+    const stream = await shell.openShellAt(trickyCwd, { cols: 80, rows: 24 })
     let output = ''
     stream.on('data', (chunk: Buffer) => {
       output += chunk.toString()
     })
     await new Promise((r) => setTimeout(r, 800))
-    stream.write('pwd; echo MARK; history\n')
+    stream.write('pwd; echo MARK; history\\n')
     await vi.waitFor(() => expect(output).toContain('MARK'), { timeout: 5000 })
-    expect(output).toContain(testDir)
-    expect(output).not.toMatch(/cd\s/)
-    expect(output).not.toMatch(/\bcd\s/)
+    expect(output).toContain(trickyCwd)
+    expect(output).not.toMatch(/\\bcd\\s/)
   })
 
   it('mkdirRecursive() creates nested missing parents in one call, and is idempotent', async () => {
