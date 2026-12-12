@@ -3,7 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { invoke } from '../../../api'
+import { IpcError, invoke } from '../../../api'
+import { useLicenseStore } from '../../../stores/license.store'
 import { useSettingsStore } from '../../../stores/settings.store'
 import SettingsDialog from '../SettingsDialog.vue'
 
@@ -13,8 +14,10 @@ vi.mock('../../../api', async (importOriginal) => ({
   onEvent: vi.fn(() => () => {})
 }))
 
+const notifyMocks = vi.hoisted(() => ({ error: vi.fn() }))
+
 vi.mock('../../../composables/useNotify', () => ({
-  useNotify: () => ({ success: vi.fn(), error: vi.fn(), prompt: vi.fn() })
+  useNotify: () => ({ success: vi.fn(), error: notifyMocks.error, prompt: vi.fn() })
 }))
 
 vi.mock('../../../composables/useConfirm', () => ({
@@ -141,5 +144,54 @@ describe('SettingsDialog bandwidth speed limit units', () => {
 
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.settingsSetBandwidthLimit, null)
     expect(settings.bandwidthLimitKBps).toBeNull()
+  it('blocks free users from enabling the default proxy before editing its fields', async () => {
+    const license = useLicenseStore()
+    const guard = vi.spyOn(license, 'guard').mockReturnValue(false)
+    wrapper = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
+    await flushPromises()
+
+    await wrapper.get('#settings-tab-network').trigger('click')
+    await flushPromises()
+    await wrapper.get('input[aria-label="Enable default proxy"]').setValue(true)
+    await flushPromises()
+
+    expect(guard).toHaveBeenCalledWith('proxy_profile')
+    expect(wrapper.find('input[aria-label="Proxy host"]').exists()).toBe(false)
+  })
+
+  it('does not show a save error toast when the backend opens the Pro upgrade flow', async () => {
+    const license = useLicenseStore()
+    license.status.isPro = true
+    vi.mocked(invoke).mockImplementation(async (channel, arg) => {
+      if (channel === INVOKE_CHANNELS.settingsGet) {
+        return {
+          openTabSiteIds: [],
+          bandwidthLimitKBps: storedLimitKBps,
+          defaultProxy: null,
+          autoCheckUpdates: true,
+          historyRetentionDays: 90
+        } as never
+      }
+      if (channel === INVOKE_CHANNELS.knownHostsList) return [] as never
+      if (channel === INVOKE_CHANNELS.settingsSetDefaultProxy) {
+        throw new IpcError('PRO_REQUIRED', 'Pro required', undefined, 'proxy_profile')
+      }
+      return undefined as never
+    })
+
+    wrapper = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
+    await flushPromises()
+    await wrapper.get('#settings-tab-network').trigger('click')
+    await flushPromises()
+    await wrapper.get('input[aria-label="Enable default proxy"]').setValue(true)
+    await flushPromises()
+    await wrapper.get('input[aria-label="Proxy host"]').setValue('proxy.example.com')
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text().trim() === 'Save')!.trigger('click')
+    await flushPromises()
+
+    expect(notifyMocks.error).not.toHaveBeenCalled()
+  })
+
   })
 })
