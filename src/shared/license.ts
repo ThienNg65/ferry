@@ -1,7 +1,8 @@
 export const FREE_MAX_SAVED_SITES = 4
 export const FREE_MAX_ACTIVE_TABS = 2
 export const FREE_MAX_ACTIVE_TAILS = 1
-export const FREE_MAX_AI_CHATS_PER_DAY = 3
+export const FREE_MAX_AI_CHATS_PER_DAY = 5
+export const PRO_MAX_AI_CHATS_PER_DAY = 75
 export const FREE_MAX_ACCENT_PRESETS = 3
 export const FREE_MAX_SCROLLBACK = 5000
 export const FREE_MONITOR_INTERVAL_MS = 30_000
@@ -94,8 +95,8 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
     description: 'Start local and remote SSH tunnels.'
   },
   companion_ai: {
-    title: 'Unlimited Companion AI',
-    description: `Free includes ${FREE_MAX_AI_CHATS_PER_DAY} AI chats per day. Pro unlocks unlimited AI chats.`
+    title: '75 Built-in Companion AI chats/day',
+    description: `Free includes ${FREE_MAX_AI_CHATS_PER_DAY} built-in AI chats per day. Pro unlocks ${PRO_MAX_AI_CHATS_PER_DAY} built-in AI chats per day.`
   },
   custom_accent: {
     title: 'Custom accent colors',

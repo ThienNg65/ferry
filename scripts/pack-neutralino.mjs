@@ -83,7 +83,7 @@ function brandWindowsExecutable(exePath, iconPath, appVersion) {
     {
       ProductName: 'Ferry',
       FileDescription: 'Ferry',
-      CompanyName: 'ThienNg65',
+      CompanyName: 'The Ferry Team',
       InternalName: 'Ferry',
       OriginalFilename: 'ferry-win_x64.exe',
       ProductVersion: appVersion,

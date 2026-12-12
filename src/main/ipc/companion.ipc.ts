@@ -1,4 +1,5 @@
 import {
+  DEFAULT_BUILTIN_GEMINI_MODEL,
   DEFAULT_GEMINI_ENDPOINT,
   EVENT_CHANNELS,
   INVOKE_CHANNELS,
@@ -103,9 +104,13 @@ function parseAiConfigPayload(
   // A provider this build does not offer (Ferry Pro in the Mac App Store build) fails validation.
   const provider = requireEnum(obj.provider, availableCompanionAiProviders(), 'provider', channel)
   const rawEndpoint = optionalString(obj.endpoint, 'endpoint', channel)?.trim() ?? ''
-  const endpoint = rawEndpoint || (provider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : '')
+  const endpoint = rawEndpoint || (provider === 'gemini' || provider === 'ferry-builtin' ? DEFAULT_GEMINI_ENDPOINT : '')
   const rawModel = optionalString(obj.model, 'model', channel)?.trim() ?? ''
-  const model = provider === 'none' ? '' : normalizeGeminiModel(rawModel)
+  const model = provider === 'none'
+    ? ''
+    : provider === 'ferry-builtin'
+      ? DEFAULT_BUILTIN_GEMINI_MODEL
+      : normalizeGeminiModel(rawModel)
   if (provider !== 'none') {
     try {
       validateAiEndpoint(provider, endpoint)
@@ -170,7 +175,7 @@ export function registerCompanionHandlers(): void {
     const isConnected = optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false
 
     const savedConfig = AppSettingsStore.getInstance().getCompanionAiConfig()
-    const reservedDay = savedConfig && savedConfig.provider !== 'none'
+    const reservedDay = savedConfig?.provider === 'ferry-builtin'
       ? LicenseService.getInstance().reserveFreeAiChat()
       : null
     let streamed = false
@@ -205,7 +210,7 @@ export function registerCompanionHandlers(): void {
             }
           : undefined
       )
-      if (reservedDay && !result.ok && !streamed) {
+      if (reservedDay && ((result.rateLimited) || (!result.ok && !streamed))) {
         LicenseService.getInstance().refundFreeAiChat(reservedDay)
       }
       return result

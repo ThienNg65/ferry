@@ -1248,10 +1248,15 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
   <div
     ref="paneEl"
     v-show="!hideCompletely"
-    class="flex h-full flex-col overflow-hidden border-r outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary last:border-r-0"
+    class="flex h-full flex-col overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
     :class="[
       collapsedRail ? 'w-9 shrink-0' : side === 'local' ? 'min-w-0' : 'min-w-0 flex-1',
-      ui.glassUiEnabled ? 'bg-transparent border-[var(--ferry-glass-chrome-border)]' : 'border-muted',
+      !isCompact && !collapsedRail && ui.showActivityRail
+        ? 'ferry-panel'
+        : [
+            'border-r last:border-r-0',
+            ui.glassUiEnabled ? 'bg-transparent border-[var(--ferry-glass-chrome-border)]' : 'border-muted'
+          ],
       isDropTarget ? 'bg-primary/5 ring-2 ring-primary ring-inset' : ''
     ]"
     tabindex="0"
@@ -1282,10 +1287,16 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         ref="headerRef"
         role="toolbar"
         :aria-label="`${side === 'local' ? 'Local' : 'Remote'} file actions`"
-        class="@container flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
+        class="@container flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-[var(--ferry-panel-border)] py-1 pr-2"
         :class="[
           ui.compactHeader ? 'flex-wrap' : 'flex-nowrap',
-          ui.glassUiEnabled ? 'ferry-glass-chrome' : ui.activePane === side ? 'bg-elevated' : 'bg-default',
+          !isCompact && ui.showActivityRail
+            ? 'bg-transparent'
+            : ui.glassUiEnabled
+              ? 'ferry-glass-chrome'
+              : ui.activePane === side
+                ? 'bg-elevated'
+                : 'bg-default',
           ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
         ]"
       >
@@ -1337,13 +1348,8 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
           </UTooltip>
         </div>
         <div
-          class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
-          :class="[
-            ui.compactHeader ? 'order-first min-w-[160px] basis-full' : 'min-w-24 basis-0',
-            ui.glassUiEnabled
-              ? 'border border-[var(--ferry-glass-chrome-border)] bg-[var(--ferry-surface-subtle)] hover:bg-[var(--ui-bg)]/55 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]/90'
-              : 'bg-muted/35 ring-1 ring-inset ring-muted/60 hover:bg-muted/55 focus-within:bg-default focus-within:ring-primary/50'
-          ]"
+          class="flex h-7 flex-1 items-center gap-1.5 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] pl-2 pr-1 transition-colors hover:bg-[var(--ui-bg)]/60 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]"
+          :class="ui.compactHeader ? 'order-first min-w-[160px] basis-full' : 'min-w-24 basis-0'"
         >
           <UIcon
             :name="side === 'local' ? 'i-lucide-monitor' : 'i-lucide-server'"
@@ -1459,8 +1465,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @clear-visibility-filter="clearVisibilityFilter"
       />
       <div
-        class="flex h-6 shrink-0 select-none items-center justify-between gap-2 border-t border-muted px-3 text-2xs text-muted"
-        :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted/30'"
+        class="flex h-6 shrink-0 select-none items-center justify-between gap-2 border-t border-[var(--ferry-panel-border)] bg-transparent px-3 text-2xs text-muted"
       >
         <div class="flex min-w-0 items-center gap-2">
           <span class="truncate tabular-nums">{{ paneSummary }}</span>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ColorPicker from '@nuxt/ui/components/ColorPicker.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import {
+  DEFAULT_BUILTIN_GEMINI_MODEL,
   DEFAULT_GEMINI_ENDPOINT,
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_OPTIONS,
@@ -115,7 +116,7 @@ const downloadDetailText = computed(() => {
   }
   const speed = formatSpeed(prog.bytesPerSecond || 0)
   if (prog.total > 0) {
-    return `${downloadPercent.value}% · ${formatBytes(prog.transferred)} / ${formatBytes(prog.total)} (${speed})`
+    return `${downloadPercent.value}% - ${formatBytes(prog.transferred)} / ${formatBytes(prog.total)} (${speed})`
   }
   return `${downloadPercent.value}% (${speed})`
 })
@@ -181,7 +182,8 @@ const proxyTypeOptions: { label: string; value: ProxyType }[] = [
 const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }[]>(() => {
   const opts: { label: string; value: CompanionAiProvider }[] = [
     { label: 'Off (Local engine)', value: 'none' },
-    { label: 'Google Gemini (BYO Key, 3/day Free)', value: 'gemini' }
+    { label: 'Ferry AI (Built-in)', value: 'ferry-builtin' },
+    { label: 'Google Gemini (BYO Key, Unlimited)', value: 'gemini' }
   ]
   if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
     opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
@@ -216,23 +218,59 @@ const hasSavedKeyForSelectedProvider = computed(() => {
   return cfg.provider === aiProvider.value && cfg.hasApiKey
 })
 
-watch(aiProvider, (next) => {
+let geminiEndpointDraft = DEFAULT_GEMINI_ENDPOINT
+let geminiModelDraft = DEFAULT_GEMINI_MODEL
+
+const aiDirty = computed(() => {
+  if (!companion.aiConfigLoaded) return false
+  if (aiApiKey.value.trim().length > 0) return true
+  if (aiProvider.value !== companion.aiConfig.provider) return true
+  if (aiProvider.value === 'gemini') {
+    const savedEndpoint = companion.aiConfig.endpoint || DEFAULT_GEMINI_ENDPOINT
+    const savedModel = companion.aiConfig.model || DEFAULT_GEMINI_MODEL
+    return aiEndpoint.value.trim() !== savedEndpoint || aiModel.value.trim() !== savedModel
+  }
+  return false
+})
+
+watch(aiProvider, (next, prev) => {
   aiError.value = null
   aiTestStatus.value = null
+  if (prev && prev !== next) {
+    if (prev === 'gemini') {
+      geminiEndpointDraft = aiEndpoint.value.trim() || DEFAULT_GEMINI_ENDPOINT
+      geminiModelDraft = aiModel.value.trim() || DEFAULT_GEMINI_MODEL
+    }
+    aiApiKey.value = ''
+  }
   if (next === 'gemini') {
-    if (!aiEndpoint.value.trim()) aiEndpoint.value = DEFAULT_GEMINI_ENDPOINT
-    if (!aiModel.value.trim()) aiModel.value = DEFAULT_GEMINI_MODEL
+    aiEndpoint.value = geminiEndpointDraft || DEFAULT_GEMINI_ENDPOINT
+    aiModel.value = geminiModelDraft || DEFAULT_GEMINI_MODEL
+  } else if (next === 'ferry-builtin') {
+    aiEndpoint.value = DEFAULT_GEMINI_ENDPOINT
+    aiModel.value = DEFAULT_BUILTIN_GEMINI_MODEL
   } else if (next === 'ferry-pro') {
     if (aiEndpoint.value.trim() === DEFAULT_GEMINI_ENDPOINT) aiEndpoint.value = ''
-    if (!aiModel.value.trim()) aiModel.value = DEFAULT_GEMINI_MODEL
+    if (!aiModel.value.trim() || aiModel.value === DEFAULT_BUILTIN_GEMINI_MODEL) aiModel.value = DEFAULT_GEMINI_MODEL
   }
 })
 
 async function syncCompanionAiForm(): Promise<void> {
   const cfg = await companion.loadAiConfig()
+  if (!props.open) return
+  if (cfg.provider === 'gemini') {
+    geminiEndpointDraft = cfg.endpoint || DEFAULT_GEMINI_ENDPOINT
+    geminiModelDraft = cfg.model || DEFAULT_GEMINI_MODEL
+  }
   aiProvider.value = cfg.provider
-  aiEndpoint.value = cfg.endpoint || (cfg.provider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : '')
-  aiModel.value = cfg.model || (cfg.provider !== 'none' ? DEFAULT_GEMINI_MODEL : '')
+  aiEndpoint.value = cfg.endpoint || (cfg.provider === 'gemini' || cfg.provider === 'ferry-builtin' ? DEFAULT_GEMINI_ENDPOINT : '')
+  aiModel.value =
+    cfg.model ||
+    (cfg.provider === 'ferry-builtin'
+      ? DEFAULT_BUILTIN_GEMINI_MODEL
+      : cfg.provider !== 'none'
+        ? DEFAULT_GEMINI_MODEL
+        : '')
   aiApiKey.value = ''
   aiError.value = null
   aiTestStatus.value = null
@@ -243,6 +281,17 @@ async function saveCompanionAi(clearKey = false, silent = false): Promise<void> 
   aiError.value = null
   aiTestStatus.value = null
   try {
+    if (
+      !clearKey &&
+      (aiProvider.value === 'gemini' || aiProvider.value === 'ferry-pro') &&
+      !aiApiKey.value.trim() &&
+      !hasSavedKeyForSelectedProvider.value
+    ) {
+      aiError.value = aiProvider.value === 'ferry-pro'
+        ? 'Please enter a Ferry Pro License Token before saving.'
+        : 'Please enter a Gemini API key before saving.'
+      return
+    }
     const endpoint =
       aiProvider.value === 'gemini' && !aiEndpoint.value.trim()
         ? DEFAULT_GEMINI_ENDPOINT
@@ -250,13 +299,19 @@ async function saveCompanionAi(clearKey = false, silent = false): Promise<void> 
     const model =
       aiProvider.value === 'none'
         ? ''
-        : aiModel.value.trim() || DEFAULT_GEMINI_MODEL
+        : aiProvider.value === 'ferry-builtin'
+          ? DEFAULT_BUILTIN_GEMINI_MODEL
+          : aiModel.value.trim() || DEFAULT_GEMINI_MODEL
     await companion.saveAiConfig({
       provider: aiProvider.value,
       endpoint: aiProvider.value === 'none' ? '' : endpoint,
       model,
       apiKey: clearKey ? '' : (aiApiKey.value ? aiApiKey.value : undefined)
     })
+    if (aiProvider.value === 'gemini') {
+      geminiEndpointDraft = endpoint
+      geminiModelDraft = model
+    }
     aiApiKey.value = ''
     if (!silent) {
       notify.success(clearKey ? 'Saved API key cleared' : 'Companion AI settings saved')
@@ -275,15 +330,18 @@ async function testCompanionAi(): Promise<void> {
   try {
     if (aiProvider.value === 'none') return
     const endpoint =
-      aiProvider.value === 'gemini' && !aiEndpoint.value.trim()
+      (aiProvider.value === 'gemini' || aiProvider.value === 'ferry-builtin') && !aiEndpoint.value.trim()
         ? DEFAULT_GEMINI_ENDPOINT
         : aiEndpoint.value.trim()
-    const model = aiModel.value.trim() || DEFAULT_GEMINI_MODEL
+    const model =
+      aiProvider.value === 'ferry-builtin'
+        ? DEFAULT_BUILTIN_GEMINI_MODEL
+        : aiModel.value.trim() || DEFAULT_GEMINI_MODEL
     const res = await companion.testAiConnection({
       provider: aiProvider.value,
       endpoint,
       model,
-      apiKey: aiApiKey.value ? aiApiKey.value : undefined
+      apiKey: aiProvider.value === 'ferry-builtin' ? undefined : aiApiKey.value ? aiApiKey.value : undefined
     })
     if (res.ok) {
       aiTestStatus.value = `Connected (${res.provider ?? aiProvider.value}).`
@@ -378,7 +436,8 @@ watch(
     if (isOpen) {
       void syncCompanionAiForm()
     }
-  }
+  },
+  { immediate: true }
 )
 
 const ACCENT_PRESETS: { label: string; hex: string }[] = [
@@ -839,10 +898,12 @@ async function onDeleteAllData(): Promise<void> {
 }
 
 async function close(): Promise<void> {
-  if (dirty.value) {
+  if (dirty.value || aiDirty.value) {
     const discard = await confirm({
-      title: 'Discard network changes?',
-      body: 'You have unsaved bandwidth or proxy changes.',
+      title: dirty.value ? 'Discard network changes?' : 'Discard AI settings?',
+      body: dirty.value
+        ? 'You have unsaved bandwidth or proxy changes.'
+        : 'You have unsaved Companion AI provider changes.',
       confirmLabel: 'Discard',
       confirmColor: 'warning'
     })
@@ -1026,7 +1087,7 @@ async function saveNetwork(): Promise<void> {
               </SettingsRow>
               <SettingsRow
                 label="Reduce transparency"
-                description="Opaque surfaces with the same Noto font, colours, and layout."
+                description="Use solid opaque panel and overlay surfaces."
               >
                 <USwitch
                   :model-value="!ui.glassUiEnabled"
@@ -1213,8 +1274,8 @@ async function saveNetwork(): Promise<void> {
                   <p class="text-xs font-semibold text-highlighted">AI provider</p>
                   <HelpTooltip tooltip-id="settingsAiProvider" />
                 </div>
-                  <p class="mt-1 text-2xs text-muted">
-                    Bring your own Google AI Studio Gemini key (3 AI chats/day Free, unlimited on Pro). Prompts are redacted locally before transit.
+                  <p class="mt-1 text-xs text-muted">
+                    Ferry AI works out of the box (5/day Free, 75/day Pro), or use your own Google AI Studio Gemini key without daily limits. Prompts are redacted locally before transit.
                   </p>
                 <div class="mt-2.5 flex flex-col gap-2">
                   <URadioGroup
@@ -1223,7 +1284,10 @@ async function saveNetwork(): Promise<void> {
                     orientation="horizontal"
                     :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
                   />
-                  <template v-if="aiProvider !== 'none'">
+                  <p v-if="aiProvider === 'ferry-builtin'" class="text-xs text-muted">
+                    Uses built-in Gemini Flash-Lite with zero setup. {{ licenseStore.status.isPro ? 'Pro includes 75 chats/day.' : 'Free includes 5 chats/day.' }}
+                  </p>
+                  <template v-if="aiProvider === 'gemini' || aiProvider === 'ferry-pro'">
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <label class="flex flex-col gap-1 text-xs">
                         <span class="text-muted">
@@ -1271,11 +1335,11 @@ async function saveNetwork(): Promise<void> {
                       />
                     </div>
                   </template>
-                  <p v-if="aiError" class="text-2xs text-error">{{ aiError }}</p>
-                  <p v-else-if="aiTestStatus" class="text-2xs text-success">{{ aiTestStatus }}</p>
+                  <p v-if="aiError" role="alert" class="text-xs text-error">{{ aiError }}</p>
+                  <p v-else-if="aiTestStatus" role="status" aria-live="polite" class="text-xs text-success">{{ aiTestStatus }}</p>
                   <div class="flex flex-wrap items-center justify-end gap-1.5">
                     <UButton
-                      v-if="aiProvider !== 'none' && hasSavedKeyForSelectedProvider"
+                      v-if="(aiProvider === 'gemini' || aiProvider === 'ferry-pro') && hasSavedKeyForSelectedProvider"
                       size="xs"
                       color="neutral"
                       variant="ghost"
@@ -1415,7 +1479,7 @@ async function saveNetwork(): Promise<void> {
               <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
               <SettingsRow
                 label="Maintainer & Contact"
-                description="ThienNg65 · ferryssh.com · Zero telemetry, cookies, or AI training."
+                description="The Ferry Team, support@ferryssh.com, ferryssh.com. Zero telemetry, cookies, or AI training."
               >
                 <span class="text-xs text-muted">
                   {{
@@ -1557,7 +1621,7 @@ async function saveNetwork(): Promise<void> {
               aria-labelledby="settings-tab-updates"
             >
               <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Updates & About</h2>
-              <SettingsRow label="Ferry" description="Lightweight SFTP client.">
+              <SettingsRow label="Ferry" description="SSH, SFTP, terminal, live log tailing, and server monitor.">
                 <span class="text-sm text-toned">{{ update.currentVersion ? `v${update.currentVersion}` : '' }}</span>
               </SettingsRow>
               <SettingsRow v-if="!update.managedBy" label="Automatically check for updates">

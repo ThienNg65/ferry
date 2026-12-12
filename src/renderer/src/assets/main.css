@@ -72,28 +72,79 @@
     0.9747, 0.979, 0.9826, 0.9857, 0.9882, 0.9902, 0.992, 0.9934,
     0.9946, 0.9955, 0.9963, 1
   );
-  --ui-radius: 0.5rem;
-  /* Radius scale: control = inputs/buttons/rows, container = cards/panels, pill (rounded-full) = dots and badges only */
-  --ferry-radius-control: var(--ui-radius);
-  --ferry-radius-card: 0.75rem;
-  --ferry-radius-overlay: 0.75rem;
-  --ferry-radius-container: var(--ferry-radius-card);
+  --ferry-tray-padding: 8px;
+  --ferry-gutter: 8px;
+  --ferry-radius-panel: 0.75rem;
+  --ferry-radius-control: 0.5rem;
+  --ferry-radius-micro: 0.375rem;
+  --ui-radius: var(--ferry-radius-control);
+  --ferry-radius-card: var(--ferry-radius-panel);
+  --ferry-radius-overlay: var(--ferry-radius-panel);
+  --ferry-radius-container: var(--ferry-radius-panel);
+  --ferry-tray-base: #eceef2;
+  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 5%, #eceef2);
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 64% 56% at 14% 12%, color-mix(in oklab, var(--ui-color-primary-400) 16%, transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 58% 52% at 86% 20%, color-mix(in oklab, var(--ui-color-primary-500) 11%, transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 62% 54% at 54% 92%, color-mix(in oklab, var(--ui-color-primary-300) 13%, transparent) 0%, transparent 70%);
+  --ferry-panel-bg: #ffffff;
+  --ferry-panel-border: rgba(15, 23, 42, 0.07);
+  --ferry-panel-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
+  --ferry-surface-recessed: rgba(236, 238, 242, 0.72);
+  --ferry-surface-elevated: #ffffff;
+  --ferry-overlay-bg: #ffffff;
+  --ferry-overlay-nested-bg: #ffffff;
+  --ferry-overlay-blur: none;
+  --ferry-overlay-border: rgba(15, 23, 42, 0.10);
+  --ferry-overlay-shadow: 0 20px 44px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  --ferry-skeleton-base: rgba(15, 23, 42, 0.08);
+  --ferry-skeleton-highlight: rgba(15, 23, 42, 0.16);
+  --ui-bg: var(--ferry-panel-bg);
+  --ui-bg-muted: var(--ferry-surface-recessed);
+  --ui-bg-elevated: var(--ferry-surface-elevated);
+  --ui-border: var(--ferry-panel-border);
+  --ui-border-muted: var(--ferry-panel-border);
+  --ui-border-accented: rgba(15, 23, 42, 0.20);
   --ui-primary: var(--ui-color-primary-600);
   --ui-warning: var(--ui-color-warning-700);
   --ui-text-muted: var(--ui-color-neutral-600);
   --ui-text-toned: var(--ui-color-neutral-700);
   --ui-text-dimmed: var(--ui-color-neutral-600);
   --ferry-surface-bar: color-mix(in oklab, var(--ui-bg-muted) 55%, var(--ui-bg));
-  --ferry-surface-subtle: color-mix(in oklab, var(--ui-bg-muted) 35%, var(--ui-bg));
+  --ferry-surface-subtle: var(--ferry-surface-recessed);
 }
 
 .dark {
   color-scheme: dark;
+  --ferry-tray-base: #090a0d;
+  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 6%, #090a0d);
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 66% 56% at 14% 14%, color-mix(in oklab, var(--ui-color-primary-500) 18%, transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 52% at 86% 22%, color-mix(in oklab, var(--ui-color-primary-600) 14%, transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 62% 54% at 54% 90%, color-mix(in oklab, var(--ui-color-primary-400) 12%, transparent) 0%, transparent 70%);
+  --ferry-panel-bg: #121419;
+  --ferry-panel-border: rgba(255, 255, 255, 0.07);
+  --ferry-panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --ferry-surface-recessed: rgba(10, 11, 15, 0.65);
+  --ferry-surface-elevated: rgba(34, 37, 45, 0.92);
+  --ferry-overlay-bg: #16181f;
+  --ferry-overlay-nested-bg: #16181f;
+  --ferry-overlay-border: rgba(255, 255, 255, 0.11);
+  --ferry-overlay-shadow: 0 24px 52px -12px rgba(0, 0, 0, 0.58), 0 4px 14px -2px rgba(0, 0, 0, 0.32);
+  --ferry-skeleton-base: rgba(148, 163, 184, 0.14);
+  --ferry-skeleton-highlight: rgba(226, 232, 240, 0.26);
+  --ui-bg: var(--ferry-panel-bg);
+  --ui-bg-muted: var(--ferry-surface-recessed);
+  --ui-bg-elevated: var(--ferry-surface-elevated);
+  --ui-border: var(--ferry-panel-border);
+  --ui-border-muted: var(--ferry-panel-border);
+  --ui-border-accented: rgba(255, 255, 255, 0.22);
   --ui-primary: var(--ui-color-primary-400);
   --ui-warning: var(--ui-color-warning-400);
   --ui-text-muted: var(--ui-color-neutral-400);
   --ui-text-toned: var(--ui-color-neutral-300);
   --ui-text-dimmed: var(--ui-color-neutral-400);
+  --ferry-surface-subtle: var(--ferry-surface-recessed);
 }
 
 html,
@@ -535,200 +586,240 @@ html.ferry-glass .ferry-dock-tab[aria-selected='true'] {
    ============================================================================ */
 
 html.ferry-glass {
-  --ferry-canvas-base: #f4f6fb;
-  /* 100% opaque (alpha === 255) so ui.store.ts resolveCaptionColorRef() syncs Win11 DWM caption bar */
-  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 6%, #f4f6fb);
+  --ferry-canvas-base: var(--ferry-tray-base);
+  --ferry-ambient-mesh: var(--ferry-ambient-wash);
 
-  --ferry-ambient-mesh: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--ui-color-primary-500) 5%, transparent) 0%,
-    transparent 44%
-  );
+  --ferry-panel-bg: rgba(255, 255, 255, 0.90);
+  --ferry-panel-border: rgba(15, 23, 42, 0.07);
+  --ferry-overlay-bg: rgba(255, 255, 255, 0.92);
+  --ferry-overlay-blur: blur(16px) saturate(140%);
 
-  /* Tier 1: App Chrome */
-  --ferry-glass-chrome-bg: rgba(248, 250, 252, 0.80);
-  --ferry-glass-chrome-blur: blur(18px) saturate(180%);
-  --ferry-glass-chrome-border: rgba(15, 23, 42, 0.09);
-  --ferry-glass-tab-active-bg: rgba(255, 255, 255, 0.92);
+  --ferry-glass-chrome-bg: rgba(236, 238, 242, 0.76);
+  --ferry-glass-chrome-blur: none;
+  --ferry-glass-chrome-border: var(--ferry-panel-border);
+  --ferry-glass-tab-active-bg: var(--ferry-surface-elevated);
   --ferry-glass-tab-highlight:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
     0 0 0 1px rgba(15, 23, 42, 0.08),
-    0 1px 3px rgba(15, 23, 42, 0.06);
+    0 1px 2px rgba(15, 23, 42, 0.05);
   --ferry-glass-tab-hover-bg: rgba(255, 255, 255, 0.56);
 
-  /* Tier 2A: Showcase Cards (crisp elevated surface; backdrop blur reserved for chrome + overlays) */
-  --ferry-glass-card-bg: rgba(255, 255, 255, 0.88);
+  --ferry-glass-card-bg: var(--ferry-panel-bg);
   --ferry-glass-card-blur: none;
-  --ferry-glass-card-border: rgba(15, 23, 42, 0.08);
-  --ferry-glass-card-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.96), 0 0 0 1px rgba(15, 23, 42, 0.06);
-  --ferry-glass-card-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.07), 0 4px 12px -2px rgba(15, 23, 42, 0.04);
+  --ferry-glass-card-border: var(--ferry-panel-border);
+  --ferry-glass-card-highlight: 0 0 0 0 transparent;
+  --ferry-glass-card-shadow: var(--ferry-panel-shadow);
 
-  /* Tier 2B: High-Legibility Content Wells (FileList, LogTailViewer, Monitor) */
-  --ferry-glass-well-bg: rgba(255, 255, 255, 0.90);
+  --ferry-glass-well-bg: var(--ferry-panel-bg);
 
-  /* Tier 3: Floating Overlays (Modals vs Menus/Select Listboxes/Popovers) */
-  --ferry-glass-overlay-bg: rgba(255, 255, 255, 0.995);
-  --ferry-glass-menu-bg: rgba(255, 255, 255, 0.98);
-  --ferry-glass-menu-nested-bg: #ffffff;
-  --ferry-glass-overlay-blur: blur(28px) saturate(190%);
-  --ferry-glass-overlay-border: rgba(255, 255, 255, 0.88);
-  --ferry-glass-overlay-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(15, 23, 42, 0.07),
-    0 24px 48px -12px rgba(15, 23, 42, 0.14);
+  --ferry-glass-overlay-bg: var(--ferry-overlay-bg);
+  --ferry-glass-menu-bg: var(--ferry-overlay-bg);
+  --ferry-glass-menu-nested-bg: var(--ferry-overlay-nested-bg);
+  --ferry-glass-overlay-blur: var(--ferry-overlay-blur);
+  --ferry-glass-overlay-border: var(--ferry-overlay-border);
+  --ferry-glass-overlay-shadow: var(--ferry-overlay-shadow);
 
-  /* Nuxt UI v4 Semantic Surface & Text Remapping */
-  --ui-radius: 0.625rem;
+  --ui-radius: var(--ferry-radius-control);
   --ui-text-muted: var(--ui-color-neutral-700);
   --ui-text-dimmed: var(--ui-color-neutral-700);
-  --ferry-skeleton-base: rgba(15, 23, 42, 0.11);
-  --ferry-skeleton-highlight: rgba(15, 23, 42, 0.22);
-  --ui-bg: var(--ferry-glass-well-bg);
-  --ui-bg-muted: var(--ferry-glass-chrome-bg);
-  --ui-bg-elevated: var(--ferry-glass-card-bg);
-  --ui-border: var(--ferry-glass-chrome-border);
-  --ui-border-muted: var(--ferry-glass-chrome-border);
-  --ui-border-accented: rgba(15, 23, 42, 0.24);
+  --ferry-skeleton-base: rgba(15, 23, 42, 0.08);
+  --ferry-skeleton-highlight: rgba(15, 23, 42, 0.16);
+  --ui-bg: var(--ferry-panel-bg);
+  --ui-bg-muted: var(--ferry-surface-recessed);
+  --ui-bg-elevated: var(--ferry-surface-elevated);
+  --ui-border: var(--ferry-panel-border);
+  --ui-border-muted: var(--ferry-panel-border);
+  --ui-border-accented: rgba(15, 23, 42, 0.20);
   --ferry-surface-bar: var(--ferry-glass-chrome-bg);
-  --ferry-surface-subtle: rgba(255, 255, 255, 0.72);
+  --ferry-surface-subtle: var(--ferry-surface-recessed);
 }
 
 html.dark.ferry-glass {
-  --ferry-canvas-base: #090d16;
-  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 8%, #090d16);
+  --ferry-canvas-base: var(--ferry-tray-base);
+  --ferry-ambient-mesh: var(--ferry-ambient-wash);
 
-  --ferry-ambient-mesh: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--ui-color-primary-500) 7%, transparent) 0%,
-    transparent 48%
-  );
+  --ferry-panel-bg: rgba(18, 20, 25, 0.88);
+  --ferry-panel-border: rgba(255, 255, 255, 0.07);
+  --ferry-overlay-bg: rgba(20, 22, 28, 0.92);
+  --ferry-overlay-blur: blur(16px) saturate(140%);
 
-  /* Tier 1: App Chrome */
-  --ferry-glass-chrome-bg: rgba(13, 18, 30, 0.62);
-  --ferry-glass-chrome-blur: blur(18px) saturate(180%);
-  --ferry-glass-chrome-border: rgba(255, 255, 255, 0.09);
-  --ferry-glass-tab-active-bg: rgba(30, 41, 59, 0.72);
+  --ferry-glass-chrome-bg: rgba(12, 14, 18, 0.72);
+  --ferry-glass-chrome-blur: none;
+  --ferry-glass-chrome-border: var(--ferry-panel-border);
+  --ferry-glass-tab-active-bg: var(--ferry-surface-elevated);
   --ferry-glass-tab-highlight:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-    0 0 0 1px rgba(255, 255, 255, 0.12),
-    0 2px 6px rgba(0, 0, 0, 0.28);
-  --ferry-glass-tab-hover-bg: rgba(255, 255, 255, 0.08);
+    0 0 0 1px rgba(255, 255, 255, 0.09),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+  --ferry-glass-tab-hover-bg: rgba(255, 255, 255, 0.07);
 
-  /* Tier 2A: Showcase Cards */
-  --ferry-glass-card-bg: rgba(15, 23, 42, 0.78);
+  --ferry-glass-card-bg: var(--ferry-panel-bg);
   --ferry-glass-card-blur: none;
-  --ferry-glass-card-border: rgba(255, 255, 255, 0.14);
-  --ferry-glass-card-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
-  --ferry-glass-card-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.42), 0 4px 12px -2px rgba(0, 0, 0, 0.28);
+  --ferry-glass-card-border: var(--ferry-panel-border);
+  --ferry-glass-card-highlight: 0 0 0 0 transparent;
+  --ferry-glass-card-shadow: var(--ferry-panel-shadow);
 
-  /* Tier 2B: High-Legibility Content Wells */
-  --ferry-glass-well-bg: rgba(11, 15, 25, 0.78);
+  --ferry-glass-well-bg: var(--ferry-panel-bg);
 
-  /* Tier 3: Floating Overlays */
-  --ferry-glass-overlay-bg: rgba(15, 23, 42, 0.99);
-  --ferry-glass-menu-bg: rgba(15, 23, 42, 0.95);
-  --ferry-glass-menu-nested-bg: #111827;
-  --ferry-glass-overlay-blur: blur(24px) saturate(180%);
-  --ferry-glass-overlay-border: rgba(255, 255, 255, 0.18);
-  --ferry-glass-overlay-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
-    0 24px 56px -12px rgba(0, 0, 0, 0.62);
+  --ferry-glass-overlay-bg: var(--ferry-overlay-bg);
+  --ferry-glass-menu-bg: var(--ferry-overlay-bg);
+  --ferry-glass-menu-nested-bg: var(--ferry-overlay-nested-bg);
+  --ferry-glass-overlay-blur: var(--ferry-overlay-blur);
+  --ferry-glass-overlay-border: var(--ferry-overlay-border);
+  --ferry-glass-overlay-shadow: var(--ferry-overlay-shadow);
 
-  /* Nuxt UI v4 Semantic Surface & Text Remapping */
-  --ferry-skeleton-base: rgba(148, 163, 184, 0.18);
-  --ferry-skeleton-highlight: rgba(226, 232, 240, 0.34);
-  /* Slightly lighter than neutral-400 so muted text clears 7:1 on dark content wells */
+  --ferry-skeleton-base: rgba(148, 163, 184, 0.14);
+  --ferry-skeleton-highlight: rgba(226, 232, 240, 0.26);
   --ui-text-muted: color-mix(in srgb, var(--ui-color-neutral-400) 70%, var(--ui-color-neutral-300));
   --ui-text-dimmed: var(--ui-text-muted);
   --ui-text-toned: color-mix(in srgb, var(--ui-color-neutral-300) 70%, var(--ui-color-neutral-200));
-  --ui-bg: var(--ferry-glass-well-bg);
-  --ui-bg-muted: var(--ferry-glass-chrome-bg);
-  --ui-bg-elevated: var(--ferry-glass-card-bg);
-  --ui-border: var(--ferry-glass-chrome-border);
-  --ui-border-muted: var(--ferry-glass-chrome-border);
-  --ui-border-accented: rgba(255, 255, 255, 0.28);
+  --ui-bg: var(--ferry-panel-bg);
+  --ui-bg-muted: var(--ferry-surface-recessed);
+  --ui-bg-elevated: var(--ferry-surface-elevated);
+  --ui-border: var(--ferry-panel-border);
+  --ui-border-muted: var(--ferry-panel-border);
+  --ui-border-accented: rgba(255, 255, 255, 0.22);
   --ferry-surface-bar: var(--ferry-glass-chrome-bg);
-  --ferry-surface-subtle: rgba(15, 23, 42, 0.48);
+  --ferry-surface-subtle: var(--ferry-surface-recessed);
 }
 
 body {
   font-family: var(--font-sans);
+  background-color: var(--ferry-tray-base);
 }
 
 html.ferry-glass body {
-  background-color: var(--ferry-canvas-base);
+  background-color: var(--ferry-tray-base);
 }
 
-/* Enforce tabular numerals on all file metadata, transfer counters, and monitor tables */
 .tabular-nums,
 [data-numeric='true'] {
   font-variant-numeric: tabular-nums;
 }
 
-/* Static Ambient Mesh Canvas (zero idle GPU animation) */
 .ferry-ambient-canvas {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
   z-index: 0;
   pointer-events: none;
-  background-color: var(--ferry-canvas-base);
-  background-image: var(--ferry-ambient-mesh);
+  background-color: var(--ferry-tray-base);
+  background-image: var(--ferry-ambient-wash);
   transition:
     background-color var(--ferry-motion-panel) var(--ferry-motion-ease-out),
     background-image var(--ferry-motion-panel) var(--ferry-motion-ease-out);
 }
 
+@layer components {
+  .ferry-panel {
+    background-color: var(--ferry-panel-bg);
+    border: 1px solid var(--ferry-panel-border);
+    border-radius: var(--ferry-radius-panel);
+    box-shadow: var(--ferry-panel-shadow);
+    overflow: hidden;
+  }
+
+  .ferry-overlay {
+    background-color: var(--ferry-overlay-bg);
+    backdrop-filter: var(--ferry-overlay-blur);
+    -webkit-backdrop-filter: var(--ferry-overlay-blur);
+    border: 1px solid var(--ferry-overlay-border);
+    border-radius: var(--ferry-radius-panel);
+    box-shadow: var(--ferry-overlay-shadow);
+  }
+}
+
+.ferry-gutter-resizer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.ferry-gutter-resizer::after {
+  content: '';
+  border-radius: 9999px;
+  background-color: transparent;
+  transition: background-color var(--ferry-motion-fast) var(--ferry-motion-ease-out);
+}
+
+.ferry-gutter-resizer[aria-orientation='vertical']::after {
+  width: 2px;
+  height: 28px;
+}
+
+.ferry-gutter-resizer[aria-orientation='horizontal']::after {
+  height: 2px;
+  width: 28px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ferry-gutter-resizer:hover::after {
+    background-color: color-mix(in oklab, var(--ui-primary) 55%, transparent);
+  }
+}
+
+.ferry-gutter-resizer:focus-visible::after,
+.ferry-gutter-resizer[data-active='true']::after {
+  background-color: var(--ui-primary);
+}
+
 html.ferry-glass .ferry-glass-chrome {
   background-color: var(--ferry-glass-chrome-bg);
-  backdrop-filter: var(--ferry-glass-chrome-blur);
-  -webkit-backdrop-filter: var(--ferry-glass-chrome-blur);
   border-color: var(--ferry-glass-chrome-border);
 }
 
-html.ferry-glass[data-resizing] .ferry-glass-chrome {
-  background-color: var(--ferry-glass-menu-nested-bg);
+html.ferry-glass[data-resizing] .ferry-glass-chrome,
+html.ferry-glass[data-resizing] .ferry-overlay,
+html.ferry-glass[data-resizing] .ferry-glass-overlay,
+html.ferry-glass[data-resizing] [role="dialog"] {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
+html.ferry-glass[data-resizing] .ferry-glass-chrome {
+  background-color: var(--ferry-glass-menu-nested-bg);
+}
+
 html.ferry-glass .ferry-glass-card {
-  background-color: var(--ferry-glass-card-bg);
-  border: 1px solid var(--ferry-glass-card-border);
-  border-radius: var(--ferry-radius-card);
-  box-shadow: var(--ferry-glass-card-highlight), var(--ferry-glass-card-shadow);
+  background-color: var(--ferry-panel-bg);
+  border: 1px solid var(--ferry-panel-border);
+  border-radius: var(--ferry-radius-panel);
+  box-shadow: var(--ferry-panel-shadow);
 }
 
 html.ferry-glass .ferry-glass-well {
-  background-color: var(--ferry-glass-well-bg);
+  background-color: var(--ferry-panel-bg);
 }
 
 html.ferry-glass .ferry-glass-overlay {
-  background-color: var(--ferry-glass-overlay-bg);
-  backdrop-filter: var(--ferry-glass-overlay-blur);
-  -webkit-backdrop-filter: var(--ferry-glass-overlay-blur);
-  border: 1px solid var(--ferry-glass-overlay-border);
-  border-radius: var(--ferry-radius-overlay);
-  box-shadow: var(--ferry-glass-overlay-shadow);
+  background-color: var(--ferry-overlay-bg);
+  backdrop-filter: var(--ferry-overlay-blur);
+  -webkit-backdrop-filter: var(--ferry-overlay-blur);
+  border: 1px solid var(--ferry-overlay-border);
+  border-radius: var(--ferry-radius-panel);
+  box-shadow: var(--ferry-overlay-shadow);
 }
 
 /* Higher-opacity scrim for the docked Companion sheet so underlying terminal/SFTP text never bleeds through */
-html.ferry-glass [data-companion-panel] {
+html.ferry-glass [data-companion-panel][data-companion-mode='overlay'] {
   background-color: rgba(255, 255, 255, 0.96);
 }
-html.dark.ferry-glass [data-companion-panel] {
-  background-color: rgba(15, 23, 42, 0.95);
+html.dark.ferry-glass [data-companion-panel][data-companion-mode='overlay'] {
+  background-color: rgba(18, 20, 25, 0.95);
 }
 
+.ferry-tab-active,
 html.ferry-glass .ferry-glass-active-tab {
-  background-color: var(--ferry-glass-tab-active-bg);
-  box-shadow: var(--ferry-glass-tab-highlight);
+  background-color: var(--ferry-surface-elevated);
+  box-shadow: 0 0 0 1px var(--ferry-panel-border), var(--ferry-panel-shadow);
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .ferry-tab-inactive:hover,
   html.ferry-glass .ferry-glass-inactive-tab:hover {
-    background-color: var(--ferry-glass-tab-hover-bg);
+    background-color: color-mix(in oklab, var(--ferry-surface-elevated) 55%, transparent);
   }
 
   html.ferry-glass .ferry-site-row:hover {
@@ -803,8 +894,8 @@ html.ferry-glass .ferry-segmented-track {
 }
 
 html.dark.ferry-glass .ferry-segmented-indicator {
-  background-color: rgba(30, 41, 59, 0.92);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 3px rgba(0, 0, 0, 0.32);
+  background-color: var(--ferry-surface-elevated);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.32);
 }
 
 .ferry-segmented-label {
@@ -845,7 +936,7 @@ html.ferry-glass [data-slot="viewport"] > li {
   box-shadow: var(--ferry-glass-overlay-shadow);
 }
 
-html.ferry-glass [role="dialog"] {
+html.ferry-glass [role="dialog"]:not([data-companion-mode="overlay"]) {
   background-color: var(--ferry-glass-overlay-bg) !important;
   border-radius: var(--ferry-radius-overlay);
 }
@@ -934,36 +1025,44 @@ html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
 
 @media (prefers-reduced-transparency: reduce) {
   html.ferry-glass {
-    --ferry-caption-bg: #f8fafc;
-    --ferry-glass-chrome-bg: rgba(248, 250, 252, 0.98);
+    --ferry-caption-bg: #eceef2;
+    --ferry-panel-bg: #ffffff;
+    --ferry-surface-recessed: #eceef2;
+    --ferry-overlay-bg: #ffffff;
+    --ferry-overlay-blur: none;
+    --ferry-glass-chrome-bg: #eceef2;
     --ferry-glass-chrome-blur: none;
-    --ferry-glass-card-bg: rgba(255, 255, 255, 0.98);
+    --ferry-glass-card-bg: #ffffff;
     --ferry-glass-card-blur: none;
     --ferry-glass-well-bg: #ffffff;
     --ferry-glass-overlay-bg: #ffffff;
     --ferry-glass-menu-bg: #ffffff;
     --ferry-glass-menu-nested-bg: #ffffff;
     --ferry-glass-overlay-blur: none;
-    --ferry-surface-subtle: #f1f5f9;
+    --ferry-surface-subtle: #eceef2;
   }
 
   html.dark.ferry-glass {
-    --ferry-caption-bg: #0d121e;
-    --ferry-glass-chrome-bg: rgba(13, 18, 30, 0.98);
+    --ferry-caption-bg: #090a0d;
+    --ferry-panel-bg: #121419;
+    --ferry-surface-recessed: #0c0e12;
+    --ferry-overlay-bg: #16181f;
+    --ferry-overlay-blur: none;
+    --ferry-glass-chrome-bg: #0c0e12;
     --ferry-glass-chrome-blur: none;
-    --ferry-glass-card-bg: rgba(15, 23, 42, 0.98);
+    --ferry-glass-card-bg: #121419;
     --ferry-glass-card-blur: none;
-    --ferry-glass-well-bg: #0b0f19;
-    --ferry-glass-overlay-bg: #0f172a;
-    --ferry-glass-menu-bg: #0f172a;
-    --ferry-glass-menu-nested-bg: #0f172a;
+    --ferry-glass-well-bg: #121419;
+    --ferry-glass-overlay-bg: #16181f;
+    --ferry-glass-menu-bg: #16181f;
+    --ferry-glass-menu-nested-bg: #16181f;
     --ferry-glass-overlay-blur: none;
-    --ferry-surface-subtle: #1e293b;
+    --ferry-surface-subtle: #0c0e12;
   }
 
   html.ferry-glass [data-companion-panel],
   html.dark.ferry-glass [data-companion-panel] {
-    background-color: var(--ferry-glass-overlay-bg);
+    background-color: var(--ferry-overlay-bg);
   }
 }
 

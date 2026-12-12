@@ -1,13 +1,13 @@
 {
   "name": "ferry",
   "version": "1.11.0",
-  "description": "Ferry — a lightweight SFTP client with live remote log tailing",
+  "description": "Ferry: lightweight SSH, SFTP, terminal, live log tailing, and server monitor",
   "main": "out/sidecar/index.cjs",
   "engines": {
     "node": ">=24.15.0"
   },
   "license": "SEE LICENSE IN LICENSE",
-  "author": "ThienNg65",
+  "author": "The Ferry Team <support@ferryssh.com>",
   "repository": {
     "type": "git",
     "url": "https://github.com/ThienNg65/ferry.git"

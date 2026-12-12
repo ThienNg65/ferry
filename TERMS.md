@@ -2,14 +2,14 @@
 
 **Effective Date:** 2026-12-04  
 **Terms Version:** 1.3  
-**Maintainer:** ThienNg65  
-**Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
+**Maintainer:** The Ferry Team  
+**Contact:** [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
 
 By downloading, installing, or using **Ferry**, you agree to these Terms of Service.
 
 ## 1. License Grant & Tiers
 
-Ferry is proprietary software owned by **ThienNg65**. Subject to your compliance with these Terms, ThienNg65 grants you a personal, non-exclusive, non-transferable, revocable license to install and use Ferry under the **Free**, **Pro** (Monthly or Yearly subscription), or **Pro Lifetime** (One-Time Purchase) plan. You may not redistribute, resell, rent, sublicense, or remove or bypass license checks or technical limitations in Ferry. Releases of Ferry up to and including v1.9.1 were published under the MIT License; that license remains in effect for those versions only.
+Ferry is proprietary software owned by **The Ferry Team**. Subject to your compliance with these Terms, The Ferry Team grants you a personal, non-exclusive, non-transferable, revocable license to install and use Ferry under the **Free**, **Pro** (Monthly or Yearly subscription), or **Pro Lifetime** (One-Time Purchase) plan. You may not redistribute, resell, rent, sublicense, or remove or bypass license checks or technical limitations in Ferry. Releases of Ferry up to and including v1.9.1 were published under the MIT License; that license remains in effect for those versions only.
 
 All local SSH/SFTP features, local Companion snippets, offline diagnostics, and Bring-Your-Own-Key (BYO) Google Gemini API integration (up to 3 AI chats/day on Free, unlimited on Pro) work locally without creating an account. If a legacy Ferry Pro Managed AI proxy setting was previously configured, prompts redacted locally are sent only to that configured endpoint. When you configure a third-party AI provider (such as Google AI Studio / Gemini API) with your own API key, your use of that API is governed by the respective provider's terms. Third-party open-source components bundled with Ferry remain subject to their respective licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 
@@ -41,4 +41,4 @@ To the maximum extent permitted by applicable law:
 
 ## 5. Copyright & Contact
 
-If you have copyright, licensing, or legal questions regarding Ferry, please contact the maintainer via [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new).
+If you have copyright, licensing, or legal questions regarding Ferry, please contact The Ferry Team at [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new).

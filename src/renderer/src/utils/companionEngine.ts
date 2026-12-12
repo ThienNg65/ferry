@@ -85,7 +85,7 @@ export function diagnoseErrorText(errorText: string, direction?: 'upload' | 'dow
   if (/enoent|no such file|broken symlink/.test(lower)) {
     return 'Likely cause: the source or target path no longer exists (or is a broken symlink).\n1. Refresh the file pane (`Ctrl+R`) to confirm the file/folder is still present.\n2. Check whether a parent directory was moved or renamed.'
   }
-  return 'General troubleshooting steps (documentation guidance — no remote commands are run):\n1. Check the Transfers tab for the exact error and retry or reconnect.\n2. Verify write permissions and free disk space on the destination.\n3. Confirm the remote path still exists and is not a broken symlink.'
+  return 'General troubleshooting steps (documentation guidance, no remote commands are run):\n1. Check the Transfers tab for the exact error and retry or reconnect.\n2. Verify write permissions and free disk space on the destination.\n3. Confirm the remote path still exists and is not a broken symlink.'
 }
 
 export interface CompanionQueryContext {
@@ -203,13 +203,19 @@ export function answerCompanionQuery(rawInput: string, ctx: CompanionQueryContex
     }
   }
 
-  if (/\b(what'?s new|whats new|changed since|changelog|release notes|new version|updated)\b/.test(q)) {
+  const hasThirdPartySubject = /\b(nginx|apache|caddy|docker|node|npm|python|php|postgres|mysql|redis|ubuntu|debian|centos|alpine|linux|server|pm2|systemd|ssh|sftp|apt|website)\b/.test(q)
+  const isFerryAppScoped = /\b(ferry|this app|this version|v?\d+\.\d+\.\d+)\b/.test(q)
+  const isWhatsNewIntent =
+    (/\b(what'?s new|whats new|release notes)\b/.test(q) && !hasThirdPartySubject) ||
+    (/\b(changed since|changelog|new version|updated)\b/.test(q) && (isFerryAppScoped || !hasThirdPartySubject))
+  if (isWhatsNewIntent) {
     const askDiff = /\b(since|diff|changed since|previous|last version)\b/.test(q)
     return buildWhatsNewReply(ctx, askDiff, rawInput)
   }
 
   // Explicit Ferry app-tour / bug-report intents stay local even when AI is configured.
-  if (/\b(start (the )?(ferry )?tour|show me around|help me use ferry|how do i use ferry)\b/.test(q)) {
+  const hasSpecificFeatureTopic = /\b(port forwarding|jump host|bastion|proxy|filters?|sync|tunnels?|terminal|logs?|ssh|sftp|monitor)\b/.test(q)
+  if (/\b(start (the )?(ferry )?tour|show me around)\b/.test(q) || (/\b(help me use ferry|how do i use ferry)\b/.test(q) && !hasSpecificFeatureTopic)) {
     return {
       text: 'I can help you navigate Ferry without leaving your workspace. Start the 4-step interactive tour or jump directly to a feature below:',
       actions: [
@@ -224,7 +230,7 @@ export function answerCompanionQuery(rawInput: string, ctx: CompanionQueryContex
     }
   }
 
-  if (/\b(report a? ?(bug|issue|problem)|file a? ?(bug|issue)|draft a? ?bug)\b/.test(q)) {
+  if (/\b(report a? ?(bug|issue|problem)|file a? ?(bug|issue)|draft a? ?bug)\b/.test(q) && !hasThirdPartySubject) {
     return {
       text: 'I can help you draft a structured bug report with automatic secret & path redaction before you review and submit it on GitHub.',
       openReportCategory: 'bug',
@@ -232,7 +238,7 @@ export function answerCompanionQuery(rawInput: string, ctx: CompanionQueryContex
     }
   }
 
-  if (/\b(suggest a? ?feature|feature request|send feedback)\b/.test(q)) {
+  if (/\b(suggest a? ?feature|feature request|send feedback)\b/.test(q) && !hasThirdPartySubject) {
     const isFeature = /\b(suggest|feature)\b/.test(q)
     return {
       text: isFeature
@@ -254,7 +260,7 @@ export function answerCompanionQuery(rawInput: string, ctx: CompanionQueryContex
 
   if (/\b(pre-?flight|folder sync|mirror mode|deleteextras)\b/i.test(q) || /\bsync\b.*\b(warning|delete|push|pull)\b/i.test(q)) {
     return withAiFallback({
-      text: 'Folder Sync Pre-Flight checks warn before mirror mode deletes destination files, uploads sensitive credential files (`.env`, private keys), or pushes to a nearly full disk.\n1. Review the **Preview** deletion list carefully — mirror deletions cannot be undone.\n2. Exclude `.env` or key files if you do not intend to deploy secrets.\n3. Check free space in the Monitor dock tab if a disk warning appears.',
+      text: 'Folder Sync Pre-Flight checks warn before mirror mode deletes destination files, uploads sensitive credential files (`.env`, private keys), or pushes to a nearly full disk.\n1. Review the **Preview** deletion list carefully: mirror deletions cannot be undone.\n2. Exclude `.env` or key files if you do not intend to deploy secrets.\n3. Check free space in the Monitor dock tab if a disk warning appears.',
       actions: [
         { id: 'open-dock-monitor', label: 'Open Monitor', icon: 'i-lucide-activity' },
         { id: 'open-file-filters', label: 'Open File Filters', icon: 'i-lucide-filter' }
@@ -380,7 +386,7 @@ export function answerCompanionQuery(rawInput: string, ctx: CompanionQueryContex
 
   return {
     isFallback: true,
-    text: "I'm not sure I have a specific answer for that yet — I run locally without a cloud AI model. I can still show what's new, walk you through Ferry, or help you report a bug.",
+    text: "I'm not sure I have a specific answer for that yet, as I run locally without a cloud AI model. I can still show what's new, walk you through Ferry, or help you report a bug.",
     actions: [
       { id: 'open-whats-new', label: "Discover what's new", icon: 'i-lucide-sparkles' },
       { id: 'start-tour', label: 'Start 4-step tour', icon: 'i-lucide-map' },

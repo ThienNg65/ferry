@@ -125,7 +125,7 @@ describe('WorkbenchShellIntegration', () => {
     })
   }
 
-  it('gates LayoutPickerDialog strictly after !needsLegalConsent and !ui.layoutPickerSeen', async () => {
+  it('does not auto-open LayoutPickerDialog on first launch after legal consent (users land directly in Workbench)', async () => {
     const settings = useSettingsStore()
     const picker = useLayoutPickerDialog()
     settings.loaded = true
@@ -137,7 +137,7 @@ describe('WorkbenchShellIntegration', () => {
 
     settings.termsAcceptance = { version: LEGAL_POLICY_VERSION, acceptedAt: new Date().toISOString() }
     await nextTick()
-    expect(picker.isOpen.value).toBe(true)
+    expect(picker.isOpen.value).toBe(false)
     w.unmount()
   })
 

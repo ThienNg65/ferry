@@ -254,7 +254,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
 <template>
   <div
     class="@container flex min-h-0 flex-1 flex-col overflow-hidden"
-    :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+    :class="!ui.showActivityRail && ui.glassUiEnabled ? 'ferry-glass-well' : ''"
     :style="columnVars"
   >
     <div
@@ -270,8 +270,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
       <div
         role="row"
         aria-rowindex="1"
-        class="flex shrink-0 items-center gap-2 overflow-y-hidden border-b border-default px-3 py-1 text-meta font-medium text-muted [scrollbar-gutter:stable]"
-        :class="ui.glassUiEnabled ? 'bg-muted/60' : 'bg-muted/20'"
+        class="flex shrink-0 items-center gap-2 overflow-y-hidden border-b border-default bg-[var(--ferry-surface-recessed)] px-3 py-1 text-meta font-medium text-muted [scrollbar-gutter:stable]"
         @keydown.enter.stop
       >
         <span aria-hidden="true" class="size-4 shrink-0" />

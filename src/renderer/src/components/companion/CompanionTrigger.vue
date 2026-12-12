@@ -32,7 +32,7 @@ const tooltipText = computed(() =>
         'Ferry Companion (Ctrl+Space)'
       ]
         .filter(Boolean)
-        .join(' · ')
+        .join(', ')
 )
 const tooltipSide = computed(() =>
   props.placement === 'dock-right-rail' ? 'left' : props.placement === 'rail' ? 'right' : 'bottom'
@@ -210,7 +210,7 @@ onBeforeUnmount(() => {
           role="status"
           aria-live="polite"
           :style="bubbleStyle"
-          class="fixed z-40 rounded-lg border border-default p-3 text-left shadow-lg"
+          class="fixed z-40 rounded-[var(--ferry-radius-panel)] border border-default p-3 text-left shadow-lg"
           :class="ui.glassUiEnabled ? 'ferry-glass-overlay' : 'bg-default'"
           data-companion-notice
         >

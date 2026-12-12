@@ -44,7 +44,7 @@ much has changed since.
 | SKU | `ferry-macos` | |
 | Primary category | Developer Tools | |
 | Secondary category | Utilities | |
-| Copyright | `2026 ThienNg65` | |
+| Copyright | `2026 The Ferry Team` | |
 | Price | Free (see blocker 1 before adding any paid tier) | |
 | Availability | macOS 13.5 or later, Apple silicon and Intel (universal) | |
 
