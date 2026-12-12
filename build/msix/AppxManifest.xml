@@ -12,7 +12,7 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Ferry File Client</DisplayName>
+    <DisplayName>Ferry</DisplayName>
     <PublisherDisplayName>ThienNg65</PublisherDisplayName>
     <Logo>assets\StoreLogo.png</Logo>
   </Properties>
@@ -31,8 +31,8 @@
       Executable="PsfLauncher64.exe"
       EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Ferry File Client"
-        Description="Ferry — a lightweight SFTP and file transfer client with live remote log tailing"
+        DisplayName="Ferry"
+        Description="Ferry: lightweight SSH, SFTP, terminal, live log tailing, and server monitor workspace"
         BackgroundColor="transparent"
         Square150x150Logo="assets\Square150x150Logo.png"
         Square44x44Logo="assets\Square44x44Logo.png" />

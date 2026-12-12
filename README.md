@@ -103,4 +103,4 @@ If you find Ferry useful and would like to support its development, you can spon
 - **License:** Proprietary ([LICENSE](LICENSE), governed by [TERMS.md](TERMS.md)). Third-party notices in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)
 - **Privacy Policy:** [PRIVACY.md](PRIVACY.md) (local-first; zero telemetry, cookies, analytics, or AI training)
 - **Terms of Service:** [TERMS.md](TERMS.md)
-- **Maintainer Contact:** ThienNg65 via [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
+- **Maintainer Contact:** The Ferry Team at [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)

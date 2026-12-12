@@ -1,23 +1,27 @@
 import { readFileSync } from 'fs'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 // @ts-expect-error plain .mjs helper shared with its vitest test
 import { parseEd25519PublicKey, parseLicensePublicKey } from './scripts/lib/licensePublicKey.mjs'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }
+const env = loadEnv('', __dirname, 'FERRY_')
 
-if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_LICENSE_PUBLIC_KEY) {
+const licensePublicKey = process.env.FERRY_LICENSE_PUBLIC_KEY || env.FERRY_LICENSE_PUBLIC_KEY || ''
+if (process.env.FERRY_RELEASE_BUILD === '1' && !licensePublicKey) {
   throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_PUBLIC_KEY (Ed25519 SPKI PEM) to be set')
 }
-const licensePublicKeyPem = process.env.FERRY_LICENSE_PUBLIC_KEY
-  ? (parseLicensePublicKey(process.env.FERRY_LICENSE_PUBLIC_KEY) as string)
+const licensePublicKeyPem = licensePublicKey
+  ? (parseLicensePublicKey(licensePublicKey) as string)
   : ''
-if (process.env.FERRY_RELEASE_BUILD === '1' && !process.env.FERRY_UPDATE_PUBLIC_KEY) {
+const updatePublicKey = process.env.FERRY_UPDATE_PUBLIC_KEY || env.FERRY_UPDATE_PUBLIC_KEY || ''
+if (process.env.FERRY_RELEASE_BUILD === '1' && !updatePublicKey) {
   throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_UPDATE_PUBLIC_KEY (Ed25519 SPKI PEM) to be set')
 }
-const updatePublicKeyPem = process.env.FERRY_UPDATE_PUBLIC_KEY
-  ? (parseEd25519PublicKey(process.env.FERRY_UPDATE_PUBLIC_KEY, 'FERRY_UPDATE_PUBLIC_KEY') as string)
+const updatePublicKeyPem = updatePublicKey
+  ? (parseEd25519PublicKey(updatePublicKey, 'FERRY_UPDATE_PUBLIC_KEY') as string)
   : ''
-const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || 'https://www.ferryssh.com/api'
+const licenseApiUrl = process.env.FERRY_LICENSE_API_URL || env.FERRY_LICENSE_API_URL || 'https://www.ferryssh.com/api'
+const builtinGeminiKey = (process.env.FERRY_BUILTIN_GEMINI_KEY || env.FERRY_BUILTIN_GEMINI_KEY || '').trim()
 if (process.env.FERRY_RELEASE_BUILD === '1' && new URL(licenseApiUrl).protocol !== 'https:') {
   throw new Error('FERRY_RELEASE_BUILD=1 requires FERRY_LICENSE_API_URL to use https')
 }
@@ -40,6 +44,7 @@ export default defineConfig({
     __FERRY_LICENSE_PUBLIC_KEY__: JSON.stringify(licensePublicKeyPem),
     __FERRY_UPDATE_PUBLIC_KEY__: JSON.stringify(updatePublicKeyPem),
     __FERRY_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
+    __FERRY_BUILTIN_GEMINI_KEY__: JSON.stringify(builtinGeminiKey),
     __FERRY_MAS_BUILD__: JSON.stringify(process.env.FERRY_MAS_BUILD === '1')
   },
   plugins: [externalNativeAddons],

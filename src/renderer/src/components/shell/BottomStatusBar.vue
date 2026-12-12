@@ -83,12 +83,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
 <template>
   <footer
     role="contentinfo"
-    class="flex h-7 shrink-0 items-center justify-between gap-2 border-t px-2 text-2xs select-none"
-    :class="
-      ui.glassUiEnabled
-        ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
-        : 'border-muted bg-muted'
-    "
+    class="flex h-8 shrink-0 items-center justify-between gap-2 bg-transparent px-2 text-2xs select-none"
   >
     <div class="flex items-center gap-1">
       <FeatureTooltip tooltip-id="dockTransfers">
@@ -97,7 +92,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Transfers"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('transfers')"
-          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('transfers')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -107,10 +102,11 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           "
           @click="toggleDrawer('transfers')"
         >
-          <UIcon name="i-lucide-arrow-up-down" class="size-3" aria-hidden="true" />
+          <UIcon name="i-lucide-arrow-up-down" class="size-3.5" aria-hidden="true" />
           <span>Transfers</span>
-          <span v-if="transfers.activeCount > 0" class="font-mono tabular-nums">
-            {{ transfers.activeCount }}<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
+          <span v-if="transfers.activeCount > 0" class="inline-flex items-center gap-1.5 font-mono tabular-nums">
+            <span>{{ transfers.activeCount }}</span>
+            <span v-if="totalSpeedBytesPerSec > 0">{{ formatSpeed(totalSpeedBytesPerSec) }}</span>
           </span>
         </button>
       </FeatureTooltip>
@@ -121,7 +117,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Activity"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('activity')"
-          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('activity')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -129,7 +125,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           "
           @click="toggleDrawer('activity')"
         >
-          <UIcon name="i-lucide-list-checks" class="size-3" aria-hidden="true" />
+          <UIcon name="i-lucide-list-checks" class="size-3.5" aria-hidden="true" />
           <span>Activity</span>
           <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
             <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
@@ -144,7 +140,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Edits"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('edits')"
-          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('edits')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -152,7 +148,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           "
           @click="toggleDrawer('edits')"
         >
-          <UIcon name="i-lucide-file-pen" class="size-3" aria-hidden="true" />
+          <UIcon name="i-lucide-file-pen" class="size-3.5" aria-hidden="true" />
           <span>Edits</span>
           <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
             {{ editSessions.activeCount }}
@@ -176,9 +172,9 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <button
             type="button"
             aria-label="Quick layout switcher"
-            class="inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+            class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <UIcon name="i-lucide-layout-panel-left" class="size-3" aria-hidden="true" />
+            <UIcon name="i-lucide-layout-panel-left" class="size-3.5" aria-hidden="true" />
             <span class="capitalize">{{ ui.layoutPreset }}</span>
           </button>
         </FeatureTooltip>

@@ -254,10 +254,10 @@ function resolveCssColor(token: string): string {
 function resolveCaptionColorRef(theme: Theme): number {
   const isGlass = document.documentElement.classList.contains('ferry-glass')
   const fallback = isGlass
-    ? (theme === 'dark' ? 0x160d09 : 0xfbf6f4)
-    : (theme === 'dark' ? 0x262626 : 0xfafafa)
+    ? (theme === 'dark' ? 0x0d0a09 : 0xf2eeec)
+    : (theme === 'dark' ? 0x0d0a09 : 0xf2eeec)
   try {
-    const raw = (isGlass ? resolveCssColor('--ferry-caption-bg') : '') || resolveCssColor('--ui-bg-muted')
+    const raw = resolveCssColor('--ferry-caption-bg') || resolveCssColor('--ui-bg-muted')
     if (!raw || (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('color', raw))) {
       return fallback
     }
@@ -619,13 +619,11 @@ export const useUiStore = defineStore('ui', {
       this.accentColor = hex
       writeStored(ACCENT_KEY, hex)
       applyAccentColor(hex)
-      if (this.glassUiEnabled) {
-        clearAccentThemeSyncTimer()
-        accentThemeSyncTimer = setTimeout(() => {
-          accentThemeSyncTimer = null
-          void applyTheme(this.theme)
-        }, 250)
-      }
+      clearAccentThemeSyncTimer()
+      accentThemeSyncTimer = setTimeout(() => {
+        accentThemeSyncTimer = null
+        void applyTheme(this.theme)
+      }, 250)
     },
 
     /** Clamps + persists a new dock height — call once at drag-end, and again on window resize to re-clamp against the new viewport. */

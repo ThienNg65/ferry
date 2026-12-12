@@ -8,8 +8,9 @@ import { useCompanionStore, type CompanionView } from '../../stores/companion.st
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useUiStore } from '../../stores/ui.store'
-import { FREE_MAX_AI_CHATS_PER_DAY } from '@shared/license'
+import { FREE_MAX_AI_CHATS_PER_DAY, PRO_MAX_AI_CHATS_PER_DAY } from '@shared/license'
 import { effectiveAiChatsUsedToday, useLicenseStore } from '../../stores/license.store'
+import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { OFFICIAL_RELEASES_URL } from '../../utils/companionChangelogFallback'
 import type { CompanionActionChip } from '../../utils/companionEngine'
@@ -22,6 +23,7 @@ import {
 import { COMPANION_TOUR_STEPS } from '../../utils/companionTour'
 import { onTablistKeydown } from '../../utils/tablistKeys'
 import { trapTabWithinElement } from '../../composables/useDialogFocusTrap'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import CompanionAvatar from './CompanionAvatar.vue'
 import CompanionIssueForm from './CompanionIssueForm.vue'
 
@@ -33,12 +35,48 @@ const remoteFs = useRemoteFsStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const license = useLicenseStore()
+const settingsDialog = useSettingsDialog()
 const upgradeDialog = useUpgradeDialog()
+const { width: viewportWidth } = useViewportBreakpoint()
 
-const aiChatsDailyLimit = computed(() => license.status.aiChatsDailyLimit ?? FREE_MAX_AI_CHATS_PER_DAY)
-const aiChatsLeftToday = computed(() =>
-  Math.max(0, aiChatsDailyLimit.value - effectiveAiChatsUsedToday(license.status))
+const canSplitMode = computed(() => viewportWidth.value >= 1280 && !companion.forceOverlay)
+const nowTick = ref(Date.now())
+let midnightTickTimer: ReturnType<typeof setInterval> | null = null
+
+const aiChatsDailyLimit = computed(() =>
+  license.status.aiChatsDailyLimit ?? (license.isPro ? PRO_MAX_AI_CHATS_PER_DAY : FREE_MAX_AI_CHATS_PER_DAY)
 )
+const aiChatsLeftToday = computed(() =>
+  Math.max(0, aiChatsDailyLimit.value - effectiveAiChatsUsedToday(license.status, new Date(nowTick.value)))
+)
+
+const emptyStateDescription = computed(() => {
+  if (companion.aiConfig.provider === 'ferry-builtin') {
+    return 'Ask about server errors, shell commands, Ferry features, or logs. Built-in Gemini AI is ready with zero setup.'
+  }
+  if (companion.aiConfig.provider === 'gemini') {
+    return 'Ask about server errors, shell commands, Ferry features, or logs using your connected Gemini API key.'
+  }
+  return "Ask what's new after an update, find a Ferry feature, troubleshoot a transfer, or draft a bug report with private details removed. Works locally, no AI account needed."
+})
+
+function aiFollowUpChips(msg: {
+  role: string
+  source?: string
+  commandCards?: CompanionCommandCard[]
+  rootCause?: string
+}): Array<{ label: string; prompt: string }> {
+  if (msg.role !== 'assistant' || msg.source !== 'ai') return []
+  const chips: Array<{ label: string; prompt: string }> = []
+  if (msg.commandCards && msg.commandCards.length > 0) {
+    chips.push({ label: 'Explain flags', prompt: 'Explain the flags and output of the suggested commands.' })
+    chips.push({ label: 'Safer check', prompt: 'Give me a safer read-only command to verify first.' })
+  } else if (msg.rootCause) {
+    chips.push({ label: 'Next check', prompt: 'What should I inspect next to confirm this root cause?' })
+    chips.push({ label: 'Fix steps', prompt: 'Give me step-by-step remediation commands.' })
+  }
+  return chips
+}
 
 const draftInput = ref('')
 const inputFocused = ref(false)
@@ -47,7 +85,7 @@ const subtitle = computed(() => {
   if (companion.quietMode) return 'Quiet Mode on'
   const state = companion.effectiveAvatarState
   if (state === 'idle' && !companion.isProd) return 'A little friend who knows your workspace'
-  return [state !== 'idle' ? companion.avatarLabel : null, companion.prodSiteLabel].filter(Boolean).join(' · ')
+  return [state !== 'idle' ? companion.avatarLabel : null, companion.prodSiteLabel].filter(Boolean).join(', ')
 })
 
 function isRevealing(msg: { id: string }): boolean {
@@ -83,7 +121,21 @@ const pendingParamSnippet = ref<{
   params: string[]
   values: Record<string, string>
 } | null>(null)
+const pinnedToBottom = ref(true)
+const streamingChunkTick = ref(0)
 let previouslyFocused: HTMLElement | null = null
+
+const lastMessageFingerprint = computed(() => {
+  const last = companion.messages[companion.messages.length - 1]
+  if (!last) return ''
+  return `${last.id}:${last.text.length}:${last.commandCards?.length ?? 0}:${last.uiActionCards?.length ?? 0}:${last.rootCause?.length ?? 0}:${companion.streamingMessageId ?? ''}`
+})
+
+function onChatScroll(): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  pinnedToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= 56
+}
 
 const currentTourStep = computed(() =>
   companion.tourStep !== null ? (COMPANION_TOUR_STEPS[companion.tourStep] ?? null) : null
@@ -181,12 +233,16 @@ watch(
         active !== document.body &&
         active !== document.documentElement &&
         !active.closest('[data-companion-trigger]') &&
+        !active.closest('[data-companion-layout-toggle]') &&
         !active.closest('[data-command-palette]') &&
         !active.closest('[role="dialog"]')
       ) {
         previouslyFocused = active
-      } else {
+      } else if (!active?.closest('[data-companion-layout-toggle]')) {
         previouslyFocused = null
+      }
+      if (active instanceof HTMLElement && active.closest('[data-companion-layout-toggle]')) {
+        return
       }
       void nextTick(() => {
         if (companion.activeView === 'chat') {
@@ -212,14 +268,26 @@ watch(
 )
 
 watch(
-  () => [companion.messages.length, companion.reveal?.shown, companion.reveal === null],
+  () => [companion.messages.length, lastMessageFingerprint.value, companion.reveal?.shown, companion.reveal === null],
   () => {
+    if (!pinnedToBottom.value) return
     void nextTick(() => {
       const el = scrollContainerRef.value
       if (el) {
         el.scrollTop = el.scrollHeight
       }
     })
+  }
+)
+
+watch(
+  () => {
+    const id = companion.streamingMessageId
+    const msg = id ? companion.messages.find((m) => m.id === id) : null
+    return msg ? msg.text.length : 0
+  },
+  (len) => {
+    if (len > 0) streamingChunkTick.value += 1
   }
 )
 
@@ -245,6 +313,18 @@ function onPanelTabKeydown(e: KeyboardEvent): void {
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.defaultPrevented || !companion.open) return
   if (e.target instanceof HTMLElement && e.target.closest('.xterm')) return
+  if (pendingParamSnippet.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    pendingParamSnippet.value = null
+    return
+  }
+  if (showSnippetForm.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    showSnippetForm.value = false
+    return
+  }
   if (prefsOpen.value || pendingRunCard.value) {
     return
   }
@@ -256,8 +336,19 @@ function onKeydown(e: KeyboardEvent): void {
   companion.closePanel()
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown, true)
+  midnightTickTimer = setInterval(() => {
+    nowTick.value = Date.now()
+  }, 60_000)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown, true)
+  if (midnightTickTimer) {
+    clearInterval(midnightTickTimer)
+    midnightTickTimer = null
+  }
+})
 
 // A removed/hidden input never fires blur, so drop focus when the chat input goes away.
 watch([() => companion.activeView, () => companion.open], ([v, o]) => {
@@ -268,13 +359,15 @@ onBeforeUnmount(() => companion.setListening(false))
 
 async function onSend(): Promise<void> {
   const text = draftInput.value.trim()
-  if (!text) return
+  if (!text || companion.aiBusy) return
   draftInput.value = ''
+  pinnedToBottom.value = true
   actionFeedback.value = null
   await companion.ask(text)
 }
 
 async function onQuickStarter(prompt: string): Promise<void> {
+  pinnedToBottom.value = true
   actionFeedback.value = null
   await companion.ask(prompt)
 }
@@ -549,7 +642,7 @@ function openFullNotes(url?: string): void {
 
 <template>
   <Teleport to="body" :disabled="isSplitMode">
-  <Transition name="slide-right">
+  <Transition name="slide-right" appear>
     <aside
       v-if="companion.open"
       ref="panelRef"
@@ -559,11 +652,11 @@ function openFullNotes(url?: string): void {
       aria-label="Ferry Companion"
       :class="[
         isSplitMode
-          ? 'relative z-20 flex h-full w-[380px] shrink-0 flex-col border-l border-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
-          : 'pointer-events-auto fixed top-9 right-0 bottom-0 z-40 flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col border-l border-default shadow-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
-        ui.glassUiEnabled
-          ? 'ferry-glass-overlay rounded-l-[var(--ferry-radius-overlay)] rounded-r-none border-r-0 border-b-0'
-          : 'bg-default'
+          ? [
+              'relative z-20 flex h-full w-[380px] shrink-0 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+              ui.showActivityRail ? 'ferry-panel' : 'border-l border-default bg-[var(--ferry-panel-bg)]'
+            ]
+          : 'ferry-overlay pointer-events-auto fixed top-10 right-0 bottom-0 z-40 flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col rounded-r-none border-r-0 border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
       ]"
       data-companion-panel
       :data-companion-mode="props.mode"
@@ -576,11 +669,11 @@ function openFullNotes(url?: string): void {
             :state="companion.effectiveAvatarState"
             :size="20"
             :prod="companion.isProd"
-            :chunk="companion.reveal?.shown ?? 0"
+            :chunk="(companion.reveal?.shown ?? 0) + streamingChunkTick"
             live
           />
           <div class="min-w-0">
-            <h2 class="truncate text-base font-semibold text-highlighted">Ferry Companion</h2>
+            <h2 class="truncate text-sm font-semibold text-highlighted">Ferry Companion</h2>
             <p class="truncate text-2xs text-muted">
               {{ subtitle }}
             </p>
@@ -663,13 +756,16 @@ function openFullNotes(url?: string): void {
             </template>
           </Popover>
 
-          <UTooltip :text="ui.companionLayoutMode === 'split' ? 'Float as overlay' : 'Dock side-by-side'">
+          <UTooltip
+            :text="!canSplitMode ? 'Dock side-by-side (requires 1280px+ window)' : isSplitMode ? 'Float as overlay' : 'Dock side-by-side'"
+          >
             <UButton
-              :icon="ui.companionLayoutMode === 'split' ? 'i-lucide-picture-in-picture-2' : 'i-lucide-panel-right'"
+              :icon="isSplitMode ? 'i-lucide-picture-in-picture-2' : 'i-lucide-panel-right'"
               color="neutral"
               variant="ghost"
               size="xs"
-              :aria-label="ui.companionLayoutMode === 'split' ? 'Float Companion as overlay' : 'Dock Companion side-by-side'"
+              :disabled="!canSplitMode"
+              :aria-label="isSplitMode ? 'Float Companion as overlay' : 'Dock Companion side-by-side'"
               data-companion-layout-toggle
               @click="ui.toggleCompanionLayoutMode()"
             />
@@ -734,6 +830,7 @@ function openFullNotes(url?: string): void {
         role="tabpanel"
         :aria-labelledby="`companion-tab-${companion.activeView}`"
         class="min-h-0 flex-1 overflow-y-auto p-3"
+        @scroll.passive="onChatScroll"
       >
         <!-- CHAT VIEW -->
         <div v-if="companion.activeView === 'chat'" class="flex min-h-full flex-col gap-3">
@@ -745,7 +842,7 @@ function openFullNotes(url?: string): void {
           >
             <div class="flex items-center justify-between gap-2">
               <span class="font-mono text-2xs font-semibold uppercase tracking-wide text-primary">
-                Guided Tour · Step {{ companion.tourStep + 1 }} of {{ COMPANION_TOUR_STEPS.length }}
+                Guided Tour, Step {{ companion.tourStep + 1 }} of {{ COMPANION_TOUR_STEPS.length }}
               </span>
               <button
                 type="button"
@@ -799,9 +896,9 @@ function openFullNotes(url?: string): void {
               />
             </div>
             <div class="space-y-1">
-              <p class="text-sm font-semibold text-highlighted">Hi! I'm your Ferry Companion.</p>
-              <p class="max-w-xs text-xs leading-relaxed text-muted">
-                Ask what's new after an update, find a Ferry feature, troubleshoot a transfer, or draft a bug report with private details removed. Works locally, no AI account needed.
+              <p class="text-balance text-sm font-semibold text-highlighted">Hi! I'm your Ferry Companion.</p>
+              <p class="text-pretty max-w-xs text-xs leading-relaxed text-muted">
+                {{ emptyStateDescription }}
               </p>
             </div>
             <div class="mt-1 flex w-full flex-col gap-1.5">
@@ -820,7 +917,7 @@ function openFullNotes(url?: string): void {
 
           <div
             role="log"
-            :aria-busy="companion.reveal !== null"
+            :aria-busy="companion.reveal !== null || companion.streamingMessageId !== null || companion.aiBusy"
             aria-live="polite"
             aria-relevant="additions"
             class="flex flex-col gap-2.5"
@@ -833,7 +930,7 @@ function openFullNotes(url?: string): void {
               :class="msg.role === 'user' ? 'items-end' : 'items-start'"
             >
               <div
-                class="max-w-[92%] rounded-lg px-3 py-2 text-xs leading-relaxed"
+                class="max-w-[92%] rounded-lg px-3 py-2 text-row leading-relaxed"
                 :class="
                   msg.role === 'user'
                     ? 'whitespace-pre-line bg-primary text-inverted'
@@ -841,7 +938,7 @@ function openFullNotes(url?: string): void {
                 "
               >
                 <template v-if="msg.role === 'assistant'">
-                  <span class="sr-only">{{ msg.text }}</span>
+                  <span v-if="companion.streamingMessageId !== msg.id" class="sr-only">{{ msg.text }}</span>
                   <div aria-hidden="true" data-companion-md v-html="renderSafeChatMarkdown(displayText(msg))" />
                 </template>
                 <template v-else>{{ msg.text }}</template>
@@ -981,6 +1078,25 @@ function openFullNotes(url?: string): void {
                 </button>
               </div>
 
+              <!-- AI follow-up chips -->
+              <div
+                v-if="msg.role === 'assistant' && msg.source === 'ai' && !isRevealing(msg) && aiFollowUpChips(msg).length > 0"
+                class="flex flex-wrap gap-1.5"
+                data-ai-followup-chips
+              >
+                <button
+                  v-for="chip in aiFollowUpChips(msg)"
+                  :key="chip.label"
+                  type="button"
+                  :disabled="companion.aiBusy"
+                  class="inline-flex cursor-pointer items-center gap-1 rounded-md border border-default bg-default/80 px-2 py-1 text-2xs font-medium text-default transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary"
+                  @click="companion.ask(chip.prompt)"
+                >
+                  <UIcon name="i-lucide-sparkles" class="size-3 shrink-0 text-primary" />
+                  <span>{{ chip.label }}</span>
+                </button>
+              </div>
+
               <!-- Local-only response feedback & source badge -->
               <div v-if="msg.role === 'assistant'" class="flex items-center gap-1.5 px-0.5 text-2xs text-muted">
                 <span v-if="msg.source === 'ai'" class="rounded bg-primary/12 px-1 py-0.2 font-mono text-primary">AI</span>
@@ -1014,7 +1130,7 @@ function openFullNotes(url?: string): void {
             <div v-if="companion.aiBusy" class="flex items-center justify-between gap-2 text-xs text-muted">
               <div class="flex items-center gap-1.5">
                 <UIcon name="i-lucide-loader-2" class="size-3.5 animate-spin text-primary motion-reduce:animate-none" />
-                <span>Thinking…</span>
+                <span>{{ companion.streamingMessageId ? 'Replying…' : 'Thinking…' }}</span>
               </div>
               <UButton
                 size="xs"
@@ -1129,7 +1245,7 @@ function openFullNotes(url?: string): void {
             class="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/8 p-2.5 text-xs"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold text-highlighted">Fill parameters · {{ pendingParamSnippet.snippet.label }}</span>
+              <span class="font-semibold text-highlighted">Fill parameters: {{ pendingParamSnippet.snippet.label }}</span>
               <button
                 type="button"
                 class="cursor-pointer text-2xs text-muted hover:text-default"
@@ -1405,19 +1521,37 @@ function openFullNotes(url?: string): void {
       </p>
 
       <div
-        v-if="companion.activeView === 'chat' && !license.isPro && companion.aiConfig.provider !== 'none'"
+        v-if="companion.activeView === 'chat' && companion.aiConfig.provider === 'ferry-builtin'"
         class="flex items-center justify-between gap-2 border-t border-muted/50 px-3 py-1 text-2xs text-muted"
         data-ai-quota-counter
       >
-        <span>{{ aiChatsLeftToday }} / {{ aiChatsDailyLimit }} free AI chats left today</span>
-        <button
-          v-if="aiChatsLeftToday === 0"
-          type="button"
-          class="cursor-pointer font-medium text-warning hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-          @click="upgradeDialog.open('companion_ai')"
-        >
-          Upgrade
-        </button>
+        <span class="tabular-nums">
+          {{ aiChatsLeftToday }} / {{ aiChatsDailyLimit }} {{ license.isPro ? 'built-in AI chats left today' : 'free AI chats left today' }}
+        </span>
+        <div v-if="aiChatsLeftToday === 0" class="flex items-center gap-2">
+          <button
+            v-if="!license.isPro"
+            type="button"
+            class="cursor-pointer font-medium text-warning hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+            @click="upgradeDialog.open('companion_ai')"
+          >
+            Upgrade
+          </button>
+          <button
+            type="button"
+            class="cursor-pointer font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+            @click="settingsDialog.open('companion')"
+          >
+            Use own key
+          </button>
+        </div>
+      </div>
+      <div
+        v-else-if="companion.activeView === 'chat' && companion.aiConfig.provider === 'gemini'"
+        class="flex items-center justify-between gap-2 border-t border-muted/50 px-3 py-1 text-2xs text-muted"
+        data-ai-quota-counter
+      >
+        <span>Unlimited (Your Gemini key)</span>
       </div>
 
       <!-- Footer input (Chat view) -->
@@ -1509,6 +1643,7 @@ function openFullNotes(url?: string): void {
       <UButton color="neutral" variant="outline" @click="pendingRunCard = null">Cancel</UButton>
       <UButton
         :color="pendingRunRisk === 'destructive' ? 'error' : pendingRunRisk === 'mutating' ? 'warning' : 'primary'"
+        :class="pendingRunRisk === 'mutating' ? 'text-neutral-950' : ''"
         data-confirm-run-command
         @click="confirmPendingRunCommand"
       >

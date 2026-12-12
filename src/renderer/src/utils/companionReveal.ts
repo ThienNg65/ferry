@@ -12,7 +12,7 @@ const MIN_WORDS_PER_CHUNK = 3
 export function planReveal(text: string, reducedMotion: boolean): RevealPlan | null {
   if (reducedMotion) return null
   // Each token owns its surrounding whitespace, so chunks join back to the exact text.
-  const tokens = text.match(/\s*\S+\s*/g)
+  const tokens = text.match(/\s*(?:\*\*[^*\n]+\*\*|`[^`\n]+`|\S+)\s*/g)
   if (!tokens) return null
   const maxChunks = Math.floor(REVEAL_MAX_TOTAL_MS / REVEAL_TICK_MS)
   const perChunk = Math.max(MIN_WORDS_PER_CHUNK, Math.ceil(tokens.length / maxChunks))

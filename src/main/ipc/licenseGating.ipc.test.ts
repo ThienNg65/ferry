@@ -303,7 +303,7 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
   })
 })
 
-describe('Tail 1-log cap and Companion AI 3/day quota', () => {
+describe('Tail 1-log cap and Companion AI 5/day Free, 75/day Pro, unlimited BYOK quota', () => {
   it('allows 3 active tails on Free, gates the 4th, and frees a slot on stop', async () => {
     let active = 0
     tailMock.activeCount.mockImplementation(() => active)
@@ -323,47 +323,57 @@ describe('Tail 1-log cap and Companion AI 3/day quota', () => {
     expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/1' })).ok).toBe(true)
   })
 
-  it('allows 3 AI chats/day on Free, refunds failures, skips quota when provider is none, and is unlimited on Pro', async () => {
+  it('allows 5 built-in AI chats/day on Free, 75/day on Pro, refunds failures, and leaves BYOK unlimited', async () => {
+    vi.stubEnv('FERRY_TEST_BUILTIN_GEMINI_KEY', 'AIza-test-builtin-key')
     const { AppSettingsStore } = await import('../app/AppSettingsStore')
     const { AiCompanionService } = await import('../companion/AiCompanionService')
 
-    // Provider 'none' never consumes quota.
     const chatSpy = vi.spyOn(AiCompanionService.getInstance(), 'chat').mockResolvedValue({ ok: false, error: 'AI provider is disabled' })
+    AppSettingsStore.getInstance().setCompanionAiConfig({ provider: 'none', endpoint: '', model: '' })
     for (let i = 0; i < 12; i++) {
       await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'hi' })
     }
     expect(license().getStatus().aiChatsUsedToday).toBe(0)
 
-    // Configure Gemini; failures and throws refund the reservation.
     AppSettingsStore.getInstance().setCompanionAiConfig({
       provider: 'gemini',
       endpoint: 'https://generativelanguage.googleapis.com',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       apiKey: 'secret-key'
     })
-    chatSpy.mockResolvedValueOnce({ ok: false, provider: 'gemini', error: 'timeout' })
-    await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'fail-return' })
+    chatSpy.mockResolvedValue({ ok: true, provider: 'gemini', text: 'byok-ok' })
+    for (let i = 0; i < 8; i++) {
+      expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: `byok-${i}` })).ok).toBe(true)
+    }
+    expect(license().getStatus().aiChatsUsedToday).toBe(0)
+
+    AppSettingsStore.getInstance().setCompanionAiConfig({
+      provider: 'ferry-builtin',
+      endpoint: 'https://generativelanguage.googleapis.com',
+      model: 'gemini-3.5-flash-lite'
+    })
+    chatSpy.mockResolvedValueOnce({ ok: false, provider: 'ferry-builtin', rateLimited: true, error: 'busy' })
+    await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'fail-429' })
     expect(license().getStatus().aiChatsUsedToday).toBe(0)
 
     chatSpy.mockRejectedValueOnce(new Error('boom'))
     await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'fail-throw' })
     expect(license().getStatus().aiChatsUsedToday).toBe(0)
 
-    // 3 successful chats succeed; 4th returns PRO_REQUIRED without calling chat().
-    chatSpy.mockResolvedValue({ ok: true, provider: 'gemini', text: 'ok' })
-    for (let i = 0; i < 3; i++) {
+    chatSpy.mockResolvedValue({ ok: true, provider: 'ferry-builtin', text: 'ok' })
+    for (let i = 0; i < 5; i++) {
       expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: `msg-${i}` })).ok).toBe(true)
     }
-    expect(license().getStatus().aiChatsUsedToday).toBe(3)
+    expect(license().getStatus().aiChatsUsedToday).toBe(5)
     chatSpy.mockClear()
-    expectPro(await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-4' }), 'companion_ai')
+    expectPro(await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-6' }), 'companion_ai')
     expect(chatSpy).not.toHaveBeenCalled()
 
-    // Pro unlocks unlimited AI chats.
     goPro()
     expect((await invoke(INVOKE_CHANNELS.companionAiChat, { prompt: 'msg-pro' })).ok).toBe(true)
     expect(chatSpy).toHaveBeenCalledOnce()
     chatSpy.mockRestore()
+    vi.unstubAllEnvs()
   })
 })
 

@@ -55,7 +55,7 @@ async function copyDeviceId(): Promise<void> {
 
 <template>
   <div>
-    <SettingsRow label="Plan" description="Free includes 4 saved sites, 2 tabs, 1 live log, SFTP, and the SSH Terminal. Allowed at work.">
+    <SettingsRow label="Plan" description="Free includes 4 saved sites, 2 tabs, 1 live log, 5 AI chats/day, SFTP, and the SSH Terminal. Allowed at work.">
       <span class="rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary" data-testid="license-tier">
         {{ license.tierLabel }}
       </span>

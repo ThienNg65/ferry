@@ -105,16 +105,6 @@ function onWorkbenchPickerEsc(event: KeyboardEvent): void {
 }
 
 watch(
-  [() => settingsStore.loaded, needsLegalConsent, () => ui.layoutPickerSeen],
-  ([loaded, consentNeeded, seen]) => {
-    if (loaded && !consentNeeded && !seen) {
-      layoutPickerDialog.open()
-    }
-  },
-  { immediate: true }
-)
-
-watch(
   () => [sessions.activeTabId, isConnected.value] as const,
   ([tabId, connected], prev) => {
     if (!prev || prev[0] !== tabId || (connected && !prev[1])) {
@@ -159,9 +149,11 @@ watch(
   },
   { flush: 'post' }
 )
+const paneGutterPx = computed(() => (!isCompact.value && ui.showActivityRail ? (isTablet.value ? 6 : 8) : 0))
 const liveLocalWidth = ref<number | null>(null)
 const effectiveLocalWidth = computed(() => {
-  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
+  const rawWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
+  const containerWidth = Math.max(0, rawWidth - paneGutterPx.value)
   return clampLocalPaneWidth(liveLocalWidth.value ?? ui.localPaneWidth, containerWidth)
 })
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
@@ -255,8 +247,8 @@ function onPaneResizerPointerDown(e: PointerEvent) {
   if (e.button !== 0 || activePanePointerId !== null) return
   const rect = panesContainerRef.value?.getBoundingClientRect()
   activePanePointerId = e.pointerId
-  dragRectLeft = rect?.left ?? 0
-  dragRectWidth = rect?.width || window.innerWidth
+  dragRectLeft = (rect?.left ?? 0) + paneGutterPx.value / 2
+  dragRectWidth = Math.max(1, (rect?.width || window.innerWidth) - paneGutterPx.value)
   latestPanePointerX = e.clientX
   isResizingPane.value = true
   document.documentElement.dataset.resizing = 'true'
@@ -452,6 +444,7 @@ onMounted(() => {
   void updateStore.init()
   licenseStore.subscribe()
   void licenseStore.load()
+  void companion.loadAiConfig()
   const mountTime = performance.now()
   const mountTimeOrigin = performance.timeOrigin
   requestAnimationFrame(() => {
@@ -585,7 +578,7 @@ watch(
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
       class="relative z-10 flex h-full flex-col text-default"
-      :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
+      :class="ui.glassUiEnabled ? 'bg-transparent' : !isCompact && ui.showActivityRail ? 'bg-[var(--ferry-tray-base)]' : 'bg-[var(--ferry-panel-bg)]'"
     >
       <SiteTabBar />
       <UAlert
@@ -601,7 +594,11 @@ watch(
           { label: 'Quit Ferry', color: 'neutral', variant: 'outline', onClick: quitApp }
         ]"
       />
-      <div class="relative flex min-h-0 flex-1 overflow-hidden" @keydown.esc="onWorkbenchPickerEsc">
+      <div
+        class="relative flex min-h-0 flex-1 overflow-hidden"
+        :class="!isCompact && ui.showActivityRail ? (isTablet ? 'px-1.5 gap-1.5' : 'px-2 gap-2') : ''"
+        @keydown.esc="onWorkbenchPickerEsc"
+      >
         <Transition name="slide-left">
           <ActivityRail v-if="!isCompact && ui.showActivityRail" />
         </Transition>
@@ -631,8 +628,7 @@ watch(
           class="absolute inset-0 z-10 flex items-center justify-center p-6"
         >
           <div
-            class="w-full max-w-sm rounded-lg border border-default bg-default p-4 shadow-sm"
-            :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+            class="ferry-panel w-full max-w-sm p-4"
           >
             <div role="status" aria-live="polite" aria-atomic="true" class="flex items-start gap-3">
               <UIcon name="i-lucide-loader-circle" aria-hidden="true" class="mt-0.5 size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
@@ -750,12 +746,28 @@ watch(
             <FilePane
               v-show="!isCompact || ui.compactFileSide === 'local'"
               side="local"
-              :style="!isCompact && ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : isCompact ? { width: '100%' } : undefined"
+              :style="!isCompact && ui.showLocalPane ? { width: paneGutterPx > 0 ? `calc(${effectiveLocalWidth}% - ${paneGutterPx / 2}px)` : `${effectiveLocalWidth}%` } : isCompact ? { width: '100%' } : undefined"
               :class="isResizingPane ? '!transition-none' : ''"
             />
 
             <div
-              v-if="!isCompact && ui.showLocalPane"
+              v-if="!isCompact && ui.showLocalPane && ui.showActivityRail"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize panes"
+              tabindex="0"
+              :aria-valuenow="Math.round(effectiveLocalWidth)"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :data-active="isResizingPane ? 'true' : undefined"
+              class="ferry-gutter-resizer cursor-col-resize"
+              :class="isTablet ? 'w-1.5' : 'w-2'"
+              @pointerdown.prevent="onPaneResizerPointerDown"
+              @keydown="onPaneResizerKeyDown"
+              @dblclick="resetPaneWidth"
+            />
+            <div
+              v-else-if="!isCompact && ui.showLocalPane"
               class="relative w-0 z-50 shrink-0"
             >
               <div

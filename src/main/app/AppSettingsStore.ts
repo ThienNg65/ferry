@@ -1,10 +1,11 @@
 import type Conf from 'conf'
-import { isCompanionAiProviderAvailable } from '../companion/availableProviders'
+import { getBuiltinGeminiKey, hasBuiltinGeminiKey, isCompanionAiProviderAvailable } from '../companion/availableProviders'
 import { host } from '../host/host'
 import { decrypt, encrypt } from '../host/secrets'
 import { openSafeConf } from '../host/storeHelpers'
 import { keepSecretIfSameEndpoint } from '../sites/SiteStore'
 import {
+  DEFAULT_BUILTIN_GEMINI_MODEL,
   DEFAULT_GEMINI_ENDPOINT,
   normalizeGeminiModel,
   type AppSettings,
@@ -16,7 +17,7 @@ import {
 } from '../../shared/contract'
 
 function normalizeProvider(raw: unknown): CompanionAiProvider {
-  return raw === 'gemini' || raw === 'ferry-pro' ? raw : 'none'
+  return raw === 'gemini' || raw === 'ferry-pro' || raw === 'ferry-builtin' ? raw : 'none'
 }
 
 /**
@@ -279,9 +280,28 @@ export class AppSettingsStore {
 
   getCompanionAiConfig(): CompanionAiConfigInfo {
     const stored = this.store.get('companionAi')
+    if (!stored && isCompanionAiProviderAvailable('ferry-builtin') && hasBuiltinGeminiKey()) {
+      return {
+        provider: 'ferry-builtin',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_BUILTIN_GEMINI_MODEL,
+        hasApiKey: false
+      }
+    }
     const provider = activeProvider(stored?.provider)
     if (!stored || provider === 'none') {
       return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+    }
+    if (provider === 'ferry-builtin') {
+      if (!hasBuiltinGeminiKey()) {
+        return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+      }
+      return {
+        provider: 'ferry-builtin',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_BUILTIN_GEMINI_MODEL,
+        hasApiKey: false
+      }
     }
     const keys = collectProviderSecrets(stored)
     const hasApiKey = Boolean(tryDecryptApiKey(keys[provider]))
@@ -303,9 +323,28 @@ export class AppSettingsStore {
       const hasAnyKeys = Object.keys(secretApiKeys).length > 0
       this.store.set(
         'companionAi',
-        hasAnyKeys ? { provider: 'none', endpoint: '', model: '', secretApiKeys, secretApiKeyOrigins } : null
+        hasAnyKeys
+          ? { provider: 'none', endpoint: '', model: '', secretApiKeys, secretApiKeyOrigins }
+          : { provider: 'none', endpoint: '', model: '' }
       )
       return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+    }
+
+    if (provider === 'ferry-builtin') {
+      const next: StoredCompanionAi = {
+        provider: 'ferry-builtin',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_BUILTIN_GEMINI_MODEL,
+        secretApiKeys,
+        secretApiKeyOrigins
+      }
+      this.store.set('companionAi', next)
+      return {
+        provider: 'ferry-builtin',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_BUILTIN_GEMINI_MODEL,
+        hasApiKey: false
+      }
     }
 
     const rawEndpoint = input.endpoint.trim()
@@ -355,8 +394,28 @@ export class AppSettingsStore {
 
   getDecryptedCompanionAiConfig(): (CompanionAiConfigInfo & { apiKey?: string }) | null {
     const stored = this.store.get('companionAi')
+    if (!stored && isCompanionAiProviderAvailable('ferry-builtin') && hasBuiltinGeminiKey()) {
+      return {
+        provider: 'ferry-builtin',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_BUILTIN_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: getBuiltinGeminiKey()
+      }
+    }
     const provider = activeProvider(stored?.provider)
     if (!stored || provider === 'none') return null
+    if (provider === 'ferry-builtin') {
+      const builtinKey = getBuiltinGeminiKey()
+      if (!builtinKey) return null
+      return {
+        provider: 'ferry-builtin',
+        endpoint: DEFAULT_GEMINI_ENDPOINT,
+        model: DEFAULT_BUILTIN_GEMINI_MODEL,
+        hasApiKey: true,
+        apiKey: builtinKey
+      }
+    }
     const keys = collectProviderSecrets(stored)
     const apiKey = tryDecryptApiKey(keys[provider])
     return {

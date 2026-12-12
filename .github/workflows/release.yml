@@ -200,6 +200,7 @@ jobs:
           FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
           FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
           FERRY_LICENSE_API_URL: ${{ secrets.FERRY_LICENSE_API_URL }}
+          FERRY_BUILTIN_GEMINI_KEY: ${{ secrets.FERRY_BUILTIN_GEMINI_KEY }}
         run: npm run package
 
       - name: Smoke test Neutralino package

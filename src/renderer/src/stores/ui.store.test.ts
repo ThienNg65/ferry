@@ -191,7 +191,7 @@ describe('ui store layout state', () => {
     vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
     await ui.initTheme()
     expect(toggleMock).toHaveBeenCalledWith('dark', true)
-    expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, { theme: 'dark', captionColor: 0x262626 })
+    expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, { theme: 'dark', captionColor: 0x0d0a09 })
   })
 
   it('defaults dockPosition to bottom and dockWidth to 460, and persists toggles and clamped widths', async () => {
@@ -305,7 +305,7 @@ describe('ui store layout state', () => {
     expect(classes.has('ferry-glass')).toBe(true)
     expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'dark',
-      captionColor: 0x160d09
+      captionColor: 0x0d0a09
     })
 
     ui.setGlassUiEnabled(false)
@@ -314,7 +314,7 @@ describe('ui store layout state', () => {
     expect(classes.has('ferry-glass')).toBe(false)
     expect(invokeMock).toHaveBeenLastCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'dark',
-      captionColor: 0x262626
+      captionColor: 0x0d0a09
     })
   })
 
@@ -356,10 +356,9 @@ describe('ui store layout state', () => {
       const { ui } = await freshStore({ 'ferry:ui:theme': 'dark', 'ferry:ui:glassUi': 'false' })
       vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
 
-      // Classic mode: setAccentColor does not trigger window:syncTheme
       ui.setAccentColor('#8b5cf6')
       vi.advanceTimersByTime(300)
-      expect(invokeMock).not.toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, expect.anything())
+      expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, expect.objectContaining({ theme: 'dark' }))
 
       // Glass mode: rapid accent changes debounce to a single window:syncTheme after 250ms
       ui.setGlassUiEnabled(true)
@@ -404,7 +403,7 @@ describe('ui store layout state', () => {
     ui.dismissGlassUiPromo()
     expect(ui.glassUiPromoDismissed).toBe(true)
     expect(data.get('ferry:ui:glassUiPromoDismissed')).toBe('true')
-    expect(ui.terminalAppearance.theme.background).toBe('#0b0f19')
+    expect(ui.terminalAppearance.theme.background).toBe('#121419')
     expect(faviconLink).toEqual({ type: 'image/svg+xml', href: './ferry-glass.svg' })
 
     data.clear()
@@ -413,7 +412,7 @@ describe('ui store layout state', () => {
     expect(ui.glassUiPromoDismissed).toBe(false)
     expect(classes.has('ferry-glass')).toBe(false)
     expect(data.size).toBe(0)
-    expect(ui.terminalAppearance.theme.background).toBe('#1e1e1e')
+    expect(ui.terminalAppearance.theme.background).toBe('#121419')
     expect(faviconLink).toEqual({ type: 'image/x-icon', href: './favicon-classic.ico' })
   })
 
@@ -564,7 +563,7 @@ describe('ui store layout state', () => {
     await ui.initTheme()
     expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'light',
-      captionColor: 0xfbf6f4
+      captionColor: 0xf2eeec
     })
   })
 

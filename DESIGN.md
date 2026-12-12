@@ -1,6 +1,8 @@
 # Ferry Design System & UI Architecture (`DESIGN.md`)
 
-> **Entry point for AI agents and engineers:** Read this file before modifying any Vue component, CSS token, typography rule, or appearance setting in Ferry. It indexes the Modern Minimalist Glassmorphism design system and lists the architectural guardrails.
+> **Authoritative UI entrypoint for engineers and AI agents:** Read this file before designing or modifying any Vue component, layout shell, CSS token, typography rule, motion curve, or appearance setting in Ferry.
+>
+> **Architecture status (v2 Active):** Ferry's renderer implements the **Ambient Inset Workbench** design system (Layer 0 Ambient Tray, Layer 1 zero-blur Inset Panels with `8px` resize gutters, Layer 2 `16px` light-blur overlays). Legacy `.ferry-glass-*` utility names in `src/renderer/src/assets/main.css` remain mapped to v2 zero-blur tokens for backward compatibility with existing components and `Reduce transparency` (`ferry:ui:glassUi`).
 
 ---
 
@@ -8,121 +10,128 @@
 
 Ferry is a lightweight, high-precision SFTP, SSH, and live remote log-tailing desktop client built on **Neutralinojs (`WebView2`)**, **Vue 3.5**, **Nuxt UI v4.9**, and **Tailwind CSS v4.0**.
 
-Ferry has one design system, **Modern Glass**, with a live user preference (`ui.glassUiEnabled` in [`src/renderer/src/stores/ui.store.ts`](src/renderer/src/stores/ui.store.ts)). **Decision (UI audit 2026-12-01, [docs/ui-ux-audit-2026-12-01.md](docs/ui-ux-audit-2026-12-01.md)): Glass is the default.** Classic is the *same tokens made opaque* (the same state `prefers-reduced-transparency` produces): one neutral family (`slate`), one radius scale, one type scale, one button role map. New installs start in Glass; a stored `ferry:ui:glassUi = 'false'` is respected. Both modes:
-1. **Classic UI Mode (`glassUiEnabled: false`, shown in Settings as "Reduce transparency"):**
-   - Opaque surfaces, `1px` solid borders, and the same tokens and Noto typography as Glass.
-2. **Modern Glass UI Mode (`glassUiEnabled: true`, `html.ferry-glass`, *default*):**
-   - **Visual Philosophy:** Minimalist Glassmorphism inspired by [Mikołaj Gałęziowski's Dribbble explorations](https://dribbble.com/galeziowski), combining multi-layered frosted glass (`backdrop-filter: blur() saturate()`), `1px` specular edge highlights, soft ambient shadows, and a static, accent-reactive **Ambient Mesh Canvas** (`.ferry-ambient-canvas`) with high-legibility **Content Wells** (`0.82–0.92` alpha) for dense data views.
-   - **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** for Ferry's Vue 3.5, Nuxt UI v4.9, and Glassmorphism architecture without altering our frosted-glass visual identity. It sets cause-and-effect motion physics, critically damped spring transitions (`bounce: 0` on state), faster exits (`140ms`), shared-anchor continuity (*"one thing travels"* instead of bare cross-fades), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
-   - **Typography:** **Noto Sans Variable** (UI & Display) paired with **Noto Sans Mono Variable** (Monospace), bundled locally so both Classic and Glass modes render identically offline.
+Ferry has **one signature design language**, **Ambient Inset Workbench**, designed to give Ferry a calm, tactile, unmistakable brand identity while keeping GPU usage low on long daily sessions:
+
+1. **Spatial Philosophy (Inset Modular Shell):** Inspired by modern tactile desktop craft (Linear, Arc, Raycast, Zed, and the Ronas IT light workspace + Amana Braimah dark terminal layout patterns), Ferry separates its window into a recessed **Outer Ambient Tray** (Layer 0) holding distinct, rounded **Inset Workspace Panels** (Layer 1) separated by standard `8px` gutters. Navigation chrome (top tab strip, far-left activity rail, bottom status strip) rests quietly on the outer tray so content panels stand out cleanly without dense edge-to-edge 1px divider walls.
+2. **Materiality Philosophy (GPU-Safe Subtle Ambient):** Ferry preserves its signature **Static Ambient Canvas** (`.ferry-ambient-canvas`), an accent-reactive, low-chroma atmospheric wash that users love. Instead of heavy full-screen `backdrop-filter: blur()`, Layer 1 workspace panels use high-opacity translucent surfaces (`0.88` to `0.90` alpha) directly over the pre-softened static ambient gradient. This delivers subtle translucency with **zero blur compositing cost** on scrolling lists and terminals, while reserving light `backdrop-filter: blur(16px)` strictly for transient Layer 2 floating overlays.
+3. **Dual-Theme Parity:**
+   - **Dark Mode ("Obsidian Ambient"):** Deep charcoal-obsidian outer tray (`#090A0D`), matte charcoal inset panels (`rgba(18, 20, 25, 0.88)`), whisper-quiet `1px` borders, and restrained semantic accents.
+   - **Light Mode ("Porcelain Ambient"):** Cool studio-gray outer tray (`#ECEEF2`), crisp white inset panels (`rgba(255, 255, 255, 0.90)`), subtle elevation shadow, and high-contrast ink (`#18181B`) for zero glare.
+4. **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** with critically damped springs (`bounce: 0`), strict `exit < enter` timing, shared-anchor continuity ("one thing travels"), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
+5. **Typography:** **Noto Sans Variable** (UI & Display) paired with **Noto Sans Mono Variable** (Monospace), bundled locally offline under SIL OFL-1.1.
+6. **Flexible Workspace Controls & Compatibility Modes:**
+   - **First-run default (v2):** Ferry opens straight into **Ambient Inset Workbench** with no blocking `LayoutPickerDialog` wizard. Users toggle practical workspace options anytime (1 click on the Bottom Tray or in Settings): Dual-Pane (`Local + Remote`) vs Remote-only, Sites Sidebar (`Auto` / `Pinned`), and Tool Panel placement (`Bottom` / `Right` / `Full View`).
+   - **Reduce Transparency:** Toggling "Reduce transparency" (or OS `prefers-reduced-transparency: reduce`) raises Layer 1 and Layer 2 surfaces to opaque and disables Layer 2 blur while preserving identical tokens, geometry, spacing, and typography.
+   - **Legacy Classic Layout (Compatibility Fallback):** Kept in Settings as an optional secondary preset (no left rail, full-page Sites picker, 7-tab bottom dock) for users transitioning from WinSCP-style layouts. Classic shares Ferry's core color, contrast, and typography tokens, but does not govern new UI architecture.
 
 ---
 
-## 2. Documentation Map for Agents (When to Read Which Document)
+## 2. Documentation Map (When to Read Which Document)
 
-Always load the specific sub-document that matches your task rather than guessing token names or component patterns:
+Load the targeted sub-document matching your task rather than guessing tokens, radii, or component rules:
 
 | Document | Scope & Contents | Read This When... |
 | :--- | :--- | :--- |
-| **[01 — Visual Direction & Philosophy](docs/design-system/01-visual-direction.md)** | Minimalist Glassmorphism philosophy, Mikołaj Gałęziowski case study, Light ("Frosted Quartz") vs. Dark ("Smoked Obsidian") physics, Static Ambient Mesh Canvas, 3-Tier Glass + Content Well hierarchy, and Arc UI complementary surface/restraint synthesis. | Designing new views, choosing surface elevation tiers, balancing shadows/accents, or adjusting Light/Dark visual balance. |
-| **[02 — Styling, CSS Tokens & Recipes](docs/design-system/02-styling-and-tokens.md)** | Canonical CSS custom properties (`--ferry-glass-*`, `--ferry-caption-bg`, `--ferry-motion-*`), critically damped `linear()` spring curve, concentric corner radius scale, popup-anchor press & pointer-fine hover guards, Nuxt UI v4 portal overrides, Chromium `backdrop-filter` nesting rules, and `@media (prefers-reduced-transparency: reduce)` fallbacks. | Editing `src/renderer/src/assets/main.css`, writing glass CSS classes, tuning motion/focus tokens, or verifying WCAG 2.2 AA/AAA contrast. |
-| **[03 — Modern Typography System](docs/design-system/03-typography-system.md)** | Figma *33 Modern Fonts* evaluation, optical rules over blurred backdrops (`font-weight >= 400`, `400`/`500`/`600` halation restraint, `tabular-nums`, sentence case, `text-wrap`), type scale table, offline `.woff2` bundling, OFL-1.1 license script integration, and `terminalAppearance.ts` integration. | Touching fonts, text sizes, weight hierarchy, numeric columns (`FileRow`, `TransferQueue`, `MonitorPanel`), or terminal font settings. |
-| **[04 — Design Patterns & Rollout Spec](docs/design-system/04-design-patterns-and-rollout.md)** | Component-by-component mapping (`App.vue`, `SiteTabBar`, `SessionManagerView`, `FilePane`, `BottomDock`, modals), virtualized list & `xterm.js` guardrails, `@container` responsive slot breakpoints, pointer/touch/keyboard modality rules, Arc UI micro-interaction mapping, `SettingsDialog.vue` feature switch (`In Development`), and the one-time discovery toast. | Implementing or modifying Vue components, resizable pane layouts, `ui.store.ts`, `SettingsDialog.vue`, or `App.vue`. |
-| **[05 - App Icon](docs/design-system/05-app-icon.md)** | Ferry vessel and wake, editable vector layers, and platform exports. | Reviewing or updating the Ferry app icon. |
-| **[Motion System](docs/motion-system.md)** | Shared motion philosophy (cause-and-effect, `bounce: 0` state discipline, shared-anchor continuity / "one thing travels", faster exits, interruptibility, popup-anchor press guard), transition decision matrix, complete duration/easing/`linear()` spring tokens, programmatic JS/WAAPI presets, Arc UI micro-interaction patterns, WebView2 glass compositor rules, and `prefers-reduced-motion` rules. | Adding or modifying transitions, dock animations, tab switches, destructive confirmation patterns, overlay entrances/exits, or folder navigation effects. |
-| **[UI Audit 2026-12-01](docs/ui-ux-audit-2026-12-01.md)** (+ [Log Tail](docs/ui-ux-audit-2026-12-01-log-tail.md)) | Current polish plan: Glass becomes the default and Classic becomes the same tokens made opaque, role-based type scale, button role map, three-step radius scale, phased implementation. | Starting any UI polish work, or checking why a token, radius, type size or button variant changed. |
-| **[Design Specification](docs/superpowers/specs/2026-11-18-glassmorphism-ui-research-design.md)** | Approved architectural specification, goals/anti-goals, constraints, and builder rulings for the Glassmorphism UI redesign. | Reviewing project scope, rationale, or resolving design trade-offs. |
-| **[Implementation Plan: Arc UI Motion & Responsive Polish](docs/superpowers/plans/2026-11-19-arc-ui-motion-and-responsive-polish.md)** | Step-by-step TDD implementation plan for `motionTokens.ts`, `main.css` spring/exit/modality tokens, tooltip warmup, directional dock transitions, `@container` slot rules, and `ConfirmDialog.vue` double-click guard. | Executing Phase 2 motion, micro-interaction, and container-responsive code changes in `src/renderer/`. |
-| **[Implementation Plan: Shared-Anchor Continuity](docs/superpowers/plans/2026-12-07-motion-travel-design-rule.md)** | Phased rollout plan for Golden Rule #14 ("One Thing Travels"): CSS timing/axis fixes, reusable `surface-settle`/`anchor-pop`/`slide-left` classes, `useTravelingIndicator`, tablist indicator sweeps, depth-aware folder navigation, and pointer-only site icon FLIP. | Rolling out traveling indicators, replacing bare `.fade` boundaries, or auditing transition rules across the renderer. |
+| **[01 - Visual Direction & Philosophy](docs/design-system/01-visual-direction.md)** | Ambient Inset Workbench philosophy, Amana Braimah (Dark) + Ronas IT (Light) + Linear/Arc/Zed benchmarks, Obsidian Ambient vs Porcelain Ambient surface physics, GPU-safe subtle translucency, 3-layer hierarchy, and Selective Spotlight accent discipline. | Designing new views, choosing surface layers, adjusting Light/Dark balance, or reviewing visual fidelity. |
+| **[02 - Styling, CSS Tokens & Recipes](docs/design-system/02-styling-and-tokens.md)** | Canonical CSS custom properties (`--ferry-tray-*`, `--ferry-panel-*`, `--ferry-surface-*`, `--ferry-gutter`, `--ferry-caption-bg`, `--ferry-motion-*`), 4px/8px spacing scale, 3-step concentric radii, button role map, state-to-color map, icon scale, Nuxt UI v4 portal overrides, WCAG 2.2 AA/AAA contrast, and reduced-transparency fallbacks. | Editing `src/renderer/src/assets/main.css`, defining tokens, styling controls/tables/overlays, or verifying contrast. |
+| **[03 - Modern Typography System](docs/design-system/03-typography-system.md)** | Offline `Noto Sans Variable` + `Noto Sans Mono Variable` setup, role-based type scale (`15px` title to `10px` micro-badges), optical weight cap (`400`/`500`/`600`), `tabular-nums`, sentence case, `text-wrap`, Terminal viewport rhythm, and OFL-1.1 license compliance. | Touching fonts, sizes, weight hierarchy, sublines, numeric columns (`FileRow`, `TransferQueue`, `MonitorPanel`), or terminal appearance. |
+| **[04 - Design Patterns & Rollout Spec](docs/design-system/04-design-patterns-and-rollout.md)** | Component-by-component mapping (`App.vue`, `SiteTabBar`, `ActivityRail`, `SitesSidebar`, `ConnectWorkspacePanel`, `FilePane`, `BottomDock`, `BottomStatusBar`, `MonitorPanel`, `TerminalView`, `CompanionPanel`, `MobileBottomNav`), virtualized list and `xterm.js` guardrails, `@container` breakpoints, input modality, and phased v2 rollout plan. | Modifying Vue shell/feature components, resizable panel gutters, responsive breakpoints, or executing v2 migration phases. |
+| **[05 - App Icon](docs/design-system/05-app-icon.md)** | Ferry vessel and wake geometry, editable vector layers, and platform exports. | Reviewing or updating the Ferry app icon. |
+| **[Motion System](docs/motion-system.md)** | Cause-and-effect motion principles, `bounce: 0` discipline, Golden Rule #14 ("One Thing Travels"), transition decision matrix, duration/easing/`linear()` spring tokens, programmatic WAAPI helpers, and `prefers-reduced-motion` rules. | Adding or modifying transitions, traveling indicators, dock/drawer animations, destructive double-click guards, or overlay entrances/exits. |
 
 ---
 
-## 3. Golden Rules & Non-Negotiable Guardrails for Agents
+## 3. Golden Rules & Non-Negotiable Guardrails
 
-1. **Strict `.ferry-glass` Root Scoping (Zero Classic Regression):**
-   - When `ui.glassUiEnabled` is `false`, `<html>` has no `.ferry-glass` class and Ferry renders the same tokens and Noto typography with opaque surfaces. Colour, radius and type tokens are shared (declared on `:root` / `@theme`), so only translucency, blur, and the ambient mesh live under `html.ferry-glass`. Never leak glass-only styles outside `html.ferry-glass`.
-2. **Never Nest `backdrop-filter` Inside Another `backdrop-filter`:**
-   - In Chromium/WebView2, any parent with `backdrop-filter`, `opacity < 1`, or `filter` creates a Backdrop Root that blocks child `backdrop-filter` elements from sampling `.ferry-ambient-canvas`. Keep `<main>` and layout wrappers transparent (`bg-transparent`) without `backdrop-filter`; apply blur only to leaf chrome, cards, and `<body>`-teleported overlays.
-3. **Zero Per-Row Blur on Virtualized Lists (`FileRow.vue`, `TransferQueue.vue`):**
-   - Never apply `backdrop-filter`, `filter`, or `box-shadow` to individual virtualized rows. Dense lists sit inside a Tier 2B `.ferry-glass-well` container (`0.82` Light / `0.78` Dark alpha) and use lightweight `bg-primary/14` / `hover:bg-muted/50` row states to maintain 60fps scrolling.
-4. **Never Unmount `TerminalView.vue` or Break WebGL (`xterm.js`):**
-   - Toggling `ui.glassUiEnabled` must only toggle `html.ferry-glass` and reactive classes. Never re-key or unmount `BottomDock.vue` or `TerminalView.vue`. Keep `.xterm` free of `backdrop-filter`.
-5. **Static Ambient Mesh Backdrop at Rest:**
-   - `.ferry-ambient-canvas` must remain strictly static at rest (updating only on `theme` or `accentColor` changes). Never add infinite `@keyframes` animations behind `backdrop-filter` layers.
-6. **Opaque `--ferry-caption-bg` for Windows 11 Native Titlebar Sync:**
-   - `resolveCaptionColorRef()` in `ui.store.ts` requires a 100% opaque color (`alpha === 255`) to sync the native Windows 11 DWM titlebar (`INVOKE_CHANNELS.windowSyncTheme`). Always resolve `--ferry-caption-bg` (not translucent `--ferry-glass-chrome-bg`) and re-run `applyTheme()` when `glassUiEnabled`, `theme`, or `accentColor` changes.
-7. **Offline-Only Local Variable Fonts (`.woff2`) & OFL-1.1 Licensing:**
-   - Bundle `NotoSans-Variable.woff2` and `NotoSansMono-Variable.woff2` locally under `src/renderer/src/assets/fonts/` and register their SIL OFL-1.1 licenses in `scripts/generate-third-party-licenses.mjs`. Never fetch fonts from external CDNs (`fonts.googleapis.com`).
-8. **Typographic Legibility on Glass (`font-weight >= 400` & `tabular-nums`):**
-   - Never use font weights below `400` on translucent surfaces. Always apply `tabular-nums` (`font-variant-numeric: tabular-nums`) to file sizes, dates, transfer speeds, port numbers, and resource metrics.
-9. **No Glass Promo Toast:**
-   - Glass is the default, so there is no discovery toast. The Companion first-run notice waits for the first successful connect plus a quiet moment (`App.vue`, `companion.noticeReady`) so it never stacks on legal consent or host-key prompts.
-10. **Honor OS Accessibility Preferences:**
-    - Always maintain `@media (prefers-reduced-transparency: reduce)` (`>= 0.98` opaque fallback, `backdrop-filter: none`) and `@media (prefers-reduced-motion: reduce)` alongside WCAG 2.2 AA contrast ratios (>= 4.5:1 normal text, >= 7:1 in content wells).
-11. **Cause-and-Effect Motion & Zero Overshoot on State (`bounce: 0`):**
-    - State transitions (switches, dock height, drawers, progress bars, live counters, tab indicators) must use critically damped curves (`bounce: 0` / `--ferry-motion-ease-spring`) so they never overshoot into a false state. Exits (`--ferry-motion-exit: 140ms`, or `--ferry-motion-instant: 100ms` for fast fades) are always faster than entrances (`120ms–210ms`), and `filter: blur()` must never be animated on elements with `backdrop-filter`.
-12. **Interruptibility, Popup-Anchor Press Guard & Keyboard Instantaneity:**
-    - Never block user input for an animation. Suppress `:active` `scale()` on triggers with `[aria-haspopup]`, `[data-state="open"]`, or `[aria-expanded="true"]` so floating popovers never measure a shrunken anchor rect. Pointer hover glides smoothly, while repeated keyboard arrow navigation (`ArrowUp`/`ArrowDown` in `FileList`, `CommandPalette`, menus) updates focus/selection immediately without spring lag.
-13. **Concentric Corner Radii & Container-First Responsive Slots:**
-    - Nested rounded corners obey `innerRadius = max(0px, outerRadius - padding)`. Use container queries (`@container` / `ResizeObserver`) rather than viewport-only media queries for resizable panes (`FilePane`, `BottomDock`), and wrap hover-only effects in `@media (hover: hover) and (pointer: fine)`.
+1. **One Unified Surface System (Zero Dual Visual Systems):**
+   - Light (`Porcelain Ambient`), Dark (`Obsidian Ambient`), and `Reduce transparency` share one token family, one spacing grid, one radius scale, one type scale, and one button role map. Never fork a separate visual system for opaque or Classic modes.
+2. **GPU-Safe Subtle Ambient (Zero `backdrop-filter` on Workspace Panes):**
+   - `.ferry-ambient-canvas` is strictly static at rest (updating only on `theme` or `accentColor` changes, never infinite `@keyframes`).
+   - Layer 1 Inset Panels (`Sites`, `Local`, `Remote`, `Terminal`, `Log Tail`, `Monitor`, `Tunnels`, `Companion`) achieve subtle translucency through high-opacity alpha (`0.88` to `0.90`) over the already-soft static ambient canvas with **zero `backdrop-filter`**.
+   - Reserve light `backdrop-filter: blur(16px)` strictly for transient Layer 2 floating overlays (`CommandPalette`, modals, popovers, context menus). Never nest `backdrop-filter` inside another `backdrop-filter` (nested menus over open dialogs use an opaque surface, and splitters drop blur via `data-resizing` while dragging).
+3. **Standard Modern Spacing & Gutter Discipline (`4px/8px` Scale):**
+   - Follow the standard `4px/8px` scale (`4, 8, 12, 16, 24, 32px`) with zero arbitrary spacing values.
+   - Outer tray padding and inter-panel gutters are `8px` (`p-2` / `gap-2`) on Desktop (`>= 1024px`), `6px` on Tablet (`768px-1023px`), and `0px` full-bleed on Compact (`< 768px`). Inter-panel gutters serve directly as pointer/keyboard drag-resize zones with a centered `2px` pill indicator on hover/drag.
+4. **Concentric Corner Radii & 3-Step Radius Scale:**
+   - Use strictly three container/control radius steps plus `rounded-full`: `--ferry-radius-panel` (`12px`), `--ferry-radius-control` (`8px`), `--ferry-radius-micro` (`6px`), and `rounded-full` strictly for status dots, count badges, and search/status capsules.
+   - Nested rounded corners obey `innerRadius = max(0px, outerRadius - padding)`.
+5. **Chrome Budget (Max 3 Vertical Tiers):**
+   - Keep the connected workspace to three clean vertical zones: (1) Top Tray on Layer 0, (2) Modular Inset Panel Row on Layer 1, and (3) Bottom Tray on Layer 0.
+   - Every File Pane uses one synchronized header row; every open Tool Panel merges dock title and tool controls into a single `36px` panel header. Never stack redundant sub-toolbars or duplicate host/action controls across bars.
+6. **Zero Per-Row Blur & 60fps Virtualized Lists (`FileRow`, `TransferQueue`, `LogTailViewer`, `ProcessTable`):**
+   - Never apply `backdrop-filter`, `filter`, or `box-shadow` to virtualized rows.
+   - Never animate layout properties (`width`, `height`) on panels holding virtualized lists, `ResizeObserver`, or terminals; use composited `transform`/`opacity` or update layout in 1 frame.
+7. **Never Unmount `TerminalView.vue` or Break WebGL (`xterm.js`):**
+   - Theme switches, transparency toggles, layout changes, and breakpoint crossings must never re-key or unmount `BottomDock.vue` or `TerminalView.vue` (preserve the single `v-show` DOM tree in `App.vue`).
+   - Keep `.xterm` free of `backdrop-filter` and give the terminal viewport `12px-16px` internal padding inside its rounded panel so text never hugs panel borders.
+8. **Opaque `--ferry-caption-bg` for Windows 11 Native Titlebar Sync:**
+   - `resolveCaptionColorRef()` in `ui.store.ts` requires a 100% opaque color (`alpha === 255`) to sync the Windows 11 DWM titlebar (`INVOKE_CHANNELS.windowSyncTheme`). Always resolve `--ferry-caption-bg` (matching `--ferry-tray-base` tinted by 4% to 6% `--ui-color-primary-500`) and re-run `applyTheme()` when theme, transparency, or accent changes.
+9. **Offline-Only Local Variable Fonts & Typographic Discipline:**
+   - Bundle `NotoSans-Variable.woff2` and `NotoSansMono-Variable.woff2` locally under `src/renderer/src/assets/fonts/` and register their SIL OFL-1.1 licenses in `scripts/generate-third-party-licenses.mjs`. Never fetch external fonts.
+   - Enforce `font-weight >= 400` (cap at `600` in dense workspace views to prevent dark-mode halation), `tabular-nums` on all numeric/live data, compact counts via `formatCount` (exact value in `title`), sentence case (uppercase only for `10px` `PROD`/`STAGE`/`SFTP` pills), and subline style `text-meta text-toned` (`12px`).
+10. **Color Semantics, Selective Spotlight & WCAG 2.2 AA/AAA:**
+    - Keep 90% of the workspace calm neutral + subtle ambient wash. Reserve solid `--ui-primary` fills for one primary CTA per surface, active selections, progress, and focus rings.
+    - Keep gradient spotlighting strictly inside Companion and transient focus accents; never place high-chroma multi-hue neon blobs behind data panes.
+    - Enforce one state-to-color map (running = `primary`, done = `success`, failed = `error`, cancelled/skipped = `neutral`, attention = `warning`). Use `text-neutral-950` on solid `bg-warning` and `bg-error` fills (never `text-inverted`), and style AI actions as neutral ghost with a `text-primary` sparkles icon (never amber).
+    - Meet WCAG 2.2 AA (>= 4.5:1) across all text and AAA (>= 7:1) inside Layer 1 data panels.
+11. **Accessibility Preferences, Modality & Delayed Loading:**
+    - Honor `@media (prefers-reduced-transparency: reduce)` and `@media (prefers-reduced-motion: reduce)`.
+    - Keep the global keyboard focus ring (`outline: 2px solid var(--ui-primary); outline-offset: 2px`) inside `@layer base :where(...)` so utility classes win cleanly; use `outline-offset: -2px` inside `overflow-hidden` bars.
+    - Wrap hover-only styles in `@media (hover: hover) and (pointer: fine)`.
+    - Delay loading bars, skeletons, and busy dots with CSS `.ferry-delayed-reveal` (`150ms`) instead of JS timers, and use `invokeQuiet` for background SWR/hover prefetch calls.
+12. **Cause-and-Effect Motion & Zero Overshoot on State (`bounce: 0`):**
+    - State transitions use critically damped springs (`--ferry-motion-ease-spring`, `bounce: 0`). Exits (`140ms`, or `100ms` for fast fades) are strictly faster than entrances (`120ms-210ms`). Never animate `filter: blur()`.
+13. **Interruptibility, Popup-Anchor Press Guard & Keyboard Instantaneity:**
+    - Never block user input for an animation. Suppress `:active` `scale()` on triggers with `[aria-haspopup]`, `[data-state="open"]`, or `[aria-expanded="true"]`. Repeated keyboard arrow navigation (`ArrowUp`/`ArrowDown`) updates focus/selection immediately with zero spring lag.
 14. **Shared-Anchor Continuity ("One Thing Travels"):**
-    - Never use bare opacity cross-fades (`.fade`) on spatial, tab, view, or master-detail boundaries—overlapping two text surfaces creates a blurry "muddy middle." Restrict `.fade` strictly to non-spatial status dots, overlay backdrops, and `prefers-reduced-motion: reduce` fallbacks. For every navigation change, designate **one** anchor element (single traveling tab indicator, segmented pill, rail bar, or pointer-only FLIP icon badge) moving via GPU-composited `transform`/`translate`/`scale`/`clip-path`, keep replacement swaps directionally symmetric on one axis (`enter: +dx`, `leave: -dx`), set `pointer-events: none` on departing overlays, enforce strict `exit < enter` on every transition, never use `transition-all`, and always snap without animation on initial mount and container resize (see `docs/motion-system.md`).
-15. **Edge-Anchored Collapse Controls & File Pane Header Order:**
-    - A region that collapses toward a screen edge has its hide control in its own header as the outermost button on that edge's side, and its show control appears in the same screen spot once collapsed so the toggle stays under the pointer. Icons are always `i-lucide-panel-{left|right|bottom}-{close|open}`; chevrons are for sort and disclosure only, and `X` is only for dismissing transient things (tabs, overlays, search). Never animate `width`/`height` on these headers.
-    - File pane header order (`FilePane.vue`, `FileToolbar.vue`):
-      ```
-      [hide-local*] [Back Forward Up Refresh] [path / breadcrumb, flex-1] [Upload|Download n] [Search] [Filter] | [New folder] [Bookmarks] [More]
-      * local pane only
-      ```
-      The selection transfer is the single solid primary button, labelled at `@[460px]` and icon plus count below. In the compact header the breadcrumb takes row 1 and navigation plus actions share row 2.
+    - Never use bare opacity cross-fades (`.fade`) on spatial, tab, view, or master-detail boundaries. Restrict `.fade` strictly to non-spatial status dots, overlay backdrops, and `prefers-reduced-motion` fallbacks.
+    - Designate one anchor element per navigation switch (`useTravelingIndicator` or pointer-only FLIP) via GPU-composited `transform`/`translate`/`scale`/`clip-path`, keep replacement swaps symmetric on one axis (`+dx`/`-dx`), set `pointer-events: none` on departing overlays, never use `transition-all`, and snap without animation on initial mount and resize (see [Motion System](docs/motion-system.md)).
+15. **Edge-Anchored Collapse & Synchronized File Pane Header Order:**
+    - Hide controls use `panel-{left|right|bottom}-close` as the outermost button on the collapsing edge, and the show control sits in the exact same screen spot.
+    - `FilePane.vue` headers follow the strict order `[Hide Local (local only)] [Back, Forward, Up, Refresh] [PathBreadcrumb] [FileToolbar]` (actions only; selection transfer CTA is solid primary, labelled from `@[460px]`). Both Local and Remote headers share a single synchronized compact state so their column headers always align horizontally.
 
 ---
 
-## 4. Quick Token & Utility Cheat Sheet
+## 4. Quick Reference Cheat Sheet
 
-| Utility Class / Token | Elevation Tier | Blur & Saturation | Alpha (Light / Dark) | Primary Usage |
+### 4.1 Surface Layer Tokens (`src/renderer/src/assets/main.css`)
+
+| Layer / Token | Light ("Porcelain Ambient") | Dark ("Obsidian Ambient") | Blur | Primary Consumers |
 | :--- | :--- | :--- | :--- | :--- |
-| `.ferry-ambient-canvas` | Layer 0 Backdrop | None (Single subtle vertical wash) | `1.0` (Opaque Base) | Fixed backdrop behind `#app` in `App.vue` when `ui.glassUiEnabled` is `true`. |
-| `--ferry-caption-bg` | Win11 Native Frame | None (DWM `COLORREF`) | `1.0` (`alpha === 255`) | Read by `resolveCaptionColorRef()` in `ui.store.ts` for seamless Win11 titlebar tinting. |
-| `.ferry-glass-chrome` | Tier 1 Chrome | `blur(18px) saturate(180%)` | `0.68` / `0.62` | `SiteTabBar.vue`, `FileToolbar.vue`, `PathBreadcrumb.vue`, `BottomDock.vue` header. |
-| `.ferry-glass-card` | Tier 2A Showcase Card | Elevated tint (no card blur) | `0.88` / `0.78` | `SessionManagerView.vue` cards (`Sites`, `Quick Connect`, reconnect banner, `SiteDetailsPanel.vue`). |
-| `.ferry-glass-well` | Tier 2B Content Well | Container tint only | `0.90` / `0.78` | `FileList.vue`, `LogTailViewer.vue`, `TransferQueue.vue`, `ActivityPanel.vue`, `MonitorPanel.vue`. |
-| `.ferry-glass-overlay` | Tier 3 Floating Overlay | `blur(24px) saturate(180%)` | `0.78` / `0.72` | `SettingsDialog.vue`, `CommandPalette.vue`, `HistoryDialog.vue`, popovers, context menus, toasts. |
-| `--ferry-skeleton-*` | Loading Skeleton Shimmer | None (Gradient Shimmer) | `0.11–0.22` / `0.18–0.34` | High-contrast `<USkeleton>` shimmer inside Tier 2A/2B/3 glass containers (`FilePreviewDialog`, `FileList`, `EditorDialog`). |
-| `ferry:ui:glassUi` | `localStorage` Key | — | Default on (only a stored `'false'` turns Glass off) | Persists `ui.glassUiEnabled` in `ui.store.ts`; the Settings switch is "Reduce transparency". |
-| `ferry:ui:glassUiPromoDismissed` | `localStorage` Key | — | Legacy | No longer read by the UI (the promo toast was removed). |
-| `ferry:ui:layoutPreset` | `localStorage` Key | — | `'workbench'` | Active layout preset (`'workbench'`, `'classic'`, or `'custom'`). |
-| `ferry:ui:showActivityRail` | `localStorage` Key | — | `'true'` | Shows left `ActivityRail` + `BottomStatusBar` + Workbench `BottomDock` header (`false` = Classic 7-tab dock). |
-| `ferry:ui:sitesSidebarEnabled` | `localStorage` Key | — | `'true'` | Hosts saved sites in `SitesSidebar` (`false` = full-page `SessionManagerView`). |
-| `ferry:ui:sitesSidebarPinned` | `localStorage` Key | — | `'false'` | Keeps `SitesSidebar` open after connecting on Desktop (`>= 1024px`). |
-| `ferry:ui:sitesSidebarWidth` | `localStorage` Key | — | `268` | Resizable `SitesSidebar` width clamped to `[220, 420]` px. |
-| `ferry:ui:toolPlacement` | `localStorage` Key | — | `'bottom'` (falls back to `dockPosition`) | Tool panel placement (`'bottom'`, `'right'`, or `'full'`). |
-| `ferry:ui:layoutPickerSeen` | `localStorage` Key | — | `'false'` | Gates one-time `LayoutPickerDialog` after `!needsLegalConsent`. |
+| Layer 0: `--ferry-tray-base` | `#ECEEF2` | `#090A0D` | None | Outer shell floor behind `.ferry-ambient-canvas`, Top Tray, Activity Rail, Bottom Tray, `8px` gutters. |
+| Win11 DWM: `--ferry-caption-bg` | `color-mix(in srgb, var(--ui-color-primary-500) 5%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 6%, #090A0D)` | None (`alpha === 255`) | `resolveCaptionColorRef()` in `ui.store.ts` for seamless Windows 11 titlebar blending. |
+| Layer 1: `--ferry-panel-bg` | `rgba(255, 255, 255, 0.90)` | `rgba(18, 20, 25, 0.88)` | **None (0 GPU blur)** | Inset Workspace Panels: `SitesSidebar`, `ConnectWorkspacePanel`, `FilePane` (Local/Remote), `BottomDock` tool panels, `CompanionPanel`. |
+| Layer 1 Border: `--ferry-panel-border` | `rgba(15, 23, 42, 0.07)` | `rgba(255, 255, 255, 0.07)` | None | `1px` crisp perimeter hairline on all Inset Panels. |
+| Inner Recessed: `--ferry-surface-recessed` | `rgba(236, 238, 242, 0.72)` | `rgba(10, 11, 15, 0.65)` | None | Search inputs, segmented control tracks, table header bands, sparkline wells. |
+| Inner Elevated: `--ferry-surface-elevated` | `#FFFFFF` | `rgba(34, 37, 45, 0.92)` | None | Active session tab pills, active segmented pills, active sidebar items. |
+| Layer 2: `--ferry-overlay-bg` | `rgba(255, 255, 255, 0.92)` | `rgba(20, 22, 28, 0.92)` | `blur(16px) saturate(140%)` | Teleported floating surfaces: `SettingsDialog`, `CommandPalette`, `HistoryDialog`, popovers, context menus, toasts. |
 
----
+### 4.2 Spacing, Radius, Icon & Button Scales
 
-## 5. Modern Workbench Shell & Responsive Breakpoints
+- **Spacing (`4px/8px` grid):** `4px` tight icon-label coupling, `8px` outer tray padding and panel gutters (`6px` Tablet, `0px` Compact), `12px` dense panel padding, `16px` spacious panel and terminal viewport padding.
+- **Radius (3 steps + pill):** `--ferry-radius-panel: 12px`, `--ferry-radius-control: 8px`, `--ferry-radius-micro: 6px`, `rounded-full` for dots, badges, and search/status capsules.
+- **Icons:** `size-3.5` (`14px`) inline with text, `size-4` (`16px`) toolbar/header buttons, `size-4.5` (`18px`) Activity Rail, `size-8` (`32px`) empty states.
+- **Buttons:** Primary = solid `primary` (1 per surface), Secondary = `outline neutral`, Toolbar/tertiary = `ghost neutral`, Destructive = `error`, Toggled-on = `soft`, AI action = `ghost neutral` + `text-primary` sparkles (`subtle` retired for buttons).
 
-- **Unified Parameterized Shell (`App.vue`):** `ActivityRail` (`48px`), `SitesSidebar` (`SitesListPanel` + resizer), `<main>` (`ConnectWorkspacePanel` / `SessionManagerView` / persistent `FilePane` + `BottomDock`), `BottomStatusBar` (`28px`), and `MobileBottomNav` (`56px`) share one continuous DOM tree so live preset/toggle switches and breakpoint crossings never unmount `BottomDock` or `TerminalView` (`xterm.js`).
-- **Dual-Mode `BottomDock`:** In Workbench mode (`showActivityRail && !isCompact`), `BottomDock` collapses to `0px` (`v-show="!collapsed"`) and opens with a `32px` focused tool header (`Split Bottom` / `Split Right` / `Full View` / `Close`), while background drawers (`Transfers`, `Activity`, `Edits`) live in `BottomStatusBar`. In Classic mode (`!showActivityRail`), the 7-tab dock strip is preserved.
-- **3 Responsive Breakpoints (`useViewportBreakpoint.ts`, `minWidth: 380px`):**
-  - **Desktop (`>= 1024px`):** `ActivityRail` + collapsible/pinnable `SitesSidebar` + Dual-Pane (or Remote-only with `Show Local` button on Remote header) + `BottomDock` + `BottomStatusBar`.
-  - **Tablet (`768px–1023px`):** `SitesSidebar` opens as a dismissible slide-over drawer when connected so `FilePane`s are never crushed.
-  - **Compact (`< 768px`):** Unified `MobileBottomNav` (`Sites`, `Files`, `Terminal`, `Logs`, `More` sheet, `>= 44px` hit targets), `[Local | Remote]` single-pane switcher, full-height tool surface, floating `Transfers` pill, and bottom-centered `CompanionTrigger` notice banner.
+### 4.3 Responsive Breakpoints (`useViewportBreakpoint.ts`, `minWidth: 380px`)
 
-### Motion & Interaction Tokens (`src/renderer/src/assets/main.css`)
+- **Desktop (`>= 1024px`):** Outer Tray (`8px` padding/gutters) + Top Tray (`SiteTabBar`) + far-left `ActivityRail` (`44px-48px`) + collapsible/pinnable `SitesSidebar` tile + Dual-Pane (`Local` + `Remote` sibling tiles) or Remote-only tile + optional Tool tile (`Bottom` / `Right` / `Full View`) + Bottom Tray (`BottomStatusBar`, `28px-32px`).
+- **Tablet (`768px-1023px`):** `6px` gutters; `SitesSidebar` opens as a dismissible slide-over panel when connected so File Panes are never crushed.
+- **Compact (`< 768px`):** `0px` full-bleed panels, compact session switcher, unified `MobileBottomNav` (`56px`, `>= 44px` hit targets: `Sites`, `Files`, `Terminal`, `Logs`, `More` sheet), `[Local | Remote]` single-pane switcher, and full-height tool surfaces.
+
+### 4.4 Motion Tokens (`src/renderer/src/assets/main.css`)
 
 | CSS Token | Value / Curve | Primary Role |
 | :--- | :--- | :--- |
-| `--ferry-motion-instant` | `100ms` | Immediate `:active` press scale, state snap, fast fade exits. |
+| `--ferry-motion-instant` | `100ms` | `:active` press scale, state snap, fast fade exits. |
 | `--ferry-motion-fast` | `120ms` | Non-spatial opacity fades, hover tints, micro-feedback. |
 | `--ferry-motion-exit` | `140ms` | Departing overlays, popovers, toasts, dock panels. |
-| `--ferry-motion-standard` | `170ms` | Dock panel contents, tab underline indicators, inline form slides. |
-| `--ferry-motion-panel` | `210ms` | `BottomDock` expand/collapse, `SiteDetailsPanel` slide-over, ambient mesh shift. |
-| `--ferry-motion-considered` | `360ms` | Multi-stage reveals, checkmark draw, morph completion. |
+| `--ferry-motion-standard` | `170ms` | Panel content swaps, active indicators, inline form slides. |
+| `--ferry-motion-panel` | `210ms` | Dock/sidebar expand and collapse, ambient wash transitions. |
+| `--ferry-motion-considered` | `360ms` | Multi-stage reveals, checkmark draw. |
 | `--ferry-motion-spring` | `440ms` | Paired exclusively with `--ferry-motion-ease-spring`. |
-| `--ferry-motion-ease-emphasized` | `cubic-bezier(0.16, 1, 0.3, 1)` | Panel entrances, active tab indicators, rising overlays. |
+| `--ferry-motion-ease-emphasized` | `cubic-bezier(0.16, 1, 0.3, 1)` | Panel entrances, active indicators, rising overlays. |
 | `--ferry-motion-ease-standard` | `cubic-bezier(0.22, 1, 0.36, 1)` | Balanced general UI movement. |
-| `--ferry-motion-ease-out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | Content settling, ambient mesh transitions. |
+| `--ferry-motion-ease-out` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | Content settling, ambient wash transitions. |
 | `--ferry-motion-ease-exit` | `cubic-bezier(0.7, 0, 0.84, 0)` | Fast exit acceleration for departing layers. |
 | `--ferry-motion-ease-spring` | `linear(0, 0.0213, 0.0739, ... 1)` | Critically damped CSS spring (`bounce: 0`), zero state overshoot. |
