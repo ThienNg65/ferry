@@ -192,7 +192,7 @@ async function importSelected(): Promise<void> {
             @click="chooseSshConfig"
           />
         </div>
-        <template v-else>
+        <template v-if="!loading && scanned.length > 0">
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
             <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
               <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
