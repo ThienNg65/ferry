@@ -11,6 +11,7 @@ import { useCommandPalette } from '../../composables/useCommandPalette'
 import { useDockState } from '../../composables/useDockState'
 import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
+import { useReviewPromptStore } from '../../stores/reviewPrompt.store'
 import { useNotify } from '../../composables/useNotify'
 import { useShortcutsDialog } from '../../composables/useShortcutsDialog'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
@@ -42,6 +43,7 @@ const historyDialog = useHistoryDialog()
 const { openDock } = useDockState()
 const updateStore = useUpdateStore()
 const companion = useCompanionStore()
+const reviewPrompt = useReviewPromptStore()
 const notify = useNotify()
 const shortcutsDialog = useShortcutsDialog()
 const layoutPickerDialog = useLayoutPickerDialog()
@@ -205,7 +207,17 @@ const groups = computed<PaletteGroup[]>(() => {
             notify.error('Update check failed', res.error)
           }
         })
-    }])
+    }]),
+    ...(reviewPrompt.isWindows
+      ? [
+          {
+            id: 'act-rate-store',
+            label: 'Rate Ferry on Microsoft Store',
+            icon: 'i-lucide-star',
+            onSelect: () => run(() => void reviewPrompt.acceptRate())
+          }
+        ]
+      : [])
   ]
 
   if (updateStore.isDownloaded) {

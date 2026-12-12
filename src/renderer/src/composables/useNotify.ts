@@ -1,4 +1,5 @@
 import { useNotificationsStore, type NotificationAction } from '../stores/notifications.store'
+import { useReviewPromptStore } from '../stores/reviewPrompt.store'
 import { flashCopied, showCopyConfirmation } from './useCopyConfirmation'
 
 export const NOTIFY_LIVE_REGION_ID = 'ferry-notify-live'
@@ -17,7 +18,7 @@ export interface ErrorOptions {
 
 let lastAnnouncement = ''
 
-function announce(text: string): void {
+export function announce(text: string): void {
   const doc = document as Document & { ariaNotify?: (message: string) => void }
   if (typeof doc.ariaNotify === 'function') {
     doc.ariaNotify(text)
@@ -81,6 +82,10 @@ export function useNotify() {
       })
       if (!opts.transient) {
         history.add({ kind: 'error', title, description, unread: true, action: opts.action })
+        try {
+          useReviewPromptStore().recordTechnicalError()
+        } catch {
+        }
       }
     },
     prompt(title: string, description: string, actions: Array<{ label: string; onClick: () => void }>): void {

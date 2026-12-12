@@ -7,6 +7,7 @@ import { useUiStore } from './ui.store'
 import { useMonitorStore } from './monitor.store'
 import { useSessionsStore } from './sessions.store'
 import { useDockState } from '../composables/useDockState'
+import { REVIEW_PROMPT_PREF_KEY, useReviewPromptStore } from './reviewPrompt.store'
 
 interface SettingsState {
   bandwidthLimitKBps: number | null
@@ -57,6 +58,10 @@ export const useSettingsStore = defineStore('settings', {
             useDockState().reloadCollapsed()
             useMonitorStore().reloadIntervalMs()
             useSessionsStore().reloadRecentQuickConnects()
+            try {
+              useReviewPromptStore().hydrateAndRecordLaunch(prefs[REVIEW_PROMPT_PREF_KEY])
+            } catch {
+            }
           }
           this.loaded = true
           this.loadError = null
@@ -118,6 +123,10 @@ export const useSettingsStore = defineStore('settings', {
       localStorage.clear()
       useUiStore().resetGlassUi()
       useCompanionStore().reset()
+      try {
+        useReviewPromptStore().reset()
+      } catch {
+      }
       await this.fetch()
     }
   }
