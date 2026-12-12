@@ -27,6 +27,7 @@ import { useTerminalStreamsStore } from './terminalStreams.store'
 import { useTailStreamsStore } from './tailStreams.store'
 import { useSitesStore } from './sites.store'
 import { useMonitorStore } from './monitor.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 import {
   resolveConnectionFilterKey,
   resolveLegacyConnectionFilterKey,
@@ -392,6 +393,10 @@ export const useSessionsStore = defineStore('sessions', {
       this.pendingKeyboardPrompts = []
       this.pendingHostKeyPrompts = []
       try {
+        useReviewPromptStore().recordTechnicalError()
+      } catch {
+      }
+      try {
         useIpcActivityStore().reset()
       } catch {
         // Non-fatal in isolated store tests that mock pinia partially.
@@ -438,6 +443,10 @@ export const useSessionsStore = defineStore('sessions', {
         tab.statusMessage = evt.message ?? null
         if (wasConnected && evt.status === 'error') {
           notify.error('Connection lost', tab.label ? `${tab.label}: ${evt.message ?? ''}` : evt.message)
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
           try {
             useCompanionStore().notifyWorkspaceError({
               scopeKey: evt.sessionId,
@@ -619,8 +628,24 @@ export const useSessionsStore = defineStore('sessions', {
           ? request.quickConnect.remoteInitialPath
           : useSitesStore().sites.find((site) => site.id === request.siteId)?.remoteInitialPath
         const remoteFs = useRemoteFsStore()
-        if (siteRemotePath) void remoteFs.loadForSession(result.sessionId, siteRemotePath)
-        else void remoteFs.loadForSession(result.sessionId)
+        const initialLoad = siteRemotePath
+          ? remoteFs.loadForSession(result.sessionId, siteRemotePath)
+          : remoteFs.loadForSession(result.sessionId)
+        void initialLoad.then((ok) => {
+          if (isAbandoned()) return
+          if (!ok) {
+            try {
+              useReviewPromptStore().recordTechnicalError()
+            } catch {
+            }
+            return
+          }
+          if (tab.status !== 'connected') return
+          try {
+            useReviewPromptStore().recordSshSuccess()
+          } catch {
+          }
+        })
         tab.status = result.status
         tab.hadConnected = result.status === 'connected'
         if (result.status === 'connected') {
@@ -675,6 +700,10 @@ export const useSessionsStore = defineStore('sessions', {
               : /\b(jump\s*host|bastion|hop\s*\d)\b/i.test(errMsg)
                 ? 'bastion'
                 : 'ssh-connect'
+        try {
+          useReviewPromptStore().recordTechnicalError()
+        } catch {
+        }
         try {
           useCompanionStore().notifyWorkspaceError({
             scopeKey: tab.tabId,

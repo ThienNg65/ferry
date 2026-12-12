@@ -27,6 +27,7 @@ import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
 import { NOTIFY_LIVE_REGION_ID, useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
+import { useReviewPromptStore } from './stores/reviewPrompt.store'
 import CopyConfirmation from './components/shell/CopyConfirmation.vue'
 import { useLicenseStore } from './stores/license.store'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
@@ -51,6 +52,7 @@ const CommandPalette = defineAsyncComponent(() => import('./components/shell/Com
 const LegalConsentDialog = defineAsyncComponent(() => import('./components/shell/LegalConsentDialog.vue'))
 const CompanionPanel = defineAsyncComponent(() => import('./components/companion/CompanionPanel.vue'))
 const EditorDialog = defineAsyncComponent(() => import('./components/files/EditorDialog.vue'))
+const ReviewPromptCard = defineAsyncComponent(() => import('./components/shell/ReviewPromptCard.vue'))
 
 // Only ever rendered once connected — deferring these keeps their whole
 // subtree (FileList/FileRow/FilePreviewDialog/TransferQueue/TerminalView/...)
@@ -62,6 +64,7 @@ const sessions = useSessionsStore()
 const sitesStore = useSitesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
+const reviewPrompt = useReviewPromptStore()
 const licenseStore = useLicenseStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
@@ -835,5 +838,6 @@ watch(
     <CommandPalette />
     <ConnectionModals />
     <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'overlay'" mode="overlay" />
+    <ReviewPromptCard v-if="reviewPrompt.hasShownOnce || reviewPrompt.visible" />
   </UApp>
 </template>
