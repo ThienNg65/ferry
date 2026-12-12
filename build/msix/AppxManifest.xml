@@ -12,7 +12,7 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Ferry</DisplayName>
+    <DisplayName>Ferry - SSH Client</DisplayName>
     <PublisherDisplayName>ThienNg65</PublisherDisplayName>
     <Logo>assets\StoreLogo.png</Logo>
   </Properties>
