@@ -66,7 +66,8 @@ const LAYOUT_PICKER_SEEN_KEY = 'ferry:ui:layoutPickerSeen'
 export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
 /** Below this pane width the file-pane header wraps to two rows; the narrower pane decides for both so the headers stay level. */
-export const COMPACT_HEADER_PX = 440
+export const COMPACT_HEADER_PX = 520
+export const NARROW_TOOLBAR_PX = 360
 /** Width reported for a pane that is collapsed or not yet measured, so it never forces the compact layout. */
 export const UNMEASURED_PANE_WIDTH = 100_000
 
@@ -415,7 +416,10 @@ export const useUiStore = defineStore('ui', {
   }),
 
   getters: {
-    compactHeader: (state): boolean => Math.min(state.paneWidth.local, state.paneWidth.remote) < COMPACT_HEADER_PX,
+    compactHeader: (state): boolean =>
+      (state.showLocalPane
+        ? Math.min(state.paneWidth.local, state.paneWidth.remote)
+        : state.paneWidth.remote) < COMPACT_HEADER_PX,
     sitesSidebarMode: (state): SitesSidebarMode =>
       !state.sitesSidebarEnabled ? 'page' : state.sitesSidebarPinned ? 'pinned' : 'auto',
     terminalAppearance: (state): TerminalAppearance => ({
@@ -726,6 +730,7 @@ export const useUiStore = defineStore('ui', {
 
     setCompactFileSide(side: 'local' | 'remote'): void {
       this.compactFileSide = side
+      this.activePane = side
     },
 
     snapshotLayout(): LayoutSnapshot {

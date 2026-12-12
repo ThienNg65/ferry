@@ -302,6 +302,7 @@ function onMouseLeave(): void {
         @keydown.stop
         @keyup.enter="submitRename"
         @keyup.esc="onRenameEscape"
+        @blur="cancelRename"
       />
       <div v-else class="flex items-center gap-1.5 overflow-hidden">
         <span
