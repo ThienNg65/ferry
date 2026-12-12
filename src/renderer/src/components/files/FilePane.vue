@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type {
   CopyManyResult,
@@ -110,6 +110,33 @@ const newEntryKind = ref<'folder' | 'file'>('folder')
 const newFolderName = ref('')
 const isDropTarget = ref(false)
 const filterText = ref('')
+const filterExpanded = ref(false)
+const showFilterInput = computed(() => filterExpanded.value || Boolean(filterText.value))
+type FilterInputRef = { inputRef?: HTMLInputElement } | HTMLInputElement | null
+const filterInputRef = ref<FilterInputRef>(null)
+
+function focusFilter(): void {
+  filterExpanded.value = true
+  void nextTick(() => {
+    const candidate = filterInputRef.value
+    const el =
+      candidate && 'inputRef' in candidate
+        ? (candidate.inputRef ?? null)
+        : (candidate as HTMLInputElement | null)
+    if (el) {
+      el.focus()
+      el.select()
+    }
+  })
+}
+
+function clearAndCollapseFilter(restorePaneFocus = false): void {
+  filterText.value = ''
+  filterExpanded.value = false
+  if (restorePaneFocus) {
+    paneEl.value?.focus({ preventScroll: true })
+  }
+}
 const { debounced: debouncedFilter } = useDebouncedRef(filterText, 120)
 const connectionFilterKey = computed(() =>
   props.side === 'remote' ? resolveConnectionFilterKey(sessions.activeTab) : 'local'
@@ -198,6 +225,7 @@ watch(
   () => {
     renamingPath.value = null
     filterText.value = ''
+    filterExpanded.value = false
   }
 )
 
@@ -215,6 +243,24 @@ const { isCompact } = useViewportBreakpoint()
 const hideCompletely = computed(() => props.side === 'local' && !ui.showLocalPane && ui.showActivityRail && !isCompact.value)
 const collapsedRail = computed(() => props.side === 'local' && !ui.showLocalPane && !ui.showActivityRail && !isCompact.value)
 const showBody = computed(() => props.side !== 'local' || ui.showLocalPane)
+const showActiveHighlight = computed(() => ui.activePane === props.side && ui.showLocalPane && !isCompact.value)
+
+watch(
+  hideCompletely,
+  (hidden) => {
+    if (hidden) ui.setPaneWidth(props.side, UNMEASURED_PANE_WIDTH)
+  },
+  { immediate: true }
+)
+
+function onToggleLocalPaneFromHeader(): void {
+  const wasShowingLocal = ui.showLocalPane
+  ui.toggleLocalPane()
+  const targetSide = wasShowingLocal ? 'remote' : 'local'
+  void nextTick(() => {
+    document.querySelector<HTMLElement>(`[data-pane="${targetSide}"]`)?.focus({ preventScroll: true })
+  })
+}
 
 const canPaste = computed(
   () =>
@@ -329,7 +375,9 @@ const onKeydown = usePaneKeyboard({
   confirmDeleteEntries,
   onCopySelected,
   onPaste,
-  canPaste: () => canPaste.value
+  canPaste: () => canPaste.value,
+  isSearchOpen: () => showFilterInput.value,
+  onClearSearch: () => clearAndCollapseFilter(true)
 })
 
 function onWindowKeydownFallback(event: KeyboardEvent): void {
@@ -448,6 +496,7 @@ if (props.side === 'local') {
     () => (sessions.status === 'connected' ? sessions.activeSessionId : null),
     (id) => {
       filterText.value = ''
+      filterExpanded.value = false
       if (id && remoteFs.needsLoad(id)) {
         void remoteFs.loadForSession(id)
       }
@@ -1252,7 +1301,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
     :class="[
       collapsedRail ? 'w-9 shrink-0' : side === 'local' ? 'min-w-0' : 'min-w-0 flex-1',
       !isCompact && !collapsedRail && ui.showActivityRail
-        ? 'ferry-panel'
+        ? ['ferry-panel', showActiveHighlight ? 'ferry-panel-active' : '']
         : [
             'border-r last:border-r-0',
             ui.glassUiEnabled ? 'bg-transparent border-[var(--ferry-glass-chrome-border)]' : 'border-muted'
@@ -1275,7 +1324,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
       title="Show Local pane"
       class="flex h-full w-full flex-col items-center gap-3 py-2.5 text-muted transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted/40'"
-      @click="ui.toggleLocalPane()"
+      @click="onToggleLocalPaneFromHeader()"
     >
       <UIcon name="i-lucide-panel-left-open" class="size-4 shrink-0" />
       <span class="select-none text-3xs font-semibold uppercase tracking-widest [writing-mode:vertical-rl] rotate-180">
@@ -1287,103 +1336,149 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         ref="headerRef"
         role="toolbar"
         :aria-label="`${side === 'local' ? 'Local' : 'Remote'} file actions`"
-        class="@container flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-[var(--ferry-panel-border)] py-1 pr-2"
+        class="@container grid min-h-9 min-w-0 shrink-0 items-center border-b border-[var(--ferry-panel-border)] px-2.5 py-1.5"
         :class="[
-          ui.compactHeader ? 'flex-wrap' : 'flex-nowrap',
+          ui.compactHeader
+            ? 'grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1.5'
+            : 'grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2',
           !isCompact && ui.showActivityRail
-            ? 'bg-transparent'
+            ? (showActiveHighlight ? 'bg-primary/[0.04]' : 'bg-transparent')
             : ui.glassUiEnabled
               ? 'ferry-glass-chrome'
               : ui.activePane === side
                 ? 'bg-elevated'
-                : 'bg-default',
-          ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
+                : 'bg-default'
         ]"
       >
-        <FeatureTooltip
-          v-if="side === 'remote' && !ui.showLocalPane && ui.showActivityRail && !isCompact"
-          tooltip-id="showLocalPane"
+        <div
+          class="flex shrink-0 items-center gap-1"
+          :class="ui.compactHeader ? 'row-start-2 col-start-1' : 'col-start-1'"
         >
-          <UButton
-            icon="i-lucide-panel-left-open"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            aria-label="Show Local pane"
-            @click="ui.toggleLocalPane()"
-          />
-        </FeatureTooltip>
-        <UTooltip v-if="side === 'local'" text="Hide Local pane">
-          <UButton
-            class="ferry-pressable"
-            icon="i-lucide-panel-left-close"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            aria-label="Hide Local pane"
-            @click="ui.toggleLocalPane()"
-          />
-        </UTooltip>
-        <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
-          <UTooltip text="Back (Alt+Left)">
-            <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!store.canGoBack" @click="store.goBack()" />
-          </UTooltip>
-          <UTooltip text="Forward (Alt+Right)">
-            <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!store.canGoForward" @click="store.goForward()" />
-          </UTooltip>
-          <UTooltip text="Go up one level (Backspace)">
-            <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="store.goUp()" />
-          </UTooltip>
-          <UTooltip text="Refresh (Ctrl+R)">
+          <FeatureTooltip
+            v-if="side === 'remote' && !ui.showLocalPane && ui.showActivityRail && !isCompact"
+            tooltip-id="showLocalPane"
+          >
             <UButton
               class="ferry-pressable"
-              icon="i-lucide-refresh-cw"
+              icon="i-lucide-panel-left-open"
               color="neutral"
               variant="ghost"
               size="xs"
-              aria-label="Refresh"
-              :ui="{ leadingIcon: store.loading ? 'animate-spin' : '' }"
-              @click="store.load(store.currentPath, { forceRefresh: true })"
+              aria-label="Show Local pane"
+              @click="onToggleLocalPaneFromHeader()"
+            />
+          </FeatureTooltip>
+          <UTooltip v-if="side === 'local'" text="Hide Local pane">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-left-close"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Hide Local pane"
+              @click="onToggleLocalPaneFromHeader()"
             />
           </UTooltip>
+          <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
+            <UTooltip text="Back (Alt+Left)">
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!store.canGoBack" @click="store.goBack()" />
+            </UTooltip>
+            <UTooltip text="Forward (Alt+Right)">
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!store.canGoForward" @click="store.goForward()" />
+            </UTooltip>
+            <UTooltip text="Go up one level (Backspace)">
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="store.goUp()" />
+            </UTooltip>
+            <UTooltip text="Refresh (Ctrl+R)">
+              <UButton
+                class="ferry-pressable"
+                icon="i-lucide-refresh-cw"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                aria-label="Refresh"
+                :ui="{ leadingIcon: store.loading ? 'animate-spin' : '' }"
+                @click="store.load(store.currentPath, { forceRefresh: true })"
+              />
+            </UTooltip>
+          </div>
         </div>
         <div
-          class="flex h-7 flex-1 items-center gap-1.5 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] pl-2 pr-1 transition-colors hover:bg-[var(--ui-bg)]/60 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]"
-          :class="ui.compactHeader ? 'order-first min-w-[160px] basis-full' : 'min-w-24 basis-0'"
+          class="flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--ferry-radius-control)] border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] pl-2 pr-1 transition-colors hover:bg-[var(--ui-bg)]/60 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]"
+          :class="ui.compactHeader ? 'row-start-1 col-span-full' : 'col-start-2'"
         >
           <UIcon
             :name="side === 'local' ? 'i-lucide-monitor' : 'i-lucide-server'"
             class="size-3.5 shrink-0"
-            :class="ui.activePane === side ? 'text-primary' : 'text-muted'"
+            :class="showActiveHighlight || (!ui.showLocalPane && side === 'remote') ? 'text-primary' : 'text-muted'"
             :title="side === 'local' ? 'Local' : 'Remote'"
           />
           <PathBreadcrumb :path="store.currentPath" @navigate="store.openDir" />
         </div>
         <FileToolbar
-        ref="toolbarRef"
-        :side="side"
-        :selected-count="visibleSelectedEntries.length"
-        :transfer-icon="transferIcon"
-        v-model:filter-text="filterText"
-        :visibility-filter="activeVisibilityFilter"
-        :bookmarks="currentBookmarks"
-        :can-bookmark="canBookmark"
-        :show-sync="showTail"
-        @update:visibility-filter="updateVisibilityFilter"
-        @clear-visibility-filter="clearVisibilityFilter"
-        @mkdir="onMkdirClick"
-        @touch="onTouchClick"
-        :show-hidden="ui.showHidden"
-        @toggle-hidden="ui.toggleShowHidden()"
-        @toggle-permissions="ui.togglePermissionsDisplay()"
-        @transfer-selected="onTransferSelected"
-        @bookmark="onBookmarkFolder"
-        @jump-bookmark="onJumpBookmark"
-        @remove-bookmark="onRemoveBookmark"
-        @sync-folder="license.guard('folder_sync') && (syncDialogOpen = true)"
-        @compare-folder="license.guard('folder_sync') && (compareDialogOpen = true)"
+          ref="toolbarRef"
+          :side="side"
+          :selected-count="visibleSelectedEntries.length"
+          :transfer-icon="transferIcon"
+          :search-open="showFilterInput"
+          :visibility-filter="activeVisibilityFilter"
+          :bookmarks="currentBookmarks"
+          :can-bookmark="canBookmark"
+          :show-sync="showTail"
+          :show-hidden="ui.showHidden"
+          :class="ui.compactHeader ? 'row-start-2 col-start-2 justify-self-end' : 'col-start-3'"
+          @open-search="focusFilter"
+          @toggle-search="showFilterInput ? clearAndCollapseFilter(true) : focusFilter()"
+          @update:visibility-filter="updateVisibilityFilter"
+          @clear-visibility-filter="clearVisibilityFilter"
+          @mkdir="onMkdirClick"
+          @touch="onTouchClick"
+          @toggle-hidden="ui.toggleShowHidden()"
+          @toggle-permissions="ui.togglePermissionsDisplay()"
+          @transfer-selected="onTransferSelected"
+          @bookmark="onBookmarkFolder"
+          @jump-bookmark="onJumpBookmark"
+          @remove-bookmark="onRemoveBookmark"
+          @sync-folder="license.guard('folder_sync') && (syncDialogOpen = true)"
+          @compare-folder="license.guard('folder_sync') && (compareDialogOpen = true)"
         />
       </div>
+      <Transition name="slide-down">
+        <div
+          v-if="showFilterInput"
+          class="flex shrink-0 items-center gap-2 border-b border-[var(--ferry-panel-border)] px-2.5 py-1.5"
+          :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+        >
+          <UInput
+            ref="filterInputRef"
+            :model-value="filterText"
+            icon="i-lucide-search"
+            placeholder="Search…"
+            size="xs"
+            class="w-full"
+            :ui="{ trailing: 'pointer-events-auto' }"
+            @update:model-value="(v: string | number) => (filterText = String(v))"
+            @keydown.ctrl.f.prevent="focusFilter"
+            @keydown.meta.f.prevent="focusFilter"
+            @keydown.esc.stop="clearAndCollapseFilter(true)"
+          >
+            <template v-if="filterText" #trailing>
+              <UTooltip text="Clear search">
+                <UButton
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  aria-label="Clear search"
+                  :padded="false"
+                  @mousedown.prevent
+                  @click="clearAndCollapseFilter(true)"
+                />
+              </UTooltip>
+            </template>
+          </UInput>
+        </div>
+      </Transition>
       <Transition name="slide-down">
         <div
           v-if="showNewFolder"
@@ -1461,7 +1556,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @diff="onDiffWithOpposite"
         @copy="onCopyFromRow"
         @paste="onPaste"
-        @clear-filter="filterText = ''"
+        @clear-filter="clearAndCollapseFilter(true)"
         @clear-visibility-filter="clearVisibilityFilter"
       />
       <div
@@ -1481,7 +1576,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             v-if="filterText"
             type="button"
             class="shrink-0 rounded-xs text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-            @click="filterText = ''"
+            @click="clearAndCollapseFilter(true)"
           >
             Clear search
           </button>

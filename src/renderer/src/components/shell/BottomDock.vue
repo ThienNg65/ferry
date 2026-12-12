@@ -697,7 +697,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               <ProBadge v-if="panel.id === 'tunnels' || panel.id === 'monitor'" />
               <span
                 v-if="panel.badge > 0"
-                class="rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-3xs font-semibold tabular-nums text-primary"
+                class="rounded-full bg-primary/15 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-primary"
               >
                 {{ panel.badge }}
               </span>

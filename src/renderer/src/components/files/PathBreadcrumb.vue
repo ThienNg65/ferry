@@ -79,18 +79,28 @@ function startEdit(): void {
   })
 }
 
+function restorePaneFocus(): void {
+  void nextTick(() => {
+    rootEl.value?.closest<HTMLElement>('[data-pane]')?.focus({ preventScroll: true })
+  })
+}
+
 function submit(): void {
   editing.value = false
   editFocusSettled.value = false
   if (draft.value && draft.value !== props.path) {
     emit('navigate', draft.value)
   }
+  restorePaneFocus()
 }
 
-function cancelEdit(): void {
+function cancelEdit(restoreFocus = false): void {
   draft.value = props.path
   editing.value = false
   editFocusSettled.value = false
+  if (restoreFocus) {
+    restorePaneFocus()
+  }
 }
 
 function onEditBlur(event: FocusEvent): void {
@@ -130,7 +140,7 @@ async function copyCurrentPath(): Promise<void> {
       class="w-full font-mono"
       autofocus
       @keyup.enter="submit"
-      @keyup.esc="cancelEdit"
+      @keydown.esc.stop="cancelEdit(true)"
       @blur="onEditBlur"
     />
     <div v-else class="group flex min-w-0 flex-1 items-center gap-0.5 text-xs">

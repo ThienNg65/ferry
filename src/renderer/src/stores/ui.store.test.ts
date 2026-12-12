@@ -73,13 +73,27 @@ describe('ui store layout state', () => {
   it('switches both pane headers to the compact layout when either pane is narrow', async () => {
     const { ui } = await freshStore()
     expect(ui.compactHeader).toBe(false)
-    ui.setPaneWidth('local', 500)
+    ui.setPaneWidth('local', COMPACT_HEADER_PX + 20)
     ui.setPaneWidth('remote', 700)
     expect(ui.compactHeader).toBe(false)
     ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
     expect(ui.compactHeader).toBe(true)
     ui.setPaneWidth('local', UNMEASURED_PANE_WIDTH)
     expect(ui.compactHeader).toBe(false)
+  })
+
+  it('ignores a narrow local pane width when the Local pane is hidden and syncs activePane on compact file side switch', async () => {
+    const { ui } = await freshStore()
+    ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
+    ui.setPaneWidth('remote', 700)
+    expect(ui.compactHeader).toBe(true)
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(false)
+    expect(ui.compactHeader).toBe(false)
+
+    ui.setCompactFileSide('local')
+    expect(ui.compactFileSide).toBe('local')
+    expect(ui.activePane).toBe('local')
   })
 
   it('hiding the Local pane hands the active pane to Remote so pane shortcuts keep working', async () => {

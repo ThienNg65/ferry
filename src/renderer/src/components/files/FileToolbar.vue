@@ -5,7 +5,7 @@ import Popover from '@nuxt/ui/components/Popover.vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Bookmark } from '@shared/contract'
 import type { FileVisibilityFilter } from '../../utils/fileVisibilityFilter'
-import { useUiStore } from '../../stores/ui.store'
+import { NARROW_TOOLBAR_PX, useUiStore } from '../../stores/ui.store'
 import FileVisibilityPopover from './FileVisibilityPopover.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
@@ -13,7 +13,7 @@ const props = defineProps<{
   side: 'local' | 'remote'
   selectedCount?: number
   transferIcon?: string
-  filterText?: string
+  searchOpen?: boolean
   visibilityFilter?: FileVisibilityFilter
   bookmarks?: Bookmark[]
   /** False hides the bookmark button entirely — e.g. a quick-connect tab with no saved site to attach a remote bookmark to. */
@@ -29,7 +29,8 @@ const emit = defineEmits<{
   'toggle-hidden': []
   'toggle-permissions': []
   'transfer-selected': []
-  'update:filterText': [value: string]
+  'open-search': []
+  'toggle-search': []
   'update:visibilityFilter': [value: FileVisibilityFilter]
   'clear-visibility-filter': []
   bookmark: []
@@ -41,6 +42,8 @@ const emit = defineEmits<{
 
 const ui = useUiStore()
 const moreOpen = ref(false)
+const bookmarksOpen = ref(false)
+const isNarrowToolbar = computed(() => ui.paneWidth[props.side] < NARROW_TOOLBAR_PX)
 
 function emitAfterMenuClose(eventName: 'sync-folder' | 'compare-folder'): void {
   moreOpen.value = false
@@ -50,10 +53,31 @@ function emitAfterMenuClose(eventName: 'sync-folder' | 'compare-folder'): void {
   })
 }
 
+function onSelectBookmark(path: string): void {
+  bookmarksOpen.value = false
+  emit('jump-bookmark', path)
+}
+
 const moreItems = computed<DropdownMenuItem[]>(() => {
-  const items: DropdownMenuItem[] = [
-    { label: 'New file', icon: 'i-lucide-file-plus', onSelect: () => emit('touch') }
-  ]
+  const items: DropdownMenuItem[] = []
+  if (isNarrowToolbar.value) {
+    items.push({ label: 'New folder', icon: 'i-lucide-folder-plus', onSelect: () => emit('mkdir') })
+    if (props.canBookmark !== false) {
+      items.push({
+        label: 'Bookmarks',
+        icon: 'i-lucide-bookmark',
+        children: [
+          { label: 'Bookmark this folder', icon: 'i-lucide-bookmark-plus', onSelect: () => emit('bookmark') },
+          ...(props.bookmarks ?? []).map((b) => ({
+            label: b.label,
+            icon: 'i-lucide-folder',
+            onSelect: () => emit('jump-bookmark', b.path)
+          }))
+        ]
+      })
+    }
+  }
+  items.push({ label: 'New file', icon: 'i-lucide-file-plus', onSelect: () => emit('touch') })
   if (props.showSync) {
     items.push({ label: 'Sync this folder…', icon: 'i-lucide-folder-sync', slot: 'pro' as const, onSelect: () => emitAfterMenuClose('sync-folder') })
     items.push({ label: 'Compare with local folder…', icon: 'i-lucide-columns-2', slot: 'pro' as const, onSelect: () => emitAfterMenuClose('compare-folder') })
@@ -69,44 +93,14 @@ const moreItems = computed<DropdownMenuItem[]>(() => {
   return items
 })
 
-const filterExpanded = ref(false)
-const showFilterInput = computed(() => filterExpanded.value || Boolean(props.filterText))
-type InputRef = { inputRef?: HTMLInputElement } | HTMLInputElement | null
-const filterInputRef = ref<InputRef>(null)
-
-function focusFilter(): void {
-  filterExpanded.value = true
-  void nextTick(() => {
-    const candidate = filterInputRef.value
-    const el =
-      candidate && 'inputRef' in candidate
-        ? (candidate.inputRef ?? null)
-        : (candidate as HTMLInputElement | null)
-    if (el) {
-      el.focus()
-      el.select()
-    }
-  })
-}
-
-function clearAndCollapseFilter(): void {
-  emit('update:filterText', '')
-  filterExpanded.value = false
-}
-
-defineExpose({ focusFilter })
-
-function onFilterInput(value: string | number): void {
-  emit('update:filterText', String(value))
-}
+defineExpose({ focusFilter: () => emit('open-search') })
 </script>
 
 <template>
   <div
     role="group"
     aria-label="File actions"
-    class="flex min-w-0 shrink-0 items-center"
-    :class="ui.compactHeader ? 'ml-auto flex-wrap justify-end gap-1' : 'flex-nowrap gap-0.5'"
+    class="flex min-w-0 shrink-0 flex-nowrap items-center gap-0.5"
   >
     <UTooltip
       v-if="selectedCount && transferIcon"
@@ -117,7 +111,7 @@ function onFilterInput(value: string | number): void {
         color="primary"
         variant="solid"
         size="xs"
-        class="ferry-pressable tabular-nums"
+        class="ferry-pressable rounded-[var(--ferry-radius-micro)] tabular-nums"
         :aria-label="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"
         @click="emit('transfer-selected')"
       >
@@ -125,17 +119,17 @@ function onFilterInput(value: string | number): void {
         {{ selectedCount }}
       </UButton>
     </UTooltip>
-    <UTooltip :text="showFilterInput ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
+    <UTooltip :text="searchOpen ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
       <UButton
         icon="i-lucide-search"
-        :color="showFilterInput ? 'primary' : 'neutral'"
-        :variant="showFilterInput ? 'soft' : 'ghost'"
+        :color="searchOpen ? 'primary' : 'neutral'"
+        :variant="searchOpen ? 'soft' : 'ghost'"
         size="xs"
         aria-label="Search files"
-        :aria-pressed="showFilterInput"
+        :aria-pressed="Boolean(searchOpen)"
         class="ferry-pressable"
         @mousedown.prevent
-        @click="showFilterInput ? clearAndCollapseFilter() : focusFilter()"
+        @click="emit('toggle-search')"
       />
     </UTooltip>
     <FileVisibilityPopover
@@ -145,17 +139,27 @@ function onFilterInput(value: string | number): void {
       @clear="emit('clear-visibility-filter')"
     />
     <span
+      v-if="!isNarrowToolbar"
       role="separator"
       aria-orientation="vertical"
       class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
       aria-hidden="true"
     />
-    <UTooltip text="New folder">
+    <UTooltip v-if="!isNarrowToolbar" text="New folder">
       <UButton class="ferry-pressable" icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
     </UTooltip>
-    <Popover v-if="canBookmark !== false">
+    <Popover v-if="!isNarrowToolbar && canBookmark !== false" v-model:open="bookmarksOpen">
       <FeatureTooltip tooltip-id="fileBookmarks">
-        <UButton class="ferry-pressable" icon="i-lucide-bookmark" color="neutral" variant="ghost" size="xs" aria-label="Bookmarks" />
+        <UButton
+          class="ferry-pressable"
+          icon="i-lucide-bookmark"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Bookmarks"
+          aria-haspopup="dialog"
+          :aria-expanded="bookmarksOpen"
+        />
       </FeatureTooltip>
       <template #content>
         <div class="flex w-64 flex-col gap-1 p-2">
@@ -169,7 +173,10 @@ function onFilterInput(value: string | number): void {
           >
             Bookmark this folder
           </UButton>
-          <div v-if="bookmarks && bookmarks.length > 0" class="my-1 border-t border-muted"></div>
+          <div class="my-1 border-t border-muted"></div>
+          <p v-if="!bookmarks || bookmarks.length === 0" class="px-2 py-1.5 text-2xs text-muted">
+            No bookmarks saved for this pane yet.
+          </p>
           <div
             v-for="b in bookmarks"
             :key="b.id"
@@ -182,7 +189,7 @@ function onFilterInput(value: string | number): void {
               size="xs"
               class="min-w-0 flex-1 justify-start truncate"
               :title="b.path"
-              @click="emit('jump-bookmark', b.path)"
+              @click="onSelectBookmark(b.path)"
             >
               <span class="truncate">{{ b.label }}</span>
             </UButton>
@@ -193,7 +200,7 @@ function onFilterInput(value: string | number): void {
                 variant="ghost"
                 size="xs"
                 aria-label="Remove bookmark"
-                class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                class="opacity-100 [@media(hover:hover)]:opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
                 @click="emit('remove-bookmark', b.id)"
               />
             </UTooltip>
@@ -204,36 +211,17 @@ function onFilterInput(value: string | number): void {
     <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
       <template #pro-trailing><ProBadge /></template>
       <FeatureTooltip tooltip-id="fileMoreActions">
-        <UButton class="ferry-pressable" icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
+        <UButton
+          class="ferry-pressable"
+          icon="i-lucide-ellipsis"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="More actions"
+          aria-haspopup="menu"
+          :aria-expanded="moreOpen"
+        />
       </FeatureTooltip>
     </UDropdownMenu>
-    <div v-if="showFilterInput" :class="ui.compactHeader ? 'basis-full pt-0.5' : 'basis-auto'">
-      <UInput
-        ref="filterInputRef"
-        :model-value="filterText ?? ''"
-        icon="i-lucide-search"
-        placeholder="Search…"
-        size="xs"
-        :class="ui.compactHeader ? 'w-full' : 'w-40'"
-        :ui="{ trailing: 'pointer-events-auto' }"
-        @update:model-value="onFilterInput"
-        @keydown.esc.stop="clearAndCollapseFilter"
-      >
-        <template v-if="filterText" #trailing>
-          <UTooltip text="Clear search">
-            <UButton
-              icon="i-lucide-x"
-              color="neutral"
-              variant="link"
-              size="xs"
-              aria-label="Clear search"
-              :padded="false"
-              @mousedown.prevent
-              @click="clearAndCollapseFilter"
-            />
-          </UTooltip>
-        </template>
-      </UInput>
-    </div>
   </div>
 </template>
