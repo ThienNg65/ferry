@@ -6,6 +6,8 @@ import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
 import { useNotify } from '../composables/useNotify'
 import { useSessionsStore } from './sessions.store'
 import { useLicenseStore } from './license.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
+import { useDockState } from '../composables/useDockState'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 
 /** ~3 minutes of history at the default 2s tick. */
@@ -104,6 +106,14 @@ export const useMonitorStore = defineStore('monitor', {
         if (bucket.history.length > HISTORY_LENGTH) {
           bucket.history.shift()
         }
+        if (useSessionsStore().activeSessionId === sample.sessionId) {
+          const dock = useDockState()
+          const monitorVisible = !dock.collapsed.value && dock.tab.value === 'monitor'
+          try {
+            useReviewPromptStore().recordMonitorSample(monitorVisible)
+          } catch {
+          }
+        }
       })
       const statusUnsub = onEvent<MonitorStatusEvent>(EVENT_CHANNELS.monitorStatus, (evt) => {
         const bucket = this.bySession[evt.sessionId]
@@ -113,8 +123,18 @@ export const useMonitorStore = defineStore('monitor', {
         }
         bucket.status = evt.state
         bucket.statusMessage = evt.message ?? null
+        if (evt.state === 'error') {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+        }
       })
       const disconnectUnsub = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+        try {
+          useReviewPromptStore().recordTechnicalError()
+        } catch {
+        }
         for (const bucket of Object.values(this.bySession)) {
           if (bucket.status === 'started') {
             bucket.status = 'error'

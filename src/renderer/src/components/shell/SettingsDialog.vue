@@ -32,6 +32,7 @@ import { useBookmarksStore } from '../../stores/bookmarks.store'
 import { useHistoryStore } from '../../stores/history.store'
 import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
+import { useReviewPromptStore } from '../../stores/reviewPrompt.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
@@ -69,6 +70,7 @@ const bookmarks = useBookmarksStore()
 const historyStore = useHistoryStore()
 const update = useUpdateStore()
 const companion = useCompanionStore()
+const reviewPrompt = useReviewPromptStore()
 const notify = useNotify()
 const settingsDialog = useSettingsDialog()
 const confirm = useConfirm()
@@ -1721,6 +1723,34 @@ async function saveNetwork(): Promise<void> {
                 </span>
                 <span v-if="update.status === 'not-available'" class="text-xs text-muted">Latest version installed</span>
                 <span v-else-if="update.status === 'disabled'" class="text-xs text-muted">Dev mode</span>
+              </div>
+
+              <div v-if="reviewPrompt.isWindows" class="mt-4 border-t border-muted/60 pt-3">
+                <SettingsRow
+                  label="Feedback & Rating"
+                  description="Rate Ferry on the Microsoft Store or send a bug report."
+                >
+                  <div class="flex flex-wrap gap-2">
+                    <UButton
+                      size="xs"
+                      variant="outline"
+                      color="neutral"
+                      icon="i-lucide-star"
+                      @click="void reviewPrompt.acceptRate()"
+                    >
+                      Rate on Microsoft Store
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      variant="outline"
+                      color="neutral"
+                      icon="i-lucide-message-square-warning"
+                      @click="() => { emit('update:open', false); void reviewPrompt.reportIssue() }"
+                    >
+                      Report an issue
+                    </UButton>
+                  </div>
+                </SettingsRow>
               </div>
             </div>
           </div>
