@@ -9,6 +9,8 @@ import { NARROW_TOOLBAR_PX, useUiStore } from '../../stores/ui.store'
 import FileVisibilityPopover from './FileVisibilityPopover.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import ExpandableActionButton from '../shell/ExpandableActionButton.vue'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 const props = defineProps<{
   side: 'local' | 'remote'
@@ -45,6 +47,7 @@ const ui = useUiStore()
 const moreOpen = ref(false)
 const bookmarksOpen = ref(false)
 const isNarrowToolbar = computed(() => ui.paneWidth[props.side] < NARROW_TOOLBAR_PX)
+const animatedSelectedCount = useAnimatedNumber(() => props.selectedCount ?? 0)
 
 function emitAfterMenuClose(eventName: 'sync-folder' | 'compare-folder'): void {
   moreOpen.value = false
@@ -117,7 +120,7 @@ defineExpose({ focusFilter: () => emit('open-search') })
         @click="emit('transfer-selected')"
       >
         <span class="hidden @[460px]:inline">{{ side === 'local' ? 'Upload' : 'Download' }}</span>
-        {{ selectedCount }}
+        {{ Math.round(animatedSelectedCount) }}
       </UButton>
     </UTooltip>
     <UTooltip :text="searchOpen ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
@@ -167,7 +170,7 @@ defineExpose({ focusFilter: () => emit('open-search') })
             color="neutral"
             variant="ghost"
             size="xs"
-            class="justify-start"
+            class="ferry-pressable justify-start"
             @click="emit('bookmark')"
           >
             Bookmark this folder
@@ -176,34 +179,41 @@ defineExpose({ focusFilter: () => emit('open-search') })
           <p v-if="!bookmarks || bookmarks.length === 0" class="px-2 py-1.5 text-2xs text-muted">
             No bookmarks saved for this pane yet.
           </p>
-          <div
-            v-for="b in bookmarks"
-            :key="b.id"
-            class="group flex items-center gap-1 rounded-md px-2 py-1 hover:bg-muted"
+          <TransitionGroup
+            v-if="bookmarks && bookmarks.length > 0"
+            :name="bookmarks.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
+            tag="div"
+            class="flex flex-col gap-0.5"
           >
-            <UButton
-              icon="i-lucide-folder"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              class="min-w-0 flex-1 justify-start truncate"
-              :title="b.path"
-              @click="onSelectBookmark(b.path)"
+            <div
+              v-for="b in bookmarks"
+              :key="b.id"
+              class="group flex items-center gap-1 rounded-md px-2 py-1 hover:bg-muted"
             >
-              <span class="truncate">{{ b.label }}</span>
-            </UButton>
-            <UTooltip text="Remove bookmark">
               <UButton
-                icon="i-lucide-x"
+                icon="i-lucide-folder"
                 color="neutral"
                 variant="ghost"
                 size="xs"
-                aria-label="Remove bookmark"
-                class="opacity-100 [@media(hover:hover)]:opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-                @click="emit('remove-bookmark', b.id)"
-              />
-            </UTooltip>
-          </div>
+                class="ferry-pressable min-w-0 flex-1 justify-start truncate"
+                :title="b.path"
+                @click="onSelectBookmark(b.path)"
+              >
+                <span class="truncate">{{ b.label }}</span>
+              </UButton>
+              <UTooltip text="Remove bookmark">
+                <UButton
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Remove bookmark"
+                  class="ferry-pressable opacity-100 [@media(hover:hover)]:opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                  @click="emit('remove-bookmark', b.id)"
+                />
+              </UTooltip>
+            </div>
+          </TransitionGroup>
         </div>
       </template>
     </Popover>

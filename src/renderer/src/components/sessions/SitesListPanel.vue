@@ -9,6 +9,8 @@ import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useUndoableDelete } from '../../composables/useUndoableDelete'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
+import MorphIcon from '../shell/MorphIcon.vue'
 import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
@@ -58,6 +60,8 @@ const ui = useUiStore()
 const notify = useNotify()
 const confirm = useConfirm()
 const undoableDelete = useUndoableDelete<Site>()
+const animatedSiteCount = useAnimatedNumber(() => sites.sites.length)
+const animatedSelectedCount = useAnimatedNumber(() => selectedIds.size)
 const { isCompact } = useViewportBreakpoint()
 
 onMounted(() => {
@@ -467,7 +471,7 @@ defineExpose({
       <div class="flex min-w-0 items-center gap-1.5">
         <h2 id="sites-heading" class="truncate text-xs font-semibold tracking-[-0.01em] text-highlighted">Sites</h2>
         <span v-if="sites.sites.length > 0" class="font-mono text-2xs tabular-nums text-muted">
-          {{ sites.sites.length }}
+          {{ Math.round(animatedSiteCount) }}
         </span>
       </div>
       <div class="flex shrink-0 items-center" :class="isCompact ? 'gap-1' : 'gap-0.5'">
@@ -478,20 +482,22 @@ defineExpose({
             variant="ghost"
             color="neutral"
             aria-label="Quick Connect"
-            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
             @click="emit('quickConnect')"
           />
         </UTooltip>
         <UTooltip v-if="sites.sites.length > 0" :text="selectMode ? 'Cancel selection' : 'Select sites'">
           <UButton
-            :icon="selectMode ? 'i-lucide-x' : 'i-lucide-check-square'"
+            class="ferry-pressable"
             size="xs"
             variant="ghost"
             :color="selectMode ? 'primary' : 'neutral'"
             :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
             :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
             @click="toggleSelectMode"
-          />
+          >
+            <MorphIcon :active="selectMode" from-icon="i-lucide-check-square" to-icon="i-lucide-x" icon-class="size-3.5" />
+          </UButton>
         </UTooltip>
         <UDropdownMenu :items="importExportMenuItems">
           <FeatureTooltip tooltip-id="sitesImportExport">
@@ -501,7 +507,7 @@ defineExpose({
               size="xs"
               variant="ghost"
               color="neutral"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
             />
           </FeatureTooltip>
         </UDropdownMenu>
@@ -512,7 +518,7 @@ defineExpose({
             variant="ghost"
             color="neutral"
             aria-label="Add site"
-            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
             @click="openCreateDialog"
           />
         </UTooltip>
@@ -529,7 +535,7 @@ defineExpose({
               :color="pinned ? 'primary' : 'neutral'"
               aria-label="Pin Sites sidebar"
               :aria-pressed="pinned"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
               @click="emit('togglePin')"
             />
           </UTooltip>
@@ -540,7 +546,7 @@ defineExpose({
               variant="ghost"
               color="neutral"
               aria-label="Close Sites sidebar"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
               @click="emit('closeSidebar')"
             />
           </UTooltip>
@@ -561,7 +567,7 @@ defineExpose({
       <div v-else-if="sites.error && sites.sites.length === 0" class="flex flex-col gap-3 p-2">
         <UAlert role="alert" color="error" variant="soft" title="Could not load saved sites" :description="sites.error" />
         <div class="flex justify-end">
-          <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" :class="isCompact ? 'min-h-11 px-3' : ''" @click="sites.fetchSites()">Retry</UButton>
+          <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" class="ferry-pressable" :class="isCompact ? 'min-h-11 px-3' : ''" @click="sites.fetchSites()">Retry</UButton>
         </div>
       </div>
       <div v-else-if="sites.sites.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 px-3 py-6 text-center">
@@ -573,8 +579,8 @@ defineExpose({
           <p class="text-xs text-muted">Save a server or import from WinSCP, PuTTY, or ~/.ssh/config.</p>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-1.5">
-          <UButton icon="i-lucide-plus" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" @click="openCreateDialog">Add site</UButton>
-          <UButton icon="i-lucide-import" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="importOpen = true">Import</UButton>
+          <UButton icon="i-lucide-plus" :size="isCompact ? 'sm' : 'xs'" class="ferry-pressable" :class="isCompact ? 'min-h-11 px-3' : ''" @click="openCreateDialog">Add site</UButton>
+          <UButton icon="i-lucide-import" :size="isCompact ? 'sm' : 'xs'" class="ferry-pressable" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="importOpen = true">Import</UButton>
         </div>
       </div>
       <template v-else>
@@ -603,7 +609,7 @@ defineExpose({
                   color="neutral"
                   variant="ghost"
                   aria-label="Clear search"
-                  :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                  class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
                   @click="clearSearch"
                 />
               </UTooltip>
@@ -612,15 +618,15 @@ defineExpose({
         </div>
         <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
           <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-          <UButton :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="clearSearch">Clear</UButton>
+          <UButton :size="isCompact ? 'sm' : 'xs'" class="ferry-pressable" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="clearSearch">Clear</UButton>
         </div>
         <div
           v-if="selectMode"
           class="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-[var(--ferry-radius-control)] bg-muted px-2 py-1.5 text-xs text-default"
         >
           <div class="flex items-center gap-1.5">
-            <span role="status" aria-live="polite" class="tabular-nums">{{ selectedSiteIds.size }} selected</span>
-            <UButton
+            <span role="status" aria-live="polite" class="tabular-nums">{{ Math.round(animatedSelectedCount) }} selected</span>
+            <UButton class="ferry-pressable"
               v-if="filteredSites.length > 0"
               :label="allFilteredSelected ? 'None' : 'All'"
               size="xs"
@@ -638,7 +644,7 @@ defineExpose({
                 color="neutral"
                 variant="soft"
                 aria-label="Export SSH config"
-                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
                 :disabled="selectedSiteIds.size === 0"
                 @click="openExportSshDialog(Array.from(selectedSiteIds))"
               />
@@ -650,7 +656,7 @@ defineExpose({
                 color="error"
                 variant="soft"
                 aria-label="Delete selected"
-                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                class="ferry-pressable" :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
                 :disabled="selectedSiteIds.size === 0"
                 @click="openBulkDeleteConfirm"
               />
@@ -712,7 +718,7 @@ defineExpose({
         <div class="flex items-center gap-2">
           <h1 id="sites-heading" class="text-base font-semibold tracking-[-0.015em] text-highlighted">Sites</h1>
           <span v-if="sites.sites.length > 0" class="font-mono text-2xs tabular-nums text-muted">
-            {{ sites.sites.length }}
+            {{ Math.round(animatedSiteCount) }}
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -722,7 +728,7 @@ defineExpose({
             size="sm"
             variant="ghost"
             color="neutral"
-            class="max-md:min-h-11"
+            class="ferry-pressable max-md:min-h-11"
             @click="toggleSelectMode"
           />
           <UDropdownMenu :items="importExportMenuItems">
@@ -734,13 +740,13 @@ defineExpose({
                 size="sm"
                 variant="ghost"
                 color="neutral"
-                class="max-md:min-h-11"
+                class="ferry-pressable max-md:min-h-11"
               >
                 <span class="sr-only sm:not-sr-only">Import / Export</span>
               </UButton>
             </FeatureTooltip>
           </UDropdownMenu>
-          <UButton v-if="sites.sites.length > 0" icon="i-lucide-plus" size="sm" class="max-md:min-h-11" @click="openCreateDialog">
+          <UButton v-if="sites.sites.length > 0" icon="i-lucide-plus" size="sm" class="ferry-pressable max-md:min-h-11" @click="openCreateDialog">
             Add site
           </UButton>
         </div>
@@ -759,7 +765,7 @@ defineExpose({
     <div v-else-if="sites.error && sites.sites.length === 0" class="flex flex-col gap-3 py-2">
       <UAlert role="alert" color="error" variant="soft" title="Could not load saved sites" :description="sites.error" />
       <div class="flex justify-end">
-        <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" class="max-md:min-h-11" @click="sites.fetchSites()">Retry</UButton>
+        <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" class="ferry-pressable max-md:min-h-11" @click="sites.fetchSites()">Retry</UButton>
       </div>
     </div>
     <div v-else-if="sites.sites.length === 0" class="flex flex-col items-center gap-3 py-7 text-center">
@@ -773,8 +779,8 @@ defineExpose({
         </p>
       </div>
       <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-        <UButton icon="i-lucide-plus" size="sm" class="max-md:min-h-11" @click="openCreateDialog">Add site</UButton>
-        <UButton icon="i-lucide-import" size="sm" color="neutral" variant="outline" class="max-md:min-h-11" @click="importOpen = true">
+        <UButton icon="i-lucide-plus" size="sm" class="ferry-pressable max-md:min-h-11" @click="openCreateDialog">Add site</UButton>
+        <UButton icon="i-lucide-import" size="sm" color="neutral" variant="outline" class="ferry-pressable max-md:min-h-11" @click="importOpen = true">
           Import sessions
         </UButton>
       </div>
@@ -804,7 +810,7 @@ defineExpose({
                 size="xs"
                 color="neutral"
                 variant="ghost"
-                class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+                class="ferry-pressable max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
                 aria-label="Clear search"
                 @click="clearSearch"
               />
@@ -814,21 +820,21 @@ defineExpose({
       </div>
       <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
         <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-        <UButton size="xs" color="neutral" variant="outline" class="max-md:min-h-11 max-md:px-3" @click="clearSearch">Clear search</UButton>
+        <UButton size="xs" color="neutral" variant="outline" class="ferry-pressable max-md:min-h-11 max-md:px-3" @click="clearSearch">Clear search</UButton>
       </div>
       <div
         v-if="selectMode"
         class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ferry-radius-control)] bg-muted px-2.5 py-1.5 text-xs text-default"
       >
         <div class="flex items-center gap-2">
-          <span role="status" aria-live="polite" class="tabular-nums">{{ selectedSiteIds.size }} selected</span>
+          <span role="status" aria-live="polite" class="tabular-nums">{{ Math.round(animatedSelectedCount) }} selected</span>
           <UButton
             v-if="filteredSites.length > 0"
             :label="allFilteredSelected ? 'Deselect all' : 'Select all'"
             size="xs"
             color="neutral"
             variant="ghost"
-            class="max-md:min-h-11 max-md:px-3"
+            class="ferry-pressable max-md:min-h-11 max-md:px-3"
             @click="toggleSelectAllFiltered"
           />
         </div>
@@ -839,7 +845,7 @@ defineExpose({
             size="xs"
             color="neutral"
             variant="soft"
-            class="max-md:min-h-11 max-md:px-3"
+            class="ferry-pressable max-md:min-h-11 max-md:px-3"
             :disabled="selectedSiteIds.size === 0"
             @click="openExportSshDialog(Array.from(selectedSiteIds))"
           />
@@ -849,7 +855,7 @@ defineExpose({
             size="xs"
             color="error"
             variant="soft"
-            class="max-md:min-h-11 max-md:px-3"
+            class="ferry-pressable max-md:min-h-11 max-md:px-3"
             :disabled="selectedSiteIds.size === 0"
             @click="openBulkDeleteConfirm"
           />
@@ -864,10 +870,9 @@ defineExpose({
             <h2 class="text-xs font-medium text-muted">{{ section.name }}</h2>
             <span class="font-mono text-3xs tabular-nums text-muted">{{ section.sites.length }}</span>
           </div>
-          <TransitionGroup :name="section.sites.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined" tag="ul" class="flex flex-col gap-1">
+          <ul class="flex flex-col gap-1">
             <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
               <SiteRow
-                :class="undoableDelete.restoredIds.has(site.id) ? 'ferry-undo-highlight' : ''"
                 :site="site"
                 :selected="selectedSiteId === site.id"
                 :select-mode="selectMode"
@@ -885,7 +890,7 @@ defineExpose({
                 @delete="confirmDelete(site)"
               />
             </ContextMenu>
-          </TransitionGroup>
+          </ul>
         </div>
       </div>
     </template>
