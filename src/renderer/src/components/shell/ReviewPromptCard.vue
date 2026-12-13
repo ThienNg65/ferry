@@ -91,7 +91,7 @@ onBeforeUnmount(() => {
         ref="cardRef"
         tabindex="-1"
         v-bind="spotlight.handlers"
-        class="ferry-overlay ferry-spotlight pointer-events-auto w-full max-w-[360px] p-3 text-default outline-none"
+        class="ferry-overlay ferry-spotlight pointer-events-auto w-full max-w-[360px] p-3 text-default outline-none focus-visible:outline-2 focus-visible:outline-primary"
         @focusin="onCardFocusIn"
         @keydown="onCardKeydown"
       >

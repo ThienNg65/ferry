@@ -218,6 +218,7 @@ async function copyCurrentPath(): Promise<void> {
           </template>
         </template>
         <div
+          aria-hidden="true"
           title="Click to edit path"
           class="min-w-4 flex-1 self-stretch cursor-text"
           @click="startEdit"

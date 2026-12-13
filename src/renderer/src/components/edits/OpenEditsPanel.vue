@@ -4,13 +4,11 @@ import { useEditorDialog } from '../../composables/useEditorDialog'
 import { useEditSessionsStore, type OpenEdit } from '../../stores/editSessions.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
-import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 const editSessions = useEditSessionsStore()
 const sessions = useSessionsStore()
 const editorDialog = useEditorDialog()
-const spotlight = usePointerSpotlight()
 
 function openInEditor(edit: OpenEdit): void {
   editorDialog.openFile({
@@ -44,8 +42,7 @@ const edits = computed(() => editSessions.edits)
       <div
         v-for="edit in edits"
         :key="edit.editId"
-        v-bind="spotlight.handlers"
-        class="ferry-spotlight flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs"
+        class="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs"
       >
         <FeatureTooltip
           tooltip-id="openEditsSync"
