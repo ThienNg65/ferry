@@ -29,6 +29,9 @@ export function usePointerSpotlight() {
   function onPointerEnter(event: PointerEvent): void {
     const el = event.currentTarget as HTMLElement | null
     if (!el || isBlocked()) return
+    if (activeEl && activeEl !== el) {
+      activeEl.removeAttribute('data-spotlight-active')
+    }
     activeEl = el
     el.setAttribute('data-spotlight-active', 'true')
     onPointerMove(event)
@@ -41,6 +44,7 @@ export function usePointerSpotlight() {
       return
     }
     if (activeEl !== el) {
+      if (activeEl) activeEl.removeAttribute('data-spotlight-active')
       activeEl = el
       el.setAttribute('data-spotlight-active', 'true')
     }

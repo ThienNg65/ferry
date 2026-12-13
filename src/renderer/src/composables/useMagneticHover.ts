@@ -56,6 +56,7 @@ export function useMagneticHover(options: MagneticHoverOptions = {}) {
       return
     }
     if (activeEl !== el) {
+      if (activeEl) reset(activeEl)
       appliedX = 0
       appliedY = 0
     }

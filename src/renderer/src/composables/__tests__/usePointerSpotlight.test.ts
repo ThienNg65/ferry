@@ -50,4 +50,25 @@ describe('usePointerSpotlight', () => {
     handlers.onPointerleave({ currentTarget: card } as unknown as PointerEvent)
     expect(card.hasAttribute('data-spotlight-active')).toBe(false)
   })
+
+  it('clears data-spotlight-active on previous element when switching between shared targets', () => {
+    mockMedia(false, true)
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 1
+    })
+    const cardA = document.createElement('div')
+    const cardB = document.createElement('div')
+    const rect = { left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => {} }
+    cardA.getBoundingClientRect = () => rect
+    cardB.getBoundingClientRect = () => rect
+
+    const { handlers } = usePointerSpotlight()
+    handlers.onPointerenter({ currentTarget: cardA, clientX: 20, clientY: 20 } as unknown as PointerEvent)
+    expect(cardA.getAttribute('data-spotlight-active')).toBe('true')
+
+    handlers.onPointerenter({ currentTarget: cardB, clientX: 40, clientY: 40 } as unknown as PointerEvent)
+    expect(cardA.hasAttribute('data-spotlight-active')).toBe(false)
+    expect(cardB.getAttribute('data-spotlight-active')).toBe('true')
+  })
 })
