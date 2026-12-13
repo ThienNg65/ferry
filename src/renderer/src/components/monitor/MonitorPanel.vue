@@ -17,6 +17,8 @@ import {
   type MonitorTone
 } from '../../utils/monitorHelpers'
 import ProcessTable from './ProcessTable.vue'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
 import ProBadge from '../shell/ProBadge.vue'
@@ -28,6 +30,8 @@ const tailStreams = useTailStreamsStore()
 const license = useLicenseStore()
 const upgradeDialog = useUpgradeDialog()
 const cpuGradId = useId()
+const spotlight = usePointerSpotlight()
+const animatedCpuPct = useAnimatedNumber(() => monitor.latest?.cpu?.aggregatePct ?? 0, { decimals: 1 })
 const headerSlots = inject(DOCK_HEADER_SLOTS_KEY, null)
 const useEmbeddedHeader = computed(() =>
   Boolean(headerSlots?.active.value && headerSlots.statusEl.value && headerSlots.actionsEl.value)
@@ -453,7 +457,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
       </div>
       <div class="grid shrink-0 grid-cols-1 gap-2 px-3 py-2 @[720px]:grid-cols-3">
         <!-- CPU Card -->
-        <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
+        <div class="ferry-spotlight flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2" v-bind="spotlight.handlers">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-cpu" class="size-3.5 text-muted" />
@@ -475,7 +479,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 class="font-mono text-sm font-semibold tabular-nums"
                 :class="toneTextClass(usageTone(monitor.latest.cpu.aggregatePct))"
               >
-                {{ `${monitor.latest.cpu.aggregatePct.toFixed(1)}%` }}
+                {{ `${animatedCpuPct.toFixed(1)}%` }}
               </span>
               <UBadge v-else label="Sampling…" color="neutral" variant="soft" size="xs" />
             </div>
@@ -547,7 +551,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
         </div>
 
         <!-- Memory & Swap Card -->
-        <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
+        <div class="ferry-spotlight flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2" v-bind="spotlight.handlers">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-memory-stick" class="size-3.5 text-muted" />
@@ -614,7 +618,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
         </div>
 
         <!-- Storage (/) Card -->
-        <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
+        <div class="ferry-spotlight flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2" v-bind="spotlight.handlers">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-hard-drive" class="size-3.5 text-muted" />

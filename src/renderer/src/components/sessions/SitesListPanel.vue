@@ -8,6 +8,8 @@ import { useSitesStore } from '../../stores/sites.store'
 import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
+import { useUndoableDelete } from '../../composables/useUndoableDelete'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown } from '../../utils/tablistKeys'
@@ -55,6 +57,7 @@ const sites = useSitesStore()
 const ui = useUiStore()
 const notify = useNotify()
 const confirm = useConfirm()
+const undoableDelete = useUndoableDelete<Site>()
 const { isCompact } = useViewportBreakpoint()
 
 onMounted(() => {
@@ -150,6 +153,37 @@ async function onDuplicate(site: Site): Promise<void> {
 
 async function confirmDelete(site: Site): Promise<void> {
   const hasOpenTab = sessions.tabs.some((t) => t.siteId === site.id && (t.status === 'connected' || t.connecting))
+  if (!hasOpenTab) {
+    const originalIndex = sites.sites.findIndex((s) => s.id === site.id)
+    if (originalIndex !== -1) {
+      sites.sites.splice(originalIndex, 1)
+      if (props.selectedSiteId === site.id) {
+        emit('update:selectedSiteId', null)
+      }
+      const dismissToast = notify.undo(
+        'Site removed',
+        site.name,
+        () => {
+          undoableDelete.undo(site.id)
+        }
+      )
+      undoableDelete.scheduleDelete({
+        id: site.id,
+        item: site,
+        originalIndex,
+        dismissToast,
+        commit: async () => {
+          await sites.deleteSite(site.id)
+          await sessions.unlinkDeletedSites([site.id])
+        },
+        restore: (restored, idx) => {
+          const insertAt = Math.min(idx, sites.sites.length)
+          sites.sites.splice(insertAt, 0, restored)
+        }
+      })
+      return
+    }
+  }
   const deleted = await confirm({
     title: 'Delete site',
     body: hasOpenTab
@@ -632,9 +666,10 @@ defineExpose({
               <h3 class="text-2xs font-medium text-muted">{{ section.name }}</h3>
               <span class="font-mono text-3xs tabular-nums text-muted">{{ section.sites.length }}</span>
             </div>
-            <ul class="flex flex-col gap-0.5">
+            <TransitionGroup :name="section.sites.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined" tag="ul" class="flex flex-col gap-0.5">
               <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
                 <SiteRow
+                  :class="undoableDelete.restoredIds.has(site.id) ? 'ferry-undo-highlight' : ''"
                   :site="site"
                   :selected="selectedSiteId === site.id"
                   :select-mode="selectMode"
@@ -652,7 +687,7 @@ defineExpose({
                   @delete="confirmDelete(site)"
                 />
               </ContextMenu>
-            </ul>
+            </TransitionGroup>
           </div>
         </div>
       </template>
@@ -829,9 +864,10 @@ defineExpose({
             <h2 class="text-xs font-medium text-muted">{{ section.name }}</h2>
             <span class="font-mono text-3xs tabular-nums text-muted">{{ section.sites.length }}</span>
           </div>
-          <ul class="flex flex-col gap-1">
+          <TransitionGroup :name="section.sites.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined" tag="ul" class="flex flex-col gap-1">
             <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
               <SiteRow
+                :class="undoableDelete.restoredIds.has(site.id) ? 'ferry-undo-highlight' : ''"
                 :site="site"
                 :selected="selectedSiteId === site.id"
                 :select-mode="selectMode"
@@ -849,7 +885,7 @@ defineExpose({
                 @delete="confirmDelete(site)"
               />
             </ContextMenu>
-          </ul>
+          </TransitionGroup>
         </div>
       </div>
     </template>
