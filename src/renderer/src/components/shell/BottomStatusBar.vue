@@ -92,7 +92,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Transfers"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('transfers')"
-          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('transfers')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -117,7 +117,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Activity"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('activity')"
-          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('activity')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -140,7 +140,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Edits"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('edits')"
-          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('edits')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
