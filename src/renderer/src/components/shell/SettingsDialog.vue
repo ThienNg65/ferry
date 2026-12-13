@@ -38,6 +38,9 @@ import { useConfirm } from '../../composables/useConfirm'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { useSettingsDialog, type SettingsTabId } from '../../composables/useSettingsDialog'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
+import { useUndoableDelete } from '../../composables/useUndoableDelete'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 import {
   DEFAULT_ACCENT_COLOR,
   useUiStore,
@@ -94,6 +97,8 @@ const activeTab = ref<TabId>('appearance')
 const showCustomPicker = ref(false)
 
 const knownHosts = ref<KnownHostEntry[]>([])
+const animatedKnownHostsCount = useAnimatedNumber(() => knownHosts.value.length)
+const undoableKnownHost = useUndoableDelete<KnownHostEntry>()
 const legalDoc = ref<'privacy' | 'terms' | 'licenses' | null>(null)
 const licensesText = ref('')
 const retentionOptions = [
@@ -841,13 +846,33 @@ async function onRetentionChange(value: number): Promise<void> {
   }
 }
 
-async function onForgetHost(hostPort: string): Promise<void> {
-  try {
-    await settings.forgetKnownHost(hostPort)
-    knownHosts.value = knownHosts.value.filter((h) => h.hostPort !== hostPort)
-  } catch (err) {
-    notify.error('Failed to forget host', err instanceof Error ? err.message : String(err))
-  }
+function onForgetHost(hostPort: string): void {
+  const originalIndex = knownHosts.value.findIndex((h) => h.hostPort === hostPort)
+  if (originalIndex === -1) return
+  const [entry] = knownHosts.value.splice(originalIndex, 1)
+  if (!entry) return
+  const dismissToast = notify.undo('Host forgotten', hostPort, () => {
+    undoableKnownHost.undo(hostPort)
+  })
+  undoableKnownHost.scheduleDelete({
+    id: hostPort,
+    item: entry,
+    originalIndex,
+    dismissToast,
+    commit: async () => {
+      try {
+        await settings.forgetKnownHost(hostPort)
+      } catch (err) {
+        const insertAt = Math.min(originalIndex, knownHosts.value.length)
+        knownHosts.value.splice(insertAt, 0, entry)
+        notify.error('Failed to forget host', err instanceof Error ? err.message : String(err))
+      }
+    },
+    restore: (restored, idx) => {
+      const insertAt = Math.min(idx, knownHosts.value.length)
+      knownHosts.value.splice(insertAt, 0, restored)
+    }
+  })
 }
 
 async function onClearKnownHosts(): Promise<void> {
@@ -977,7 +1002,7 @@ async function saveNetwork(): Promise<void> {
             :aria-selected="activeTab === tab.id"
             :aria-controls="`settings-panel-${tab.id}`"
             :tabindex="activeTab === tab.id ? 0 : -1"
-            class="flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+            class="ferry-pressable flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
             :class="activeTab === tab.id ? 'bg-primary/15 font-semibold text-primary' : 'text-muted hover:bg-muted/70 hover:text-default'"
             @click="activeTab = tab.id"
           >
@@ -1029,7 +1054,7 @@ async function saveNetwork(): Promise<void> {
                       :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
                       @update:model-value="(v: string) => onLayoutPresetChange(v)"
                     />
-                    <UButton
+                    <UButton class="ferry-pressable"
                       size="xs"
                       color="neutral"
                       variant="outline"
@@ -1113,7 +1138,7 @@ async function saveNetwork(): Promise<void> {
                       <UTooltip v-for="(preset, idx) in ACCENT_PRESETS" :key="preset.hex" :text="idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? `${preset.label} (Pro)` : preset.label">
                         <button
                           type="button"
-                          class="relative flex size-6 shrink-0 items-center justify-center rounded-full ring-2 ring-offset-2 ring-offset-default focus-visible:outline-2 focus-visible:outline-primary"
+                          class="ferry-pressable relative flex size-6 shrink-0 items-center justify-center rounded-full ring-2 ring-offset-2 ring-offset-default focus-visible:outline-2 focus-visible:outline-primary"
                           :class="[
                             ui.accentColor === preset.hex ? 'ring-primary' : 'ring-transparent',
                             idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? 'opacity-75' : ''
@@ -1128,7 +1153,7 @@ async function saveNetwork(): Promise<void> {
                       </UTooltip>
                       <button
                         type="button"
-                        class="flex h-6 items-center gap-1 rounded-full border border-default px-2 text-2xs text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+                        class="ferry-pressable flex h-6 items-center gap-1 rounded-full border border-default px-2 text-2xs text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
                         :aria-expanded="showCustomPicker"
                         @click="toggleCustomPicker"
                       >
@@ -1198,7 +1223,7 @@ async function saveNetwork(): Promise<void> {
                 description="Customize theme, layout, CSS, snippets, and macros directly in the built-in editor."
               >
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <UButton
+                  <UButton class="ferry-pressable"
                     size="xs"
                     color="neutral"
                     variant="outline"
@@ -1207,7 +1232,7 @@ async function saveNetwork(): Promise<void> {
                   >
                     Edit Config JSON
                   </UButton>
-                  <UButton
+                  <UButton class="ferry-pressable"
                     size="xs"
                     color="neutral"
                     variant="ghost"
@@ -1323,7 +1348,7 @@ async function saveNetwork(): Promise<void> {
                         <button
                           v-if="aiProvider === 'gemini'"
                           type="button"
-                          class="inline-flex cursor-pointer items-center gap-1 text-2xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                          class="ferry-pressable inline-flex cursor-pointer items-center gap-1 text-2xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                           @click="openExternal('https://aistudio.google.com/apikey').catch(() => {})"
                         >
                           <span>Get a free Gemini API key</span>
@@ -1340,7 +1365,7 @@ async function saveNetwork(): Promise<void> {
                   <p v-if="aiError" role="alert" class="text-xs text-error">{{ aiError }}</p>
                   <p v-else-if="aiTestStatus" role="status" aria-live="polite" class="text-xs text-success">{{ aiTestStatus }}</p>
                   <div class="flex flex-wrap items-center justify-end gap-1.5">
-                    <UButton
+                    <UButton class="ferry-pressable"
                       v-if="(aiProvider === 'gemini' || aiProvider === 'ferry-pro') && hasSavedKeyForSelectedProvider"
                       size="xs"
                       color="neutral"
@@ -1350,7 +1375,7 @@ async function saveNetwork(): Promise<void> {
                     >
                       Clear key
                     </UButton>
-                    <UButton
+                    <UButton class="ferry-pressable"
                       v-if="aiProvider !== 'none'"
                       size="xs"
                       color="neutral"
@@ -1361,7 +1386,7 @@ async function saveNetwork(): Promise<void> {
                     >
                       Test connection
                     </UButton>
-                    <UButton size="xs" color="primary" variant="soft" :loading="aiSaving" :disabled="aiTesting" @click="saveCompanionAi(false)">
+                    <UButton class="ferry-pressable" size="xs" color="primary" variant="soft" :loading="aiSaving" :disabled="aiTesting" @click="saveCompanionAi(false)">
                       Save AI settings
                     </UButton>
                   </div>
@@ -1493,13 +1518,13 @@ async function saveNetwork(): Promise<void> {
               </SettingsRow>
               <SettingsRow label="Legal & Open Source Notices" description="Review Privacy Policy, Terms of Service, and third-party licenses.">
                 <div class="flex flex-wrap gap-1.5">
-                  <UButton size="xs" variant="outline" color="neutral" @click="toggleLegalDoc('privacy')">
+                  <UButton class="ferry-pressable" size="xs" variant="outline" color="neutral" @click="toggleLegalDoc('privacy')">
                     Privacy Policy
                   </UButton>
-                  <UButton size="xs" variant="outline" color="neutral" @click="toggleLegalDoc('terms')">
+                  <UButton class="ferry-pressable" size="xs" variant="outline" color="neutral" @click="toggleLegalDoc('terms')">
                     Terms
                   </UButton>
-                  <UButton size="xs" variant="outline" color="neutral" @click="toggleLegalDoc('licenses')">
+                  <UButton class="ferry-pressable" size="xs" variant="outline" color="neutral" @click="toggleLegalDoc('licenses')">
                     Licenses
                   </UButton>
                 </div>
@@ -1536,10 +1561,10 @@ async function saveNetwork(): Promise<void> {
                   </span>
                 </template>
                 <div class="flex flex-wrap gap-2">
-                  <UButton size="xs" variant="outline" color="primary" icon="i-lucide-lock" @click="openVaultAction('export')">
+                  <UButton class="ferry-pressable" size="xs" variant="outline" color="primary" icon="i-lucide-lock" @click="openVaultAction('export')">
                     Export Vault
                   </UButton>
-                  <UButton size="xs" variant="outline" color="neutral" icon="i-lucide-unlock" @click="openVaultAction('import')">
+                  <UButton class="ferry-pressable" size="xs" variant="outline" color="neutral" icon="i-lucide-unlock" @click="openVaultAction('import')">
                     Import Vault
                   </UButton>
                 </div>
@@ -1563,10 +1588,10 @@ async function saveNetwork(): Promise<void> {
                 />
                 <p v-if="vaultError" role="alert" class="text-2xs text-error">{{ vaultError }}</p>
                 <div class="flex justify-end gap-1.5">
-                  <UButton size="xs" color="neutral" variant="ghost" :disabled="vaultBusy" @click="vaultMode = null">
+                  <UButton class="ferry-pressable" size="xs" color="neutral" variant="ghost" :disabled="vaultBusy" @click="vaultMode = null">
                     Cancel
                   </UButton>
-                  <UButton size="xs" color="primary" :loading="vaultBusy" @click="submitVaultAction">
+                  <UButton class="ferry-pressable" size="xs" color="primary" :loading="vaultBusy" @click="submitVaultAction">
                     {{ vaultMode === 'export' ? 'Choose file & export' : 'Choose file & import' }}
                   </UButton>
                 </div>
@@ -1574,10 +1599,10 @@ async function saveNetwork(): Promise<void> {
 
               <SettingsRow label="Data access & deletion" description="Export local data (excluding passwords) or erase all local Ferry data.">
                 <div class="flex flex-wrap gap-2">
-                  <UButton size="xs" variant="outline" color="neutral" icon="i-lucide-download" @click="onExportData">
+                  <UButton class="ferry-pressable" size="xs" variant="outline" color="neutral" icon="i-lucide-download" @click="onExportData">
                     Export My Data
                   </UButton>
-                  <UButton size="xs" variant="soft" color="error" icon="i-lucide-trash-2" @click="onDeleteAllData">
+                  <UButton class="ferry-pressable" size="xs" variant="soft" color="error" icon="i-lucide-trash-2" @click="onDeleteAllData">
                     Delete All Data
                   </UButton>
                 </div>
@@ -1586,10 +1611,10 @@ async function saveNetwork(): Promise<void> {
               <div class="mt-4">
                 <div class="mb-2 flex items-center justify-between">
                   <div>
-                    <div class="text-sm font-medium text-highlighted">Trusted SSH Hosts ({{ knownHosts.length }})</div>
+                    <div class="text-sm font-medium text-highlighted">Trusted SSH Hosts ({{ Math.round(animatedKnownHostsCount) }})</div>
                     <div class="text-xs text-muted">SHA-256 host-key fingerprints stored locally in known_hosts.json.</div>
                   </div>
-                  <UButton
+                  <UButton class="ferry-pressable"
                     v-if="knownHosts.length > 0"
                     size="xs"
                     variant="ghost"
@@ -1602,17 +1627,27 @@ async function saveNetwork(): Promise<void> {
                 <div v-if="knownHosts.length === 0" class="rounded-md border border-muted p-3 text-xs text-muted">
                   No trusted SSH host keys stored.
                 </div>
-                <div v-else class="max-h-36 divide-y divide-muted overflow-y-auto rounded-md border border-muted">
-                  <div v-for="entry in knownHosts" :key="entry.hostPort" class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+                <TransitionGroup
+                  v-else
+                  :name="knownHosts.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
+                  tag="div"
+                  class="max-h-36 divide-y divide-muted overflow-y-auto rounded-md border border-muted"
+                >
+                  <div
+                    v-for="entry in knownHosts"
+                    :key="entry.hostPort"
+                    class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs"
+                    :class="undoableKnownHost.restoredIds.has(entry.hostPort) ? 'ferry-undo-highlight' : ''"
+                  >
                     <div class="min-w-0 flex-1">
                       <div class="truncate font-medium text-default">{{ entry.hostPort }}</div>
                       <div class="truncate font-mono text-2xs text-muted">{{ entry.fingerprint }}</div>
                     </div>
-                    <UButton size="xs" variant="ghost" color="neutral" @click="onForgetHost(entry.hostPort)">
+                    <UButton class="ferry-pressable" size="xs" variant="ghost" color="neutral" @click="onForgetHost(entry.hostPort)">
                       Forget
                     </UButton>
                   </div>
-                </div>
+                </TransitionGroup>
               </div>
             </div>
 
@@ -1670,7 +1705,7 @@ async function saveNetwork(): Promise<void> {
                 class="mt-3 flex items-center justify-between gap-3 rounded-md border border-success/20 bg-success/10 p-3 text-xs text-success"
               >
                 <span>{{ update.availableVersion ? `Ferry v${update.availableVersion}` : 'Update' }} is ready to install</span>
-                <UButton
+                <UButton class="ferry-pressable"
                   color="success"
                   size="xs"
                   icon="i-lucide-refresh-cw"
@@ -1691,7 +1726,7 @@ async function saveNetwork(): Promise<void> {
                   <div class="font-medium">Update failed</div>
                   <div class="mt-0.5 break-words text-error/90">{{ update.error || 'Could not check for or download updates.' }}</div>
                 </div>
-                <UButton
+                <UButton class="ferry-pressable"
                   color="error"
                   variant="soft"
                   size="xs"
@@ -1708,7 +1743,7 @@ async function saveNetwork(): Promise<void> {
               </p>
 
               <div v-else class="mt-3 flex flex-wrap items-center gap-3">
-                <UButton
+                <UButton class="ferry-pressable"
                   size="sm"
                   variant="outline"
                   :loading="update.isChecking"
@@ -1731,7 +1766,7 @@ async function saveNetwork(): Promise<void> {
                   description="Rate Ferry on the Microsoft Store or send a bug report."
                 >
                   <div class="flex flex-wrap gap-2">
-                    <UButton
+                    <UButton class="ferry-pressable"
                       size="xs"
                       variant="outline"
                       color="neutral"
@@ -1740,7 +1775,7 @@ async function saveNetwork(): Promise<void> {
                     >
                       Rate on Microsoft Store
                     </UButton>
-                    <UButton
+                    <UButton class="ferry-pressable"
                       size="xs"
                       variant="outline"
                       color="neutral"
@@ -1760,8 +1795,8 @@ async function saveNetwork(): Promise<void> {
             class="sticky bottom-0 flex items-center justify-end gap-2 border-t border-muted bg-default px-4 py-3 sm:px-6"
           >
             <span class="mr-auto text-xs text-muted">Unsaved changes</span>
-            <UButton color="neutral" variant="outline" :disabled="saving" @click="seedNetwork">Discard</UButton>
-            <UButton :loading="saving" :disabled="invalid" @click="saveNetwork">Save</UButton>
+            <UButton class="ferry-pressable" color="neutral" variant="outline" :disabled="saving" @click="seedNetwork">Discard</UButton>
+            <UButton class="ferry-pressable" :loading="saving" :disabled="invalid" @click="saveNetwork">Save</UButton>
           </div>
         </div>
       </div>
