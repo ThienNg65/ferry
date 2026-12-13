@@ -682,4 +682,37 @@ describe('ui store layout state', () => {
     expect(ui.toolPlacement).toBe('full')
     expect(ui.layoutPickerSeen).toBe(true)
   })
+
+  it('sets --ferry-ambient-strength to 0.68 for warm accents and 1 for cool accents', async () => {
+    const { vi } = await import('vitest')
+    const setProperty = vi.fn()
+    vi.stubGlobal('document', {
+      documentElement: {
+        classList: { toggle: vi.fn(), contains: () => false },
+        style: { setProperty }
+      }
+    })
+    const { ui } = await freshStore()
+
+    for (const hex of ['#ef4444', '#f97316']) {
+      setProperty.mockClear()
+      ui.setAccentColor(hex)
+      expect(setProperty).toHaveBeenCalledWith('--ferry-ambient-strength', '0.68')
+      expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
+    }
+
+    for (const hex of ['#0a84ff', '#14b8a6', '#8b5cf6']) {
+      setProperty.mockClear()
+      ui.setAccentColor(hex)
+      expect(setProperty).toHaveBeenCalledWith('--ferry-ambient-strength', '1')
+      expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
+    }
+
+    ui.setAccentColor('#ef4444')
+    setProperty.mockClear()
+    ui.resetGlassUi()
+    expect(ui.accentColor).toBe('#0a84ff')
+    expect(setProperty).toHaveBeenCalledWith('--ferry-ambient-strength', '1')
+    expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
+  })
 })

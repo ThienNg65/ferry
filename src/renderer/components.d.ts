@@ -66,6 +66,7 @@ declare module 'vue' {
     ProBadge: typeof import('./src/components/shell/ProBadge.vue')['default']
     ProcessTable: typeof import('./src/components/monitor/ProcessTable.vue')['default']
     ReconnectBanner: typeof import('./src/components/sessions/ReconnectBanner.vue')['default']
+    ReviewPromptCard: typeof import('./src/components/shell/ReviewPromptCard.vue')['default']
     SessionManagerView: typeof import('./src/components/sessions/SessionManagerView.vue')['default']
     SettingsDialog: typeof import('./src/components/shell/SettingsDialog.vue')['default']
     SettingsRow: typeof import('./src/components/shell/SettingsRow.vue')['default']

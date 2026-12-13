@@ -134,6 +134,14 @@ export function generateShadeRamp(baseHex: string): ShadeRamp {
   return ramp
 }
 
+export function generateAnalogousHex(baseHex: string, hueShiftDeg = 28): string {
+  const { h, s } = rgbToHueSaturation(...hexToRgb(baseHex))
+  const shifted = (h + hueShiftDeg + 360) % 360
+  const l = findLightnessForLuminance(shifted, s, SHADE_LUMINANCE[500])
+  const [r, g, b] = hslToRgb(shifted, s, l)
+  return rgbToHex(r, g, b)
+}
+
 /** Red, orange or amber accents: the Companion orb avoids them so it never reads as production or failure. */
 export function isWarmAccent(hex: string): boolean {
   const { h, s } = rgbToHueSaturation(...hexToRgb(hex))

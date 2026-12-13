@@ -234,7 +234,7 @@ defineExpose({
   >
     <div
       class="flex h-full w-full flex-col"
-      :class="ui.showActivityRail ? 'ferry-panel' : 'border-r border-muted bg-[var(--ferry-panel-bg)]'"
+      :class="ui.showActivityRail ? 'ferry-panel ferry-panel-soft' : 'border-r border-muted bg-[var(--ferry-panel-bg)]'"
     >
       <SitesListPanel
         ref="listPanelRef"

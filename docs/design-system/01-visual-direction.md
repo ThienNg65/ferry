@@ -13,7 +13,7 @@ Developer utilities and SFTP/SSH clients usually fall into two flawed extremes:
 
 Ferry v2 establishes its own signature design language, **Ambient Inset Workbench**, by fusing two complementary strengths:
 - **Inset Modular Shell (Spatial Clarity):** A recessed outer tray holds distinct, rounded workspace panels separated by standard `8px` gutters, making every functional zone (Sites, Local, Remote, Terminal/Tools, Companion) immediately scannable at a glance.
-- **GPU-Safe Subtle Ambient (Ferry Brand Signature):** Ferry keeps its beloved static, accent-reactive ambient atmosphere in the outer tray and lets panels pick up a whisper of that hue via clean high-opacity alpha (`0.88` to `0.90`) with **zero `backdrop-filter` blur** on main workspace surfaces.
+- **GPU-Safe Prism Glass (Ferry Brand Signature):** Ferry pairs its static, accent-reactive prism wash in the outer tray (`in oklab`, attenuated via `--ferry-ambient-strength` for warm accents, zero hardcoded violet/neon) with tiered Layer 1 panel translucency (`0.76`/`0.82` Light, `0.74`/`0.80` Dark), flat `1px` hairline borders, subtle drop shadows, and a subtle `4.5%` rising ambient tint with **zero `backdrop-filter` blur** on main workspace surfaces.
 
 ---
 
@@ -27,7 +27,7 @@ Our direction synthesizes two visual benchmarks (covering both Dark and Light po
 | **2. Outer-Tray Navigation Chrome** | Top tab bar and bottom breadcrumb/status bar sit directly on the darker outer shell outside the 3 workspace panels. | Slim far-left icon rail sits directly on the outer shell, cleanly separate from the rounded sidebar panel beside it. | `SiteTabBar`, `ActivityRail`, and `BottomStatusBar` sit on Layer 0 (the outer tray) so navigation recedes naturally behind Layer 1 content panels. |
 | **3. Tactile Pill Affordances** | Active workspace tab, search input (`Cmd+F`), segmented bottom switcher (`Files / Changes / Git`), and status pills use elevated rounded surfaces. | Active view (`Board`), active sidebar item (`Publications`), search bar, filters, and primary CTA (`+ Add Task`) use clear tactile capsules. | Active session tabs, global Search (`Ctrl+K`), segmented controls, and Bottom Tray status triggers (`Transfers`, `Activity`, `Edits`) use elevated pill/control surfaces instead of flat text links. |
 | **4. Calm Neutral Majority + Selective Spotlight** | 95% layered charcoals; color appears only on folder identity, active running state, and completed edit indicators. | 95% monochromatic neutrals (`#1C1C1F`, `#EEEEEE`, `#F9F9F9`, `#FFFFFF`); mesh gradient appears only on the AI Assistant card and active dragged item. | Workspace panels stay calm and neutral with Ferry's subtle accent-derived ambient wash. Vivid accents are reserved for the primary CTA, active selection, environment dots (`Prod`/`Stage`), and the Companion panel. |
-| **5. Subtle Ambient Without Blur Lag** | Pure matte charcoal avoids visual noise, though stark dark UIs can feel interchangeable. | Clean light canvas avoids muddiness, though flat gray can feel sterile. | Ferry's static, low-chroma `.ferry-ambient-canvas` glows gently through the outer tray and `8px` gutters, tinting `0.88-0.90`-alpha panels softly with zero `backdrop-filter` cost. |
+| **5. Prism Glass Without Blur Lag** | Pure matte charcoal avoids visual noise, though stark dark UIs can feel interchangeable. | Clean light canvas avoids muddiness, though flat gray can feel sterile. | Ferry's static, `oklab`-calibrated `.ferry-ambient-canvas` glows gently through the outer tray and `8px` gutters, illuminating `0.74-0.82`-alpha panels with a subtle rising ambient tint and zero `backdrop-filter` cost. |
 
 ---
 
@@ -38,14 +38,14 @@ Light and dark themes use distinct optical physics so neither looks washed out o
 | Material property | Light Mode: **Porcelain Ambient** | Dark Mode: **Obsidian Ambient** | Optical rationale |
 | :--- | :--- | :--- | :--- |
 | **Outer Tray Base (`--ferry-tray-base`)** | `#ECEEF2` | `#090A0D` | Cool studio gray in Light makes white panels pop without harsh borders; deep obsidian in Dark frames charcoal panels cleanly without pure-black halation on content. |
-| **Windows 11 Titlebar (`--ferry-caption-bg`)** | `color-mix(in srgb, var(--ui-color-primary-500) 5%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 6%, #090A0D)` | 100% opaque (`alpha === 255`) so Windows DWM titlebar merges seamlessly into the Top Tray. |
-| **Static Ambient Wash (`.ferry-ambient-canvas`)** | 2-3 soft radial washes (`12-16%` opacity) derived strictly from `--ui-color-primary-*` | 2-3 soft radial washes (`14-18%` opacity) derived strictly from `--ui-color-primary-*` | Preserves Ferry's signature accent-reactive atmosphere while eliminating fixed violet/neon blobs and keeping idle GPU cost at 0%. |
-| **Inset Panel Surface (`--ferry-panel-bg`)** | `rgba(255, 255, 255, 0.90)` | `rgba(18, 20, 25, 0.88)` | High enough opacity to lock text contrast at >= 7:1 (WCAG AAA) while letting a subtle hint of the static ambient gradient warm the surface, with zero `backdrop-filter`. |
-| **Inset Panel Perimeter (`--ferry-panel-border`)** | `rgba(15, 23, 42, 0.07)` | `rgba(255, 255, 255, 0.07)` | Crisp `1px` edge definition without visual cage lines. |
-| **Inset Panel Elevation (`--ferry-panel-shadow`)** | `0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03)` | `0 1px 2px rgba(0, 0, 0, 0.32)` | Subtle lift in Light mode separates white panels cleanly from the tray; restrained anchor shadow in Dark mode keeps surfaces grounded. |
-| **Recessed Inner Well (`--ferry-surface-recessed`)** | `rgba(236, 238, 242, 0.72)` | `rgba(10, 11, 15, 0.65)` | Creates clear inward depth for search fields, segmented control tracks, table header rows, and sparkline charts. |
-| **Elevated Control (`--ferry-surface-elevated`)** | `#FFFFFF` (with hairline border + xs shadow) | `rgba(34, 37, 45, 0.92)` | Lifts active session tabs, selected sidebar rows, and active pill buttons cleanly above their track. |
-| **Floating Overlay (`--ferry-overlay-bg`)** | `rgba(255, 255, 255, 0.92)` + `blur(16px)` | `rgba(20, 22, 28, 0.92)` + `blur(16px)` | Transient dialogs, Command Palette, popovers, and context menus get soft separation above workspace panels without heavy GPU blur cost. |
+| **Windows 11 Titlebar (`--ferry-caption-bg`)** | `color-mix(in srgb, var(--ui-color-primary-500) 8%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 9%, #090A0D)` | 100% opaque (`alpha === 255`) so Windows DWM titlebar merges seamlessly into the Top Tray. |
+| **Static Ambient Wash (`.ferry-ambient-canvas`)** | 3 soft `oklab` radial washes (`12-22% * --ferry-ambient-strength`) using primary + `--ferry-accent-analog` | 3 soft `oklab` radial washes (`11-22% * --ferry-ambient-strength`) using primary + `--ferry-accent-analog` | Analogous Prism atmosphere derived from the chosen accent while keeping idle GPU cost at 0%. |
+| **Inset Panel Surface (1A / 1B)** | `0.76` (`.ferry-panel-soft`) / `0.82` (`.ferry-panel`) white | `0.74` (`.ferry-panel-soft`) / `0.80` (`.ferry-panel`) `#121419` | Tiered translucency locks text contrast at >= 7:1 (WCAG AAA) while letting the prism wash breathe through spacious tiles, with zero `backdrop-filter`. |
+| **Inset Panel Perimeter & Rising Tint** | `rgba(15, 23, 42, 0.11)` + rising `4.5%` `--ferry-panel-sheen` | `rgba(255, 255, 255, 0.12)` + rising `4.5%` `--ferry-panel-sheen` | Clean flat `1px` hairline edge paired with subtle bottom-up ambient warmth (no 2.5D bevels or top-left glare). |
+| **Inset Panel Elevation (`--ferry-panel-shadow`)** | `0 2px 6px -1px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)` | `0 4px 12px -2px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.28)` | Subtle lift in Light mode separates panels cleanly from the tray; grounded shadow in Dark mode. |
+| **Recessed Inner Well (`--ferry-surface-recessed`)** | `rgba(236, 238, 242, 0.65)` | `rgba(10, 11, 15, 0.58)` | Creates clear inward depth for search fields, segmented control tracks, table header rows, and sparkline charts. |
+| **Elevated Control (`--ferry-surface-elevated`)** | `rgba(255, 255, 255, 0.88)` | `rgba(34, 37, 45, 0.82)` | Lifts active session tabs, selected sidebar rows, and active pill buttons cleanly above their track. |
+| **Floating Overlays (2-Tier)** | Dialogs `0.90` (over `blur(8px)` scrim) / Menus `0.95` + `blur(24px) saturate(180%)` | Dialogs `0.89` (over `blur(8px)` scrim) / Menus `0.94` + `blur(24px) saturate(180%)` | High-opacity frosted menus eliminate text bleed-through while modals keep deep frosted separation. |
 
 ---
 
@@ -71,7 +71,7 @@ flowchart LR
         B5["CompanionPanel Tile (Selective Spotlight)"]
     end
 
-    subgraph L2["Layer 2: Floating Overlays (Light Blur 16px)"]
+    subgraph L2["Layer 2: Floating Overlays (Frosted Blur 24px)"]
         C1["SettingsDialog, HistoryDialog, ShortcutsDialog, EditorDialog"]
         C2["CommandPalette, Popovers, Context Menus, Toasts"]
     end
@@ -82,8 +82,8 @@ flowchart LR
 
 ### Layer responsibilities
 1. **Layer 0 (Recessed Ambient Tray):** Owns the static ambient backdrop, outer window framing, top session tabs, far-left rail, bottom status strip, and the `8px` gutters separating workspace tiles. Never hosts dense data tables.
-2. **Layer 1 (Inset Modular Panels):** Owns all primary user work. Each tile is a rounded `12px` container (`--ferry-panel-bg`, `--ferry-panel-border`, `--ferry-panel-shadow`) with zero `backdrop-filter`. Inside a tile, use `--ferry-surface-recessed` for inputs/tracks/sub-blocks and `--ferry-surface-elevated` for active selections; never nest a second full floating card inside a Layer 1 tile.
-3. **Layer 2 (Floating Overlays):** Owns transient, `<body>`-teleported surfaces (`[role="dialog"]`, popovers, menus, `CommandPalette`, toasts). Uses controlled `blur(16px)` and deep ambient shadow; drops `backdrop-filter` automatically when a menu opens over an already-open dialog or when "Reduce transparency" is active.
+2. **Layer 1 (Inset Modular Panels):** Owns all primary user work. Each tile is a rounded `12px` container (`.ferry-panel` / `.ferry-panel-soft`, `--ferry-panel-border`, `--ferry-panel-sheen`, `--ferry-panel-shadow`) with zero `backdrop-filter`. Inside a tile, use `--ferry-surface-recessed` for inputs/tracks/sub-blocks and `--ferry-surface-elevated` for active selections; never nest a second full floating card inside a Layer 1 tile.
+3. **Layer 2 (Floating Overlays):** Owns transient, `<body>`-teleported surfaces (`[role="dialog"]`, popovers, menus, `CommandPalette`, toasts). Uses `blur(24px) saturate(180%)` and deep ambient shadow; drops `backdrop-filter` automatically when a menu opens over an already-open dialog or when "Reduce transparency" is active.
 
 ---
 
