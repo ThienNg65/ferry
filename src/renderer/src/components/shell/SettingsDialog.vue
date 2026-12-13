@@ -1348,7 +1348,7 @@ async function saveNetwork(): Promise<void> {
                         <button
                           v-if="aiProvider === 'gemini'"
                           type="button"
-                          class="ferry-pressable inline-flex cursor-pointer items-center gap-1 text-2xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                          class="inline-flex cursor-pointer items-center gap-1 text-2xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                           @click="openExternal('https://aistudio.google.com/apikey').catch(() => {})"
                         >
                           <span>Get a free Gemini API key</span>
@@ -1643,7 +1643,7 @@ async function saveNetwork(): Promise<void> {
                       <div class="truncate font-medium text-default">{{ entry.hostPort }}</div>
                       <div class="truncate font-mono text-2xs text-muted">{{ entry.fingerprint }}</div>
                     </div>
-                    <UButton class="ferry-pressable" size="xs" variant="ghost" color="neutral" @click="onForgetHost(entry.hostPort)">
+                    <UButton size="xs" variant="ghost" color="neutral" @click="onForgetHost(entry.hostPort)">
                       Forget
                     </UButton>
                   </div>
