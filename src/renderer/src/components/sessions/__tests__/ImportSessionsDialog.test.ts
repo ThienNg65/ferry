@@ -12,7 +12,7 @@ vi.mock('../../../api', () => ({
 vi.mock('@nuxt/ui/components/Checkbox.vue', () => ({
   default: { props: ['modelValue', 'disabled', 'ariaLabel'], template: '<input type="checkbox" :aria-label="ariaLabel" />' }
 }))
-vi.mock('../shell/HelpTooltip.vue', () => ({
+vi.mock('../../shell/HelpTooltip.vue', () => ({
   default: { template: '<span />' }
 }))
 
