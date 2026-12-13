@@ -5,12 +5,11 @@ import type { KeyGenerateResult } from '@shared/contract'
 import { invoke } from '../../api'
 import { useNotify } from '../../composables/useNotify'
 import PasswordInput from '../shell/PasswordInput.vue'
+import CopyIcon from '../shell/CopyIcon.vue'
 
 const props = defineProps<{
   open: boolean
-  /** Used only to seed the suggested filename, e.g. the site name being configured. */
   suggestedName?: string
-  /** When true, renders inline inside an outer dialog so no nested UModal focus trap is created. */
   embedded?: boolean
 }>()
 
@@ -125,7 +124,7 @@ function close(): void {
       >
         <div class="flex flex-col gap-2 sm:flex-row">
           <UInput v-model="keyPath" class="w-full flex-1" />
-          <UButton color="neutral" variant="outline" aria-label="Browse key save path" @click="browseSavePath">Browse</UButton>
+          <UButton color="neutral" variant="outline" class="ferry-pressable" aria-label="Browse key save path" @click="browseSavePath">Browse</UButton>
         </div>
       </UFormField>
       <UFormField label="Passphrase" hint="Optional. Requires system ssh-keygen">
@@ -161,9 +160,12 @@ function close(): void {
           <UButton
             color="neutral"
             variant="outline"
-            :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+            class="ferry-pressable"
             @click="copyPublicKey"
           >
+            <template #leading>
+              <CopyIcon copy-key="public-key" icon-class="size-4" />
+            </template>
             {{ copied ? 'Copied' : 'Copy' }}
           </UButton>
         </div>
@@ -174,10 +176,10 @@ function close(): void {
     </div>
 
     <div class="flex flex-wrap justify-end gap-2 border-t border-default pt-3">
-      <UButton color="neutral" variant="outline" :disabled="generating" @click="close">
+      <UButton color="neutral" variant="outline" class="ferry-pressable" :disabled="generating" @click="close">
         {{ result ? 'Back to site' : 'Cancel' }}
       </UButton>
-      <UButton v-if="!result" type="submit" form="ferry-keygen-form" :loading="generating" :disabled="!canGenerate">
+      <UButton v-if="!result" type="submit" form="ferry-keygen-form" class="ferry-pressable" :loading="generating" :disabled="!canGenerate">
         Generate
       </UButton>
     </div>

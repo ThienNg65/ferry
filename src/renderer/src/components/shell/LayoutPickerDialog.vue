@@ -11,6 +11,8 @@ import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 import { useLicenseStore } from '../../stores/license.store'
 import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import ProBadge from './ProBadge.vue'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+import { useMagneticHover } from '../../composables/useMagneticHover'
 
 const props = withDefaults(
   defineProps<{
@@ -29,6 +31,8 @@ const emit = defineEmits<{
 const ui = useUiStore()
 const license = useLicenseStore()
 const upgradeDialog = useUpgradeDialog()
+const spotlight = usePointerSpotlight()
+const applyMagnetic = useMagneticHover()
 const initialSnapshot = ref<LayoutSnapshot | null>(null)
 const selectedChoice = ref<LayoutPreset>(ui.layoutPreset)
 let confirmed = false
@@ -156,7 +160,8 @@ const modalOverlayClass = computed(() =>
             :data-preset="preset.id"
             :aria-checked="selectedChoice === preset.id"
             :tabindex="selectedChoice === preset.id ? 0 : -1"
-            class="flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+            v-bind="spotlight.handlers"
+            class="ferry-spotlight ferry-pressable flex cursor-pointer flex-col gap-2.5 rounded-lg border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary"
             :class="
               selectedChoice === preset.id
                 ? 'border-primary bg-primary/8 ring-1 ring-primary/40'
@@ -217,6 +222,7 @@ const modalOverlayClass = computed(() =>
           </button>
         </div>
 
+        <Transition name="slide-down">
         <div
           v-if="selectedChoice === 'custom'"
           data-custom-toggles
@@ -307,6 +313,7 @@ const modalOverlayClass = computed(() =>
             </div>
           </div>
         </div>
+        </Transition>
       </div>
     </template>
 
@@ -316,6 +323,7 @@ const modalOverlayClass = computed(() =>
           data-cancel-layout
           color="neutral"
           variant="ghost"
+          class="ferry-pressable"
           @click="onCancel"
         >
           Cancel
@@ -324,6 +332,8 @@ const modalOverlayClass = computed(() =>
           data-apply-layout
           color="primary"
           variant="solid"
+          class="ferry-pressable ferry-magnetic"
+          v-bind="applyMagnetic.handlers"
           @click="onConfirm"
         >
           {{ ctaLabel }}

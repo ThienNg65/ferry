@@ -6,17 +6,15 @@ import { FREE_MAX_SAVED_SITES } from '@shared/license'
 import { useSitesStore } from '../../stores/sites.store'
 import { useLicenseStore } from '../../stores/license.store'
 import { useUpdateStore } from '../../stores/update.store'
-// Not yet in the auto-generated global components.d.ts — deep-import instead
-// of relying on <UCheckbox> (see ChmodDialog.vue/FileRow.vue for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const sites = useSitesStore()
 const license = useLicenseStore()
-// The Mac App Store sandbox hides the real ~/.ssh, so the config must be picked explicitly.
 const sandboxed = computed(() => useUpdateStore().managedBy !== null)
 const sshConfigPath = ref<string | undefined>(undefined)
 const loading = ref(false)
@@ -31,7 +29,6 @@ const GROUP_LABELS = {
   sshconfig: 'Imported from ~/.ssh/config'
 } as const
 
-/** host:port:username identifies "the same connection" for dedup — matches how a human would recognize a duplicate. */
 function key(host: string, port: number, username: string): string {
   return `${host.toLowerCase()}:${port}:${username.toLowerCase()}`
 }
@@ -48,6 +45,8 @@ const rows = computed(() =>
 
 const selectableRows = computed(() => rows.value.filter((r) => !r.alreadySaved))
 const selectableCount = computed(() => selectableRows.value.length)
+const animatedSelectedCount = useAnimatedNumber(() => selected.size)
+const animatedSelectableCount = useAnimatedNumber(() => selectableCount.value)
 const allSelected = computed(() => selectableCount.value > 0 && selectableRows.value.every((r) => selected.has(r.index)))
 
 function toggleSelectAll(): void {
@@ -138,8 +137,6 @@ async function importSelected(): Promise<void> {
         group: GROUP_LABELS[candidate.source]
       }
       await sites.createSiteWithoutRefetch(input)
-      // Prune as each import succeeds, so retrying after a later failure
-      // doesn't re-create the ones that already went through.
       selected.delete(index)
     }
     if (proOnly.length > 0) {
@@ -189,13 +186,14 @@ async function importSelected(): Promise<void> {
             size="xs"
             color="neutral"
             variant="subtle"
+            class="ferry-pressable"
             @click="chooseSshConfig"
           />
         </div>
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
             <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
-              <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
+              <span class="tabular-nums">{{ Math.round(animatedSelectedCount) }} of {{ Math.round(animatedSelectableCount) }} ready to import</span>
               <HelpTooltip tooltip-id="importSessionsInfo" />
             </span>
             <UButton
@@ -203,6 +201,7 @@ async function importSelected(): Promise<void> {
               size="xs"
               color="neutral"
               variant="ghost"
+              class="ferry-pressable"
               @click="toggleSelectAll"
             />
           </div>
@@ -238,9 +237,9 @@ async function importSelected(): Promise<void> {
     </template>
 
     <template #footer>
-      <UButton color="neutral" variant="outline" :disabled="importing" @click="close">Cancel</UButton>
-      <UButton :loading="importing" :disabled="selected.size === 0 || selectableCount === 0" @click="importSelected">
-        Import {{ selected.size }} selected
+      <UButton color="neutral" variant="outline" class="ferry-pressable" :disabled="importing" @click="close">Cancel</UButton>
+      <UButton class="ferry-pressable" :loading="importing" :disabled="selected.size === 0 || selectableCount === 0" @click="importSelected">
+        Import {{ Math.round(animatedSelectedCount) }} selected
       </UButton>
     </template>
   </UModal>

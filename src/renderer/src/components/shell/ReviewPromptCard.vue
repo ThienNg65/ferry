@@ -3,9 +3,13 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { useReviewPromptStore } from '../../stores/reviewPrompt.store'
 import { announce } from '../../composables/useNotify'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+import { useMagneticHover } from '../../composables/useMagneticHover'
 
 const reviewPrompt = useReviewPromptStore()
 const { isCompact } = useViewportBreakpoint()
+const spotlight = usePointerSpotlight()
+const rateMagnetic = useMagneticHover()
 const cardRef = ref<HTMLElement | null>(null)
 let priorFocus: HTMLElement | null = null
 
@@ -86,7 +90,8 @@ onBeforeUnmount(() => {
         v-if="reviewPrompt.visible"
         ref="cardRef"
         tabindex="-1"
-        class="ferry-overlay pointer-events-auto w-full max-w-[360px] p-3 text-default outline-none"
+        v-bind="spotlight.handlers"
+        class="ferry-overlay ferry-spotlight pointer-events-auto w-full max-w-[360px] p-3 text-default outline-none"
         @focusin="onCardFocusIn"
         @keydown="onCardKeydown"
       >
@@ -115,7 +120,8 @@ onBeforeUnmount(() => {
                 color="primary"
                 variant="solid"
                 size="xs"
-                class="ferry-pressable"
+                class="ferry-pressable ferry-magnetic"
+                v-bind="rateMagnetic.handlers"
                 @click="handleRate"
               >
                 Rate on Microsoft Store
@@ -135,7 +141,7 @@ onBeforeUnmount(() => {
                 color="neutral"
                 variant="ghost"
                 size="xs"
-                class="-ml-2 text-muted"
+                class="ferry-pressable -ml-2 text-muted"
                 @click="handleSnooze"
               >
                 Later
@@ -144,7 +150,7 @@ onBeforeUnmount(() => {
                 color="neutral"
                 variant="ghost"
                 size="xs"
-                class="text-muted"
+                class="ferry-pressable text-muted"
                 @click="handleOptOut"
               >
                 Don't ask again

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useNotificationsStore, type NotificationKind } from '../../stores/notifications.store'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 defineProps<{ side: 'top' | 'bottom' }>()
 
@@ -60,7 +61,7 @@ watch(
     <button
       type="button"
       :aria-label="ariaLabel"
-      class="relative inline-flex h-5 cursor-pointer items-center rounded px-1.5 text-muted transition-colors max-md:min-h-11 max-md:min-w-11 max-md:justify-center hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+      class="ferry-pressable relative inline-flex h-5 cursor-pointer items-center rounded px-1.5 text-muted transition-colors max-md:min-h-11 max-md:min-w-11 max-md:justify-center hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
     >
       <UIcon name="i-lucide-bell" class="size-3" aria-hidden="true" />
       <span
@@ -80,14 +81,14 @@ watch(
             v-if="store.entries.length > 0"
             type="button"
             data-clear-notifications
-            class="cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+            class="ferry-pressable cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium text-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
             @click="store.clear()"
           >
             Clear all
           </button>
         </div>
         <p v-if="store.entries.length === 0" class="px-3 py-6 text-center text-muted">No notifications yet</p>
-        <ul v-else class="min-h-0 flex-1 overflow-y-auto">
+        <TransitionGroup v-else :name="store.entries.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined" tag="ul" class="min-h-0 flex-1 overflow-y-auto">
           <li
             v-for="entry in store.entries"
             :key="entry.id"
@@ -106,14 +107,14 @@ watch(
                 v-if="entry.action"
                 type="button"
                 data-notification-action
-                class="mt-1 cursor-pointer rounded border border-muted px-1.5 py-0.5 text-2xs font-medium text-default hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                class="ferry-pressable mt-1 cursor-pointer rounded border border-muted px-1.5 py-0.5 text-2xs font-medium text-default hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 @click="runAction(entry.action)"
               >
                 {{ entry.action.label }}
               </button>
             </div>
           </li>
-        </ul>
+        </TransitionGroup>
       </div>
     </template>
   </UPopover>
