@@ -14,6 +14,8 @@ import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { useNotify } from '../../composables/useNotify'
 import { useScrollFade } from '../../composables/useScrollFade'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { useSortableDrag } from '../../composables/useSortableDrag'
+import { useMagneticHover } from '../../composables/useMagneticHover'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { useLicenseStore } from '../../stores/license.store'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
@@ -52,6 +54,13 @@ const pillTabs = computed(() => !isCompact.value && (ui.showActivityRail || ui.g
 const tabNavRef = ref<HTMLElement | null>(null)
 const tabTrackRef = ref<HTMLElement | null>(null)
 useScrollFade(tabNavRef, [() => sessions.tabs.length, () => sessions.activeTabId])
+const newTabMagnetic = useMagneticHover()
+const tabDrag = useSortableDrag({
+  axis: 'x',
+  itemSelector: '.ferry-site-tab',
+  onReorder: (from, to) => sessions.reorderTab(from, to)
+})
+
 const tabIndicator = useTravelingIndicator({
   containerRef: tabTrackRef,
   activeSelector: '.ferry-site-tab[data-active="true"]',
@@ -346,7 +355,8 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
       <UTooltip v-if="!ui.showActivityRail && ui.sitesSidebarEnabled" text="Toggle Sites sidebar (Ctrl+B)">
         <UButton
           icon="i-lucide-panel-left"
-          class="ferry-pressable shrink-0"
+          class="ferry-pressable ferry-magnetic shrink-0"
+          v-bind="newTabMagnetic.handlers"
           :class="ui.glassUiEnabled ? '' : 'mb-0.5'"
           size="xs"
           :variant="ui.sitesSidebarOpen ? 'soft' : 'ghost'"
@@ -365,11 +375,15 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         <div ref="tabTrackRef" class="relative flex shrink-0 items-center">
           <TransitionGroup name="site-tab" tag="div" class="flex shrink-0 items-center gap-1" role="tablist" aria-label="Open sites" @keydown="onSiteTablistKeydown">
               <div
-                v-for="tab in sessions.tabs"
+                v-for="(tab, tabIndex) in sessions.tabs"
                 :key="tab.tabId"
+                :style="tabDrag.itemStyle(tabIndex)"
+                @pointerdown="tabDrag.onPointerDown(tabIndex, $event, ($event.currentTarget as HTMLElement | null)?.parentElement ?? null)"
                 :data-active="tab.tabId === sessions.activeTabId ? 'true' : 'false'"
                 class="ferry-site-tab group relative shrink-0 text-xs transition-colors"
+                :data-dragging="tabDrag.draggingIndex.value === tabIndex ? 'true' : undefined"
                 :class="[
+                  tabDrag.itemClass(tabIndex),
                   sessions.tabs.length <= 3 ? 'max-w-72' : 'max-w-56',
                   pillTabs
                   ? [
