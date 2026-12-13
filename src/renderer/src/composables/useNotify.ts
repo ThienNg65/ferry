@@ -88,6 +88,35 @@ export function useNotify() {
         }
       }
     },
+    undo(
+      title: string,
+      description: string,
+      onUndo: () => void,
+      durationMs = TRANSIENT_ERROR_MS
+    ): () => void {
+      const { id } = toast.add({
+        title,
+        description,
+        color: 'neutral',
+        icon: 'i-lucide-undo-2',
+        duration: durationMs,
+        actions: [
+          {
+            label: 'Undo',
+            color: 'primary' as const,
+            variant: 'soft' as const,
+            onClick: () => {
+              toast.remove(id)
+              onUndo()
+            }
+          }
+        ]
+      })
+      announce(`${title}. ${description}`)
+      return () => {
+        toast.remove(id)
+      }
+    },
     prompt(title: string, description: string, actions: Array<{ label: string; onClick: () => void }>): void {
       const { id } = toast.add({
         title,
