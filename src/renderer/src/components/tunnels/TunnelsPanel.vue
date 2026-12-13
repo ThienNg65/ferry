@@ -10,7 +10,6 @@ import MorphIcon from '../shell/MorphIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import ProBadge from '../shell/ProBadge.vue'
-import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 const tunnels = useTunnelsStore()
@@ -18,7 +17,6 @@ const sessions = useSessionsStore()
 const sites = useSitesStore()
 const license = useLicenseStore()
 const notify = useNotify()
-const spotlight = usePointerSpotlight()
 const expandedErrors = reactive(new Set<string>())
 function toggleErrorDetails(key: string): void {
   if (expandedErrors.has(key)) expandedErrors.delete(key)
@@ -142,8 +140,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
       <div
         v-for="row in rows"
         :key="`${row.sessionId}:${row.ruleId}`"
-        v-bind="spotlight.handlers"
-        class="ferry-spotlight flex items-center gap-2 rounded-md border border-default bg-muted/60 px-2.5 py-1.5 text-xs"
+        class="flex items-center gap-2 rounded-md border border-default bg-muted/60 px-2.5 py-1.5 text-xs"
       >
         <UIcon
           v-if="row.status === 'starting' || tunnels.isPending(row.sessionId, row.ruleId)"

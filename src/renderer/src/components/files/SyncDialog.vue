@@ -437,7 +437,7 @@ function close(): void {
       </template>
       <template v-else>
         <UButton color="neutral" variant="outline" class="ferry-pressable" @click="close">Close</UButton>
-        <UButton :color="plan?.toDelete.length ? 'error' : 'primary'" class="ferry-pressable ferry-magnetic" v-bind="runMagnetic.handlers" :disabled="!plan || previewing" @click="runSync">
+        <UButton :color="plan?.toDelete.length ? 'error' : 'primary'" :class="['ferry-pressable', !plan?.toDelete.length && 'ferry-magnetic']" v-bind="plan?.toDelete.length ? {} : runMagnetic.handlers" :disabled="!plan || previewing" @click="runSync">
           {{ plan?.toDelete.length ? 'Approve deletions and run' : 'Run sync' }}
         </UButton>
       </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import MorphIcon from '../shell/MorphIcon.vue'
 import type { CompanionCommandCard, CompanionCommandRisk } from '@shared/contract'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
@@ -11,7 +12,6 @@ import {
   extractSnippetParams,
   interpolateSnippetCommand
 } from '../../utils/snippetParams'
-import MorphIcon from '../shell/MorphIcon.vue'
 
 const props = defineProps<{
   open: boolean
@@ -31,12 +31,11 @@ const busy = ref(false)
 const statusText = ref<string | null>(null)
 const generatedCard = ref<CompanionCommandCard | null>(null)
 const selectedIndex = ref(0)
-const copied = ref(false)
+const copiedTarget = ref<'template' | 'generated' | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
-onBeforeUnmount(() => {
-  if (copyTimer) clearTimeout(copyTimer)
-})
+onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer) })
 
+// Inline {{param}} prompt state for parameterized snippets
 const activeTemplate = ref<{ label: string; command: string; params: string[]; values: Record<string, string> } | null>(null)
 
 const isAlternateScreen = computed(() =>
@@ -148,14 +147,12 @@ async function runAndClose(card: CompanionCommandCard): Promise<void> {
   }
 }
 
-async function copyCommand(command: string): Promise<void> {
+async function copyCommand(command: string, target: 'template' | 'generated'): Promise<void> {
   try {
     await navigator.clipboard.writeText(command)
-    copied.value = true
+    copiedTarget.value = target
     if (copyTimer) clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => {
-      copied.value = false
-    }, 1500)
+    copyTimer = setTimeout(() => { copiedTarget.value = null }, 1500)
     statusText.value = 'Copied to clipboard.'
   } catch {
     statusText.value = 'Could not access clipboard.'
@@ -258,6 +255,7 @@ function riskClass(risk: CompanionCommandRisk): string {
       </UTooltip>
     </div>
 
+    <!-- Parameterized snippet prompt -->
     <div v-if="activeTemplate" class="mt-2 rounded border border-default bg-muted/30 p-2 text-xs">
       <p class="font-medium text-highlighted">{{ activeTemplate.label }}</p>
       <div class="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -292,16 +290,17 @@ function riskClass(risk: CompanionCommandRisk): string {
           variant="ghost"
           class="ferry-pressable"
           :disabled="!resolvedTemplateCommand"
-          @click="copyCommand(resolvedTemplateCommand)"
+          @click="copyCommand(resolvedTemplateCommand, 'template')"
         >
           <template #leading>
-            <MorphIcon :active="copied" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+            <MorphIcon :active="copiedTarget === 'template'" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
           </template>
-          {{ copied ? 'Copied' : 'Copy' }}
+          {{ copiedTarget === 'template' ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
     </div>
 
+    <!-- Generated Command Card -->
     <div v-else-if="generatedCard" class="mt-2 rounded border border-default bg-muted/30 p-2 text-xs">
       <div class="flex items-center justify-between gap-2">
         <span class="truncate text-2xs font-medium text-highlighted">{{ generatedCard.description }}</span>
@@ -335,15 +334,16 @@ function riskClass(risk: CompanionCommandRisk): string {
         >
           Run (Ctrl+Enter)
         </UButton>
-        <UButton size="xs" color="neutral" variant="ghost" class="ferry-pressable" @click="copyCommand(generatedCard.command)">
+        <UButton size="xs" color="neutral" variant="ghost" class="ferry-pressable" @click="copyCommand(generatedCard.command, 'generated')">
           <template #leading>
-            <MorphIcon :active="copied" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+            <MorphIcon :active="copiedTarget === 'generated'" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
           </template>
-          {{ copied ? 'Copied' : 'Copy' }}
+          {{ copiedTarget === 'generated' ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
     </div>
 
+    <!-- Matching snippets list -->
     <div v-else-if="matchedSnippets.length > 0" class="mt-2 flex flex-col gap-0.5">
       <button
         v-for="(snip, idx) in matchedSnippets"

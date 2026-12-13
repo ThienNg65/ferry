@@ -78,6 +78,7 @@ defineExpose({
   contains
 })
 
+// The bar is always visible now; the keyword row only shows once opened or populated.
 const highlightOpen = ref(false)
 
 function closeKeywordInput(e: KeyboardEvent): void {
@@ -174,6 +175,7 @@ function onKeydown(e: KeyboardEvent): void {
       </UInput>
     </div>
 
+    <!-- Match counter / status -->
     <div aria-live="polite" role="status" class="flex items-center px-1 text-2xs font-mono shrink-0 select-none">
       <span
         v-if="regexError"
@@ -196,6 +198,7 @@ function onKeydown(e: KeyboardEvent): void {
       </span>
     </div>
 
+    <!-- Navigation buttons (only relevant when not in filter-only mode or when matches exist) -->
     <UTooltip text="Previous match (Shift+Enter)">
       <UButton
         aria-label="Previous match (Shift+Enter)"
@@ -221,6 +224,7 @@ function onKeydown(e: KeyboardEvent): void {
       />
     </UTooltip>
 
+    <!-- Options: Case Sensitivity, Regex & Filter Mode -->
     <div class="h-4 w-px bg-muted mx-0.5" />
 
     <template v-if="showLogControls">
@@ -267,6 +271,7 @@ function onKeydown(e: KeyboardEvent): void {
     </UTooltip>
     </div>
 
+    <!-- Keyword Highlight Chips Row -->
     <Transition name="slide-down">
     <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
       <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
@@ -276,7 +281,7 @@ function onKeydown(e: KeyboardEvent): void {
       <TransitionGroup
         :name="(keywords?.length ?? 0) <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
         tag="div"
-        class="contents"
+        class="flex flex-wrap items-center gap-1.5"
       >
         <span
           v-for="(keyword, kIdx) in (keywords ?? [])"
