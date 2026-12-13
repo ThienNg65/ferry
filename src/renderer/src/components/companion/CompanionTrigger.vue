@@ -108,7 +108,6 @@ function updateBubblePosition(): void {
     return
   }
 
-  // dock-bottom (with safety fallback if trigger sits near top edge)
   const left = Math.max(8, Math.min(rect.right - bubbleWidth, window.innerWidth - bubbleWidth - 8))
   if (rect.top < 160) {
     bubbleStyle.value = {
@@ -202,7 +201,6 @@ onBeforeUnmount(() => {
       </button>
     </UTooltip>
 
-    <!-- Teleported to body so BottomDock overflow-hidden never clips it and glass blur never nests. -->
     <Teleport to="body">
       <Transition name="anchor-pop">
         <div
@@ -225,7 +223,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 aria-label="Dismiss companion notice"
-                class="rounded p-0.5 text-muted transition-colors hover:bg-elevated hover:text-default focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                class="ferry-pressable rounded p-0.5 text-muted transition-colors hover:bg-elevated hover:text-default focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
                 @click="companion.dismissNotice()"
               >
                 <UIcon name="i-lucide-x" class="size-3.5" />
@@ -240,6 +238,7 @@ onBeforeUnmount(() => {
               size="xs"
               color="neutral"
               variant="ghost"
+              class="ferry-pressable"
               @click="companion.dismissNotice()"
             >
               Dismiss
@@ -248,6 +247,7 @@ onBeforeUnmount(() => {
               size="xs"
               color="primary"
               variant="solid"
+              class="ferry-pressable"
               @click="companion.openNoticeAction()"
             >
               {{ companion.notice.ctaLabel }}

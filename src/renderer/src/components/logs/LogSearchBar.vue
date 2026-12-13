@@ -2,6 +2,8 @@
 import { nextTick, ref } from 'vue'
 import { KEYWORD_CLASSES } from '../../utils/keywordHighlight'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -35,6 +37,8 @@ const emit = defineEmits<{
 }>()
 
 const keywordDraft = ref('')
+const animatedCurrentMatch = useAnimatedNumber(() => props.currentMatch)
+const animatedMatchCount = useAnimatedNumber(() => props.matchCount)
 
 function submitKeyword(): void {
   const value = keywordDraft.value.trim()
@@ -74,7 +78,6 @@ defineExpose({
   contains
 })
 
-// The bar is always visible now; the keyword row only shows once opened or populated.
 const highlightOpen = ref(false)
 
 function closeKeywordInput(e: KeyboardEvent): void {
@@ -137,7 +140,7 @@ function onKeydown(e: KeyboardEvent): void {
             v-if="modelValue.length > 0"
             type="button"
             aria-label="Clear search"
-            class="cursor-pointer rounded p-0.5 text-muted transition-colors hover:text-default"
+            class="ferry-pressable cursor-pointer rounded p-0.5 text-muted transition-colors hover:text-default"
             title="Clear search"
             @click="clearQuery"
           >
@@ -148,7 +151,7 @@ function onKeydown(e: KeyboardEvent): void {
               type="button"
               aria-label="Match Case (Alt+C)"
               :aria-pressed="caseSensitive"
-              class="h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
+              class="ferry-pressable h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
               :class="caseSensitive ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted hover:text-default'"
               @click="emit('update:caseSensitive', !caseSensitive)"
             >
@@ -160,7 +163,7 @@ function onKeydown(e: KeyboardEvent): void {
               type="button"
               aria-label="Use Regular Expression (Alt+R)"
               :aria-pressed="isRegex"
-              class="h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
+              class="ferry-pressable h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
               :class="isRegex ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted hover:text-default'"
               @click="emit('update:isRegex', !isRegex)"
             >
@@ -171,7 +174,6 @@ function onKeydown(e: KeyboardEvent): void {
       </UInput>
     </div>
 
-    <!-- Match counter / status -->
     <div aria-live="polite" role="status" class="flex items-center px-1 text-2xs font-mono shrink-0 select-none">
       <span
         v-if="regexError"
@@ -184,7 +186,7 @@ function onKeydown(e: KeyboardEvent): void {
         v-else-if="modelValue.length > 0 && matchCount > 0"
         class="rounded px-1.5 py-0.5 bg-default/80 border border-muted text-muted font-medium"
       >
-        <span class="font-bold text-default">{{ currentMatch }}</span> of {{ matchCount }}
+        <span class="font-bold text-default">{{ Math.round(animatedCurrentMatch) }}</span> of {{ Math.round(animatedMatchCount) }}
       </span>
       <span
         v-else-if="modelValue.length > 0 && !searchPending && matchCount === 0"
@@ -194,7 +196,6 @@ function onKeydown(e: KeyboardEvent): void {
       </span>
     </div>
 
-    <!-- Navigation buttons (only relevant when not in filter-only mode or when matches exist) -->
     <UTooltip text="Previous match (Shift+Enter)">
       <UButton
         aria-label="Previous match (Shift+Enter)"
@@ -202,6 +203,7 @@ function onKeydown(e: KeyboardEvent): void {
         color="neutral"
         variant="ghost"
         size="xs"
+        class="ferry-pressable"
         :disabled="matchCount === 0 && !searchPending"
         @click="emit('prev')"
       />
@@ -213,12 +215,12 @@ function onKeydown(e: KeyboardEvent): void {
         color="neutral"
         variant="ghost"
         size="xs"
+        class="ferry-pressable"
         :disabled="matchCount === 0 && !searchPending"
         @click="emit('next')"
       />
     </UTooltip>
 
-    <!-- Options: Case Sensitivity, Regex & Filter Mode -->
     <div class="h-4 w-px bg-muted mx-0.5" />
 
     <template v-if="showLogControls">
@@ -230,7 +232,7 @@ function onKeydown(e: KeyboardEvent): void {
           size="xs"
           :color="filterOnly ? 'primary' : 'neutral'"
           :variant="filterOnly ? 'soft' : 'ghost'"
-          class="px-1.5"
+          class="ferry-pressable px-1.5"
           @click="emit('update:filterOnly', !filterOnly)"
         />
       </FeatureTooltip>
@@ -244,7 +246,7 @@ function onKeydown(e: KeyboardEvent): void {
           size="xs"
           :color="highlightOpen || (keywords?.length ?? 0) > 0 ? 'primary' : 'neutral'"
           :variant="highlightOpen || (keywords?.length ?? 0) > 0 ? 'soft' : 'ghost'"
-          class="px-1.5"
+          class="ferry-pressable px-1.5"
           @click="highlightOpen = !highlightOpen"
         />
       </FeatureTooltip>
@@ -259,34 +261,40 @@ function onKeydown(e: KeyboardEvent): void {
         color="neutral"
         variant="ghost"
         size="xs"
+        class="ferry-pressable"
         @click="emit('close')"
       />
     </UTooltip>
     </div>
 
-    <!-- Keyword Highlight Chips Row -->
     <Transition name="slide-down">
     <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
       <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
         <UIcon name="i-lucide-highlighter" class="size-3.5" />
         Highlight
       </span>
-      <span
-        v-for="(keyword, kIdx) in (keywords ?? [])"
-        :key="keyword"
-        class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-2xs font-medium"
-        :class="KEYWORD_CLASSES[kIdx % KEYWORD_CLASSES.length]"
+      <TransitionGroup
+        :name="(keywords?.length ?? 0) <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
+        tag="div"
+        class="contents"
       >
-        {{ keyword }}
-        <button
-          type="button"
-          class="leading-none opacity-70 hover:opacity-100 cursor-pointer"
-          :aria-label="`Remove ${keyword}`"
-          @click="emit('removeKeyword', kIdx)"
+        <span
+          v-for="(keyword, kIdx) in (keywords ?? [])"
+          :key="keyword"
+          class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-2xs font-medium"
+          :class="KEYWORD_CLASSES[kIdx % KEYWORD_CLASSES.length]"
         >
-          ×
-        </button>
-      </span>
+          {{ keyword }}
+          <button
+            type="button"
+            class="ferry-pressable leading-none opacity-70 hover:opacity-100 cursor-pointer"
+            :aria-label="`Remove ${keyword}`"
+            @click="emit('removeKeyword', kIdx)"
+          >
+            ×
+          </button>
+        </span>
+      </TransitionGroup>
       <UInput
         v-if="(keywords?.length ?? 0) < KEYWORD_CLASSES.length"
         v-model="keywordDraft"
@@ -302,6 +310,7 @@ function onKeydown(e: KeyboardEvent): void {
         size="xs"
         color="neutral"
         variant="ghost"
+        class="ferry-pressable"
         @click="emit('clearKeywords')"
       />
     </div>

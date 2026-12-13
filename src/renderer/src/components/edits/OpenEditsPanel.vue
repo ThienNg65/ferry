@@ -4,10 +4,13 @@ import { useEditorDialog } from '../../composables/useEditorDialog'
 import { useEditSessionsStore, type OpenEdit } from '../../stores/editSessions.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 const editSessions = useEditSessionsStore()
 const sessions = useSessionsStore()
 const editorDialog = useEditorDialog()
+const spotlight = usePointerSpotlight()
 
 function openInEditor(edit: OpenEdit): void {
   editorDialog.openFile({
@@ -32,11 +35,17 @@ const edits = computed(() => editSessions.edits)
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div v-if="edits.length > 0" class="flex flex-wrap items-center gap-1 px-2 py-1.5">
+    <TransitionGroup
+      v-if="edits.length > 0"
+      :name="edits.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
+      tag="div"
+      class="flex flex-wrap items-center gap-1 px-2 py-1.5"
+    >
       <div
         v-for="edit in edits"
         :key="edit.editId"
-        class="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs"
+        v-bind="spotlight.handlers"
+        class="ferry-spotlight flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs"
       >
         <FeatureTooltip
           tooltip-id="openEditsSync"
@@ -56,7 +65,7 @@ const edits = computed(() => editSessions.edits)
         </FeatureTooltip>
         <button
           type="button"
-          class="flex min-w-0 items-center gap-1.5 rounded-xs text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+          class="ferry-pressable flex min-w-0 items-center gap-1.5 rounded-xs text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
           @click="openInEditor(edit)"
         >
           <span class="truncate font-medium">{{ basename(edit.remotePath) }}</span>
@@ -69,11 +78,12 @@ const edits = computed(() => editSessions.edits)
             color="neutral"
             variant="ghost"
             size="xs"
+            class="ferry-pressable"
             @click="editSessions.close(edit.editId)"
           />
         </UTooltip>
       </div>
-    </div>
+    </TransitionGroup>
     <div v-else class="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-6 text-center select-none">
       <div class="rounded-full bg-muted/50 p-2.5 ring-1 ring-default/15">
         <UIcon name="i-lucide-file-pen-line" class="size-8 text-muted" />

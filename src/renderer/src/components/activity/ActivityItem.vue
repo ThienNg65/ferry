@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { OperationKind, OperationState } from '@shared/contract'
 import { formatBytes, formatElapsed } from '../../utils/format'
 
@@ -14,11 +14,11 @@ const props = defineProps<{
   progressUnit?: 'bytes' | 'items'
   error?: string
   summary?: string
-  /** Shared 1s tick from ActivityPanel — one interval drives the whole list, never per-row. */
   now: number
 }>()
 
 const emit = defineEmits<{ cancel: []; troubleshoot: [] }>()
+const errorExpanded = ref(false)
 
 const KIND_ICONS: Record<OperationKind, string> = {
   'extract-remote': 'i-lucide-package-open',
@@ -71,8 +71,6 @@ const statusColor = computed(() => {
   }
 })
 
-// Full literal class strings (never built dynamically) so Tailwind's source
-// scanner picks them up.
 const statusIcon = computed(() => {
   switch (props.state) {
     case 'done':
@@ -96,7 +94,7 @@ const statusIcon = computed(() => {
       </span>
       <div class="flex shrink-0 items-center gap-1">
         <UTooltip v-if="cancellable && running" text="Cancel">
-          <UButton aria-label="Cancel" icon="i-lucide-x" color="neutral" variant="ghost" size="xs" @click="emit('cancel')" />
+          <UButton aria-label="Cancel" icon="i-lucide-x" color="neutral" variant="ghost" size="xs" class="ferry-pressable" @click="emit('cancel')" />
         </UTooltip>
         <UTooltip v-if="state === 'error'" text="Troubleshoot with Ferry Companion">
           <UButton
@@ -105,6 +103,7 @@ const statusIcon = computed(() => {
             color="neutral"
             variant="ghost"
             size="xs"
+            class="ferry-pressable"
             :ui="{ leadingIcon: 'text-primary' }"
             data-troubleshoot-operation
             @click="emit('troubleshoot')"
@@ -113,15 +112,32 @@ const statusIcon = computed(() => {
         <UIcon v-if="statusIcon" :name="statusIcon.name" class="size-3.5 shrink-0" :class="statusIcon.class" />
       </div>
     </div>
-    <!-- Determinate when the op reports totals; indeterminate (animated) otherwise. -->
     <UProgress v-if="determinate" :model-value="percent" :color="statusColor" size="xs" />
     <UProgress v-else-if="running" :model-value="null" color="primary" size="xs" />
     <div class="flex items-center justify-between text-meta text-toned">
-      <span v-if="error" :class="kind === 'sync' ? 'max-h-32 overflow-auto whitespace-pre-wrap break-words' : 'truncate'" class="text-error">{{ error }}</span>
+      <button
+        v-if="error && kind !== 'sync'"
+        type="button"
+        class="min-w-0 cursor-pointer truncate text-left text-error hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+        :aria-expanded="errorExpanded"
+        @click="errorExpanded = !errorExpanded"
+      >
+        {{ error }}
+      </button>
+      <span v-else-if="error" class="max-h-32 overflow-auto whitespace-pre-wrap break-words text-error">{{ error }}</span>
       <span v-else-if="summary">{{ summary }}</span>
       <span v-else-if="progressText">{{ progressText }}</span>
       <span v-else>{{ state }}</span>
       <span v-if="running">{{ elapsed }}</span>
+    </div>
+    <div
+      v-if="error && kind !== 'sync'"
+      class="grid transition-[grid-template-rows,opacity] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-none"
+      :class="errorExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'"
+    >
+      <div class="overflow-hidden">
+        <p class="mt-1 rounded bg-error/10 px-2 py-1 font-mono text-2xs break-all text-error">{{ error }}</p>
+      </div>
     </div>
   </div>
 </template>

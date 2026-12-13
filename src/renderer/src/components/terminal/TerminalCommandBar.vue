@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { CompanionCommandCard, CompanionCommandRisk } from '@shared/contract'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
@@ -11,6 +11,7 @@ import {
   extractSnippetParams,
   interpolateSnippetCommand
 } from '../../utils/snippetParams'
+import MorphIcon from '../shell/MorphIcon.vue'
 
 const props = defineProps<{
   open: boolean
@@ -30,8 +31,12 @@ const busy = ref(false)
 const statusText = ref<string | null>(null)
 const generatedCard = ref<CompanionCommandCard | null>(null)
 const selectedIndex = ref(0)
+const copied = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | null = null
+onBeforeUnmount(() => {
+  if (copyTimer) clearTimeout(copyTimer)
+})
 
-// Inline {{param}} prompt state for parameterized snippets
 const activeTemplate = ref<{ label: string; command: string; params: string[]; values: Record<string, string> } | null>(null)
 
 const isAlternateScreen = computed(() =>
@@ -146,6 +151,11 @@ async function runAndClose(card: CompanionCommandCard): Promise<void> {
 async function copyCommand(command: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(command)
+    copied.value = true
+    if (copyTimer) clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copied.value = false
+    }, 1500)
     statusText.value = 'Copied to clipboard.'
   } catch {
     statusText.value = 'Could not access clipboard.'
@@ -228,6 +238,7 @@ function riskClass(risk: CompanionCommandRisk): string {
         size="xs"
         color="primary"
         variant="soft"
+        class="ferry-pressable"
         :loading="busy"
         :disabled="!query.trim()"
         @click="generateCommand"
@@ -240,13 +251,13 @@ function riskClass(risk: CompanionCommandRisk): string {
           size="xs"
           color="neutral"
           variant="ghost"
+          class="ferry-pressable"
           aria-label="Close quick command bar"
           @click="emit('close')"
         />
       </UTooltip>
     </div>
 
-    <!-- Parameterized snippet prompt -->
     <div v-if="activeTemplate" class="mt-2 rounded border border-default bg-muted/30 p-2 text-xs">
       <p class="font-medium text-highlighted">{{ activeTemplate.label }}</p>
       <div class="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
@@ -268,6 +279,7 @@ function riskClass(risk: CompanionCommandRisk): string {
           size="xs"
           color="primary"
           variant="soft"
+          class="ferry-pressable"
           icon="i-lucide-terminal"
           :disabled="isAlternateScreen || !resolvedTemplateCommand"
           @click="insertAndClose(resolvedTemplateCommand)"
@@ -278,16 +290,18 @@ function riskClass(risk: CompanionCommandRisk): string {
           size="xs"
           color="neutral"
           variant="ghost"
-          icon="i-lucide-copy"
+          class="ferry-pressable"
           :disabled="!resolvedTemplateCommand"
           @click="copyCommand(resolvedTemplateCommand)"
         >
-          Copy
+          <template #leading>
+            <MorphIcon :active="copied" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+          </template>
+          {{ copied ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
     </div>
 
-    <!-- Generated Command Card -->
     <div v-else-if="generatedCard" class="mt-2 rounded border border-default bg-muted/30 p-2 text-xs">
       <div class="flex items-center justify-between gap-2">
         <span class="truncate text-2xs font-medium text-highlighted">{{ generatedCard.description }}</span>
@@ -301,6 +315,7 @@ function riskClass(risk: CompanionCommandRisk): string {
           size="xs"
           color="primary"
           variant="soft"
+          class="ferry-pressable"
           icon="i-lucide-terminal"
           :disabled="isAlternateScreen"
           data-quick-insert
@@ -312,6 +327,7 @@ function riskClass(risk: CompanionCommandRisk): string {
           size="xs"
           :color="generatedCard.risk === 'destructive' ? 'error' : generatedCard.risk === 'mutating' ? 'warning' : 'neutral'"
           variant="outline"
+          class="ferry-pressable"
           icon="i-lucide-play"
           :disabled="isAlternateScreen"
           data-quick-run
@@ -319,19 +335,21 @@ function riskClass(risk: CompanionCommandRisk): string {
         >
           Run (Ctrl+Enter)
         </UButton>
-        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-copy" @click="copyCommand(generatedCard.command)">
-          Copy
+        <UButton size="xs" color="neutral" variant="ghost" class="ferry-pressable" @click="copyCommand(generatedCard.command)">
+          <template #leading>
+            <MorphIcon :active="copied" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+          </template>
+          {{ copied ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
     </div>
 
-    <!-- Matching snippets list -->
     <div v-else-if="matchedSnippets.length > 0" class="mt-2 flex flex-col gap-0.5">
       <button
         v-for="(snip, idx) in matchedSnippets"
         :key="snip.id"
         type="button"
-        class="flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 text-left text-2xs transition-colors"
+        class="ferry-pressable flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2 py-1 text-left text-2xs transition-colors"
         :class="idx === selectedIndex ? 'bg-primary/12 text-highlighted' : 'text-default hover:bg-muted/60'"
         @click="selectSnippet(snip)"
       >
