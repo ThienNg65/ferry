@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { TransferKind, TransferState } from '@shared/contract'
 import { formatBytes, formatSpeed } from '../../utils/format'
 
@@ -18,6 +18,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ cancel: []; retry: []; pause: []; troubleshoot: [] }>()
+const errorExpanded = ref(false)
 
 const percent = computed(() =>
   props.totalBytes > 0 ? Math.min(100, Math.round((props.bytesTransferred / props.totalBytes) * 100)) : 0
@@ -100,10 +101,10 @@ const progressRightLabel = computed(() => {
       </span>
       <div class="flex shrink-0 items-center gap-1">
         <UTooltip v-if="pausable" text="Pause transfer">
-          <UButton icon="i-lucide-pause" color="neutral" variant="ghost" size="xs" aria-label="Pause transfer" @click="emit('pause')" />
+          <UButton icon="i-lucide-pause" color="neutral" variant="ghost" size="xs" class="ferry-pressable" aria-label="Pause transfer" @click="emit('pause')" />
         </UTooltip>
         <UTooltip v-if="cancellable" text="Cancel transfer">
-          <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" aria-label="Cancel transfer" @click="emit('cancel')" />
+          <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" class="ferry-pressable" aria-label="Cancel transfer" @click="emit('cancel')" />
         </UTooltip>
         <UTooltip v-if="state === 'error'" text="Troubleshoot with Ferry Companion">
           <UButton
@@ -131,10 +132,21 @@ const progressRightLabel = computed(() => {
     </div>
     <UProgress :model-value="percent" :color="statusColor" size="xs" />
     <div class="flex items-center justify-between text-meta text-toned">
-      <span v-if="error" class="text-error truncate">{{ error }}</span>
+      <button v-if="error" type="button" class="text-error min-w-0 cursor-pointer truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-primary" :aria-expanded="errorExpanded" @click="errorExpanded = !errorExpanded">{{ error }}</button>
       <span v-else class="whitespace-nowrap tabular-nums">{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
       <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>
       <span v-else class="font-mono tabular-nums">{{ progressRightLabel }}</span>
+    </div>
+    <div
+      v-if="error"
+      class="grid transition-[grid-template-rows,opacity] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-none"
+      :class="errorExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'"
+    >
+      <div class="overflow-hidden">
+        <p class="mt-1 rounded bg-error/10 px-2 py-1 font-mono text-2xs break-all text-error">
+          {{ error }}
+        </p>
+      </div>
     </div>
   </div>
 </template>

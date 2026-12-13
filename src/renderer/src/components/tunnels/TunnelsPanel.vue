@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, reactive } from 'vue'
 import type { TunnelRule } from '@shared/contract'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useSessionsStore } from '../../stores/sessions.store'
@@ -9,12 +9,19 @@ import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import ProBadge from '../shell/ProBadge.vue'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
 const sites = useSitesStore()
 const license = useLicenseStore()
 const notify = useNotify()
+const spotlight = usePointerSpotlight()
+const expandedErrors = reactive(new Set<string>())
+function toggleErrorDetails(key: string): void {
+  if (expandedErrors.has(key)) expandedErrors.delete(key)
+  else expandedErrors.add(key)
+}
 
 onMounted(() => {
   tunnels.ensureSubscription()
@@ -133,7 +140,8 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
       <div
         v-for="row in rows"
         :key="`${row.sessionId}:${row.ruleId}`"
-        class="flex items-center gap-2 rounded-md border border-default bg-muted/60 px-2.5 py-1.5 text-xs"
+        v-bind="spotlight.handlers"
+        class="ferry-spotlight flex items-center gap-2 rounded-md border border-default bg-muted/60 px-2.5 py-1.5 text-xs"
       >
         <UIcon
           v-if="row.status === 'starting' || tunnels.isPending(row.sessionId, row.ruleId)"
@@ -179,7 +187,24 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
               {{ sessionLabel(row.sessionId) }}
             </span>
           </div>
-          <span v-if="row.lastError" class="truncate text-2xs text-error">{{ row.lastError }}</span>
+          <button
+            v-if="row.lastError"
+            type="button"
+            class="cursor-pointer truncate text-left text-2xs text-error hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+            :aria-expanded="expandedErrors.has(`${row.sessionId}:${row.ruleId}`)"
+            @click="toggleErrorDetails(`${row.sessionId}:${row.ruleId}`)"
+          >
+            {{ row.lastError }}
+          </button>
+          <div
+            v-if="row.lastError"
+            class="grid transition-[grid-template-rows,opacity] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-none"
+            :class="expandedErrors.has(`${row.sessionId}:${row.ruleId}`) ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'"
+          >
+            <div class="overflow-hidden">
+              <p class="mt-1 rounded bg-error/10 px-2 py-1 font-mono text-2xs break-all text-error">{{ row.lastError }}</p>
+            </div>
+          </div>
         </div>
 
         <div class="flex shrink-0 items-center gap-1">
@@ -200,6 +225,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
 
           <UTooltip :text="row.status === 'active' ? 'Stop tunnel' : 'Start tunnel'">
             <UButton
+              class="ferry-pressable"
               :icon="row.status === 'active' ? 'i-lucide-square' : 'i-lucide-play'"
               :color="row.status === 'active' ? 'error' : 'primary'"
               variant="soft"

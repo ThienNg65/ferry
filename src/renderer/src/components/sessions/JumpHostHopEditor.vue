@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import { invoke } from '../../api'
 import { useNotify } from '../../composables/useNotify'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import PasswordInput from '../shell/PasswordInput.vue'
 
 export interface JumpHopForm {
@@ -34,6 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const notify = useNotify()
+const spotlight = usePointerSpotlight()
 const touched = ref({ host: false, port: false, username: false, privateKeyPath: false })
 const dirty = ref({ host: false, port: false, username: false, privateKeyPath: false })
 
@@ -83,7 +85,7 @@ async function browsePrivateKey(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 rounded-md border border-default p-3">
+  <div class="ferry-spotlight flex flex-col gap-3 rounded-md border border-default p-3" v-bind="spotlight.handlers">
     <div class="flex items-center justify-between gap-2">
       <div class="text-xs font-medium text-muted">
         Hop {{ index + 1 }} of {{ total }}
