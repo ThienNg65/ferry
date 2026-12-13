@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import { invoke } from '../../api'
 import { useNotify } from '../../composables/useNotify'
-import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import PasswordInput from '../shell/PasswordInput.vue'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 
 export interface JumpHopForm {
   id: string
@@ -85,14 +85,14 @@ async function browsePrivateKey(): Promise<void> {
 </script>
 
 <template>
-  <div class="ferry-spotlight flex flex-col gap-3 rounded-md border border-default p-3" v-bind="spotlight.handlers">
+  <div v-bind="spotlight.handlers" class="ferry-spotlight flex flex-col gap-3 rounded-md border border-default p-3">
     <div class="flex items-center justify-between gap-2">
       <div class="text-xs font-medium text-muted">
         Hop {{ index + 1 }} of {{ total }}
       </div>
       <div class="flex items-center gap-1">
         <UTooltip text="Move earlier">
-          <UButton
+          <UButton class="ferry-pressable"
             aria-label="Move earlier"
             icon="i-lucide-chevron-up"
             color="neutral"
@@ -103,7 +103,7 @@ async function browsePrivateKey(): Promise<void> {
           />
         </UTooltip>
         <UTooltip text="Move later">
-          <UButton
+          <UButton class="ferry-pressable"
             aria-label="Move later"
             icon="i-lucide-chevron-down"
             color="neutral"
@@ -114,7 +114,7 @@ async function browsePrivateKey(): Promise<void> {
           />
         </UTooltip>
         <UTooltip text="Remove this hop">
-          <UButton aria-label="Remove this hop" icon="i-lucide-x" color="error" variant="ghost" size="sm" @click="emit('remove')" />
+          <UButton class="ferry-pressable" aria-label="Remove this hop" icon="i-lucide-x" color="error" variant="ghost" size="sm" @click="emit('remove')" />
         </UTooltip>
       </div>
     </div>
@@ -176,7 +176,7 @@ async function browsePrivateKey(): Promise<void> {
             @blur="dirty.privateKeyPath && (touched.privateKeyPath = true)"
             @update:model-value="(v: unknown) => set('privateKeyPath', String(v))"
           />
-          <UButton
+          <UButton class="ferry-pressable"
             color="neutral"
             variant="outline"
             :aria-label="`Browse private key file for hop ${index + 1}`"

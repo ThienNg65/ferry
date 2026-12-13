@@ -17,6 +17,7 @@ import {
   type MonitorTone
 } from '../../utils/monitorHelpers'
 import ProcessTable from './ProcessTable.vue'
+import MorphIcon from '../shell/MorphIcon.vue'
 import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
@@ -166,6 +167,10 @@ const diskPercent = computed(() => {
   const disk = monitor.latest?.disk
   return disk && disk.totalBytes > 0 ? Math.round((disk.usedBytes / disk.totalBytes) * 100) : 0
 })
+
+const animatedMemPct = useAnimatedNumber(() => memPercent.value)
+const animatedSwapPct = useAnimatedNumber(() => swapPercent.value)
+const animatedDiskPct = useAnimatedNumber(() => diskPercent.value)
 
 const memoryBreakdown = computed(() =>
   monitor.latest ? computeMemoryBreakdown(monitor.latest.memory) : null
@@ -322,7 +327,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               :color="hasSpikeAlert ? spikeAlertColor : 'neutral'"
               :variant="hasSpikeAlert ? 'soft' : 'ghost'"
               size="xs"
-              class="min-h-6 min-w-6"
+              class="ferry-pressable min-h-6 min-w-6"
               aria-label="Correlate Spike and Logs"
               data-correlate-spike-logs
               @click="onCorrelateSpike"
@@ -337,7 +342,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               :color="spikeAlertColor"
               :variant="hasSpikeAlert ? 'soft' : 'ghost'"
               size="xs"
-              class="min-h-6 min-w-6"
+              class="ferry-pressable min-h-6 min-w-6"
               aria-label="Diagnose Spike"
               data-diagnose-spike
               @click="onDiagnoseSpike"
@@ -355,7 +360,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               color="neutral"
               variant="outline"
               size="xs"
-              class="min-h-6 min-w-6"
+              class="ferry-pressable min-h-6 min-w-6"
               data-monitor-free-interval
               aria-label="Free 30s polling interval, upgrade to Pro for faster refresh"
               @click="upgradeDialog.open('resource_monitor')"
@@ -376,15 +381,16 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           </UTooltip>
           <UTooltip :text="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'">
             <UButton
-              :icon="monitor.paused ? 'i-lucide-play' : 'i-lucide-pause'"
               :color="monitor.paused ? 'primary' : 'neutral'"
               :variant="monitor.paused ? 'soft' : 'ghost'"
               size="xs"
-              class="min-h-6 min-w-6"
+              class="ferry-pressable min-h-6 min-w-6 justify-center"
               :aria-label="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'"
               :disabled="!sessions.activeSessionId || monitor.status === 'unsupported'"
               @click="togglePause"
-            />
+            >
+              <MorphIcon :active="monitor.paused" mode="svg" glyph="play-pause" icon-class="size-3.5" />
+            </UButton>
           </UTooltip>
         </div>
       </Teleport>
@@ -414,7 +420,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
       </div>
       <p class="text-xs font-semibold text-error">Resource monitoring failed</p>
       <p class="max-w-sm text-2xs text-muted">{{ monitor.statusMessage || 'Unable to collect server metrics.' }}</p>
-      <UButton
+      <UButton class="ferry-pressable"
         label="Retry"
         icon="i-lucide-rotate-cw"
         color="neutral"
@@ -446,7 +452,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           <UIcon name="i-lucide-circle-alert" class="size-3.5 shrink-0" />
           <span class="truncate">{{ monitor.statusMessage || 'Resource monitoring failed. Showing the last known sample.' }}</span>
         </div>
-        <UButton
+        <UButton class="ferry-pressable"
           label="Retry"
           icon="i-lucide-rotate-cw"
           color="error"
@@ -563,7 +569,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 {{ formatBytes(monitor.latest.memory.usedBytes) }} / {{ formatBytes(monitor.latest.memory.totalBytes) }}
               </span>
               <span class="font-mono text-sm font-semibold tabular-nums" :class="toneTextClass(usageTone(memPercent))">
-                {{ memPercent }}%
+                {{ Math.round(animatedMemPct) }}%
               </span>
             </div>
           </div>
@@ -610,7 +616,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               >
                 <span class="flex items-center gap-1">
                   <span class="size-1.5 rounded-full" :class="toneBgClass(usageTone(swapPercent))" />
-                  Swap {{ swapPercent }}%
+                  Swap {{ Math.round(animatedSwapPct) }}%
                 </span>
               </UTooltip>
             </div>
@@ -630,7 +636,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               class="font-mono text-sm font-semibold tabular-nums"
               :class="toneTextClass(usageTone(diskPercent))"
             >
-              {{ diskPercent }}%
+              {{ Math.round(animatedDiskPct) }}%
             </span>
           </div>
 
@@ -689,7 +695,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             <p class="text-2xs text-muted">
               Free refreshes CPU, Memory, and Storage every 30s. Pro unlocks live 1s to 10s polling, top processes, and spike diagnostics.
             </p>
-            <UButton
+            <UButton class="ferry-pressable"
               size="xs"
               color="primary"
               icon="i-lucide-crown"
