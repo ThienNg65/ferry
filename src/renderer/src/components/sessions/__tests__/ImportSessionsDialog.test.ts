@@ -62,6 +62,28 @@ describe('ImportSessionsDialog', () => {
     expect(wrapper.find('ul li').exists()).toBe(true)
   })
 
+  it('does not show stale candidates while a scan is in progress', () => {
+    const sites = useSitesStore()
+    vi.spyOn(sites, 'scanImportCandidates').mockReturnValue(new Promise(() => {}))
+    useUpdateStore().managedBy = 'Microsoft Store'
+
+    const wrapper = mount(ImportSessionsDialog, {
+      props: { open: true },
+      global: {
+        stubs: {
+          UModal: { template: '<div><slot name="body" /><slot name="footer" /></div>' },
+          UAlert: true,
+          UButton: true,
+          UBadge: true
+        }
+      }
+    })
+
+    expect(wrapper.get('[role="status"]').text()).toContain('Scanning')
+    expect(wrapper.find('ul li').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps the scanned session list visible in unmanaged builds without the config picker', async () => {
     const wrapper = await mountDialog(null)
 
