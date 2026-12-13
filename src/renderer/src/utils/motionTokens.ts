@@ -19,8 +19,54 @@ export const FERRY_MOTION_TOKENS = {
   }
 } as const
 
+export const FERRY_INTERACTION_LIMITS = {
+  maxFlipListItems: 60,
+  magneticMaxPx: 3,
+  undoWindowMs: 5000,
+  dragThresholdPx: 4
+} as const
+
+const activeElementAnimations = new WeakMap<HTMLElement, Animation>()
+
 export function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export function prefersFinePointer(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches
+}
+
+export function cancelActiveAnimation(el: HTMLElement | null | undefined): void {
+  if (!el) return
+  const existing = activeElementAnimations.get(el)
+  if (!existing) return
+  try {
+    existing.cancel()
+  } catch {
+  }
+  activeElementAnimations.delete(el)
+}
+
+export function animateInterruptible(
+  el: HTMLElement | null | undefined,
+  keyframes: Keyframe[] | PropertyIndexedKeyframes,
+  options: KeyframeAnimationOptions
+): Animation | null {
+  if (!el) return null
+  cancelActiveAnimation(el)
+  if (prefersReducedMotion() || typeof el.animate !== 'function') {
+    return null
+  }
+  const anim = el.animate(keyframes, options)
+  activeElementAnimations.set(el, anim)
+  const cleanup = () => {
+    if (activeElementAnimations.get(el) === anim) {
+      activeElementAnimations.delete(el)
+    }
+  }
+  anim.onfinish = cleanup
+  anim.oncancel = cleanup
+  return anim
 }
 
 export function getDirectoryDepth(path: string): number {
@@ -33,4 +79,8 @@ export function getDirectoryDepth(path: string): number {
 
 export function getDirectoryTransitionOffsetY(previousPath: string, nextPath: string): number {
   return getDirectoryDepth(nextPath) < getDirectoryDepth(previousPath) ? -6 : 6
+}
+
+export function getDirectionalSlideX(direction: 'forward' | 'back', distance = 12): number {
+  return direction === 'back' ? -Math.abs(distance) : Math.abs(distance)
 }
