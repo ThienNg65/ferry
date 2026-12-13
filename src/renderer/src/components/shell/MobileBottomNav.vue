@@ -16,6 +16,7 @@ import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { useLicenseStore } from '../../stores/license.store'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import { formatBytes, formatSpeed } from '../../utils/format'
 import ProBadge from './ProBadge.vue'
 
@@ -37,6 +38,8 @@ const layoutPicker = useLayoutPickerDialog()
 
 const moreOpen = ref(false)
 const isConnected = computed(() => sessions.status === 'connected')
+const animatedTransfersCount = useAnimatedNumber(() => transfers.activeCount)
+const animatedTailCount = useAnimatedNumber(() => tailStreams.tabs.length)
 
 const navRef = ref<HTMLElement | null>(null)
 const navIndicator = useTravelingIndicator({
@@ -99,7 +102,7 @@ function openUtility(action: () => void): void {
       type="button"
       data-compact-transfers-pill
       :aria-label="`View ${transfers.activeCount} active ${transfers.activeCount === 1 ? 'transfer' : 'transfers'}`"
-      class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 border-t px-3 text-xs font-medium text-highlighted transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      class="ferry-pressable flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 border-t px-3 text-xs font-medium text-highlighted transition-colors hover:bg-elevated/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       :class="
         ui.glassUiEnabled
           ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
@@ -110,7 +113,7 @@ function openUtility(action: () => void): void {
       <span class="flex min-w-0 items-center gap-2">
         <UIcon name="i-lucide-arrow-up-down" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
         <span class="truncate font-mono tabular-nums">
-          {{ transfers.activeCount }} active<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
+          {{ Math.round(animatedTransfersCount) }} active<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
         </span>
       </span>
       <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" aria-hidden="true" />
@@ -137,7 +140,7 @@ function openUtility(action: () => void): void {
         type="button"
         aria-label="Sites"
         :aria-current="ui.compactSurface === 'sites' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+        class="ferry-pressable flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
         :class="ui.compactSurface === 'sites' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('sites')"
       >
@@ -150,7 +153,7 @@ function openUtility(action: () => void): void {
         aria-label="Files"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'files' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="ferry-pressable flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'files' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('files')"
       >
@@ -163,7 +166,7 @@ function openUtility(action: () => void): void {
         aria-label="Terminal"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'terminal' ? 'page' : undefined"
-        class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="ferry-pressable flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'terminal' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('terminal', 'terminal')"
       >
@@ -176,7 +179,7 @@ function openUtility(action: () => void): void {
         aria-label="Logs"
         :disabled="!isConnected"
         :aria-current="ui.compactSurface === 'tail' ? 'page' : undefined"
-        class="relative flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+        class="ferry-pressable relative flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'tail' ? 'text-primary' : 'text-muted hover:text-highlighted'"
         @click="selectSurface('tail', 'tail')"
       >
@@ -186,7 +189,7 @@ function openUtility(action: () => void): void {
           v-if="tailStreams.tabs.length > 0"
           class="absolute top-1 right-2 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs font-semibold tabular-nums text-inverted"
         >
-          {{ tailStreams.tabs.length }}
+          {{ Math.round(animatedTailCount) }}
         </span>
       </button>
 
@@ -195,7 +198,7 @@ function openUtility(action: () => void): void {
           type="button"
           aria-label="More"
           :aria-expanded="moreOpen"
-          class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium text-muted transition-colors hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="ferry-pressable flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium text-muted transition-colors hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
         >
           <UIcon name="i-lucide-ellipsis" class="size-4.5" aria-hidden="true" />
           <span>More</span>
@@ -206,7 +209,7 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('monitor', 'monitor')"
             >
               <UIcon name="i-lucide-activity" class="size-4 text-muted" aria-hidden="true" />
@@ -216,7 +219,7 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('tunnels', 'tunnels')"
             >
               <UIcon name="i-lucide-network" class="size-4 text-muted" aria-hidden="true" />
@@ -229,7 +232,7 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('transfers', 'transfers')"
             >
               <UIcon name="i-lucide-arrow-up-down" class="size-4 text-muted" aria-hidden="true" />
@@ -241,7 +244,7 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('activity', 'activity')"
             >
               <UIcon name="i-lucide-list-checks" class="size-4 text-muted" aria-hidden="true" />
@@ -253,7 +256,7 @@ function openUtility(action: () => void): void {
             <button
               type="button"
               :disabled="!isConnected"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('edits', 'edits')"
             >
               <UIcon name="i-lucide-file-pen" class="size-4 text-muted" aria-hidden="true" />
@@ -264,7 +267,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => companion.togglePanel())"
             >
               <UIcon name="i-lucide-ship" class="size-4 text-muted" aria-hidden="true" />
@@ -272,7 +275,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => historyDialog.open())"
             >
               <UIcon name="i-lucide-history" class="size-4 text-muted" aria-hidden="true" />
@@ -280,7 +283,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => settingsDialog.open())"
             >
               <UIcon name="i-lucide-settings" class="size-4 text-muted" aria-hidden="true" />
@@ -288,7 +291,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => layoutPicker.open())"
             >
               <UIcon name="i-lucide-layout-panel-left" class="size-4 text-muted" aria-hidden="true" />
@@ -296,7 +299,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="flex min-h-11 items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 text-left font-medium text-amber-800 dark:text-amber-300 transition-colors hover:bg-warning/20 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="ferry-pressable flex min-h-11 items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 text-left font-medium text-amber-800 dark:text-amber-300 transition-colors hover:bg-warning/20 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => (!license.isPro || license.status.tier === 'trial' ? upgradeDialog.open() : settingsDialog.open('license')))"
             >
               <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
