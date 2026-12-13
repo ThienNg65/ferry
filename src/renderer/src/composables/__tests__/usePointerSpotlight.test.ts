@@ -1,0 +1,48 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { usePointerSpotlight } from '../usePointerSpotlight'
+
+function mockMedia(reduced: boolean, fine: boolean): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: query.includes('prefers-reduced-motion')
+        ? reduced
+        : query.includes('pointer: fine')
+          ? fine
+          : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn()
+    }))
+  )
+}
+
+describe('usePointerSpotlight', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('tracks pointer position inside card and clears on leave', () => {
+    mockMedia(false, true)
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 1
+    })
+    const card = document.createElement('div')
+    card.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100, right: 210, bottom: 120, x: 10, y: 20, toJSON: () => {} })
+
+    const { handlers } = usePointerSpotlight()
+    handlers.onPointerenter({ currentTarget: card, clientX: 60, clientY: 70 } as unknown as PointerEvent)
+    expect(card.getAttribute('data-spotlight-active')).toBe('true')
+    expect(card.style.getPropertyValue('--ferry-spot-x')).toBe('50px')
+    expect(card.style.getPropertyValue('--ferry-spot-y')).toBe('50px')
+
+    handlers.onPointerleave({ currentTarget: card } as unknown as PointerEvent)
+    expect(card.hasAttribute('data-spotlight-active')).toBe(false)
+  })
+})
