@@ -30,11 +30,11 @@ const emit = defineEmits<{ dismiss: []; resolve: [choice: ConflictChoice] }>()
       </ul>
     </template>
     <template #footer>
-      <UButton size="sm" color="neutral" variant="outline" class="shrink-0 whitespace-nowrap" @click="emit('dismiss')">Cancel</UButton>
-      <UButton size="sm" color="neutral" variant="outline" class="shrink-0 whitespace-nowrap" @click="emit('resolve', 'skip')">Skip existing</UButton>
-      <UButton size="sm" color="neutral" variant="outline" class="shrink-0 whitespace-nowrap" @click="emit('resolve', 'rename')">Keep both</UButton>
-      <UButton size="sm" color="neutral" variant="outline" class="shrink-0 whitespace-nowrap" @click="emit('resolve', 'newer')">Overwrite if newer</UButton>
-      <UButton size="sm" color="primary" class="shrink-0 whitespace-nowrap" @click="emit('resolve', 'overwrite')">Overwrite all</UButton>
+      <UButton size="sm" color="neutral" variant="outline" class="ferry-pressable shrink-0 whitespace-nowrap" @click="emit('dismiss')">Cancel</UButton>
+      <UButton size="sm" color="neutral" variant="outline" class="ferry-pressable shrink-0 whitespace-nowrap" @click="emit('resolve', 'skip')">Skip existing</UButton>
+      <UButton size="sm" color="neutral" variant="outline" class="ferry-pressable shrink-0 whitespace-nowrap" @click="emit('resolve', 'rename')">Keep both</UButton>
+      <UButton size="sm" color="neutral" variant="outline" class="ferry-pressable shrink-0 whitespace-nowrap" @click="emit('resolve', 'newer')">Overwrite if newer</UButton>
+      <UButton size="sm" color="primary" class="ferry-pressable shrink-0 whitespace-nowrap" @click="emit('resolve', 'overwrite')">Overwrite all</UButton>
     </template>
   </UModal>
 </template>

@@ -103,6 +103,7 @@ function onEdit(): void {
         color="neutral"
         variant="ghost"
         size="xs"
+        class="ferry-pressable"
         label="Tail"
         :disabled="loading || Boolean(error) || Boolean(entry?.symlinkBroken)"
         @click="onTail"
@@ -113,7 +114,7 @@ function onEdit(): void {
       <div v-if="!previewable" class="flex flex-col items-center gap-3 py-8 text-center">
         <UIcon name="i-lucide-file-question" class="size-8 text-muted" />
         <p class="text-sm text-muted">Preview not available for this file type.</p>
-        <UButton v-if="canDownload" icon="i-lucide-download" :disabled="Boolean(entry?.symlinkBroken)" @click="onDownload">Download instead</UButton>
+        <UButton v-if="canDownload" icon="i-lucide-download" class="ferry-pressable" :disabled="Boolean(entry?.symlinkBroken)" @click="onDownload">Download instead</UButton>
       </div>
       <div
         v-else-if="loading"
@@ -141,6 +142,7 @@ function onEdit(): void {
         v-if="previewable"
         color="primary"
         icon="i-lucide-file-pen"
+        class="ferry-pressable"
         :disabled="loading || Boolean(error) || Boolean(entry?.symlinkBroken)"
         @click="onEdit"
       >
@@ -151,12 +153,13 @@ function onEdit(): void {
         color="neutral"
         variant="outline"
         icon="i-lucide-download"
+        class="ferry-pressable"
         :disabled="loading || Boolean(error) || Boolean(entry?.symlinkBroken)"
         @click="onDownload"
       >
         Download
       </UButton>
-      <UButton color="neutral" variant="outline" @click="close">Close</UButton>
+      <UButton color="neutral" variant="outline" class="ferry-pressable" @click="close">Close</UButton>
     </template>
   </UModal>
 </template>

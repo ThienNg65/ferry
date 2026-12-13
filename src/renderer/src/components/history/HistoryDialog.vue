@@ -4,6 +4,7 @@ import type { HistoryEntry } from '@shared/contract'
 import { useHistoryStore } from '../../stores/history.store'
 import { useConfirm } from '../../composables/useConfirm'
 import { formatBytes, formatDateTime, formatElapsed } from '../../utils/format'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -71,6 +72,7 @@ const statusColor: Record<HistoryEntry['status'], 'success' | 'error' | 'neutral
 }
 
 const entries = computed(() => history.entries)
+const animatedEntryCount = useAnimatedNumber(() => entries.value.length)
 
 const confirm = useConfirm()
 
@@ -103,7 +105,10 @@ function close(): void {
         <div class="flex items-center gap-2">
           <UInput v-model="search" icon="i-lucide-search" placeholder="Filter…" class="flex-1" />
           <URadioGroup v-model="statusFilter" :items="statusOptions" orientation="horizontal" />
-          <UButton color="error" variant="ghost" size="xs" icon="i-lucide-trash-2" @click="openClearConfirm">
+          <span v-if="!history.loading && entries.length > 0" class="shrink-0 font-mono text-2xs tabular-nums text-muted">
+            {{ Math.round(animatedEntryCount) }}
+          </span>
+          <UButton color="error" variant="ghost" size="xs" class="ferry-pressable" icon="i-lucide-trash-2" @click="openClearConfirm">
             Clear
           </UButton>
         </div>
