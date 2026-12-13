@@ -6,6 +6,7 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
 import { useLicenseStore } from '../../stores/license.store'
 import CopyIcon from '../shell/CopyIcon.vue'
+import MorphIcon from '../shell/MorphIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import ProBadge from '../shell/ProBadge.vue'
@@ -210,7 +211,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
 
         <div class="flex shrink-0 items-center gap-1">
           <UTooltip v-if="row.status === 'active' && row.localAddress" :text="`Copy ${row.localAddress}`">
-            <UButton
+            <UButton class="ferry-pressable"
               color="neutral"
               variant="ghost"
               size="xs"
@@ -227,7 +228,6 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
           <UTooltip :text="row.status === 'active' ? 'Stop tunnel' : 'Start tunnel'">
             <UButton
               class="ferry-pressable"
-              :icon="row.status === 'active' ? 'i-lucide-square' : 'i-lucide-play'"
               :color="row.status === 'active' ? 'error' : 'primary'"
               variant="soft"
               size="xs"
@@ -238,6 +238,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
               :aria-label="row.status === 'active' ? `Stop ${row.name}` : `Start ${row.name}`"
               @click="toggleTunnel(row)"
             >
+              <MorphIcon :active="row.status === 'active'" from-icon="i-lucide-play" to-icon="i-lucide-square" icon-class="size-3.5" />
               <template v-if="row.status !== 'active' && !license.isPro" #trailing><ProBadge /></template>
             </UButton>
           </UTooltip>

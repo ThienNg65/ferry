@@ -107,7 +107,7 @@ const progressRightLabel = computed(() => {
           <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" class="ferry-pressable" aria-label="Cancel transfer" @click="emit('cancel')" />
         </UTooltip>
         <UTooltip v-if="state === 'error'" text="Troubleshoot with Ferry Companion">
-          <UButton
+          <UButton class="ferry-pressable"
             icon="i-lucide-sparkles"
             color="neutral"
             variant="ghost"
@@ -119,7 +119,7 @@ const progressRightLabel = computed(() => {
           />
         </UTooltip>
         <UTooltip v-if="retryable" :text="reconnectRequired ? 'Reconnect to the original server' : retryLabel">
-          <UButton
+          <UButton class="ferry-pressable"
             :icon="state === 'paused' && !restartRequired ? 'i-lucide-play' : 'i-lucide-rotate-cw'"
             :label="restartRequired ? retryLabel : undefined"
             :aria-label="retryLabel"
