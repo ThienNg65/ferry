@@ -8,6 +8,7 @@ import type { FileVisibilityFilter } from '../../utils/fileVisibilityFilter'
 import { NARROW_TOOLBAR_PX, useUiStore } from '../../stores/ui.store'
 import FileVisibilityPopover from './FileVisibilityPopover.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ExpandableActionButton from '../shell/ExpandableActionButton.vue'
 
 const props = defineProps<{
   side: 'local' | 'remote'
@@ -145,9 +146,7 @@ defineExpose({ focusFilter: () => emit('open-search') })
       class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
       aria-hidden="true"
     />
-    <UTooltip v-if="!isNarrowToolbar" text="New folder">
-      <UButton class="ferry-pressable" icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
-    </UTooltip>
+    <ExpandableActionButton v-if="!isNarrowToolbar" icon="i-lucide-folder-plus" label="New folder" @click="emit('mkdir')" />
     <Popover v-if="!isNarrowToolbar && canBookmark !== false" v-model:open="bookmarksOpen">
       <FeatureTooltip tooltip-id="fileBookmarks">
         <UButton

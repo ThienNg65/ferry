@@ -8,6 +8,7 @@ import { useEditSessionsStore } from '../../stores/editSessions.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { formatSpeed } from '../../utils/format'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import FeatureTooltip from './FeatureTooltip.vue'
 import HelpTooltip from './HelpTooltip.vue'
 import NotificationBell from './NotificationBell.vue'
@@ -21,6 +22,9 @@ const dock = useDockState()
 const layoutPicker = useLayoutPickerDialog()
 
 const popoverOpen = ref(false)
+const animatedTransferCount = useAnimatedNumber(() => transfers.activeCount)
+const animatedOpsCount = useAnimatedNumber(() => operations.runningCount)
+const animatedEditsCount = useAnimatedNumber(() => editSessions.activeCount)
 const isConnected = computed(() => sessions.status === 'connected')
 
 const totalSpeedBytesPerSec = computed(() => {
@@ -105,7 +109,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <UIcon name="i-lucide-arrow-up-down" class="size-3.5" aria-hidden="true" />
           <span>Transfers</span>
           <span v-if="transfers.activeCount > 0" class="inline-flex items-center gap-1.5 font-mono tabular-nums">
-            <span>{{ transfers.activeCount }}</span>
+            <span>{{ animatedTransferCount }}</span>
             <span v-if="totalSpeedBytesPerSec > 0">{{ formatSpeed(totalSpeedBytesPerSec) }}</span>
           </span>
         </button>
@@ -129,7 +133,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <span>Activity</span>
           <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
             <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-            {{ operations.runningCount }}
+            {{ animatedOpsCount }}
           </span>
         </button>
       </FeatureTooltip>
@@ -151,7 +155,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <UIcon name="i-lucide-file-pen" class="size-3.5" aria-hidden="true" />
           <span>Edits</span>
           <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
-            {{ editSessions.activeCount }}
+            {{ animatedEditsCount }}
           </span>
         </button>
       </FeatureTooltip>

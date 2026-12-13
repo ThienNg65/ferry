@@ -10,6 +10,7 @@ import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import ProBadge from '../shell/ProBadge.vue'
 import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
@@ -136,7 +137,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-    <div v-if="rows.length > 0" class="flex flex-wrap items-center gap-1.5 px-2.5 py-2">
+    <TransitionGroup v-if="rows.length > 0" :name="rows.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined" tag="div" class="flex flex-wrap items-center gap-1.5 px-2.5 py-2">
       <div
         v-for="row in rows"
         :key="`${row.sessionId}:${row.ruleId}`"
@@ -242,7 +243,7 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
           </UTooltip>
         </div>
       </div>
-    </div>
+    </TransitionGroup>
 
     <div v-else class="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-6 text-center select-none">
       <div class="rounded-full bg-muted/50 p-2.5 ring-1 ring-default/15">

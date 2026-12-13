@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import type { FileEntry } from '@shared/contract'
 import type { SortColumn, SortDirection } from '../../utils/fileSort'
-import { FERRY_MOTION_TOKENS, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
+import { FERRY_MOTION_TOKENS, animateInterruptible, cancelActiveAnimation, getDirectionalSlideX, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
 import { useUiStore } from '../../stores/ui.store'
 import FileRow from './FileRow.vue'
 
@@ -26,6 +26,7 @@ const props = defineProps<{
   sortColumn: SortColumn
   sortDirection: SortDirection
   canPaste?: boolean
+  navigationDirection?: 'forward' | 'back' | 'depth'
 }>()
 
 const ui = useUiStore()
@@ -52,7 +53,6 @@ const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
 // virtualized row. Cached directories are instantaneous; slow remote navigation
 // waits for loading to finish, avoiding a misleading animation of the old list.
 let lastRenderedDirectory = ''
-let directoryAnimation: Animation | null = null
 watch(
   () => [props.directoryPath, props.loading] as const,
   ([path, loading]) => {
@@ -64,17 +64,20 @@ watch(
     if (!viewport) return
 
     viewport.scrollTop = 0
-    directoryAnimation?.cancel()
-    directoryAnimation = null
+    cancelActiveAnimation(viewport)
 
     if (!previousDirectory || prefersReducedMotion()) {
       return
     }
 
-    const offsetY = getDirectoryTransitionOffsetY(previousDirectory, path)
-    directoryAnimation = viewport.animate(
+    const fromTransform =
+      props.navigationDirection === 'forward' || props.navigationDirection === 'back'
+        ? `translate3d(${getDirectionalSlideX(props.navigationDirection)}px, 0, 0)`
+        : `translate3d(0, ${getDirectoryTransitionOffsetY(previousDirectory, path)}px, 0)`
+    animateInterruptible(
+      viewport,
       [
-        { opacity: 0.65, transform: `translate3d(0, ${offsetY}px, 0)` },
+        { opacity: 0.65, transform: fromTransform },
         { opacity: 1, transform: 'translate3d(0, 0, 0)' }
       ],
       { duration: FERRY_MOTION_TOKENS.duration.standard, easing: FERRY_MOTION_TOKENS.ease.out }
@@ -82,7 +85,7 @@ watch(
   },
   { flush: 'post', immediate: true }
 )
-onBeforeUnmount(() => directoryAnimation?.cancel())
+onBeforeUnmount(() => cancelActiveAnimation(scrollEl.value))
 
 /** Function ref for each row wrapper — feeds real heights back to the virtualizer. */
 function measureRow(el: Element | ComponentPublicInstance | null): void {
