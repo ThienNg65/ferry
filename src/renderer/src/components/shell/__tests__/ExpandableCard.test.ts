@@ -1,10 +1,32 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import ExpandableCard from '../ExpandableCard.vue'
 
 describe('ExpandableCard', () => {
-  it('toggles grid-rows expansion state cleanly', async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('toggles grid-rows expansion state and wires spotlight handlers when enabled', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('pointer: fine'),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn()
+      }))
+    )
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 1
+    })
+
     const wrapper = mount(ExpandableCard, {
       props: { open: false, spotlight: true },
       slots: {
@@ -14,6 +36,10 @@ describe('ExpandableCard', () => {
     })
     expect(wrapper.attributes('data-expanded')).toBe('false')
     expect(wrapper.classes()).toContain('ferry-spotlight')
+
+    await wrapper.trigger('pointerenter', { clientX: 40, clientY: 20 })
+    expect(wrapper.attributes('data-spotlight-active')).toBe('true')
+
     await wrapper.setProps({ open: true })
     expect(wrapper.attributes('data-expanded')).toBe('true')
   })

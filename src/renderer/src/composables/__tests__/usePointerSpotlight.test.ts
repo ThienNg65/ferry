@@ -27,20 +27,25 @@ describe('usePointerSpotlight', () => {
     vi.unstubAllGlobals()
   })
 
-  it('tracks pointer position inside card and clears on leave', () => {
+  it('tracks pointer position accurately even after container scroll and clears on leave', () => {
     mockMedia(false, true)
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       cb(0)
       return 1
     })
+    let rectTop = 20
     const card = document.createElement('div')
-    card.getBoundingClientRect = () => ({ left: 10, top: 20, width: 200, height: 100, right: 210, bottom: 120, x: 10, y: 20, toJSON: () => {} })
+    card.getBoundingClientRect = () => ({ left: 10, top: rectTop, width: 200, height: 100, right: 210, bottom: rectTop + 100, x: 10, y: rectTop, toJSON: () => {} })
 
     const { handlers } = usePointerSpotlight()
     handlers.onPointerenter({ currentTarget: card, clientX: 60, clientY: 70 } as unknown as PointerEvent)
     expect(card.getAttribute('data-spotlight-active')).toBe('true')
     expect(card.style.getPropertyValue('--ferry-spot-x')).toBe('50px')
     expect(card.style.getPropertyValue('--ferry-spot-y')).toBe('50px')
+
+    rectTop = -10
+    handlers.onPointermove({ currentTarget: card, clientX: 60, clientY: 70 } as unknown as PointerEvent)
+    expect(card.style.getPropertyValue('--ferry-spot-y')).toBe('80px')
 
     handlers.onPointerleave({ currentTarget: card } as unknown as PointerEvent)
     expect(card.hasAttribute('data-spotlight-active')).toBe(false)

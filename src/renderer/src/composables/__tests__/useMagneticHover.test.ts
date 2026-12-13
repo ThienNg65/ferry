@@ -33,20 +33,28 @@ describe('useMagneticHover', () => {
     expect(clampMagneticOffset(1.5, 3)).toBe(1.5)
   })
 
-  it('sets --ferry-mag-x/y on fine pointer and resets on leave', () => {
+  it('sets --ferry-mag-x/y on fine pointer without rect feedback jitter and resets on leave', () => {
     mockMedia(false, true)
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       cb(0)
       return 1
     })
     const el = document.createElement('button')
-    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40, x: 0, y: 0, toJSON: () => {} })
+    el.getBoundingClientRect = () => {
+      const tx = Number.parseFloat(el.style.getPropertyValue('--ferry-mag-x') || '0')
+      const ty = Number.parseFloat(el.style.getPropertyValue('--ferry-mag-y') || '0')
+      return { left: tx, top: ty, width: 100, height: 40, right: 100 + tx, bottom: 40 + ty, x: tx, y: ty, toJSON: () => {} }
+    }
 
     const { handlers } = useMagneticHover({ maxPx: 3, strength: 0.2 })
-    handlers.onPointermove({ currentTarget: el, clientX: 90, clientY: 35 } as unknown as PointerEvent)
+    handlers.onPointermove({ currentTarget: el, clientX: 60, clientY: 25 } as unknown as PointerEvent)
     expect(el.getAttribute('data-magnetic-active')).toBe('true')
-    expect(el.style.getPropertyValue('--ferry-mag-x')).toBe('3.00px')
-    expect(el.style.getPropertyValue('--ferry-mag-y')).toBe('3.00px')
+    expect(el.style.getPropertyValue('--ferry-mag-x')).toBe('2.00px')
+    expect(el.style.getPropertyValue('--ferry-mag-y')).toBe('1.00px')
+
+    handlers.onPointermove({ currentTarget: el, clientX: 60, clientY: 25 } as unknown as PointerEvent)
+    expect(el.style.getPropertyValue('--ferry-mag-x')).toBe('2.00px')
+    expect(el.style.getPropertyValue('--ferry-mag-y')).toBe('1.00px')
 
     handlers.onPointerleave({ currentTarget: el } as unknown as PointerEvent)
     expect(el.hasAttribute('data-magnetic-active')).toBe(false)

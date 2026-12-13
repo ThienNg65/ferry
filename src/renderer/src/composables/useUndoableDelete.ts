@@ -13,15 +13,28 @@ export interface PendingUndoEntry<T> {
 
 export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWindowMs) {
   const pendingIds = reactive(new Set<string>())
+  const restoredIds = reactive(new Set<string>())
   const restoredId = ref<string | null>(null)
   const pendingMap = new Map<string, PendingUndoEntry<T>>()
-  let restoreHighlightTimer: ReturnType<typeof setTimeout> | null = null
+  const highlightTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
-  function clearHighlight(): void {
-    if (restoreHighlightTimer !== null) {
-      clearTimeout(restoreHighlightTimer)
-      restoreHighlightTimer = null
+  function clearHighlight(id?: string): void {
+    if (id !== undefined) {
+      const timer = highlightTimers.get(id)
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        highlightTimers.delete(id)
+      }
+      restoredIds.delete(id)
+      if (restoredId.value === id) restoredId.value = null
+      return
     }
+    for (const timer of highlightTimers.values()) {
+      clearTimeout(timer)
+    }
+    highlightTimers.clear()
+    restoredIds.clear()
+    restoredId.value = null
   }
 
   function scheduleDelete(params: {
@@ -53,11 +66,15 @@ export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWin
     pendingIds.delete(id)
     entry.dismissToast?.()
     entry.restore(entry.item, entry.originalIndex)
+    clearHighlight(id)
+    restoredIds.add(id)
     restoredId.value = id
-    clearHighlight()
-    restoreHighlightTimer = setTimeout(() => {
+    const timer = setTimeout(() => {
+      highlightTimers.delete(id)
+      restoredIds.delete(id)
       if (restoredId.value === id) restoredId.value = null
     }, 450)
+    highlightTimers.set(id, timer)
     return true
   }
 
@@ -68,14 +85,15 @@ export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWin
     pendingMap.delete(id)
     pendingIds.delete(id)
     entry.dismissToast?.()
-    await entry.commit()
+    try {
+      await entry.commit()
+    } catch {
+    }
   }
 
   async function flushAll(): Promise<void> {
     const ids = Array.from(pendingMap.keys())
-    for (const id of ids) {
-      await flushOne(id)
-    }
+    await Promise.allSettled(ids.map((id) => flushOne(id)))
   }
 
   if (getCurrentInstance()) onBeforeUnmount(() => {
@@ -85,6 +103,7 @@ export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWin
 
   return {
     pendingIds,
+    restoredIds,
     restoredId,
     scheduleDelete,
     undo,

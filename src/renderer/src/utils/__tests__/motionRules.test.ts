@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FERRY_MOTION_TOKENS } from '../motionTokens'
@@ -9,9 +9,12 @@ type TransitionProp = 'opacity' | 'transform' | 'translate' | 'scale'
 
 const RENDERER_ROOT = resolve(process.cwd(), 'src/renderer/src')
 const MAIN_CSS_PATH = join(RENDERER_ROOT, 'assets/main.css')
-const MAIN_CSS = readFileSync(MAIN_CSS_PATH, 'utf8')
-  .replace(/\r\n/g, '\n')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
+const MICRO_CSS_PATH = join(RENDERER_ROOT, 'assets/micro-interactions.css')
+const stripComments = (source: string): string =>
+  source.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '')
+const MAIN_CSS = stripComments(readFileSync(MAIN_CSS_PATH, 'utf8'))
+const MICRO_CSS = existsSync(MICRO_CSS_PATH) ? stripComments(readFileSync(MICRO_CSS_PATH, 'utf8')) : ''
+const ALL_MOTION_CSS = MICRO_CSS ? `${MAIN_CSS}\n${MICRO_CSS}` : MAIN_CSS
 
 const REQUIRED_TRANSITIONS = [
   'fade',
@@ -32,7 +35,9 @@ const NON_INTERACTIVE_EXIT_TRANSITIONS = [
   'slide-left',
   'surface-settle',
   'anchor-pop',
-  'dock-panel'
+  'dock-panel',
+  'ferry-slide-dir',
+  'ferry-undo'
 ] as const
 
 const LEGACY_TRANSITION_ALL_LIMITS: Record<string, number> = {}
@@ -150,7 +155,7 @@ describe('motionRules (Golden Rule #14)', () => {
 
   it('auto-discovers paired transitions, requires enter/leave property parity, and enforces strict exit < enter', () => {
     const tokens = parseDurationTokens(MAIN_CSS)
-    const { enters, leaves } = discoverTransitionNames(MAIN_CSS)
+    const { enters, leaves } = discoverTransitionNames(ALL_MOTION_CSS)
 
     expect(enters).toEqual(leaves)
     for (const required of REQUIRED_TRANSITIONS) {
@@ -158,8 +163,8 @@ describe('motionRules (Golden Rule #14)', () => {
     }
 
     for (const name of enters) {
-      const enterBlocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-enter-active`)
-      const leaveBlocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-leave-active`)
+      const enterBlocks = extractAllRuleBlocks(ALL_MOTION_CSS, `.${name}-enter-active`)
+      const leaveBlocks = extractAllRuleBlocks(ALL_MOTION_CSS, `.${name}-leave-active`)
       const enterDurations = parseTransitionDeclarations(enterBlocks, tokens)
       const leaveDurations = parseTransitionDeclarations(leaveBlocks, tokens)
       const enterProps = (Object.keys(enterDurations) as TransitionProp[]).sort()
@@ -179,7 +184,7 @@ describe('motionRules (Golden Rule #14)', () => {
 
   it('disables pointer events on departing overlay and panel transitions', () => {
     for (const name of NON_INTERACTIVE_EXIT_TRANSITIONS) {
-      const blocks = extractAllRuleBlocks(MAIN_CSS, `.${name}-leave-active`)
+      const blocks = extractAllRuleBlocks(ALL_MOTION_CSS, `.${name}-leave-active`)
       expect(
         blocks.some((block) => /pointer-events\s*:\s*none\s*;/.test(block)),
         `Missing pointer-events: none on .${name}-leave-active`
@@ -221,8 +226,8 @@ describe('motionRules (Golden Rule #14)', () => {
     expect(reducedBlock).toContain('transition-duration: 0.01ms !important;')
   })
 
-  it('forbids transition: all in main.css and new transition-all usages in Vue SFCs', () => {
-    expect(MAIN_CSS).not.toMatch(/transition\s*:[^;]*\ball\b[^;]*;/)
+  it('forbids transition: all in motion CSS and new transition-all usages in Vue SFCs', () => {
+    expect(ALL_MOTION_CSS).not.toMatch(/transition\s*:[^;]*\ball\b[^;]*;/)
 
     for (const file of collectVueFiles(RENDERER_ROOT)) {
       const rel = relative(RENDERER_ROOT, file).replace(/\\/g, '/')

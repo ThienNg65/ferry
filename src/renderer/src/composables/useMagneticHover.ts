@@ -18,6 +18,8 @@ export function useMagneticHover(options: MagneticHoverOptions = {}) {
   let activeEl: HTMLElement | null = null
   let pendingX = 0
   let pendingY = 0
+  let appliedX = 0
+  let appliedY = 0
 
   function reset(el?: HTMLElement | null): void {
     if (rafId !== null) {
@@ -32,6 +34,10 @@ export function useMagneticHover(options: MagneticHoverOptions = {}) {
     }
     if (!el || el === activeEl) {
       activeEl = null
+      appliedX = 0
+      appliedY = 0
+      pendingX = 0
+      pendingY = 0
     }
   }
 
@@ -49,21 +55,30 @@ export function useMagneticHover(options: MagneticHoverOptions = {}) {
       reset(el)
       return
     }
+    if (activeEl !== el) {
+      appliedX = 0
+      appliedY = 0
+    }
     const rect = el.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
+    const cx = rect.left - appliedX + rect.width / 2
+    const cy = rect.top - appliedY + rect.height / 2
     pendingX = clampMagneticOffset((event.clientX - cx) * strength, maxPx)
     pendingY = clampMagneticOffset((event.clientY - cy) * strength, maxPx)
     activeEl = el
     el.setAttribute('data-magnetic-active', 'true')
     if (rafId === null) {
-      rafId = requestAnimationFrame(() => {
+      let ranSync = false
+      const id = requestAnimationFrame(() => {
+        ranSync = true
         rafId = null
         if (!activeEl) return
+        appliedX = pendingX
+        appliedY = pendingY
         activeEl.style.setProperty('--ferry-mag-x', `${pendingX.toFixed(2)}px`)
         activeEl.style.setProperty('--ferry-mag-y', `${pendingY.toFixed(2)}px`)
       })
+      if (!ranSync) rafId = id
     }
   }
 

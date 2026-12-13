@@ -4,9 +4,8 @@ import { prefersFinePointer, prefersReducedMotion } from '../utils/motionTokens'
 export function usePointerSpotlight() {
   let rafId: number | null = null
   let activeEl: HTMLElement | null = null
-  let cachedRect: DOMRect | null = null
-  let pendingX = -999
-  let pendingY = -999
+  let pendingClientX = 0
+  let pendingClientY = 0
 
   function clear(el?: HTMLElement | null): void {
     if (rafId !== null) {
@@ -19,7 +18,6 @@ export function usePointerSpotlight() {
     }
     if (!el || el === activeEl) {
       activeEl = null
-      cachedRect = null
     }
   }
 
@@ -32,7 +30,6 @@ export function usePointerSpotlight() {
     const el = event.currentTarget as HTMLElement | null
     if (!el || isBlocked()) return
     activeEl = el
-    cachedRect = el.getBoundingClientRect()
     el.setAttribute('data-spotlight-active', 'true')
     onPointerMove(event)
   }
@@ -43,20 +40,23 @@ export function usePointerSpotlight() {
       clear(el)
       return
     }
-    if (activeEl !== el || !cachedRect) {
+    if (activeEl !== el) {
       activeEl = el
-      cachedRect = el.getBoundingClientRect()
       el.setAttribute('data-spotlight-active', 'true')
     }
-    pendingX = event.clientX - cachedRect.left
-    pendingY = event.clientY - cachedRect.top
+    pendingClientX = event.clientX
+    pendingClientY = event.clientY
     if (rafId === null) {
-      rafId = requestAnimationFrame(() => {
+      let ranSync = false
+      const id = requestAnimationFrame(() => {
+        ranSync = true
         rafId = null
         if (!activeEl) return
-        activeEl.style.setProperty('--ferry-spot-x', `${Math.round(pendingX)}px`)
-        activeEl.style.setProperty('--ferry-spot-y', `${Math.round(pendingY)}px`)
+        const rect = activeEl.getBoundingClientRect()
+        activeEl.style.setProperty('--ferry-spot-x', `${Math.round(pendingClientX - rect.left)}px`)
+        activeEl.style.setProperty('--ferry-spot-y', `${Math.round(pendingClientY - rect.top)}px`)
       })
+      if (!ranSync) rafId = id
     }
   }
 

@@ -1,9 +1,10 @@
 import { getCurrentInstance, onBeforeUnmount, ref } from 'vue'
-import { FERRY_INTERACTION_LIMITS, prefersReducedMotion } from '../utils/motionTokens'
+import { FERRY_INTERACTION_LIMITS } from '../utils/motionTokens'
 
 export interface SortableDragOptions {
   axis?: 'x' | 'y'
   thresholdPx?: number
+  itemSelector?: string
   onReorder: (fromIndex: number, toIndex: number) => void
 }
 
@@ -25,6 +26,7 @@ export function computeDisplacedIndex(
 export function useSortableDrag(options: SortableDragOptions) {
   const axis = options.axis ?? 'x'
   const thresholdPx = options.thresholdPx ?? FERRY_INTERACTION_LIMITS.dragThresholdPx
+  const itemSelector = options.itemSelector
   const draggingIndex = ref<number | null>(null)
   const overIndex = ref<number | null>(null)
   const dragOffset = ref(0)
@@ -65,7 +67,9 @@ export function useSortableDrag(options: SortableDragOptions) {
   function measureSiblings(container: HTMLElement | null): void {
     itemCenters = []
     if (!container) return
-    const children = Array.from(container.children) as HTMLElement[]
+    const children = itemSelector
+      ? (Array.from(container.querySelectorAll(itemSelector)) as HTMLElement[])
+      : (Array.from(container.children) as HTMLElement[])
     for (const child of children) {
       const rect = child.getBoundingClientRect()
       itemCenters.push(axis === 'x' ? rect.left + rect.width / 2 : rect.top + rect.height / 2)
@@ -100,12 +104,15 @@ export function useSortableDrag(options: SortableDragOptions) {
     }
     pendingClientCoord = coord
     if (rafId === null) {
-      rafId = requestAnimationFrame(() => {
+      let ranSync = false
+      const id = requestAnimationFrame(() => {
+        ranSync = true
         rafId = null
         if (!active) return
         dragOffset.value = pendingClientCoord - startCoord
         updateOverIndex(pendingClientCoord)
       })
+      if (!ranSync) rafId = id
     }
   }
 
@@ -130,7 +137,7 @@ export function useSortableDrag(options: SortableDragOptions) {
   }
 
   function onPointerDown(index: number, event: PointerEvent, container: HTMLElement | null): void {
-    if (event.button !== 0 || prefersReducedMotion()) return
+    if (event.button !== 0) return
     reset()
     pendingIndex = index
     pointerId = event.pointerId

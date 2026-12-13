@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+
 withDefaults(
   defineProps<{
     open: boolean
@@ -8,6 +10,8 @@ withDefaults(
     spotlight: false
   }
 )
+
+const pointerSpotlight = usePointerSpotlight()
 </script>
 
 <template>
@@ -15,6 +19,7 @@ withDefaults(
     class="rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)]"
     :class="spotlight ? 'ferry-spotlight' : ''"
     :data-expanded="open ? 'true' : 'false'"
+    v-bind="spotlight ? pointerSpotlight.handlers : {}"
   >
     <slot name="header" />
     <div
