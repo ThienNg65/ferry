@@ -618,7 +618,7 @@ defineExpose({
         </div>
         <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
           <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-          <UButton :size="isCompact ? 'sm' : 'xs'" class="ferry-pressable" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="clearSearch">Clear</UButton>
+          <UButton :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="clearSearch">Clear</UButton>
         </div>
         <div
           v-if="selectMode"
@@ -820,7 +820,7 @@ defineExpose({
       </div>
       <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
         <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-        <UButton size="xs" color="neutral" variant="outline" class="ferry-pressable max-md:min-h-11 max-md:px-3" @click="clearSearch">Clear search</UButton>
+        <UButton size="xs" color="neutral" variant="outline" class="max-md:min-h-11 max-md:px-3" @click="clearSearch">Clear search</UButton>
       </div>
       <div
         v-if="selectMode"
