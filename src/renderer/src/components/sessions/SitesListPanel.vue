@@ -61,7 +61,6 @@ const notify = useNotify()
 const confirm = useConfirm()
 const undoableDelete = useUndoableDelete<Site>()
 const animatedSiteCount = useAnimatedNumber(() => sites.sites.length)
-const animatedSelectedCount = useAnimatedNumber(() => selectedIds.size)
 const { isCompact } = useViewportBreakpoint()
 
 onMounted(() => {
@@ -287,6 +286,7 @@ const importExportMenuItems = computed<DropdownMenuItem[][]>(() => [
 
 const selectMode = ref(false)
 const selectedIds = reactive(new Set<string>())
+const animatedSelectedCount = useAnimatedNumber(() => selectedIds.size)
 const selectedSiteIds = selectedIds
 
 async function onExportSites(): Promise<void> {
