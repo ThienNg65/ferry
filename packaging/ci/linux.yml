@@ -1,0 +1,80 @@
+name: Linux Native Shell & Packages
+
+on:
+  pull_request:
+    paths:
+      - 'linux/**'
+      - 'build/linux/**'
+      - 'packaging/linux/**'
+      - 'packaging/flatpak/**'
+      - 'scripts/pack-linux.mjs'
+      - 'scripts/smoke-linux-package.mjs'
+      - 'src/main/host/distribution.ts'
+      - 'src/renderer/src/bridge/wkwebviewTransport.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-shell-and-unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Install GTK4 and WebKitGTK 6.0 development libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev desktop-file-utils appstream
+
+      - name: Run Rust unit tests for Linux shell
+        run: cargo test --manifest-path linux/Cargo.toml
+
+      - name: Run TypeScript distribution and WebKit transport tests
+        run: |
+          npm ci
+          npx vitest run src/main/host/distribution.test.ts src/renderer/src/bridge/wkwebviewTransport.test.ts
+
+  linux-packages:
+    needs: linux-shell-and-unit-tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+
+      - name: Install build and packaging dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev desktop-file-utils appstream rpm dpkg
+          curl -fsSL https://github.com/goreleaser/nfpm/releases/download/v2.41.3/nfpm_2.41.3_amd64.deb -o /tmp/nfpm.deb
+          sudo dpkg -i /tmp/nfpm.deb
+
+      - name: Build and package Linux artifacts (.tar.gz, .deb, .rpm)
+        run: |
+          npm ci
+          node scripts/pack-linux.mjs --arch x64
+
+      - name: Run Linux package smoke test
+        run: |
+          node scripts/smoke-linux-package.mjs \
+            --payload-dir dist/linux-stage-x64/distro/usr/lib/ferry \
+            --desktop-file dist/linux-stage-x64/distro/usr/share/applications/com.ferryssh.Ferry.desktop \
+            --metainfo-file dist/linux-stage-x64/distro/usr/share/metainfo/com.ferryssh.Ferry.metainfo.xml \
+            --expect-packaged
+
+      - name: Verify .deb and .rpm in clean Ubuntu 24.04 and Fedora containers
+        run: bash packaging/linux/test-containers.sh dist/linux
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferry-linux-x64
+          path: dist/linux/
