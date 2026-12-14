@@ -105,15 +105,27 @@ describe('AppSettingsStore', () => {
     expect(new AppSettingsStore().get().defaultProxy).toBeUndefined()
   })
 
-  it('preserves the existing encrypted password when updating a proxy without providing a new one', () => {
+  it('preserves the existing encrypted password when the proxy endpoint is unchanged and no new one is provided', () => {
     const store = new AppSettingsStore()
     store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'bob', password: 'hunter2' })
-    // Update host only, omitting `password` entirely (not an empty string) — should preserve the old secret.
-    store.setDefaultProxy({ type: 'http', host: 'proxy2.example.com', port: 8080, username: 'bob' })
+    store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'robert' })
 
     const decrypted = store.getDecryptedDefaultProxy()
-    expect(decrypted?.host).toBe('proxy2.example.com')
+    expect(decrypted?.username).toBe('robert')
     expect(decrypted?.password).toBe('hunter2')
+  })
+
+  it.each([
+    ['host', { host: 'proxy2.example.com' }],
+    ['port', { port: 3128 }],
+    ['type', { type: 'socks5' as const }]
+  ])('drops the saved password when the proxy %s changes without a new one', (_name, change) => {
+    const store = new AppSettingsStore()
+    store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'bob', password: 'hunter2' })
+    store.setDefaultProxy({ type: 'http', host: 'proxy.example.com', port: 8080, username: 'bob', ...change })
+
+    expect(store.getDecryptedDefaultProxy()?.password).toBeUndefined()
+    expect(new AppSettingsStore().get().defaultProxy?.hasPassword).toBe(false)
   })
 
   it('decrypts a saved default proxy password via getDecryptedDefaultProxy', () => {
@@ -442,6 +454,31 @@ describe('AppSettingsStore', () => {
       expect(store.get().historyRetentionDays).toBe(90)
     } finally {
       delete (internalStore as unknown as Record<string, unknown>).store
+    }
+  })
+
+  it('defaults to ferry-builtin when built-in key exists and persists explicit none off state', () => {
+    const prevKey = process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+    process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = 'AIza-test-builtin'
+    try {
+      const store = new AppSettingsStore()
+      expect(store.getCompanionAiConfig()).toMatchObject({ provider: 'ferry-builtin', hasApiKey: false })
+      expect(store.getDecryptedCompanionAiConfig()).toMatchObject({
+        provider: 'ferry-builtin',
+        apiKey: 'AIza-test-builtin'
+      })
+
+      expect(store.setCompanionAiConfig({ provider: 'none', endpoint: '', model: '' })).toEqual({
+        provider: 'none',
+        endpoint: '',
+        model: '',
+        hasApiKey: false
+      })
+      expect(store.getCompanionAiConfig().provider).toBe('none')
+      expect(store.getDecryptedCompanionAiConfig()).toBeNull()
+    } finally {
+      if (prevKey === undefined) delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+      else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = prevKey
     }
   })
 })

@@ -18,7 +18,17 @@ export default defineConfig({
       router: false,
       ui: {
         colors: { primary: 'brand', neutral: 'slate' },
-        checkbox: { slots: { base: 'rounded-[3px]' } }
+        checkbox: { slots: { base: 'rounded-[3px]' } },
+        modal: { slots: { overlay: 'z-[50]', content: 'z-[50]' } },
+        slideover: { slots: { overlay: 'z-[50]', content: 'z-[50]' } },
+        drawer: { slots: { overlay: 'z-[50]', content: 'z-[50]' } },
+        popover: { slots: { content: 'z-[60]' } },
+        dropdownMenu: { slots: { content: 'z-[60]' } },
+        contextMenu: { slots: { content: 'z-[60]' } },
+        select: { slots: { content: 'z-[60]' } },
+        selectMenu: { slots: { content: 'z-[60]' } },
+        inputMenu: { slots: { content: 'z-[60]' } },
+        tooltip: { slots: { content: 'z-[70]' } }
       }
     })
   ],
@@ -29,6 +39,7 @@ export default defineConfig({
       '@shared': resolve(__dirname, 'src/shared')
     }
   },
+  worker: { format: 'es' },
   build: {
     outDir: resolve(__dirname, 'out/renderer'),
     emptyOutDir: true,

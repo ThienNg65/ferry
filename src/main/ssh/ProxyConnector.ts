@@ -193,6 +193,7 @@ function connectHttp(
         }
         settled = true
         cleanupListeners(true)
+        socket.pause()
         // Any bytes the proxy sent after the header block already belong to
         // the tunneled connection — push them back onto the read queue before
         // handing the socket over, so nothing is silently dropped.

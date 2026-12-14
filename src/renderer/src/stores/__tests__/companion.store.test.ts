@@ -371,7 +371,7 @@ describe('orb state', () => {
       // An older sidecar answers without the list and offers every provider
       ;(window as { api?: unknown }).api = { invoke: vi.fn().mockResolvedValue({ ok: true, data: base }) }
       await s.loadAiConfig()
-      expect(s.availableAiProviders).toEqual(['none', 'gemini', 'ferry-pro'])
+      expect(s.availableAiProviders).toEqual(['none', 'ferry-builtin', 'gemini', 'ferry-pro'])
     } finally {
       ;(window as { api?: unknown }).api = prevApi
     }
@@ -563,6 +563,45 @@ describe('companion.store remediation behaviors', () => {
       expect(store.lastTransferErrorRecord?.error).toBe('Auth failed')
       store.clearWorkspaceError('tab-1')
       expect(store.lastTransferErrorRecord).toBeNull()
+    } finally {
+      ;(window as { api?: unknown }).api = prevApi
+    }
+  })
+
+  it('short-circuits requestAiChat without IPC when Free daily AI quota is exhausted and resets on new local day', async () => {
+    vi.setSystemTime(new Date(2026, 11, 4, 15, 0, 0))
+    const { useLicenseStore } = await import('../license.store')
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      aiChatsUsedToday: 10,
+      aiChatsDailyLimit: 10,
+      aiChatsDay: '2026-12-04'
+    }
+
+    const invokeSpy = vi.fn().mockResolvedValue({ ok: true, data: { ok: true, text: 'AI reply' } })
+    const prevApi = (window as { api?: unknown }).api
+    ;(window as { api?: unknown }).api = { invoke: invokeSpy, on: vi.fn(() => () => {}) }
+    try {
+      const store = useCompanionStore()
+      store.aiConfig = { provider: 'ferry-builtin', endpoint: 'https://example.test', model: 'gemini-3.5-flash-lite', hasApiKey: false }
+
+      const res = await store.requestAiChat('explain ssh error')
+      expect(res).toMatchObject({ result: null, errorHint: 'out of free AI chats today', quotaExhausted: true })
+      expect(invokeSpy).not.toHaveBeenCalled()
+
+      store.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+      const byokRes = await store.requestAiChat('explain ssh error')
+      expect(byokRes.result?.ok).toBe(true)
+      expect(invokeSpy).toHaveBeenCalledOnce()
+
+      store.aiConfig = { provider: 'ferry-builtin', endpoint: 'https://example.test', model: 'gemini-3.5-flash-lite', hasApiKey: false }
+      vi.setSystemTime(new Date(2026, 11, 5, 0, 1, 0))
+      const nextDayRes = await store.requestAiChat('explain ssh error')
+      expect(nextDayRes.result?.ok).toBe(true)
+      expect(invokeSpy).toHaveBeenCalledTimes(2)
     } finally {
       ;(window as { api?: unknown }).api = prevApi
     }

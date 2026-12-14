@@ -626,6 +626,70 @@ describe('sftpPipeline.transferPipelined', () => {
     await expect(p2).rejects.toMatchObject({ code: 'SFTP', message: /closed/i })
   })
 
+  describe('per-channel liveness', () => {
+    const CHUNK = 16 * 1024
+    const CHUNKS = 31
+
+    function slowFirstChunkSftp(slowMs: number, otherMs: number, slowForever = false) {
+      const fake = createFakeSftp()
+      const data = Buffer.alloc(CHUNK * CHUNKS)
+      for (let i = 0; i < data.length; i++) data[i] = i % 251
+      fake.files.set('/remote/slow.bin', data)
+      const baseRead = fake.sftp.read.bind(fake.sftp) as (...args: unknown[]) => void
+      ;(fake.sftp as unknown as { read: (...args: unknown[]) => void }).read = (handle, buf, off, len, pos, cb) => {
+        if (pos === 0 && slowForever) return
+        setTimeout(() => baseRead(handle, buf, off, len, pos, cb), pos === 0 ? slowMs : otherMs)
+      }
+      return { sftp: fake.sftp, data }
+    }
+
+    it('does not fail a slow read while other requests on the same channel keep completing', async () => {
+      const { sftp, data } = slowFirstChunkSftp(300, 30)
+      const dest = path.join(tmpDir, 'slow-but-alive.bin')
+
+      await transferPipelined({
+        sftp,
+        kind: 'download',
+        localPath: dest,
+        remotePath: '/remote/slow.bin',
+        size: data.length,
+        offset: 0,
+        signal: new AbortController().signal,
+        rateLimiter: new RateLimiter(),
+        onProgress: () => undefined,
+        chunkSize: CHUNK,
+        concurrency: 4,
+        sftpOpTimeoutMs: 120
+      })
+
+      expect((await fs.readFile(dest)).equals(data)).toBe(true)
+    })
+
+    it('still fails once the whole channel has been silent for the idle timeout', async () => {
+      const { sftp, data } = slowFirstChunkSftp(0, 30, true)
+      const started = Date.now()
+
+      await expect(
+        transferPipelined({
+          sftp,
+          kind: 'download',
+          localPath: path.join(tmpDir, 'dead-channel.bin'),
+          remotePath: '/remote/slow.bin',
+          size: data.length,
+          offset: 0,
+          signal: new AbortController().signal,
+          rateLimiter: new RateLimiter(),
+          onProgress: () => undefined,
+          chunkSize: CHUNK,
+          concurrency: 4,
+          sftpOpTimeoutMs: 120
+        })
+      ).rejects.toMatchObject({ code: 'SFTP', message: /timed out/i })
+
+      expect(Date.now() - started).toBeGreaterThanOrEqual(240)
+    })
+  })
+
   it('unblocks blackholed sftp.write on abort and on sftp error event', async () => {
     const localFile = path.join(tmpDir, 'stalled-write.bin')
     await fs.writeFile(localFile, Buffer.alloc(1024, 3))

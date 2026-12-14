@@ -1,4 +1,5 @@
 import {
+  DEFAULT_BUILTIN_GEMINI_MODEL,
   DEFAULT_GEMINI_ENDPOINT,
   EVENT_CHANNELS,
   INVOKE_CHANNELS,
@@ -19,6 +20,7 @@ import { AiCompanionService, validateAiEndpoint } from '../companion/AiCompanion
 import { availableCompanionAiProviders } from '../companion/availableProviders'
 import { ReleaseNotesService } from '../companion/ReleaseNotesService'
 import { host } from '../host/host'
+import { LicenseService } from '../license/LicenseService'
 import { handle } from './envelope'
 import {
   failValidation,
@@ -102,9 +104,13 @@ function parseAiConfigPayload(
   // A provider this build does not offer (Ferry Pro in the Mac App Store build) fails validation.
   const provider = requireEnum(obj.provider, availableCompanionAiProviders(), 'provider', channel)
   const rawEndpoint = optionalString(obj.endpoint, 'endpoint', channel)?.trim() ?? ''
-  const endpoint = rawEndpoint || (provider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : '')
+  const endpoint = rawEndpoint || (provider === 'gemini' || provider === 'ferry-builtin' ? DEFAULT_GEMINI_ENDPOINT : '')
   const rawModel = optionalString(obj.model, 'model', channel)?.trim() ?? ''
-  const model = provider === 'none' ? '' : normalizeGeminiModel(rawModel)
+  const model = provider === 'none'
+    ? ''
+    : provider === 'ferry-builtin'
+      ? DEFAULT_BUILTIN_GEMINI_MODEL
+      : normalizeGeminiModel(rawModel)
   if (provider !== 'none') {
     try {
       validateAiEndpoint(provider, endpoint)
@@ -166,35 +172,54 @@ export function registerCompanionHandlers(): void {
       : undefined
 
     const requestId = sanitizeSignalLine(req.requestId, 128)
+    const isConnected = optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false
 
-    return AiCompanionService.getInstance().chat(
-      {
-        requestId,
-        prompt,
-        history: sanitizeHistory(req.history),
-        intent,
-        workspaceSignal: sanitizeWorkspaceSignal(req.workspaceSignal),
-        context: {
-          appVersion: safeSingleLine(ctx?.appVersion, 32),
-          isConnected: optionalBoolean(ctx?.isConnected, 'context.isConnected', INVOKE_CHANNELS.companionAiChat) ?? false,
-          theme: safeSingleLine(ctx?.theme, 32)
-        }
-      },
-      undefined,
-      requestId
-        ? {
-            stream: true,
-            onStreamSummary: (summaryText) => {
-              try {
-                const payload: CompanionAiStreamEvent = { requestId, summaryText }
-                host().broadcast(EVENT_CHANNELS.companionAiStream, payload)
-              } catch {
-                // Non-fatal in isolated unit tests without an initialized host.
+    const savedConfig = AppSettingsStore.getInstance().getCompanionAiConfig()
+    const reservedDay = savedConfig?.provider === 'ferry-builtin'
+      ? LicenseService.getInstance().reserveFreeAiChat()
+      : null
+    let streamed = false
+
+    try {
+      const result = await AiCompanionService.getInstance().chat(
+        {
+          requestId,
+          prompt,
+          history: sanitizeHistory(req.history),
+          intent,
+          workspaceSignal: sanitizeWorkspaceSignal(req.workspaceSignal),
+          context: {
+            appVersion: safeSingleLine(ctx?.appVersion, 32),
+            isConnected,
+            theme: safeSingleLine(ctx?.theme, 32)
+          }
+        },
+        undefined,
+        requestId
+          ? {
+              stream: true,
+              onStreamSummary: (summaryText) => {
+                streamed = true
+                try {
+                  const payload: CompanionAiStreamEvent = { requestId, summaryText }
+                  host().broadcast(EVENT_CHANNELS.companionAiStream, payload)
+                } catch {
+                  // Non-fatal in isolated unit tests without an initialized host.
+                }
               }
             }
-          }
-        : undefined
-    )
+          : undefined
+      )
+      if (reservedDay && ((result.rateLimited) || (!result.ok && !streamed))) {
+        LicenseService.getInstance().refundFreeAiChat(reservedDay)
+      }
+      return result
+    } catch (err) {
+      if (reservedDay && !streamed) {
+        LicenseService.getInstance().refundFreeAiChat(reservedDay)
+      }
+      throw err
+    }
   })
 
   handle<CompanionAiCancelResult>(INVOKE_CHANNELS.companionAiCancel, (payload: unknown) => {

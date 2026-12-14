@@ -4,12 +4,16 @@ import type { TunnelRule } from '@shared/contract'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
 const sites = useSitesStore()
+const license = useLicenseStore()
 const notify = useNotify()
 
 onMounted(() => {
@@ -107,7 +111,7 @@ function specLabel(row: TunnelRow): string {
 async function copyAddress(address: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(address)
-    notify.success('Copied', address)
+    notify.success('Copied', address, { log: false, copyKey: `tunnel-${address}` })
   } catch {
     notify.error('Copy failed', `Could not copy ${address}`)
   }
@@ -181,13 +185,15 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
         <div class="flex shrink-0 items-center gap-1">
           <UTooltip v-if="row.status === 'active' && row.localAddress" :text="`Copy ${row.localAddress}`">
             <UButton
-              icon="i-lucide-copy"
               color="neutral"
               variant="ghost"
               size="xs"
               :aria-label="`Copy ${row.localAddress}`"
               @click="copyAddress(row.localAddress)"
             >
+              <template #leading>
+                <CopyIcon :copy-key="`tunnel-${row.localAddress}`" icon-class="size-4" />
+              </template>
               {{ row.localAddress }}
             </UButton>
           </UTooltip>
@@ -204,7 +210,9 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
               "
               :aria-label="row.status === 'active' ? `Stop ${row.name}` : `Start ${row.name}`"
               @click="toggleTunnel(row)"
-            />
+            >
+              <template v-if="row.status !== 'active' && !license.isPro" #trailing><ProBadge /></template>
+            </UButton>
           </UTooltip>
         </div>
       </div>

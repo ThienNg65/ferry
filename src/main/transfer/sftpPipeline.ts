@@ -129,6 +129,8 @@ function checkAborted(signal: AbortSignal): void {
   }
 }
 
+const channelLastSettledAt = new WeakMap<SFTPWrapper, number>()
+
 function raceSftpOp<T>(
   opPromise: Promise<T>,
   opts: { signal: AbortSignal; sftp: SFTPWrapper; idleTimeoutMs: number; opName: string }
@@ -137,6 +139,7 @@ function raceSftpOp<T>(
   if (signal.aborted) {
     return Promise.reject(new SshError('CANCELLED', 'Transfer cancelled'))
   }
+  const startedAt = Date.now()
   return new Promise<T>((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -194,14 +197,32 @@ function raceSftpOp<T>(
       emitter.on!('close', onSftpClose)
       emitter.on!('error', onSftpError)
     }
-    if (idleTimeoutMs > 0) {
+    const armIdleTimer = (delayMs: number): void => {
       timer = setTimeout(() => {
-        finishReject(new SshError('SFTP', `SFTP ${opName} timed out after ${idleTimeoutMs}ms`))
-      }, idleTimeoutMs)
+        timer = null
+        const idleFor = Date.now() - Math.max(startedAt, channelLastSettledAt.get(sftp) ?? 0)
+        if (idleFor >= idleTimeoutMs) {
+          finishReject(new SshError('SFTP', `SFTP ${opName} timed out after ${idleTimeoutMs}ms`))
+        } else {
+          armIdleTimer(idleTimeoutMs - idleFor)
+        }
+      }, delayMs)
       timer.unref?.()
     }
+    if (idleTimeoutMs > 0) {
+      armIdleTimer(idleTimeoutMs)
+    }
 
-    opPromise.then(finishResolve, finishReject)
+    opPromise.then(
+      (value) => {
+        channelLastSettledAt.set(sftp, Date.now())
+        finishResolve(value)
+      },
+      (err) => {
+        channelLastSettledAt.set(sftp, Date.now())
+        finishReject(err)
+      }
+    )
   })
 }
 

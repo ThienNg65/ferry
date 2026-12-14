@@ -12,7 +12,7 @@ export const COMPANION_TOUR_STEPS: readonly CompanionTourStep[] = [
   {
     id: 'sites',
     title: 'Connect & organize sites',
-    body: 'Save frequent SFTP/SSH servers with environments, jump hosts, or SSH keys — or use Quick Connect for one-off sessions.',
+    body: 'Save frequent SFTP/SSH servers with environments, jump hosts, or SSH keys, or use Quick Connect for one-off sessions.',
     tip: 'Press Ctrl+Tab to switch between multiple open server tabs without losing your place.',
     action: { id: 'open-command-palette', label: 'Try Command Palette (Ctrl+K)', icon: 'i-lucide-search' }
   },
@@ -20,7 +20,7 @@ export const COMPANION_TOUR_STEPS: readonly CompanionTourStep[] = [
     id: 'files',
     title: 'Browse & filter files fast',
     body: 'Compare Local and Remote panes side-by-side, drag-and-drop to transfer, and use File Visibility Filters to hide noisy build folders or focus on specific extensions.',
-    tip: 'File filters only change what you see — they never delete or modify files.',
+    tip: 'File filters only change what you see; they never delete or modify files.',
     action: { id: 'open-file-filters', label: 'Open File Filters', icon: 'i-lucide-filter' }
   },
   {

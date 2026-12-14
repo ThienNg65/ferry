@@ -1,11 +1,10 @@
 name: Build Mac App Store package
 
 # PRs and manual runs without `sign` build an ad-hoc signed app and an unsigned .pkg, then run the
-# structure/launch smoke test. Manual runs with `sign` and published releases import the store
-# certificates from repository secrets and produce a signed, uploadable Ferry.pkg; a release without
-# those secrets builds unsigned with a warning instead of failing. Published releases and manual runs
-# with `upload` then send a signed package to App Store Connect (needs the ASC_* secrets; skipped with
-# a warning while they are missing).
+# structure/launch smoke test. Manual runs with `sign` import the store certificates from repository
+# secrets and produce a signed, uploadable Ferry.pkg. Manual runs with `upload` then send a signed
+# package to App Store Connect (needs the ASC_* secrets; skipped with a warning while they are
+# missing). Published releases do not trigger this workflow until `release: [published]` is re-added.
 on:
   workflow_dispatch:
     inputs:
@@ -17,8 +16,8 @@ on:
         description: Upload the signed package to App Store Connect (implies sign; needs the ASC_* secrets)
         type: boolean
         default: false
-  release:
-    types: [published]
+  # Automatic Mac App Store releases are paused while Windows Phase 1 licensing is validated
+  # (Apple 3.1.1 external-billing conflict). Re-add `release: [published]` when macOS ships paid.
   pull_request:
     paths:
       - 'build/mas/**'
@@ -44,7 +43,7 @@ jobs:
       # a release build uploads as 123.2 after 123.1 instead of reusing 123.
       FERRY_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-node-deps
 
@@ -123,7 +122,7 @@ jobs:
 
       - name: Upload package
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.SIGN == 'true' && 'Ferry-mas-signed' || 'Ferry-mas-unsigned' }}
           path: dist/macos/*.pkg
@@ -131,14 +130,17 @@ jobs:
 
   upload:
     needs: mas
-    # Only a signed package can be uploaded; an unsigned release build skips this job.
-    if: needs.mas.outputs.signed == 'true' && (github.event_name == 'release' || inputs.upload == true)
+    # Only a signed package built from a release tag can be uploaded. The `app-store` environment holds
+    # the ASC_* secrets and its required reviewer approves each upload, so a dispatch from an
+    # unapproved ref never receives the upload key.
+    if: needs.mas.outputs.signed == 'true' && startsWith(github.ref, 'refs/tags/ferry-v') && (github.event_name == 'release' || inputs.upload == true)
+    environment: app-store
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Ferry-mas-signed
           path: dist/macos
@@ -161,7 +163,7 @@ jobs:
     env:
       MAS_REHEARSAL_TRUST: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-node-deps
 

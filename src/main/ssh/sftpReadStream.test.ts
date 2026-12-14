@@ -39,6 +39,16 @@ describe('monitorSftpReadStream', () => {
     await expect(completion).rejects.toThrow('channel lost')
   })
 
+  it('absorbs an error the stream emits after the read failed', async () => {
+    const stream = new PassThrough()
+    const controller = new AbortController()
+    const completion = monitorSftpReadStream(stream, { remotePath: '/srv/file.txt', signal: controller.signal })
+    controller.abort()
+    await expect(completion).rejects.toMatchObject({ code: 'CANCELLED' })
+
+    expect(() => stream.emit('error', new Error('late ssh2 channel error'))).not.toThrow()
+  })
+
   it('rejects when the stream ends before the expected byte count', async () => {
     const stream = new PassThrough()
     const completion = monitorSftpReadStream(stream, {

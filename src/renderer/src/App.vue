@@ -25,8 +25,13 @@ import { useEditorDialog } from './composables/useEditorDialog'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
 import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
-import { useNotify } from './composables/useNotify'
+import { NOTIFY_LIVE_REGION_ID, useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
+import { useReviewPromptStore } from './stores/reviewPrompt.store'
+import CopyConfirmation from './components/shell/CopyConfirmation.vue'
+import { useLicenseStore } from './stores/license.store'
+import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
+import TailLimitDialog from './components/shell/TailLimitDialog.vue'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
 import ActivityRail from './components/shell/ActivityRail.vue'
@@ -47,6 +52,7 @@ const CommandPalette = defineAsyncComponent(() => import('./components/shell/Com
 const LegalConsentDialog = defineAsyncComponent(() => import('./components/shell/LegalConsentDialog.vue'))
 const CompanionPanel = defineAsyncComponent(() => import('./components/companion/CompanionPanel.vue'))
 const EditorDialog = defineAsyncComponent(() => import('./components/files/EditorDialog.vue'))
+const ReviewPromptCard = defineAsyncComponent(() => import('./components/shell/ReviewPromptCard.vue'))
 
 // Only ever rendered once connected — deferring these keeps their whole
 // subtree (FileList/FileRow/FilePreviewDialog/TransferQueue/TerminalView/...)
@@ -58,6 +64,8 @@ const sessions = useSessionsStore()
 const sitesStore = useSitesStore()
 const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
+const reviewPrompt = useReviewPromptStore()
+const licenseStore = useLicenseStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
 const ui = useUiStore()
@@ -78,15 +86,26 @@ const isConnected = computed(() => sessions.status === 'connected')
 const isConnecting = computed(() => sessions.connecting && sessions.status === 'connecting')
 const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!isConnected.value || ui.sitesSidebarOpen))
 
-watch(
-  [() => settingsStore.loaded, needsLegalConsent, () => ui.layoutPickerSeen],
-  ([loaded, consentNeeded, seen]) => {
-    if (loaded && !consentNeeded && !seen) {
-      layoutPickerDialog.open()
-    }
-  },
-  { immediate: true }
-)
+function closeSiteDetails(): void {
+  const prevId = selectedSiteId.value
+  selectedSiteId.value = null
+  if (isCompact.value) {
+    compactShowConnect.value = false
+    compactSitesRef.value?.focusSiteRow(prevId)
+  } else {
+    sidebarRef.value?.listPanelRef?.focusSiteRow(prevId)
+  }
+}
+
+function onWorkbenchPickerEsc(event: KeyboardEvent): void {
+  if (isConnected.value || isConnecting.value || !ui.sitesSidebarEnabled) return
+  if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="menu"]:not([data-state="closed"]), [data-reka-popper-content-wrapper]')) {
+    return
+  }
+  if (sidebarRef.value?.listPanelRef?.hasOpenModal() || compactSitesRef.value?.hasOpenModal() || !selectedSiteId.value) return
+  event.stopPropagation()
+  closeSiteDetails()
+}
 
 watch(
   () => [sessions.activeTabId, isConnected.value] as const,
@@ -133,9 +152,11 @@ watch(
   },
   { flush: 'post' }
 )
+const paneGutterPx = computed(() => (!isCompact.value && ui.showActivityRail ? (isTablet.value ? 6 : 8) : 0))
 const liveLocalWidth = ref<number | null>(null)
 const effectiveLocalWidth = computed(() => {
-  const containerWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
+  const rawWidth = panesContainerWidth.value > 0 ? panesContainerWidth.value : viewportWidth.value
+  const containerWidth = Math.max(0, rawWidth - paneGutterPx.value)
   return clampLocalPaneWidth(liveLocalWidth.value ?? ui.localPaneWidth, containerWidth)
 })
 const effectiveCompanionMode = computed<'split' | 'overlay'>(() =>
@@ -229,10 +250,11 @@ function onPaneResizerPointerDown(e: PointerEvent) {
   if (e.button !== 0 || activePanePointerId !== null) return
   const rect = panesContainerRef.value?.getBoundingClientRect()
   activePanePointerId = e.pointerId
-  dragRectLeft = rect?.left ?? 0
-  dragRectWidth = rect?.width || window.innerWidth
+  dragRectLeft = (rect?.left ?? 0) + paneGutterPx.value / 2
+  dragRectWidth = Math.max(1, (rect?.width || window.innerWidth) - paneGutterPx.value)
   latestPanePointerX = e.clientX
   isResizingPane.value = true
+  document.documentElement.dataset.resizing = 'true'
   liveLocalWidth.value = effectiveLocalWidth.value
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
@@ -253,6 +275,7 @@ function onPaneResizerPointerMove(e: PointerEvent) {
 }
 
 function detachPaneResizeListeners(): void {
+  delete document.documentElement.dataset.resizing
   window.removeEventListener('pointermove', onPaneResizerPointerMove)
   window.removeEventListener('pointerup', onPaneResizerPointerUp)
   window.removeEventListener('pointercancel', onPaneResizerPointerUp)
@@ -422,6 +445,9 @@ onMounted(() => {
   window.addEventListener('keydown', onCloseTabShortcut, true)
   window.addEventListener('keydown', onTabShortcut)
   void updateStore.init()
+  licenseStore.subscribe()
+  void licenseStore.load()
+  void companion.loadAiConfig()
   const mountTime = performance.now()
   const mountTimeOrigin = performance.timeOrigin
   requestAnimationFrame(() => {
@@ -442,7 +468,6 @@ onMounted(() => {
 })
 
 // Only ever fires in a packaged build — see AutoUpdater.ts's app.isPackaged guard.
-const toast = useToast()
 const appLocale = extendLocale(en, {
   messages: {
     modal: {
@@ -454,22 +479,7 @@ const unsubscribeUpdateAvailable = onEvent<UpdateAvailableEvent>(EVENT_CHANNELS.
   notify.success('Update available', `Ferry v${evt.version} is downloading in the background`)
 })
 const unsubscribeUpdateDownloaded = onEvent<UpdateDownloadedEvent>(EVENT_CHANNELS.updateDownloaded, (evt) => {
-  const { id } = toast.add({
-    title: 'Update ready',
-    description: `Restart Ferry to install v${evt.version}`,
-    color: 'success',
-    icon: 'i-lucide-check-circle',
-    duration: 0,
-    actions: [
-      {
-        label: 'Restart now',
-        onClick: () => {
-          toast.remove(id)
-          void updateStore.installNow()
-        }
-      }
-    ]
-  })
+  notify.success('Update ready', `Restart Ferry to install v${evt.version}`)
 })
 
 // The Companion notice waits for the first successful connect plus a quiet moment, so it never
@@ -566,10 +576,12 @@ watch(
       ui: { viewport: toasterViewportClass }
     }"
   >
+    <div :id="NOTIFY_LIVE_REGION_ID" class="sr-only" aria-live="polite" />
+    <CopyConfirmation />
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
     <div
       class="relative z-10 flex h-full flex-col text-default"
-      :class="ui.glassUiEnabled ? 'bg-transparent' : 'bg-default'"
+      :class="ui.glassUiEnabled ? 'bg-transparent' : !isCompact && ui.showActivityRail ? 'bg-[var(--ferry-tray-base)]' : 'bg-[var(--ferry-panel-bg)]'"
     >
       <SiteTabBar />
       <UAlert
@@ -585,16 +597,24 @@ watch(
           { label: 'Quit Ferry', color: 'neutral', variant: 'outline', onClick: quitApp }
         ]"
       />
-      <div class="relative flex min-h-0 flex-1 overflow-hidden">
-        <ActivityRail v-if="!isCompact && ui.showActivityRail" />
-        <SitesSidebar
-          v-if="!isCompact && showSitesSidebar"
-          ref="sidebarRef"
-          v-model:selected-site-id="selectedSiteId"
-          :is-connected="isConnected"
-          :overlay="isTablet && isConnected"
-          @close="ui.setSitesSidebarOpen(false)"
-        />
+      <div
+        class="relative flex min-h-0 flex-1 overflow-hidden"
+        :class="!isCompact && ui.showActivityRail ? (isTablet ? 'px-1.5 gap-1.5' : 'px-2 gap-2') : ''"
+        @keydown.esc="onWorkbenchPickerEsc"
+      >
+        <Transition name="slide-left">
+          <ActivityRail v-if="!isCompact && ui.showActivityRail" />
+        </Transition>
+        <Transition :name="isTablet && isConnected ? '' : 'slide-left'">
+          <SitesSidebar
+            v-if="!isCompact && showSitesSidebar"
+            ref="sidebarRef"
+            v-model:selected-site-id="selectedSiteId"
+            :is-connected="isConnected"
+            :overlay="isTablet && isConnected"
+            @close="ui.setSitesSidebarOpen(false)"
+          />
+        </Transition>
         <main class="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <!--
           The connected view is hoisted out of the Transition/v-if instead of toggling with
@@ -604,14 +624,14 @@ watch(
           instance, which xterm.js does not support (see PROJECT_MAP.md Gotcha #9). v-show only
           toggles CSS display, so the subtree — and its terminal containers — never unmounts.
         -->
+        <Transition name="surface-settle">
         <section
           v-if="isConnecting"
           aria-label="Connection progress"
           class="absolute inset-0 z-10 flex items-center justify-center p-6"
         >
           <div
-            class="w-full max-w-sm rounded-lg border border-default bg-default p-4 shadow-sm"
-            :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+            class="ferry-panel w-full max-w-sm p-4"
           >
             <div role="status" aria-live="polite" aria-atomic="true" class="flex items-start gap-3">
               <UIcon name="i-lucide-loader-circle" aria-hidden="true" class="mt-0.5 size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
@@ -625,7 +645,8 @@ watch(
             </UButton>
           </div>
         </section>
-        <Transition name="fade">
+        </Transition>
+        <Transition name="surface-settle">
           <div
             v-if="!isConnected && !isConnecting"
             key="picker"
@@ -637,8 +658,9 @@ watch(
                   :selected-site="selectedSite"
                   :duplicating-id="compactSitesRef?.duplicatingId ?? null"
                   :show-back-button="true"
-                  @back-to-sites="compactShowConnect = false; selectedSiteId = null"
-                  @close-details="selectedSiteId = null; compactShowConnect = false"
+                  heading-tag="h1"
+                  @back-to-sites="closeSiteDetails"
+                  @close-details="closeSiteDetails"
                   @edit-site="(site) => compactSitesRef?.openEditDialog(site)"
                   @duplicate-site="(site) => compactSitesRef?.onDuplicate(site)"
                   @delete-site="(site) => compactSitesRef?.confirmDelete(site)"
@@ -656,12 +678,13 @@ watch(
                 @quick-connect="selectedSiteId = null; compactShowConnect = true"
               />
             </template>
-            <div v-else-if="ui.sitesSidebarEnabled" class="flex min-h-full items-start justify-center p-4 sm:p-6">
-              <div class="my-auto w-full max-w-xl">
+            <div v-else-if="ui.sitesSidebarEnabled" class="flex min-h-full items-start justify-center px-5 py-6 sm:px-6 sm:py-8">
+              <div class="my-auto w-full max-w-[520px]">
                 <ConnectWorkspacePanel
                   :selected-site="selectedSite"
                   :duplicating-id="sidebarRef?.listPanelRef?.duplicatingId ?? null"
-                  @close-details="selectedSiteId = null"
+                  heading-tag="h1"
+                  @close-details="closeSiteDetails"
                   @edit-site="(site) => sidebarRef?.listPanelRef?.openEditDialog(site)"
                   @duplicate-site="(site) => sidebarRef?.listPanelRef?.onDuplicate(site)"
                   @delete-site="(site) => sidebarRef?.listPanelRef?.confirmDelete(site)"
@@ -679,32 +702,42 @@ watch(
           class="flex h-full"
           :class="isCompact || ui.dockPosition !== 'right' ? 'flex-col' : 'flex-row'"
         >
-          <!-- Compact (< 768px) Local | Remote segmented bar -->
           <div
             v-if="isCompact && ui.compactSurface === 'files'"
             role="group"
             aria-label="Active file pane"
-            class="flex shrink-0 items-center gap-2 border-b px-2 py-1"
+            class="shrink-0 border-b px-2 py-1"
             :class="ui.glassUiEnabled ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]' : 'border-muted bg-muted'"
           >
-            <button
-              type="button"
-              :aria-pressed="ui.compactFileSide === 'local'"
-              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-              :class="ui.compactFileSide === 'local' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
-              @click="ui.setCompactFileSide('local')"
+            <div
+              class="relative grid grid-cols-2 rounded-md p-0.5"
+              :class="ui.glassUiEnabled ? 'bg-black/5 dark:bg-white/10' : 'bg-elevated/70'"
             >
-              Local
-            </button>
-            <button
-              type="button"
-              :aria-pressed="ui.compactFileSide === 'remote'"
-              class="min-h-11 flex-1 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-              :class="ui.compactFileSide === 'remote' ? 'bg-primary text-inverted' : 'text-muted hover:text-highlighted'"
-              @click="ui.setCompactFileSide('remote')"
-            >
-              Remote
-            </button>
+              <span
+                aria-hidden="true"
+                data-compact-file-indicator
+                class="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-0.125rem)] rounded-md bg-primary transition-transform duration-[var(--ferry-motion-spring)] ease-[var(--ferry-motion-ease-spring)]"
+                :style="{ transform: ui.compactFileSide === 'remote' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)' }"
+              />
+              <button
+                type="button"
+                :aria-pressed="ui.compactFileSide === 'local'"
+                class="relative z-10 min-h-11 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+                :class="ui.compactFileSide === 'local' ? 'text-inverted' : 'text-muted hover:text-highlighted'"
+                @click="ui.setCompactFileSide('local')"
+              >
+                Local
+              </button>
+              <button
+                type="button"
+                :aria-pressed="ui.compactFileSide === 'remote'"
+                class="relative z-10 min-h-11 cursor-pointer rounded-md text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+                :class="ui.compactFileSide === 'remote' ? 'text-inverted' : 'text-muted hover:text-highlighted'"
+                @click="ui.setCompactFileSide('remote')"
+              >
+                Remote
+              </button>
+            </div>
           </div>
           <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
           <div
@@ -716,12 +749,28 @@ watch(
             <FilePane
               v-show="!isCompact || ui.compactFileSide === 'local'"
               side="local"
-              :style="!isCompact && ui.showLocalPane ? { width: `${effectiveLocalWidth}%` } : isCompact ? { width: '100%' } : undefined"
+              :style="!isCompact && ui.showLocalPane ? { width: paneGutterPx > 0 ? `calc(${effectiveLocalWidth}% - ${paneGutterPx / 2}px)` : `${effectiveLocalWidth}%` } : isCompact ? { width: '100%' } : undefined"
               :class="isResizingPane ? '!transition-none' : ''"
             />
 
             <div
-              v-if="!isCompact && ui.showLocalPane"
+              v-if="!isCompact && ui.showLocalPane && ui.showActivityRail"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize panes"
+              tabindex="0"
+              :aria-valuenow="Math.round(effectiveLocalWidth)"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :data-active="isResizingPane ? 'true' : undefined"
+              class="ferry-gutter-resizer cursor-col-resize"
+              :class="isTablet ? 'w-1.5' : 'w-2'"
+              @pointerdown.prevent="onPaneResizerPointerDown"
+              @keydown="onPaneResizerKeyDown"
+              @dblclick="resetPaneWidth"
+            />
+            <div
+              v-else-if="!isCompact && ui.showLocalPane"
               class="relative w-0 z-50 shrink-0"
             >
               <div
@@ -746,7 +795,9 @@ watch(
               class="flex-1"
             />
           </div>
-          <BottomDock />
+          <Transition name="dock-fade">
+            <BottomDock />
+          </Transition>
         </div>
         <!-- Compact (< 768px) Sites surface when connected -->
         <div
@@ -765,13 +816,17 @@ watch(
       </main>
       <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'split'" mode="split" />
       </div>
-      <BottomStatusBar v-if="!isCompact && ui.showActivityRail" />
+      <Transition name="dock-fade">
+        <BottomStatusBar v-if="!isCompact && ui.showActivityRail" />
+      </Transition>
       <MobileBottomNav v-if="isCompact" />
       <CompanionTrigger v-if="isCompact" placement="compact-banner" :show-notice="true" />
     </div>
     <SettingsDialog v-model:open="settingsDialog.isOpen.value" />
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
+    <UpgradeProDialog v-if="!licenseStore.storeBuild" />
+    <TailLimitDialog />
     <LayoutPickerDialog v-model:open="layoutPickerDialog.isOpen.value" :first-run="!ui.layoutPickerSeen" />
     <EditorDialog
       v-model:open="editorDialog.isOpen.value"
@@ -783,5 +838,6 @@ watch(
     <CommandPalette />
     <ConnectionModals />
     <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'overlay'" mode="overlay" />
+    <ReviewPromptCard v-if="reviewPrompt.hasShownOnce || reviewPrompt.visible" />
   </UApp>
 </template>

@@ -115,6 +115,50 @@ function verifyUpdateYml({ distDir, expectedVersion }) {
   return { exeName, sha512: actualSha512, size: actualSize };
 }
 
+function parsePrivateKey(raw) {
+  const text = String(raw ?? "").replace(/\\n/g, "\n").trim();
+  if (!text) {
+    throw new Error("sign-update-yml: UPDATE_SIGNING_PRIVATE_KEY is empty");
+  }
+  const pem = text.includes("BEGIN") ? text : `-----BEGIN PRIVATE KEY-----\n${text}\n-----END PRIVATE KEY-----`;
+  let key;
+  try {
+    key = crypto.createPrivateKey(pem);
+  } catch (e) {
+    throw new Error(
+      `sign-update-yml: UPDATE_SIGNING_PRIVATE_KEY is not a valid private key: ${e instanceof Error ? e.message : e}`
+    );
+  }
+  if (key.asymmetricKeyType !== "ed25519") {
+    throw new Error(`sign-update-yml: UPDATE_SIGNING_PRIVATE_KEY must be Ed25519, got ${key.asymmetricKeyType}`);
+  }
+  return key;
+}
+
+/**
+ * Writes `latest.yml.sig`: the base64url Ed25519 signature over the exact bytes of `latest.yml`.
+ * When `expectedPublicKeyPem` is given, the signature must verify against it, so a signing key that
+ * does not pair with the key embedded in the app fails the release instead of silently blocking updates.
+ */
+function signUpdateYml({ distDir, privateKeyPem, expectedPublicKeyPem }) {
+  const manifestPath = path.join(distDir, "latest.yml");
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`sign-update-yml: missing ${manifestPath}`);
+  }
+  const privateKey = parsePrivateKey(privateKeyPem);
+  const manifest = fs.readFileSync(manifestPath);
+  const signature = crypto.sign(null, manifest, privateKey);
+  const publicKey = expectedPublicKeyPem
+    ? crypto.createPublicKey(expectedPublicKeyPem)
+    : crypto.createPublicKey(privateKey);
+  if (!crypto.verify(null, manifest, publicKey, signature)) {
+    throw new Error("sign-update-yml: UPDATE_SIGNING_PRIVATE_KEY does not match FERRY_UPDATE_PUBLIC_KEY");
+  }
+  const encoded = signature.toString("base64url");
+  fs.writeFileSync(path.join(distDir, "latest.yml.sig"), encoded, "utf8");
+  return { signature: encoded };
+}
+
 function main(argv = process.argv.slice(2)) {
   const repoRoot = path.join(__dirname, "..", "..");
   const distDir = path.join(repoRoot, "dist");
@@ -129,6 +173,16 @@ function main(argv = process.argv.slice(2)) {
     throw new Error(
       `regenerate-update-yml: expected version (${flagVersion}) !== package.json version (${pkgVersion})`
     );
+  }
+
+  if (argv.includes("--sign")) {
+    signUpdateYml({
+      distDir,
+      privateKeyPem: process.env.UPDATE_SIGNING_PRIVATE_KEY,
+      expectedPublicKeyPem: process.env.FERRY_UPDATE_PUBLIC_KEY
+    });
+    console.log("Signed dist/latest.yml -> dist/latest.yml.sig.");
+    return;
   }
 
   if (verifyMode) {
@@ -158,5 +212,6 @@ module.exports = {
   findUniqueInstaller,
   buildLatestYml,
   regenerateUpdateYml,
-  verifyUpdateYml
+  verifyUpdateYml,
+  signUpdateYml
 };

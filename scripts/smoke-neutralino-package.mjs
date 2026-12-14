@@ -541,6 +541,11 @@ async function runSidecarSmoke({ nodeBin, sidecarEntry }) {
   const settingsRes = await rpcInvoke('settings:get')
   if (!settingsRes?.ok) throw new Error(`settings:get failed: ${JSON.stringify(settingsRes)}`)
 
+  const licenseRes = await rpcInvoke('license:getStatus')
+  if (!licenseRes?.ok || licenseRes.data?.tier !== 'free' || licenseRes.data?.isPro !== false) {
+    throw new Error(`license:getStatus should report Free on an unlicensed build: ${JSON.stringify(licenseRes)}`)
+  }
+
   const createdSite = await rpcInvoke('sites:create', {
     name: 'Smoke Test Server',
     host: '127.0.0.1',
@@ -671,18 +676,47 @@ async function runSidecarSmoke({ nodeBin, sidecarEntry }) {
     throw new Error('Packaged SFTP download did not preserve the existing .part')
   }
 
-  const tailRes = await rpcInvoke('tail:start', {
-    sessionId,
-    remotePath: '/home/tester/app.log',
-    historyLines: 20
-  })
-  if (!tailRes?.ok) throw new Error(`tail:start failed: ${JSON.stringify(tailRes)}`)
-  const tailLine = await waitForEvent(
+  const tailParams = { sessionId, remotePath: '/home/tester/app.log', historyLines: 20 }
+  const freeTailRes = await rpcInvoke('tail:start', tailParams)
+  if (!freeTailRes?.ok) {
+    throw new Error(`tail:start must succeed on Free (3-log cap): ${JSON.stringify(freeTailRes)}`)
+  }
+  const freeTailLine = await waitForEvent(
     'tail:line',
-    (e) => e?.tailId === tailRes.data.tailId && String(e.line).includes('service started')
+    (e) => e?.tailId === freeTailRes.data.tailId && String(e.line).includes('service started')
   )
-  if (!tailLine) throw new Error('tail:line not received from packaged sidecar')
-  await rpcInvoke('tail:stop', tailRes.data.tailId)
+  if (!freeTailLine) throw new Error('tail:line not received from packaged sidecar on Free')
+  await rpcInvoke('tail:stop', freeTailRes.data.tailId)
+
+  const gatedTunnel = await rpcInvoke('tunnels:start', {
+    sessionId,
+    rule: { id: 'smoke-t1', type: 'local', bindPort: 15432, targetHost: '127.0.0.1', targetPort: 5432 }
+  })
+  if (gatedTunnel?.ok !== false || gatedTunnel.code !== 'PRO_REQUIRED' || gatedTunnel.proFeature !== 'port_forwarding') {
+    throw new Error(`tunnels:start must be gated on an unlicensed build: ${JSON.stringify(gatedTunnel)}`)
+  }
+
+  const freeMonitor = await rpcInvoke('monitor:start', { sessionId })
+  if (!freeMonitor?.ok) {
+    throw new Error(`monitor:start must succeed on Free (30s summary mode): ${JSON.stringify(freeMonitor)}`)
+  }
+  await rpcInvoke('monitor:stop', sessionId)
+
+  if (process.env.FERRY_SMOKE_LICENSE_TOKEN) {
+    const imported = await rpcInvoke('license:importToken', { token: process.env.FERRY_SMOKE_LICENSE_TOKEN })
+    if (!imported?.ok || !imported.data?.isPro) throw new Error(`license:importToken failed: ${JSON.stringify(imported)}`)
+    const proMonitor = await rpcInvoke('monitor:start', { sessionId, intervalMs: 2000 })
+    if (!proMonitor?.ok) throw new Error(`monitor:start failed with Pro: ${JSON.stringify(proMonitor)}`)
+    await rpcInvoke('monitor:stop', sessionId)
+    const tailRes = await rpcInvoke('tail:start', tailParams)
+    if (!tailRes?.ok) throw new Error(`tail:start failed with Pro: ${JSON.stringify(tailRes)}`)
+    const tailLine = await waitForEvent(
+      'tail:line',
+      (e) => e?.tailId === tailRes.data.tailId && String(e.line).includes('service started')
+    )
+    if (!tailLine) throw new Error('tail:line not received from packaged sidecar')
+    await rpcInvoke('tail:stop', tailRes.data.tailId)
+  }
 
   const decodeTermData = (val) => {
     if (val && typeof val === 'object' && typeof val.__b64 === 'string') {

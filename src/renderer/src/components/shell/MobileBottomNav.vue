@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useUiStore, type CompactSurface } from '../../stores/ui.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
+import { useIpcActivityStore } from '../../stores/ipcActivity.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useOperationsStore } from '../../stores/operations.store'
@@ -11,12 +12,17 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import { useLicenseStore } from '../../stores/license.store'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
-import { formatSpeed } from '../../utils/format'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { formatBytes, formatSpeed } from '../../utils/format'
+import ProBadge from './ProBadge.vue'
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
 const transfers = useTransferQueueStore()
+const ipcActivity = useIpcActivityStore()
 const tailStreams = useTailStreamsStore()
 const tunnels = useTunnelsStore()
 const operations = useOperationsStore()
@@ -25,10 +31,22 @@ const companion = useCompanionStore()
 const dock = useDockState()
 const historyDialog = useHistoryDialog()
 const settingsDialog = useSettingsDialog()
+const upgradeDialog = useUpgradeDialog()
+const license = useLicenseStore()
 const layoutPicker = useLayoutPickerDialog()
 
 const moreOpen = ref(false)
 const isConnected = computed(() => sessions.status === 'connected')
+
+const navRef = ref<HTMLElement | null>(null)
+const navIndicator = useTravelingIndicator({
+  containerRef: navRef,
+  activeSelector: 'button[aria-current="page"]',
+  watchSource: () => ui.compactSurface,
+  axis: 'x',
+  mode: 'bar',
+  inset: 12
+})
 
 const totalSpeedBytesPerSec = computed(() => {
   let total = 0
@@ -62,6 +80,20 @@ function openUtility(action: () => void): void {
 <template>
   <div class="relative flex shrink-0 flex-col">
     <!-- Live Transfers bar in normal flex flow above <nav> (edge-to-edge Tier 1 chrome, >= 44px touch target) -->
+    <div
+      v-if="ipcActivity.stagingDropBytes !== null"
+      role="status"
+      data-compact-staging
+      class="flex min-h-11 w-full items-center gap-2 border-t px-3 text-xs font-medium text-highlighted"
+      :class="
+        ui.glassUiEnabled
+          ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
+          : 'border-muted bg-muted'
+      "
+    >
+      <UIcon name="i-lucide-loader-2" class="size-3.5 shrink-0 animate-spin text-primary" aria-hidden="true" />
+      <span class="truncate">Preparing dropped files… ({{ formatBytes(ipcActivity.stagingDropBytes) }})</span>
+    </div>
     <button
       v-if="transfers.activeCount > 0 && ui.compactSurface !== 'transfers'"
       type="button"
@@ -85,14 +117,22 @@ function openUtility(action: () => void): void {
     </button>
 
     <nav
+      ref="navRef"
       aria-label="Mobile navigation"
-      class="flex min-h-14 items-center justify-around gap-2 border-t px-1 pb-[env(safe-area-inset-bottom)] select-none"
+      class="relative flex min-h-14 items-center justify-around gap-2 border-t px-1 pb-[env(safe-area-inset-bottom)] select-none"
       :class="
         ui.glassUiEnabled
           ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
           : 'border-muted bg-muted'
       "
     >
+      <span
+        aria-hidden="true"
+        data-mobile-nav-indicator
+        class="pointer-events-none absolute top-0 left-0 h-0.5 rounded-b-full bg-primary"
+        :style="navIndicator.indicatorStyle.value"
+      />
+
       <button
         type="button"
         aria-label="Sites"
@@ -171,6 +211,7 @@ function openUtility(action: () => void): void {
             >
               <UIcon name="i-lucide-activity" class="size-4 text-muted" aria-hidden="true" />
               <span>Monitor</span>
+              <ProBadge />
             </button>
             <button
               type="button"
@@ -180,6 +221,7 @@ function openUtility(action: () => void): void {
             >
               <UIcon name="i-lucide-network" class="size-4 text-muted" aria-hidden="true" />
               <span>Tunnels</span>
+              <ProBadge />
               <span v-if="tunnels.activeCount > 0" class="ml-auto font-mono text-2xs tabular-nums text-success">
                 {{ tunnels.activeCount }}
               </span>
@@ -246,11 +288,19 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              class="col-span-2 flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              class="flex min-h-11 items-center gap-2 rounded-md border border-muted px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
               @click="openUtility(() => layoutPicker.open())"
             >
               <UIcon name="i-lucide-layout-panel-left" class="size-4 text-muted" aria-hidden="true" />
               <span>Layout</span>
+            </button>
+            <button
+              type="button"
+              class="flex min-h-11 items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 text-left font-medium text-amber-800 dark:text-amber-300 transition-colors hover:bg-warning/20 focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+              @click="openUtility(() => (!license.isPro || license.status.tier === 'trial' ? upgradeDialog.open() : settingsDialog.open('license')))"
+            >
+              <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
+              <span>{{ !license.isPro ? 'Upgrade' : license.status.tier === 'trial' ? 'Trial' : 'Pro' }}</span>
             </button>
           </div>
         </template>

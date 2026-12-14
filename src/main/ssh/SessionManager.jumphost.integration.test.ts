@@ -24,14 +24,22 @@ const TARGET_PORT = 2222 // The container's own internal sshd port — only reac
 const USERNAME = 'ferrytest'
 const PASSWORD = 'ferrytest123'
 
-function probeServer(): Promise<boolean> {
+function probeServer(): Promise<{ available: boolean; forwardingAllowed: boolean }> {
   return new Promise((resolve) => {
     const client = new Client()
     client.on('ready', () => {
-      client.end()
-      resolve(true)
+      client.forwardOut('127.0.0.1', 0, TARGET_HOST, TARGET_PORT, (err, stream) => {
+        if (err) {
+          client.end()
+          resolve({ available: true, forwardingAllowed: false })
+          return
+        }
+        stream.end()
+        client.end()
+        resolve({ available: true, forwardingAllowed: true })
+      })
     })
-    client.on('error', () => resolve(false))
+    client.on('error', () => resolve({ available: false, forwardingAllowed: false }))
     client.on('keyboard-interactive', (_n, _i, _l, _p, finish) => finish([PASSWORD]))
     client.connect({
       host: JUMP_HOST,
@@ -44,11 +52,16 @@ function probeServer(): Promise<boolean> {
   })
 }
 
-const serverAvailable = await probeServer()
+const { available: serverAvailable, forwardingAllowed } = await probeServer()
 if (!serverAvailable) {
   // eslint-disable-next-line no-console
   console.warn(
     `[SessionManager.jumphost.integration.test] Skipping — no test SFTP server reachable at ${JUMP_HOST}:${JUMP_PORT}. See RemoteShell.integration.test.ts for the docker run command.`
+  )
+} else if (!forwardingAllowed) {
+  // eslint-disable-next-line no-console
+  console.warn(
+    `[SessionManager.jumphost.integration.test] Skipping tunneling tests — ${JUMP_HOST}:${JUMP_PORT} has AllowTcpForwarding disabled.`
   )
 }
 
@@ -72,7 +85,7 @@ describe.skipIf(!serverAvailable)('SessionManager jump-host tunneling against a 
     KnownHostsStore.getInstance().forget(TARGET_HOST, TARGET_PORT)
   })
 
-  it('tunnels through a jump host and completes a real SSH handshake with the target over it', async () => {
+  it.skipIf(!forwardingAllowed)('tunnels through a jump host and completes a real SSH handshake with the target over it', async () => {
     const result = await SessionManager.getInstance().openQuickConnect({
       name: 'ferry-test-via-jump',
       host: TARGET_HOST,
@@ -105,7 +118,7 @@ describe.skipIf(!serverAvailable)('SessionManager jump-host tunneling against a 
     SessionManager.getInstance().close(result.sessionId)
   })
 
-  it('tunnels through a 2-hop chain (loop mechanics for hops.length > 1)', async () => {
+  it.skipIf(!forwardingAllowed)('tunnels through a 2-hop chain (loop mechanics for hops.length > 1)', async () => {
     // Only one test container is available here, so this reuses it as BOTH
     // hop 2 and the target: `forwardOut` is issued server-side by whichever
     // hop is asked to make it, so hop 1 forwarding to 127.0.0.1:2222 lands on

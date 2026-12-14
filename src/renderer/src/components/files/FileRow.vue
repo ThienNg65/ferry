@@ -95,7 +95,7 @@ const notify = useNotify()
 async function copyPath(): Promise<void> {
   try {
     await navigator.clipboard.writeText(props.entry.path)
-    notify.success('Path copied', props.entry.path)
+    notify.success('Path copied', props.entry.path, { log: false })
   } catch (e) {
     notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
   }
@@ -139,6 +139,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     label: 'Delete',
     icon: 'i-lucide-trash-2',
     color: 'error',
+    kbds: ['Delete'],
     onSelect: () => emit('remove', props.entry)
   })
   return items
@@ -301,6 +302,7 @@ function onMouseLeave(): void {
         @keydown.stop
         @keyup.enter="submitRename"
         @keyup.esc="onRenameEscape"
+        @blur="cancelRename"
       />
       <div v-else class="flex items-center gap-1.5 overflow-hidden">
         <span

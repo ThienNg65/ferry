@@ -170,9 +170,31 @@ describe('connectViaProxy (HTTP CONNECT)', () => {
 
     const echoed = await new Promise<Buffer>((resolve) => {
       socket.once('data', (chunk: Buffer) => resolve(chunk))
+      socket.resume()
       socket.write('hello-through-tunnel')
     })
     expect(echoed.toString('utf-8')).toBe('hello-through-tunnel')
+    socket.destroy()
+  })
+
+  it('keeps bytes sent right after the 200 until the consumer attaches a data listener', async () => {
+    const banner = Buffer.from('SSH-2.0-OpenSSH_9.6\r\n')
+    const started = await fakeHttpProxy(() => ({ status: 'HTTP/1.1 200 Connection Established', trailingBytes: banner }))
+    server = started.server
+
+    const proxy: ProxyConfig = { type: 'http', host: '127.0.0.1', port: started.port }
+    const socket = await connectViaProxy(proxy, 'target.example.com', 22, 2000)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    const received = await new Promise<Buffer>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('banner was dropped')), 1000)
+      socket.once('data', (chunk: Buffer) => {
+        clearTimeout(timer)
+        resolve(chunk)
+      })
+      socket.resume()
+    })
+    expect(received.toString('utf-8')).toBe(banner.toString('utf-8'))
     socket.destroy()
   })
 

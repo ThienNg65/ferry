@@ -37,6 +37,7 @@ const ALLOWED_SEND_CHANNELS = new Set<string>(Object.values(SEND_CHANNELS))
 const ALLOWED_ON_CHANNELS = new Set<string>(Object.values(EVENT_CHANNELS))
 const HOST_CHANNEL_SET = new Set<string>(HOST_INVOKE_CHANNELS)
 const PLAIN_SEND_CHANNELS = new Set<string>([
+  SEND_CHANNELS.tailAck,
   SEND_CHANNELS.terminalInput,
   SEND_CHANNELS.terminalResize,
   SEND_CHANNELS.terminalAck
@@ -900,6 +901,9 @@ export function isNeutralinoRuntime(): boolean {
   return typeof window !== 'undefined' && typeof (window as unknown as { NL_PORT?: unknown }).NL_PORT === 'number'
 }
 
+export const MICROSOFT_STORE_REVIEW_URI = 'ms-windows-store://review/?ProductId=9PJPWK568P53'
+export const MICROSOFT_STORE_WEB_URL = 'https://apps.microsoft.com/detail/9PJPWK568P53'
+
 /** Opens an external `https://` URL in the user's default browser. */
 export async function openExternal(url: string): Promise<void> {
   let parsed: URL
@@ -927,6 +931,17 @@ export async function openExternal(url: string): Promise<void> {
   if (typeof window !== 'undefined') {
     window.open(safeUrl, '_blank', 'noopener,noreferrer')
   }
+}
+
+export async function openMicrosoftStoreReview(): Promise<void> {
+  if (isNeutralinoRuntime()) {
+    try {
+      await nlOs.open(MICROSOFT_STORE_REVIEW_URI)
+      return
+    } catch {
+    }
+  }
+  await openExternal(MICROSOFT_STORE_WEB_URL)
 }
 
 /** Installs the Neutralino-backed `window.api` bridge when not already present. */

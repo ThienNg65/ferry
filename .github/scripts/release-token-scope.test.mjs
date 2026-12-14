@@ -43,7 +43,11 @@ function step(jobLines, name) {
 }
 
 function stepUsing(jobLines, action) {
-  const start = jobLines.findIndex(line => line === `      - uses: ${action}`)
+  const [name, ref] = action.split('@')
+  const pinned = ref
+    ? new RegExp(`^      - uses: ${name}@[0-9a-f]{40} # ${ref}$`)
+    : new RegExp(`^      - uses: ${name}@[0-9a-f]{40}(?: # .+)?$`)
+  const start = jobLines.findIndex(line => line === `      - uses: ${action}` || pinned.test(line))
   assert.notEqual(start, -1, `Missing workflow action: ${action}`)
   return [jobLines[start], ...blockAfter(jobLines, start, 6)]
 }
@@ -69,7 +73,7 @@ test('release jobs do not expose publishing credentials at job scope', () => {
 
 test('release PR VERSION sync receives token only in its dedicated step', () => {
   const releasePleaseJob = job('release-please')
-  for (const action of ['actions/checkout@v4', 'actions/setup-node@v4']) {
+  for (const action of ['actions/checkout', 'actions/setup-node']) {
     assertNoReleaseCredentials(stepUsing(releasePleaseJob, action), `${action} in release-please`)
   }
 
@@ -94,7 +98,7 @@ test('public repository visibility checks use an unauthenticated read', () => {
 
 test('README sync receives the public token only in its publishing step', () => {
   const readmeJob = job('sync-public-readme')
-  for (const action of ['actions/checkout@v4', 'actions/setup-node@v4']) {
+  for (const action of ['actions/checkout', 'actions/setup-node']) {
     assertNoReleaseCredentials(stepUsing(readmeJob, action), `${action} in sync-public-readme`)
   }
 
@@ -131,7 +135,7 @@ test('release build and tests do not receive the public token', () => {
   }
 
   assertNoReleaseCredentials(
-    stepUsing(publishJob, 'actions/checkout@v4'),
+    stepUsing(publishJob, 'actions/checkout'),
     'release checkout'
   )
   assertNoReleaseCredentials(

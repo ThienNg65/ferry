@@ -11,11 +11,13 @@ export function isStoreManaged(): boolean {
   )
 }
 
+declare const __FERRY_MAS_BUILD__: boolean | undefined
+
 /**
- * True for the Mac App Store build: `FERRY_DISTRIBUTION=mas` (set by the native shell) or an
  * installed copy carrying Apple's receipt. Unlike `isStoreManaged`, MSIX installs do not count.
  */
 export function isMacAppStoreBuild(): boolean {
+  if (typeof __FERRY_MAS_BUILD__ === 'boolean') return __FERRY_MAS_BUILD__ || isMacAppStoreInstall()
   return process.env['FERRY_DISTRIBUTION'] === 'mas' || isMacAppStoreInstall()
 }
 

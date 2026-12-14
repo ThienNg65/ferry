@@ -117,6 +117,10 @@ describe('companionEngine', () => {
     // Explicit local app-help / whats-new intents remain local
     expect(answerCompanionQuery("What's new?", aiCtx).isFallback).toBeUndefined()
     expect(answerCompanionQuery('Start the tour', aiCtx).isFallback).toBeUndefined()
+    // Server/feature troubleshooting phrases must still route to AI fallback
+    expect(answerCompanionQuery('I updated nginx and now it returns 502', aiCtx).isFallback).toBe(true)
+    expect(answerCompanionQuery('how do i use ferry port forwarding?', aiCtx).isFallback).toBe(true)
+    expect(answerCompanionQuery('How do I file a bug report against nginx?', aiCtx).isFallback).toBe(true)
   })
 
   it('parses explicit semver in What changed since X.Y.Z prompts', () => {
