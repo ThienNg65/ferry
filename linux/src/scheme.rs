@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use gtk4::gio;
 use gtk4::glib;
-use webkit6::prelude::*;
 use webkit6::{URISchemeRequest, WebContext};
 
 pub fn register_ferry_scheme(context: &WebContext, renderer_root: PathBuf) {
@@ -44,8 +43,8 @@ fn handle_request(request: &URISchemeRequest, root: &Path) {
 }
 
 fn finish_error(request: &URISchemeRequest, message: &str) {
-    let err = glib::Error::new(gio::IOErrorEnum::NotFound, message);
-    request.finish_error(&err);
+    let mut err = glib::Error::new(gio::IOErrorEnum::NotFound, message);
+    request.finish_error(&mut err);
 }
 
 pub fn extract_relative_path(uri: &str) -> String {

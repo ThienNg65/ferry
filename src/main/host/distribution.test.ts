@@ -182,4 +182,15 @@ describe('isPackageManaged and storeName', () => {
     expect(isPackageManaged(masWithBrewOnHost)).toBe(false)
     expect(storeName(masWithBrewOnHost)).toBe('the Mac App Store')
   })
+
+  it('does not treat a standalone macOS binary outside /Applications/Ferry.app as Homebrew even if Caskroom exists', () => {
+    const standalone = {
+      platform: 'darwin' as const,
+      execPath: '/tmp/Ferry.app/Contents/Resources/node',
+      env: {},
+      pathExists: (p: string) => p === '/opt/homebrew/Caskroom/ferry'
+    }
+    expect(isPackageManaged(standalone)).toBe(false)
+    expect(packageManagerChannel(standalone)).toBeNull()
+  })
 })

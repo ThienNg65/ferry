@@ -24,7 +24,7 @@ modules:
       - install -Dm644 build/linux/com.ferryssh.Ferry.metainfo.xml /app/share/metainfo/com.ferryssh.Ferry.metainfo.xml
       - install -Dm644 resources/ferry.png /app/share/icons/hicolor/512x512/apps/com.ferryssh.Ferry.png
       - mkdir -p /app/lib/ferry
-      - cp -a dist/linux-stage-x64/distro/usr/lib/ferry/. /app/lib/ferry/
+      - ARCH=$([ "$FLATPAK_ARCH" = "aarch64" ] && echo arm64 || echo x64); cp -a "dist/linux-stage-${ARCH}/distro/usr/lib/ferry/." /app/lib/ferry/
       - rm -f /app/lib/ferry/.packaged
     sources:
       - type: dir

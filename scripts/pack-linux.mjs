@@ -227,9 +227,13 @@ async function main() {
   );
 
   fs.mkdirSync(path.join(distroStage, 'usr', 'share', 'metainfo'), { recursive: true });
-  fs.copyFileSync(
-    path.join(ROOT_DIR, 'build', 'linux', 'com.ferryssh.Ferry.metainfo.xml'),
+  const metainfoXml = fs
+    .readFileSync(path.join(ROOT_DIR, 'build', 'linux', 'com.ferryssh.Ferry.metainfo.xml'), 'utf8')
+    .replace(/<release version="[^"]+"/, `<release version="${version}"`);
+  fs.writeFileSync(
     path.join(distroStage, 'usr', 'share', 'metainfo', 'com.ferryssh.Ferry.metainfo.xml'),
+    metainfoXml,
+    'utf8',
   );
 
   const iconPath = resolveIconPath();

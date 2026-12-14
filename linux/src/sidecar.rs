@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use gtk4::gio;
+use gtk4::gio::prelude::*;
 use gtk4::glib;
 use serde_json::{json, Value};
 
@@ -133,6 +135,12 @@ pub fn load_or_create_master_key() -> io::Result<String> {
         }
     }
 
+    if is_flatpak_env() {
+        if let Ok(portal_key) = retrieve_flatpak_portal_secret() {
+            return Ok(portal_key);
+        }
+    }
+
     if env::var("FERRY_ALLOW_EPHEMERAL_KEY").as_deref() == Ok("1") {
         return Ok(encoded);
     }
@@ -141,6 +149,78 @@ pub fn load_or_create_master_key() -> io::Result<String> {
         io::ErrorKind::PermissionDenied,
         "Freedesktop Secret Service (secret-tool) is unavailable",
     ))
+}
+
+fn is_flatpak_env() -> bool {
+    env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists()
+}
+
+fn retrieve_flatpak_portal_secret() -> io::Result<String> {
+    use std::io::Read;
+    use std::os::fd::FromRawFd;
+
+    let mut fds = [0i32; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let read_fd = fds[0];
+    let write_fd = fds[1];
+
+    let fd_list = gio::UnixFDList::new();
+    let handle_idx = match fd_list.append(write_fd) {
+        Ok(idx) => idx,
+        Err(e) => {
+            unsafe {
+                libc::close(read_fd);
+                libc::close(write_fd);
+            }
+            return Err(io::Error::other(e.to_string()));
+        }
+    };
+    unsafe {
+        libc::close(write_fd);
+    }
+
+    let conn = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
+        .map_err(|e| {
+            unsafe {
+                libc::close(read_fd);
+            }
+            io::Error::other(e.to_string())
+        })?;
+
+    let options: std::collections::HashMap<String, glib::Variant> = std::collections::HashMap::new();
+    let params = (glib::variant::Handle::from(handle_idx), options).to_variant();
+    let call_res = conn.call_with_unix_fd_list_sync(
+        Some("org.freedesktop.portal.Desktop"),
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Secret",
+        "RetrieveSecret",
+        Some(&params),
+        None,
+        gio::DBusCallFlags::NONE,
+        5000,
+        Some(&fd_list),
+        gio::Cancellable::NONE,
+    );
+
+    if let Err(e) = call_res {
+        unsafe {
+            libc::close(read_fd);
+        }
+        return Err(io::Error::other(e.to_string()));
+    }
+
+    let mut reader = unsafe { fs::File::from_raw_fd(read_fd) };
+    let mut secret = Vec::new();
+    reader.read_to_end(&mut secret)?;
+    if secret.len() < 32 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Flatpak Secret portal returned fewer than 32 bytes",
+        ));
+    }
+    Ok(BASE64.encode(&secret[..32]))
 }
 
 fn read_random_bytes(buf: &mut [u8]) -> io::Result<()> {

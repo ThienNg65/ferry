@@ -18,6 +18,7 @@ use crate::watchdog::{self, ReloadGuard};
 
 thread_local! {
     static RELOAD_GUARD: RefCell<ReloadGuard> = const { RefCell::new(ReloadGuard::new()) };
+    static ACTIVE_BRIDGE: RefCell<Option<Rc<Bridge>>> = const { RefCell::new(None) };
 }
 
 pub fn build_window(app: &gtk4::Application) {
@@ -46,7 +47,7 @@ pub fn build_window(app: &gtk4::Application) {
         }
     };
 
-    let context = WebContext::default().unwrap_or_else(WebContext::new);
+    let context = WebContext::default().unwrap_or_default();
     register_ferry_scheme(&context, resources.renderer_dir.clone());
 
     let content_manager = UserContentManager::new();
@@ -67,23 +68,23 @@ pub fn build_window(app: &gtk4::Application) {
         .child(&webview)
         .build();
 
-    let bridge_slot: Rc<RefCell<Option<Rc<Bridge>>>> = Rc::new(RefCell::new(None));
-    let bridge_for_msg = Rc::clone(&bridge_slot);
-    let bridge_for_exit = Rc::clone(&bridge_slot);
-
     let sidecar = match Sidecar::start(
         &resources,
         &app_data_dir,
         &key,
-        move |obj, raw| {
-            if let Some(ref b) = *bridge_for_msg.borrow() {
-                b.forward_sidecar_message(obj, raw);
-            }
+        |obj, raw| {
+            ACTIVE_BRIDGE.with(|slot| {
+                if let Some(ref b) = *slot.borrow() {
+                    b.forward_sidecar_message(obj, raw);
+                }
+            });
         },
-        move || {
-            if let Some(ref b) = *bridge_for_exit.borrow() {
-                b.handle_sidecar_exit();
-            }
+        || {
+            ACTIVE_BRIDGE.with(|slot| {
+                if let Some(ref b) = *slot.borrow() {
+                    b.handle_sidecar_exit();
+                }
+            });
         },
     ) {
         Ok(s) => s,
@@ -95,7 +96,7 @@ pub fn build_window(app: &gtk4::Application) {
     };
 
     let bridge = Bridge::attach(webview.clone(), window.clone(), sidecar.clone(), &content_manager);
-    *bridge_slot.borrow_mut() = Some(bridge);
+    ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = Some(bridge));
 
     attach_drop_target(&webview);
     attach_navigation_policy(&webview);

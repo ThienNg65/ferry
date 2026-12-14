@@ -42,6 +42,7 @@ function isHomebrewInstall(ctx?: DistributionContext): boolean {
   if (platform !== 'darwin' || isMacAppStoreInstall(ctx)) return false
   const normalized = execPath.replace(/\\/g, '/')
   if (/^\/(?:opt\/homebrew|usr\/local)\/Caskroom\/ferry(?:\/|$)/.test(normalized)) return true
+  if (!normalized.startsWith('/Applications/Ferry.app/')) return false
   return pathExists('/opt/homebrew/Caskroom/ferry') || pathExists('/usr/local/Caskroom/ferry')
 }
 
