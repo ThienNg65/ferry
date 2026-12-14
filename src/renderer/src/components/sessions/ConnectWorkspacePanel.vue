@@ -331,7 +331,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
       <Transition name="surface-settle">
         <section v-if="selectedSite" :key="`site-details-${selectedSite.id}`" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
           <SiteDetailsPanel
-            :class="['ferry-panel', equalHeight ? 'h-full' : '']"
+            :class="['ferry-panel', 'ferry-panel-soft', equalHeight ? 'h-full' : '']"
             :site="selectedSite"
             :connected="isSiteOpenInTab(selectedSite.id)"
             :connecting="isSiteConnecting(selectedSite.id)"
@@ -351,7 +351,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
         </section>
         <section v-else key="quick-connect" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
           <UCard
-            :class="['ferry-panel', equalHeight ? 'h-full' : '']"
+            :class="['ferry-panel', 'ferry-panel-soft', equalHeight ? 'h-full' : '']"
             :ui="equalHeight ? { root: 'h-full flex flex-col', body: 'flex-1' } : undefined"
           >
             <template #header>
