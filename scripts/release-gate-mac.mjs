@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -30,16 +30,10 @@ function check(label, ok, detail = '') {
 }
 
 function sh(cmd, cmdArgs) {
-  try {
-    return {
-      ok: true,
-      output: execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    }
-  } catch (e) {
-    return {
-      ok: false,
-      output: `${e.stdout ?? ''}${e.stderr ?? ''}`
-    }
+  const res = spawnSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  return {
+    ok: !res.error && res.status === 0,
+    output: `${res.stdout ?? ''}${res.stderr ?? ''}${res.error ? String(res.error) : ''}`
   }
 }
 
