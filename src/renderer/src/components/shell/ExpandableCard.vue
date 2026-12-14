@@ -23,6 +23,8 @@ const pointerSpotlight = usePointerSpotlight()
   >
     <slot name="header" />
     <div
+      :inert="!open"
+      :aria-hidden="!open"
       class="grid transition-[grid-template-rows,opacity] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-none"
       :class="open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'"
     >

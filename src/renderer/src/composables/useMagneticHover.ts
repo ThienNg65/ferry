@@ -43,7 +43,7 @@ export function useMagneticHover(options: MagneticHoverOptions = {}) {
 
   function isBlocked(el: HTMLElement): boolean {
     if (prefersReducedMotion() || !prefersFinePointer()) return true
-    if (document.documentElement.dataset.dragging === 'true') return true
+    if (document.documentElement.dataset.dragging === 'true' || document.documentElement.dataset.resizing === 'true') return true
     if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return true
     if (el.hasAttribute('aria-haspopup')) return true
     return false

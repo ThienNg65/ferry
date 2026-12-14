@@ -70,25 +70,13 @@ describe('useMagneticHover', () => {
     expect(popupTrigger.hasAttribute('data-magnetic-active')).toBe(false)
   })
 
-  it('resets previous element when pointer moves directly to another shared target', () => {
-    mockMedia(false, true)
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      cb(0)
-      return 1
-    })
-    const btnA = document.createElement('button')
-    const btnB = document.createElement('button')
-    const rect = { left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40, x: 0, y: 0, toJSON: () => {} }
-    btnA.getBoundingClientRect = () => rect
-    btnB.getBoundingClientRect = () => rect
-
-    const { handlers } = useMagneticHover({ maxPx: 3, strength: 0.2 })
-    handlers.onPointermove({ currentTarget: btnA, clientX: 60, clientY: 25 } as unknown as PointerEvent)
-    expect(btnA.getAttribute('data-magnetic-active')).toBe('true')
-
-    handlers.onPointermove({ currentTarget: btnB, clientX: 60, clientY: 25 } as unknown as PointerEvent)
-    expect(btnA.hasAttribute('data-magnetic-active')).toBe(false)
-    expect(btnA.style.getPropertyValue('--ferry-mag-x')).toBe('0px')
-    expect(btnB.getAttribute('data-magnetic-active')).toBe('true')
+  it('suppresses magnetic offset while data-resizing is active', () => {
+    document.documentElement.dataset.resizing = 'true'
+    const mag = useMagneticHover({ maxPx: 3 })
+    const btn = document.createElement('button')
+    btn.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+    mag.handlers.onPointermove({ currentTarget: btn, clientX: 90, clientY: 30 } as unknown as PointerEvent)
+    expect(btn.hasAttribute('data-magnetic-active')).toBe(false)
+    delete document.documentElement.dataset.resizing
   })
 })

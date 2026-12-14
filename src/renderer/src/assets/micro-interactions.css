@@ -142,7 +142,8 @@
   z-index: 20;
 }
 
-html[data-dragging='true'] .ferry-spotlight::after {
+html[data-dragging='true'] .ferry-spotlight::after,
+html[data-resizing='true'] .ferry-spotlight::after {
   opacity: 0 !important;
 }
 
@@ -180,4 +181,11 @@ html[data-dragging='true'] .ferry-spotlight::after {
 
 .ferry-undo-highlight {
   animation: ferry-undo-pulse var(--ferry-motion-considered) var(--ferry-motion-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ferry-dock-tab:active,
+  .ferry-pressable:active {
+    scale: 1;
+  }
 }

@@ -1,5 +1,5 @@
 import { getCurrentInstance, onBeforeUnmount, ref } from 'vue'
-import { FERRY_INTERACTION_LIMITS } from '../utils/motionTokens'
+import { FERRY_INTERACTION_LIMITS, prefersReducedMotion } from '../utils/motionTokens'
 
 export interface SortableDragOptions {
   axis?: 'x' | 'y'
@@ -118,6 +118,10 @@ export function useSortableDrag(options: SortableDragOptions) {
 
   function onPointerUp(event: PointerEvent): void {
     if (pointerId !== null && event.pointerId !== pointerId) return
+    if (active) {
+      const releaseCoord = axis === 'x' ? event.clientX : event.clientY
+      updateOverIndex(releaseCoord)
+    }
     const from = draggingIndex.value
     const to = overIndex.value
     reset()
@@ -155,7 +159,7 @@ export function useSortableDrag(options: SortableDragOptions) {
   }
 
   function itemStyle(index: number): Record<string, string> {
-    if (draggingIndex.value === null || overIndex.value === null) return {}
+    if (draggingIndex.value === null || overIndex.value === null || prefersReducedMotion()) return {}
     if (index === draggingIndex.value) {
       const tx = axis === 'x' ? `${dragOffset.value}px` : '0px'
       const ty = axis === 'y' ? `${dragOffset.value}px` : '0px'

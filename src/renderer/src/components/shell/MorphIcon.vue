@@ -40,11 +40,11 @@ withDefaults(
     >
       <polygon
         points="6 4 20 12 6 20 6 4"
-        class="origin-center transition-[opacity,transform] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
+        class="origin-center transition-[opacity,scale,rotate] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
         :class="active ? 'scale-100 opacity-100' : 'scale-50 -rotate-12 opacity-0'"
       />
       <g
-        class="origin-center transition-[opacity,transform] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
+        class="origin-center transition-[opacity,scale,rotate] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
         :class="active ? 'scale-50 rotate-12 opacity-0' : 'scale-100 opacity-100'"
       >
         <rect x="6" y="4" width="4" height="16" rx="1" />
@@ -104,13 +104,13 @@ withDefaults(
     <template v-else>
       <UIcon
         :name="fromIcon"
-        class="absolute inset-0 size-full transition-[opacity,transform] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
+        class="absolute inset-0 size-full transition-[opacity,scale,rotate] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
         :class="active ? 'scale-50 -rotate-12 opacity-0' : 'scale-100 rotate-0 opacity-100'"
         aria-hidden="true"
       />
       <UIcon
         :name="toIcon"
-        class="absolute inset-0 size-full transition-[opacity,transform] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
+        class="absolute inset-0 size-full transition-[opacity,scale,rotate] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-opacity"
         :class="[toIconClass, active ? 'scale-100 rotate-0 opacity-100' : 'scale-50 rotate-12 opacity-0']"
         aria-hidden="true"
       />

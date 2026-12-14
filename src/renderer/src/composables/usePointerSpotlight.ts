@@ -23,7 +23,7 @@ export function usePointerSpotlight() {
 
   function isBlocked(): boolean {
     if (prefersReducedMotion() || !prefersFinePointer()) return true
-    return document.documentElement.dataset.dragging === 'true'
+    return document.documentElement.dataset.dragging === 'true' || document.documentElement.dataset.resizing === 'true'
   }
 
   function onPointerEnter(event: PointerEvent): void {

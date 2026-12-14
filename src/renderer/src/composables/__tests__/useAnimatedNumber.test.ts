@@ -79,4 +79,14 @@ describe('useAnimatedNumber', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toBe('200')
   })
+
+  it('snaps immediately when resetKey changes', async () => {
+    const val = ref(90)
+    const session = ref('host-a')
+    const display = useAnimatedNumber(val, { duration: 240, decimals: 1, resetKey: session })
+    session.value = 'host-b'
+    val.value = 10
+    await Promise.resolve()
+    expect(display.value).toBe(10)
+  })
 })

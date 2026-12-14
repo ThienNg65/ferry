@@ -82,10 +82,32 @@ describe('useSortableDrag', () => {
     expect(drag.draggingIndex.value).toBe(0)
     expect(drag.overIndex.value).toBe(2)
     expect(document.documentElement.dataset.dragging).toBe('true')
-    expect(drag.itemStyle(1).transform).toContain('-100px')
+    expect(drag.itemStyle(1)).toEqual({})
 
     window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 350, clientY: 16 }))
     expect(onReorder).toHaveBeenCalledWith(0, 2)
     expect(document.documentElement.dataset.dragging).toBeUndefined()
+  })
+
+  it('calculates drop destination from release coordinate when pointerup arrives before pending rAF', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const onReorder = vi.fn()
+    const drag = useSortableDrag({ axis: 'x', thresholdPx: 4, onReorder })
+    const container = document.createElement('div')
+    for (let i = 0; i < 3; i++) {
+      const child = document.createElement('div')
+      child.getBoundingClientRect = () => ({ left: i * 100, width: 96, top: 0, height: 32, right: i * 100 + 96, bottom: 32, x: i * 100, y: 0, toJSON: () => ({}) }) as DOMRect
+      container.appendChild(child)
+    }
+    const first = container.children[0] as HTMLElement
+    drag.onPointerDown(0, { button: 0, pointerId: 1, clientX: 48, clientY: 16, currentTarget: first } as unknown as PointerEvent, container)
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 260, clientY: 16 }))
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 260, clientY: 16 }))
+    expect(onReorder).toHaveBeenCalledWith(0, 2)
   })
 })

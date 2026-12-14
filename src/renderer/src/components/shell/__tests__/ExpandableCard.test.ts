@@ -43,4 +43,17 @@ describe('ExpandableCard', () => {
     await wrapper.setProps({ open: true })
     expect(wrapper.attributes('data-expanded')).toBe('true')
   })
+
+  it('marks collapsed body inert and aria-hidden when closed', async () => {
+    const wrapper = mount(ExpandableCard, {
+      props: { open: false },
+      slots: { header: '<div>Header</div>', default: '<button type="button">Hidden</button>' }
+    })
+    const body = wrapper.find('.grid')
+    expect(body.attributes('inert')).toBeDefined()
+    expect(body.attributes('aria-hidden')).toBe('true')
+    await wrapper.setProps({ open: true })
+    expect(body.attributes('inert')).toBeUndefined()
+    expect(body.attributes('aria-hidden')).toBe('false')
+  })
 })

@@ -8,6 +8,7 @@ export interface PendingUndoEntry<T> {
   timerId: ReturnType<typeof setTimeout>
   commit: () => Promise<void> | void
   restore: (item: T, index: number) => void
+  onError?: (error: unknown, entry: PendingUndoEntry<T>) => void
   dismissToast?: () => void
 }
 
@@ -43,6 +44,7 @@ export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWin
     originalIndex: number
     commit: () => Promise<void> | void
     restore: (item: T, index: number) => void
+    onError?: (error: unknown, entry: PendingUndoEntry<T>) => void
     dismissToast?: () => void
   }): void {
     const existing = pendingMap.get(params.id)
@@ -87,7 +89,24 @@ export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWin
     entry.dismissToast?.()
     try {
       await entry.commit()
-    } catch {
+    } catch (err) {
+      entry.onError?.(err, entry)
+    }
+  }
+
+  function invalidate(id: string): boolean {
+    const entry = pendingMap.get(id)
+    if (!entry) return false
+    clearTimeout(entry.timerId)
+    pendingMap.delete(id)
+    pendingIds.delete(id)
+    entry.dismissToast?.()
+    return true
+  }
+
+  function invalidateAll(): void {
+    for (const id of Array.from(pendingMap.keys())) {
+      invalidate(id)
     }
   }
 
@@ -108,6 +127,8 @@ export function useUndoableDelete<T>(windowMs = FERRY_INTERACTION_LIMITS.undoWin
     scheduleDelete,
     undo,
     flushOne,
-    flushAll
+    flushAll,
+    invalidate,
+    invalidateAll
   }
 }

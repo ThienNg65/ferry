@@ -4,6 +4,7 @@ import { prefersReducedMotion } from '../utils/motionTokens'
 export interface AnimatedNumberOptions {
   duration?: number
   decimals?: number
+  resetKey?: MaybeRefOrGetter<unknown>
 }
 
 export function useAnimatedNumber(
@@ -15,6 +16,7 @@ export function useAnimatedNumber(
   const initial = Number.isFinite(toValue(source)) ? toValue(source) : 0
   const display = ref<number>(initial)
   let rafId: number | null = null
+  let lastResetKey = options.resetKey !== undefined ? toValue(options.resetKey) : undefined
 
   function roundValue(value: number): number {
     if (decimals <= 0) return Math.round(value)
@@ -30,12 +32,15 @@ export function useAnimatedNumber(
   }
 
   watch(
-    () => toValue(source),
-    (next) => {
+    () => [toValue(source), options.resetKey !== undefined ? toValue(options.resetKey) : undefined] as const,
+    ([next, nextResetKey]) => {
       stop()
       const target = Number.isFinite(next) ? next : 0
+      const resetChanged = options.resetKey !== undefined && !Object.is(nextResetKey, lastResetKey)
+      lastResetKey = nextResetKey
       const startValue = display.value
       if (
+        resetChanged ||
         startValue === target ||
         duration <= 0 ||
         prefersReducedMotion() ||

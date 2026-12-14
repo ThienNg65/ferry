@@ -15,7 +15,7 @@ describe('useUndoableDelete', () => {
     const items = ['a', 'b', 'c']
     const commit = vi.fn()
     const dismissToast = vi.fn()
-    const undoable = useUndoableDelete<string>(5000)
+    const undoable = useUndoableDelete<string>(1000)
 
     const [removedB] = items.splice(1, 1)
     undoable.scheduleDelete({
@@ -42,7 +42,7 @@ describe('useUndoableDelete', () => {
     expect(undoable.restoredIds.has('b')).toBe(true)
     expect(dismissToast).toHaveBeenCalledTimes(1)
 
-    vi.advanceTimersByTime(6000)
+    vi.advanceTimersByTime(1500)
     expect(commit).not.toHaveBeenCalled()
     expect(undoable.restoredIds.size).toBe(0)
     expect(undoable.restoredId.value).toBeNull()
@@ -51,7 +51,7 @@ describe('useUndoableDelete', () => {
   it('commits remaining pending deletes even if one commit rejects during flushAll', async () => {
     const failingCommit = vi.fn().mockRejectedValue(new Error('ipc error'))
     const secondCommit = vi.fn().mockResolvedValue(undefined)
-    const undoable = useUndoableDelete<string>(5000)
+    const undoable = useUndoableDelete<string>(1000)
 
     undoable.scheduleDelete({ id: 'x', item: 'x', originalIndex: 0, commit: failingCommit, restore: vi.fn() })
     undoable.scheduleDelete({ id: 'y', item: 'y', originalIndex: 1, commit: secondCommit, restore: vi.fn() })
@@ -60,5 +60,36 @@ describe('useUndoableDelete', () => {
     expect(failingCommit).toHaveBeenCalledTimes(1)
     expect(secondCommit).toHaveBeenCalledTimes(1)
     expect(undoable.pendingIds.size).toBe(0)
+  })
+
+  it('invokes onError when commit rejects', async () => {
+    const u = useUndoableDelete<string>(1000)
+    const err = new Error('delete failed')
+    const onError = vi.fn()
+    u.scheduleDelete({
+      id: 'a',
+      item: 'A',
+      originalIndex: 0,
+      commit: () => Promise.reject(err),
+      restore: vi.fn(),
+      onError
+    })
+    await u.flushOne('a')
+    expect(onError).toHaveBeenCalledTimes(1)
+    expect(onError.mock.calls[0]?.[0]).toBe(err)
+  })
+
+  it('invalidateAll cancels pending deletes without committing or restoring', () => {
+    const u = useUndoableDelete<string>(1000)
+    const commit = vi.fn()
+    const restore = vi.fn()
+    const dismissToast = vi.fn()
+    u.scheduleDelete({ id: 'a', item: 'A', originalIndex: 0, commit, restore, dismissToast })
+    u.invalidateAll()
+    vi.advanceTimersByTime(1500)
+    expect(dismissToast).toHaveBeenCalledTimes(1)
+    expect(commit).not.toHaveBeenCalled()
+    expect(restore).not.toHaveBeenCalled()
+    expect(u.undo('a')).toBe(false)
   })
 })
