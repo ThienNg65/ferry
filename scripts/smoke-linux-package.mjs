@@ -67,6 +67,8 @@ function commandExists(cmd) {
 
 function resolveSidecarEntry(payloadDir) {
   const candidates = [
+    path.join(payloadDir, 'sidecar', 'index.cjs'),
+    path.join(payloadDir, 'sidecar', 'sidecar.cjs'),
     path.join(payloadDir, 'sidecar', 'sidecar.mjs'),
     path.join(payloadDir, 'sidecar', 'sidecar.js'),
     path.join(payloadDir, 'sidecar', 'index.mjs'),
@@ -82,15 +84,20 @@ function resolveSidecarEntry(payloadDir) {
 function verifySidecarHandshake(nodeBinary, sidecarEntry) {
   return new Promise((resolve, reject) => {
     const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ferry-linux-smoke-'));
+    const dataDir = path.join(tempHome, 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const key = Buffer.alloc(32, 7).toString('base64');
     const env = {
       ...process.env,
       HOME: tempHome,
       XDG_CONFIG_HOME: path.join(tempHome, 'config'),
-      XDG_DATA_HOME: path.join(tempHome, 'data'),
+      XDG_DATA_HOME: dataDir,
       XDG_CACHE_HOME: path.join(tempHome, 'cache'),
+      FERRY_PACKAGED: '1',
       FERRY_ALLOW_EPHEMERAL_KEY: '1',
     };
     delete env.FERRY_MAS_BUILD;
+    delete env.FERRY_DISTRIBUTION;
 
     const child = spawn(nodeBinary, [sidecarEntry], {
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -98,12 +105,18 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
     });
 
     let stderr = '';
-    let stdoutBuffer = Buffer.alloc(0);
+    let stdoutBuffer = '';
     let settled = false;
 
     const cleanup = () => {
+      try {
+        child.stdin.write(`${JSON.stringify({ type: 'shutdown' })}\n`);
+        child.stdin.end();
+      } catch {
+        // ignore if stdin already closed
+      }
       if (!child.killed) {
-        child.kill('SIGTERM');
+        setTimeout(() => child.kill('SIGKILL'), 2000).unref();
       }
       fs.rmSync(tempHome, { recursive: true, force: true });
     };
@@ -126,7 +139,7 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
 
     const timer = setTimeout(() => {
       fail('Timed out waiting for Linux sidecar handshake response');
-    }, 10000);
+    }, 15000);
 
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString('utf8');
@@ -143,42 +156,32 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
     });
 
     child.stdout.on('data', (chunk) => {
-      stdoutBuffer = Buffer.concat([stdoutBuffer, chunk]);
-      while (stdoutBuffer.length >= 4) {
-        const frameLength = stdoutBuffer.readUInt32BE(0);
-        if (stdoutBuffer.length < 4 + frameLength) {
-          break;
-        }
-        const payload = stdoutBuffer.subarray(4, 4 + frameLength).toString('utf8');
-        stdoutBuffer = stdoutBuffer.subarray(4 + frameLength);
+      stdoutBuffer += chunk.toString('utf8');
+      let nl;
+      while ((nl = stdoutBuffer.indexOf('\n')) !== -1) {
+        const line = stdoutBuffer.slice(0, nl).trim();
+        stdoutBuffer = stdoutBuffer.slice(nl + 1);
+        if (!line) continue;
         try {
-          const parsed = JSON.parse(payload);
+          const parsed = JSON.parse(line);
           if (parsed.id === 'smoke-license-check') {
-            const raw = JSON.stringify(parsed);
-            if (raw.includes('"isMacAppStoreBuild":true') || raw.includes('"mas":true')) {
-              fail(`Unexpected MAS flag enabled in Linux sidecar response: ${raw}`);
+            const data = parsed.result?.data;
+            if (!parsed.result?.ok || data?.tier !== 'free' || data?.isPro !== false || data?.storeBuild) {
+              fail(`Unexpected license status in Linux sidecar response: ${line}`);
               return;
             }
             succeed();
             return;
           }
         } catch (error) {
-          fail(`Invalid JSON frame from sidecar: ${error instanceof Error ? error.message : String(error)}`);
+          fail(`Invalid JSON line from sidecar: ${error instanceof Error ? error.message : String(error)}`);
           return;
         }
       }
     });
 
-    const request = JSON.stringify({
-      type: 'invoke',
-      id: 'smoke-license-check',
-      channel: 'license:getStatus',
-      args: [],
-    });
-    const body = Buffer.from(request, 'utf8');
-    const header = Buffer.alloc(4);
-    header.writeUInt32BE(body.length, 0);
-    child.stdin.write(Buffer.concat([header, body]));
+    child.stdin.write(`${JSON.stringify({ type: 'init', key, dataDir })}\n`);
+    child.stdin.write(`${JSON.stringify({ id: 'smoke-license-check', channel: 'license:getStatus', args: [] })}\n`);
   });
 }
 

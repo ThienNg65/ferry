@@ -19,11 +19,13 @@ final class Sidecar {
     process.standardError = FileHandle.nullDevice
     var env = ProcessInfo.processInfo.environment
     env["FERRY_PACKAGED"] = "1"
-    // The native shell is only shipped through the Mac App Store, which owns updates.
-    env["FERRY_DISTRIBUTION"] = "mas"
-    // The sandbox home is the empty app container; start the local pane somewhere useful.
-    if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
-      env["FERRY_DEFAULT_LOCAL_DIR"] = downloads.path
+    let hasMasReceipt = Bundle.main.appStoreReceiptURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+    if env["APP_SANDBOX_CONTAINER_ID"] != nil || hasMasReceipt {
+      env["FERRY_DISTRIBUTION"] = "mas"
+      // The sandbox home is the empty app container; start the local pane somewhere useful.
+      if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+        env["FERRY_DEFAULT_LOCAL_DIR"] = downloads.path
+      }
     }
     process.environment = env
     stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in

@@ -50,6 +50,7 @@ impl ReloadGuard {
         }
     }
 
+    #[cfg(test)]
     pub fn reset(&mut self) {
         self.last_reload = None;
         self.reloads_in_window = 0;

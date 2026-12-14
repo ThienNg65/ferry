@@ -135,6 +135,8 @@ function assertNoWin32Koffi(dir) {
 
 function resolveIconPath() {
   const candidates = [
+    path.join(ROOT_DIR, 'resources', 'ferry.png'),
+    path.join(ROOT_DIR, 'resources', '1024x1024.png'),
     path.join(ROOT_DIR, 'build', 'icon.png'),
     path.join(ROOT_DIR, 'resources', 'icon.png'),
     path.join(ROOT_DIR, 'assets', 'icon.png'),

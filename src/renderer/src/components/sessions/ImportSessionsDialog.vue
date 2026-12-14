@@ -16,8 +16,11 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const sites = useSitesStore()
 const license = useLicenseStore()
-// The Mac App Store sandbox hides the real ~/.ssh, so the config must be picked explicitly.
-const sandboxed = computed(() => useUpdateStore().managedBy !== null)
+// Store sandboxes hide the real ~/.ssh, so the config must be picked explicitly.
+const sandboxed = computed(() => {
+  const m = useUpdateStore().managedBy
+  return m === 'the Mac App Store' || m === 'the Microsoft Store'
+})
 const sshConfigPath = ref<string | undefined>(undefined)
 const loading = ref(false)
 const scanned = ref<ImportedSessionCandidate[]>([])

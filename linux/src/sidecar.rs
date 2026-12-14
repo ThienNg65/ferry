@@ -18,6 +18,7 @@ pub struct ResourcePaths {
     pub renderer_dir: PathBuf,
     pub sidecar_script: PathBuf,
     pub node_binary: PathBuf,
+    pub is_packaged: bool,
 }
 
 impl ResourcePaths {
@@ -31,6 +32,7 @@ impl ResourcePaths {
                 renderer_dir: base.join("renderer"),
                 sidecar_script: base.join("sidecar").join("index.cjs"),
                 node_binary: node,
+                is_packaged: false,
             });
         }
 
@@ -46,22 +48,33 @@ impl ResourcePaths {
             PathBuf::from("/app/lib/ferry"),
         ];
 
+        Self::resolve_from_candidates(&candidates)
+    }
+
+    pub fn resolve_from_candidates(candidates: &[PathBuf]) -> io::Result<Self> {
         for base in candidates {
-            let sidecar_script = base.join("sidecar.cjs");
             let renderer_dir = base.join("renderer");
-            let node_binary = base.join("node");
-            if sidecar_script.exists() && renderer_dir.exists() && node_binary.exists() {
+            let sidecar_script = [base.join("sidecar").join("index.cjs"), base.join("sidecar.cjs")]
+                .into_iter()
+                .find(|p| p.exists());
+            let node_binary = [base.join("bin").join("node"), base.join("node")]
+                .into_iter()
+                .find(|p| p.exists());
+            if let (true, Some(sidecar_script), Some(node_binary)) =
+                (renderer_dir.exists(), sidecar_script, node_binary)
+            {
                 return Ok(Self {
                     renderer_dir,
                     sidecar_script,
                     node_binary,
+                    is_packaged: true,
                 });
             }
         }
 
         Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Ferry resources (renderer, sidecar.cjs, node) could not be located",
+            "Ferry resources (renderer, sidecar/index.cjs, bin/node) could not be located",
         ))
     }
 }
@@ -159,6 +172,9 @@ impl Sidecar {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        if resources.is_packaged {
+            cmd.env("FERRY_PACKAGED", "1");
+        }
         crate::watchdog::restore_user_env(&mut cmd);
 
         let mut child = cmd.spawn()?;
@@ -275,4 +291,29 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_packaged_linux_payload_layout() {
+        let tmp = env::temp_dir().join(format!("ferry-linux-res-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("renderer")).unwrap();
+        fs::create_dir_all(tmp.join("sidecar")).unwrap();
+        fs::create_dir_all(tmp.join("bin")).unwrap();
+        fs::write(tmp.join("sidecar").join("index.cjs"), b"").unwrap();
+        fs::write(tmp.join("bin").join("node"), b"").unwrap();
+
+        let resolved = ResourcePaths::resolve_from_candidates(std::slice::from_ref(&tmp))
+            .expect("packaged layout should resolve");
+        assert!(resolved.is_packaged);
+        assert_eq!(resolved.renderer_dir, tmp.join("renderer"));
+        assert_eq!(resolved.sidecar_script, tmp.join("sidecar").join("index.cjs"));
+        assert_eq!(resolved.node_binary, tmp.join("bin").join("node"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

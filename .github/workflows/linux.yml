@@ -10,7 +10,9 @@ on:
       - 'scripts/pack-linux.mjs'
       - 'scripts/smoke-linux-package.mjs'
       - 'src/main/host/distribution.ts'
+      - 'src/main/update/AutoUpdater.ts'
       - 'src/renderer/src/bridge/wkwebviewTransport.ts'
+      - '.github/workflows/linux.yml'
   workflow_dispatch:
 
 permissions:
@@ -32,13 +34,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev desktop-file-utils appstream
 
-      - name: Run Rust unit tests for Linux shell
-        run: cargo test --manifest-path linux/Cargo.toml
+      - name: Run Rust clippy and unit tests for Linux shell
+        run: |
+          cargo clippy --manifest-path linux/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path linux/Cargo.toml
 
-      - name: Run TypeScript distribution and WebKit transport tests
+      - name: Run TypeScript distribution, updater, and WebKit transport tests
         run: |
           npm ci
-          npx vitest run src/main/host/distribution.test.ts src/renderer/src/bridge/wkwebviewTransport.test.ts
+          npx vitest run src/main/host/distribution.test.ts src/main/update/AutoUpdater.test.ts src/renderer/src/bridge/wkwebviewTransport.test.ts
 
   linux-packages:
     needs: linux-shell-and-unit-tests
