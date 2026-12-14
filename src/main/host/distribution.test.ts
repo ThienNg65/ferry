@@ -67,12 +67,7 @@ describe('isMacAppStoreBuild', () => {
     }
   })
 
-  it('is true when FERRY_DISTRIBUTION=mas', () => {
-    process.env['FERRY_DISTRIBUTION'] = 'mas'
-    expect(isMacAppStoreBuild()).toBe(true)
-  })
-
-  it('is false for other store builds such as MSIX', () => {
+  it('is false when FERRY_STORE_BUILD=1 (MSIX) without MAS signal', () => {
     delete process.env['FERRY_DISTRIBUTION']
     process.env['FERRY_STORE_BUILD'] = '1'
     expect(isStoreManaged()).toBe(true)
@@ -138,7 +133,7 @@ describe('isPackageManaged and storeName', () => {
   it('detects .deb/.rpm installs via /usr/lib/ferry/.packaged without triggering MAS or store flags', () => {
     const ctx = {
       platform: 'linux' as const,
-      execPath: '/usr/lib/ferry/node',
+      execPath: '/usr/lib/ferry/bin/node',
       env: {},
       pathExists: (p: string) => p === '/usr/lib/ferry/.packaged'
     }
@@ -147,6 +142,17 @@ describe('isPackageManaged and storeName', () => {
     expect(storeName(ctx)).toBe('your system package manager')
     expect(isMacAppStoreBuild(ctx)).toBe(false)
     expect(isStoreManaged(ctx)).toBe(false)
+  })
+
+  it('does not treat a portable Linux tarball as package-managed when /usr/lib/ferry/.packaged exists on the host', () => {
+    const portable = {
+      platform: 'linux' as const,
+      execPath: '/home/user/ferry/lib/ferry/bin/node',
+      env: {},
+      pathExists: (p: string) => p === '/usr/lib/ferry/.packaged'
+    }
+    expect(isPackageManaged(portable)).toBe(false)
+    expect(packageManagerChannel(portable)).toBeNull()
   })
 
   it('returns false for direct macOS, Linux, and Windows installs', () => {

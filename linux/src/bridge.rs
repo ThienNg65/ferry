@@ -72,7 +72,9 @@ impl Bridge {
         if let Some(id) = object.get("id") {
             if object.get("result").is_some() {
                 if let Some(id_str) = id.as_str() {
-                    self.in_flight_rpcs.borrow_mut().remove(id_str);
+                    if !self.in_flight_rpcs.borrow_mut().remove(id_str) {
+                        return;
+                    }
                 }
                 self.emit_raw("rpc_reply", &raw_line);
                 return;
@@ -137,13 +139,18 @@ impl Bridge {
         match op {
             "init" => {
                 watchdog::mark_renderer_ready();
+                self.in_flight_rpcs.borrow_mut().clear();
                 self.reply(id, Value::Null, None);
-                let weak = Rc::downgrade(self);
-                glib::idle_add_local_once(move || {
-                    if let Some(b) = weak.upgrade() {
-                        b.emit_raw("sidecar:ready", "{}");
-                    }
-                });
+                if self.sidecar.is_running() {
+                    let weak = Rc::downgrade(self);
+                    glib::idle_add_local_once(move || {
+                        if let Some(b) = weak.upgrade() {
+                            if b.sidecar.is_running() {
+                                b.emit_raw("sidecar:ready", "{}");
+                            }
+                        }
+                    });
+                }
             }
             "stats" => {
                 let connected = if self.sidecar.is_running() {
@@ -162,24 +169,40 @@ impl Bridge {
                     self.reply(id, Value::Null, Some("bad event"));
                     return;
                 };
+                if !self.sidecar.is_running() {
+                    self.reply(id, Value::Null, Some("The Ferry background process is not running."));
+                    return;
+                }
                 let data = args.get("data").cloned().unwrap_or(Value::Null);
                 if event == "rpc_invoke" {
                     if let Some(rid) = data.get("id") {
-                        if let Some(rid_str) = rid.as_str() {
-                            self.in_flight_rpcs.borrow_mut().insert(rid_str.to_string());
+                        let rid_str = rid.as_str().map(str::to_string);
+                        if let Some(ref key) = rid_str {
+                            self.in_flight_rpcs.borrow_mut().insert(key.clone());
                         }
-                        self.sidecar.send(&json!({
+                        let sent = self.sidecar.send(&json!({
                             "id": rid,
                             "channel": data.get("channel").cloned().unwrap_or_else(|| json!("")),
                             "args": data.get("args").cloned().unwrap_or_else(|| json!([])),
                         }));
+                        if !sent {
+                            if let Some(ref key) = rid_str {
+                                self.in_flight_rpcs.borrow_mut().remove(key);
+                            }
+                            self.reply(id, Value::Null, Some("Failed to send request to Ferry background process."));
+                            return;
+                        }
                     }
                 } else if event == "rpc_send" {
-                    self.sidecar.send(&json!({
+                    let sent = self.sidecar.send(&json!({
                         "type": "send",
                         "channel": data.get("channel").cloned().unwrap_or_else(|| json!("")),
                         "payload": data.get("payload").cloned().unwrap_or(Value::Null),
                     }));
+                    if !sent {
+                        self.reply(id, Value::Null, Some("Failed to send message to Ferry background process."));
+                        return;
+                    }
                 }
                 self.reply(id, Value::Null, None);
             }
@@ -259,10 +282,21 @@ impl Bridge {
                     self.reply(id, Value::Null, Some("Only absolute HTTPS URLs can be opened"));
                     return;
                 };
-                match open_external_https(url) {
-                    Ok(()) => self.reply(id, Value::Null, None),
-                    Err(msg) => self.reply(id, Value::Null, Some(msg)),
+                if !validate_external_https_url(url) {
+                    self.reply(id, Value::Null, Some("Only absolute HTTPS URLs can be opened"));
+                    return;
                 }
+                let bridge = Rc::clone(self);
+                let url_owned = url.to_string();
+                glib::MainContext::default().spawn_local(async move {
+                    let result = gio::spawn_blocking(move || open_external_https_checked(&url_owned))
+                        .await
+                        .unwrap_or(Err("Could not open the external URL"));
+                    match result {
+                        Ok(()) => bridge.reply(id, Value::Null, None),
+                        Err(msg) => bridge.reply(id, Value::Null, Some(msg)),
+                    }
+                });
             }
             "dialog.open" => {
                 self.open_file_dialog(id, &args, false);
@@ -322,6 +356,8 @@ impl Bridge {
             return;
         }
 
+        apply_file_filters(&dialog, args);
+
         let multi = args
             .get("multiSelections")
             .and_then(Value::as_bool)
@@ -374,6 +410,7 @@ impl Bridge {
                 }
             }
         }
+        apply_file_filters(&dialog, args);
         let bridge = Rc::clone(self);
         dialog.save(Some(&self.window), gio::Cancellable::NONE, move |res| {
             let path = res
@@ -383,6 +420,52 @@ impl Bridge {
                 .unwrap_or_default();
             bridge.reply(id, json!(path), None);
         });
+    }
+}
+
+fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
+    let Some(filters_arr) = args.get("filters").and_then(Value::as_array) else {
+        return;
+    };
+    if filters_arr.is_empty() {
+        return;
+    }
+    let store = gio::ListStore::new::<gtk4::FileFilter>();
+    let mut first_filter: Option<gtk4::FileFilter> = None;
+
+    for item in filters_arr {
+        let filter = gtk4::FileFilter::new();
+        if let Some(name) = item.get("name").and_then(Value::as_str) {
+            if !name.is_empty() {
+                filter.set_name(Some(name));
+            }
+        }
+        let mut added = false;
+        if let Some(exts) = item.get("extensions").and_then(Value::as_array) {
+            for ext in exts.iter().filter_map(Value::as_str) {
+                let clean = ext.trim().trim_start_matches('.');
+                if clean == "*" {
+                    filter.add_pattern("*");
+                    added = true;
+                } else if !clean.is_empty() {
+                    filter.add_suffix(clean);
+                    added = true;
+                }
+            }
+        }
+        if added {
+            if first_filter.is_none() {
+                first_filter = Some(filter.clone());
+            }
+            store.append(&filter);
+        }
+    }
+
+    if store.n_items() > 0 {
+        dialog.set_filters(Some(&store));
+        if let Some(default_filter) = first_filter {
+            dialog.set_default_filter(Some(&default_filter));
+        }
     }
 }
 
@@ -412,6 +495,19 @@ pub fn open_external_https(url: &str) -> Result<(), &'static str> {
     cmd.spawn()
         .map(|_| ())
         .map_err(|_| "Could not open the external URL")
+}
+
+fn open_external_https_checked(url: &str) -> Result<(), &'static str> {
+    if !validate_external_https_url(url) {
+        return Err("Only absolute HTTPS URLs can be opened");
+    }
+    let mut cmd = Command::new("xdg-open");
+    cmd.arg(url);
+    watchdog::restore_user_env(&mut cmd);
+    match cmd.status() {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err("Could not open the external URL"),
+    }
 }
 
 #[cfg(test)]

@@ -32,6 +32,7 @@ contents:
       mode: 0755
   - src: "${FERRY_STAGE_DIR}/usr/lib/ferry/"
     dst: "/usr/lib/ferry/"
+    type: tree
   - src: "${FERRY_STAGE_DIR}/usr/share/applications/com.ferryssh.Ferry.desktop"
     dst: "/usr/share/applications/com.ferryssh.Ferry.desktop"
     file_info:

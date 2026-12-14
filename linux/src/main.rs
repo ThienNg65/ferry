@@ -29,5 +29,8 @@ fn main() -> glib::ExitCode {
         }
         window::build_window(app);
     });
-    app.run()
+    let exit_code = app.run();
+    drop(app);
+    watchdog::exec_pending_recovery(&args);
+    exit_code
 }

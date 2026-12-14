@@ -2,8 +2,9 @@ use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,6 +15,10 @@ use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
 use serde_json::{json, Value};
+
+const WRITER_QUEUE_CAPACITY: usize = 256;
+const SHUTDOWN_GRACE_MS: u64 = 6000;
+const SIGTERM_GRACE_MS: u64 = 2000;
 
 #[derive(Clone, Debug)]
 pub struct ResourcePaths {
@@ -91,48 +96,92 @@ pub fn data_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-pub fn load_or_create_master_key() -> io::Result<String> {
-    if let Ok(output) = Command::new("secret-tool")
+enum KeyLookupResult {
+    Found(String),
+    NotFound,
+    Unavailable(String),
+}
+
+fn lookup_secret_tool_key() -> KeyLookupResult {
+    let output = match Command::new("secret-tool")
         .args(["lookup", "service", "js.ferry.app", "account", "master-key"])
         .output()
     {
-        if output.status.success() {
-            let trimmed = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if let Ok(decoded) = BASE64.decode(&trimmed) {
-                if decoded.len() == 32 {
-                    return Ok(trimmed);
+        Ok(out) => out,
+        Err(e) => return KeyLookupResult::Unavailable(e.to_string()),
+    };
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+
+    if output.status.success() && !stdout.is_empty() {
+        return match BASE64.decode(&stdout) {
+            Ok(decoded) if decoded.len() == 32 => KeyLookupResult::Found(stdout),
+            _ => KeyLookupResult::Unavailable("Stored Ferry master key is malformed".to_string()),
+        };
+    }
+
+    if stdout.is_empty() && stderr.is_empty() {
+        return KeyLookupResult::NotFound;
+    }
+
+    KeyLookupResult::Unavailable(if stderr.is_empty() {
+        "secret-tool lookup failed".to_string()
+    } else {
+        stderr
+    })
+}
+
+fn has_existing_vault_files(data_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(data_dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        name.ends_with(".enc") || name == "vault.json" || name == "credentials.json"
+    })
+}
+
+pub fn load_or_create_master_key(app_data_dir: &Path) -> io::Result<String> {
+    match lookup_secret_tool_key() {
+        KeyLookupResult::Found(existing) => return Ok(existing),
+        KeyLookupResult::NotFound => {
+            if has_existing_vault_files(app_data_dir) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Existing Ferry vault found but master key is missing from Secret Service",
+                ));
+            }
+            let mut raw = [0u8; 32];
+            read_random_bytes(&mut raw)?;
+            let encoded = BASE64.encode(raw);
+
+            let mut store = Command::new("secret-tool")
+                .args([
+                    "store",
+                    "--label=Ferry Credential Vault Master Key",
+                    "service",
+                    "js.ferry.app",
+                    "account",
+                    "master-key",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+
+            if let Ok(ref mut child) = store {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(encoded.as_bytes());
+                }
+                if let Ok(status) = child.wait() {
+                    if status.success() {
+                        return Ok(encoded);
+                    }
                 }
             }
         }
-    }
-
-    let mut raw = [0u8; 32];
-    read_random_bytes(&mut raw)?;
-    let encoded = BASE64.encode(raw);
-
-    let mut store = Command::new("secret-tool")
-        .args([
-            "store",
-            "--label=Ferry Credential Vault Master Key",
-            "service",
-            "js.ferry.app",
-            "account",
-            "master-key",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-
-    if let Ok(ref mut child) = store {
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(encoded.as_bytes());
-        }
-        if let Ok(status) = child.wait() {
-            if status.success() {
-                return Ok(encoded);
-            }
-        }
+        KeyLookupResult::Unavailable(_) => {}
     }
 
     if is_flatpak_env() {
@@ -142,7 +191,9 @@ pub fn load_or_create_master_key() -> io::Result<String> {
     }
 
     if env::var("FERRY_ALLOW_EPHEMERAL_KEY").as_deref() == Ok("1") {
-        return Ok(encoded);
+        let mut raw = [0u8; 32];
+        read_random_bytes(&mut raw)?;
+        return Ok(BASE64.encode(raw));
     }
 
     Err(io::Error::new(
@@ -181,15 +232,15 @@ fn retrieve_flatpak_portal_secret() -> io::Result<String> {
         libc::close(write_fd);
     }
 
-    let conn = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
-        .map_err(|e| {
-            unsafe {
-                libc::close(read_fd);
-            }
-            io::Error::other(e.to_string())
-        })?;
+    let conn = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).map_err(|e| {
+        unsafe {
+            libc::close(read_fd);
+        }
+        io::Error::other(e.to_string())
+    })?;
 
-    let options: std::collections::HashMap<String, glib::Variant> = std::collections::HashMap::new();
+    let options: std::collections::HashMap<String, glib::Variant> =
+        std::collections::HashMap::new();
     let params = (glib::variant::Handle::from(handle_idx), options).to_variant();
     let call_res = conn.call_with_unix_fd_list_sync(
         Some("org.freedesktop.portal.Desktop"),
@@ -203,6 +254,8 @@ fn retrieve_flatpak_portal_secret() -> io::Result<String> {
         Some(&fd_list),
         gio::Cancellable::NONE,
     );
+
+    drop(fd_list);
 
     if let Err(e) = call_res {
         unsafe {
@@ -231,7 +284,7 @@ fn read_random_bytes(buf: &mut [u8]) -> io::Result<()> {
 
 pub struct Sidecar {
     child: Mutex<Option<Child>>,
-    stdin: Mutex<Option<ChildStdin>>,
+    writer_tx: Mutex<Option<SyncSender<String>>>,
     running: AtomicBool,
 }
 
@@ -258,7 +311,7 @@ impl Sidecar {
         crate::watchdog::restore_user_env(&mut cmd);
 
         let mut child = cmd.spawn()?;
-        let stdin = child
+        let mut stdin = child
             .stdin
             .take()
             .ok_or_else(|| io::Error::other("Failed to open sidecar stdin"))?;
@@ -267,10 +320,24 @@ impl Sidecar {
             .take()
             .ok_or_else(|| io::Error::other("Failed to open sidecar stdout"))?;
 
+        let (tx, rx) = mpsc::sync_channel::<String>(WRITER_QUEUE_CAPACITY);
+
         let sidecar = Arc::new(Self {
             child: Mutex::new(Some(child)),
-            stdin: Mutex::new(Some(stdin)),
+            writer_tx: Mutex::new(Some(tx)),
             running: AtomicBool::new(true),
+        });
+
+        let writer_sidecar = Arc::clone(&sidecar);
+        thread::spawn(move || {
+            for line in rx {
+                if stdin.write_all(line.as_bytes()).is_err() || stdin.flush().is_err() {
+                    break;
+                }
+            }
+            if let Ok(mut guard) = writer_sidecar.writer_tx.lock() {
+                *guard = None;
+            }
         });
 
         let sidecar_ref = Arc::clone(&sidecar);
@@ -299,6 +366,9 @@ impl Sidecar {
                 }
             }
             sidecar_ref.running.store(false, Ordering::SeqCst);
+            if let Ok(mut guard) = sidecar_ref.writer_tx.lock() {
+                *guard = None;
+            }
             let exit_cb = Arc::clone(&on_exit);
             glib::idle_add_once(move || exit_cb());
         });
@@ -316,23 +386,32 @@ impl Sidecar {
         self.running.load(Ordering::SeqCst)
     }
 
-    pub fn send(&self, payload: &Value) {
+    pub fn send(&self, payload: &Value) -> bool {
+        if !self.is_running() {
+            return false;
+        }
         let Ok(mut encoded) = serde_json::to_string(payload) else {
-            return;
+            return false;
         };
         encoded.push('\n');
-        if let Ok(mut guard) = self.stdin.lock() {
-            if let Some(stdin) = guard.as_mut() {
-                if stdin.write_all(encoded.as_bytes()).is_err() || stdin.flush().is_err() {
-                    *guard = None;
-                }
+        let Ok(mut guard) = self.writer_tx.lock() else {
+            return false;
+        };
+        let Some(ref tx) = *guard else {
+            return false;
+        };
+        match tx.try_send(encoded) {
+            Ok(()) => true,
+            Err(_) => {
+                *guard = None;
+                false
             }
         }
     }
 
     pub fn shutdown(&self) {
-        self.send(&json!({ "type": "shutdown" }));
-        if let Ok(mut guard) = self.stdin.lock() {
+        let _ = self.send(&json!({ "type": "shutdown" }));
+        if let Ok(mut guard) = self.writer_tx.lock() {
             *guard = None;
         }
         let Ok(mut child_guard) = self.child.lock() else {
@@ -342,7 +421,7 @@ impl Sidecar {
             return;
         };
 
-        if wait_for_exit(&mut child, Duration::from_millis(2500)) {
+        if wait_for_exit(&mut child, Duration::from_millis(SHUTDOWN_GRACE_MS)) {
             self.running.store(false, Ordering::SeqCst);
             return;
         }
@@ -350,7 +429,7 @@ impl Sidecar {
         unsafe {
             libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
         }
-        if wait_for_exit(&mut child, Duration::from_millis(2000)) {
+        if wait_for_exit(&mut child, Duration::from_millis(SIGTERM_GRACE_MS)) {
             self.running.store(false, Ordering::SeqCst);
             return;
         }
@@ -394,6 +473,17 @@ mod tests {
         assert_eq!(resolved.sidecar_script, tmp.join("sidecar").join("index.cjs"));
         assert_eq!(resolved.node_binary, tmp.join("bin").join("node"));
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detects_existing_vault_files() {
+        let tmp = env::temp_dir().join(format!("ferry-vault-check-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        assert!(!has_existing_vault_files(&tmp));
+        fs::write(tmp.join("vault.enc"), b"encrypted").unwrap();
+        assert!(has_existing_vault_files(&tmp));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

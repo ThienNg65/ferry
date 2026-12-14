@@ -18,6 +18,7 @@ const RELOAD_WINDOW: Duration = Duration::from_secs(30);
 const STALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 static RENDERER_READY: AtomicBool = AtomicBool::new(false);
+static PENDING_RECOVERY_REEXEC: AtomicBool = AtomicBool::new(false);
 
 pub struct ReloadGuard {
     last_reload: Option<Instant>,
@@ -183,22 +184,10 @@ pub fn reexec_if_bypassed(args: &[String]) {
     if !bypass_matches(&st_dir, &fp) {
         return;
     }
-    if fs::create_dir_all(&iso_dir).is_err() {
-        return;
-    }
-    let Ok(exe) = env::current_exe() else {
-        return;
-    };
-    let mut cmd = Command::new(exe);
-    if args.len() > 1 {
-        cmd.args(&args[1..]);
-    }
-    let orig_xdg = env::var_os("XDG_CACHE_HOME");
-    configure_isolated_command(&mut cmd, &iso_dir, orig_xdg.as_deref());
-    let _ = cmd.exec();
+    exec_isolated(args, &iso_dir);
 }
 
-pub fn trigger_fontconfig_recovery_if_stalled() -> bool {
+pub fn prepare_fontconfig_recovery_if_stalled() -> bool {
     if is_renderer_ready() || env::var(ISOLATED_ENV).as_deref() == Ok("1") {
         return false;
     }
@@ -220,17 +209,36 @@ pub fn trigger_fontconfig_recovery_if_stalled() -> bool {
     if record_bypass(&st_dir, &fp).is_err() || fs::create_dir_all(&iso_dir).is_err() {
         return false;
     }
-    let Ok(exe) = env::current_exe() else {
-        return false;
+    PENDING_RECOVERY_REEXEC.store(true, Ordering::SeqCst);
+    true
+}
+
+pub fn exec_pending_recovery(args: &[String]) {
+    if !PENDING_RECOVERY_REEXEC.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let home = env::var_os("HOME").map(PathBuf::from);
+    let xdg_cache = env::var_os("XDG_CACHE_HOME").map(PathBuf::from);
+    let Some(iso_dir) = isolated_cache_dir(xdg_cache.as_deref(), home.as_deref()) else {
+        return;
     };
-    let args: Vec<String> = env::args().collect();
+    exec_isolated(args, &iso_dir);
+}
+
+fn exec_isolated(args: &[String], iso_dir: &Path) {
+    if fs::create_dir_all(iso_dir).is_err() {
+        return;
+    }
+    let Ok(exe) = env::current_exe() else {
+        return;
+    };
     let mut cmd = Command::new(exe);
     if args.len() > 1 {
         cmd.args(&args[1..]);
     }
     let orig_xdg = env::var_os("XDG_CACHE_HOME");
-    configure_isolated_command(&mut cmd, &iso_dir, orig_xdg.as_deref());
-    cmd.spawn().is_ok()
+    configure_isolated_command(&mut cmd, iso_dir, orig_xdg.as_deref());
+    let _ = cmd.exec();
 }
 
 #[cfg(test)]

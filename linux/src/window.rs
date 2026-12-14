@@ -30,18 +30,18 @@ pub fn build_window(app: &gtk4::Application) {
             return;
         }
     };
-    let key = match load_or_create_master_key() {
-        Ok(k) => k,
-        Err(e) => {
-            eprintln!("Ferry cannot open credential vault key: {}", e);
-            app.quit();
-            return;
-        }
-    };
     let app_data_dir = match data_dir() {
         Ok(d) => d,
         Err(e) => {
             eprintln!("Ferry cannot create data directory: {}", e);
+            app.quit();
+            return;
+        }
+    };
+    let key = match load_or_create_master_key(&app_data_dir) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("Ferry cannot open credential vault key: {}", e);
             app.quit();
             return;
         }
@@ -104,6 +104,7 @@ pub fn build_window(app: &gtk4::Application) {
 
     let sidecar_on_close = sidecar.clone();
     window.connect_close_request(move |_| {
+        ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = None);
         sidecar_on_close.shutdown();
         glib::Propagation::Proceed
     });
@@ -111,7 +112,8 @@ pub fn build_window(app: &gtk4::Application) {
     let app_for_watchdog = app.clone();
     let sidecar_for_watchdog = sidecar;
     glib::timeout_add_local_once(watchdog::stall_timeout(), move || {
-        if watchdog::trigger_fontconfig_recovery_if_stalled() {
+        if watchdog::prepare_fontconfig_recovery_if_stalled() {
+            ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = None);
             sidecar_for_watchdog.shutdown();
             app_for_watchdog.quit();
         }

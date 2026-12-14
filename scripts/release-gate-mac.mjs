@@ -15,6 +15,7 @@ const dmgArg = argValue('--dmg', '')
 const dmgPath = dmgArg ? resolve(root, dmgArg) : ''
 const receiptPath = resolve(root, argValue('--receipt', join(dirname(appPath), `release-gate-${arch}.json`)))
 const requireNotarized = args.includes('--require-notarized')
+const requireLicenseKey = args.includes('--require-license-key') || requireNotarized
 
 const exe = join(appPath, 'Contents', 'MacOS', 'Ferry')
 const nodeBin = join(appPath, 'Contents', 'Resources', 'node')
@@ -72,6 +73,16 @@ function findWin32Koffi(dir) {
   }
   walk(dir)
   return found
+}
+
+function findDevHookMarkers(binaryPath) {
+  const buf = readFileSync(binaryPath)
+  return ['FERRY_SELFTEST', 'FERRY_SELFTEST_JS'].filter((marker) => buf.includes(Buffer.from(marker, 'utf8')))
+}
+
+function hasEmbeddedLicensePublicKey(sidecarPath) {
+  const content = readFileSync(sidecarPath, 'utf8')
+  return content.includes('BEGIN PUBLIC KEY')
 }
 
 function notNewer(a, b) {
@@ -154,6 +165,16 @@ for (const rel of ['renderer/index.html', 'sidecar.cjs', 'Ferry.icns']) {
 const koffiLeaks = findWin32Koffi(appPath)
 check('no Win32 koffi artifacts bundled', koffiLeaks.length === 0, koffiLeaks.join(', '))
 
+const devHooks = findDevHookMarkers(exe)
+if (requireNotarized) {
+  check('no Swift dev-hook markers in release binary', devHooks.length === 0, devHooks.join(', '))
+}
+
+const hasLicenseKey = hasEmbeddedLicensePublicKey(sidecarEntry)
+if (requireLicenseKey) {
+  check('bundles Ed25519 license verification public key', hasLicenseKey)
+}
+
 const verify = sh('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath])
 check('codesign deep strict verification', verify.ok, verify.output.trim().split('\n').pop() ?? '')
 
@@ -168,12 +189,15 @@ check('node has no get-task-allow entitlement', !nodeEnt.includes('com.apple.sec
 
 const sigInfo = sh('codesign', ['-dv', appPath]).output
 const isAdHoc = /Signature=adhoc/i.test(sigInfo)
+let notarizedVerified = false
 if (!isAdHoc || requireNotarized) {
+  check('release artifact is signed with Developer ID (not ad-hoc)', !isAdHoc)
   const spctl = sh('spctl', ['-a', '-vv', '-t', 'exec', appPath])
   check('Gatekeeper spctl assessment', spctl.ok, spctl.output.trim().split('\n').pop() ?? '')
   if (dmgPath && existsSync(dmgPath)) {
     const stapler = sh('xcrun', ['stapler', 'validate', dmgPath])
     check('DMG notarization stapler validate', stapler.ok, stapler.output.trim().split('\n').pop() ?? '')
+    notarizedVerified = !isAdHoc && spctl.ok && stapler.ok
   }
 }
 
@@ -203,6 +227,8 @@ const receipt = {
   app_sha256: bundleSha256(appPath),
   dmg_sha256: dmgPath && existsSync(dmgPath) ? sha256File(dmgPath) : null,
   signed: !isAdHoc,
+  notarized: notarizedVerified,
+  license_key_embedded: hasLicenseKey,
   checks_passed: checksPassed,
   timestamp: new Date().toISOString()
 }

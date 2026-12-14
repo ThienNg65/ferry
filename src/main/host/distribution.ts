@@ -59,8 +59,10 @@ function isSnapInstall(ctx?: DistributionContext): boolean {
 }
 
 function isLinuxDistroPackageInstall(ctx?: DistributionContext): boolean {
-  const { platform, pathExists } = resolveContext(ctx)
+  const { platform, execPath, pathExists } = resolveContext(ctx)
   if (platform !== 'linux') return false
+  const normalized = execPath.replace(/\\/g, '/')
+  if (!normalized.startsWith('/usr/lib/ferry/')) return false
   return pathExists('/usr/lib/ferry/.packaged')
 }
 
