@@ -603,6 +603,15 @@ export class PortForwardingManager {
     return { started, failed }
   }
 
+  emitSkipped(sessionId: string, rule: TunnelRule, message = 'Port forwarding requires Ferry Pro.'): void {
+    this.emit({
+      sessionId,
+      ruleId: rule.id,
+      status: 'error',
+      error: { code: 'PERMISSION_DENIED', message }
+    })
+  }
+
   async stopTunnel(sessionId: string, ruleId: string): Promise<TunnelResult<void>> {
     const state = this.sessions.get(sessionId)
     if (!state) {

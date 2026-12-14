@@ -1,144 +1,96 @@
-# 01: Visual direction and minimalist glassmorphism philosophy
+# 01: Visual Direction & Philosophy (Ambient Inset Workbench)
 
 - Parent entrypoint: [DESIGN.md](../../DESIGN.md)
-- Design spec: [2026-11-18-glassmorphism-ui-research-design.md](../superpowers/specs/2026-11-18-glassmorphism-ui-research-design.md)
-- Related docs: [02: Styling and tokens](./02-styling-and-tokens.md) · [03: Typography system](./03-typography-system.md) · [04: Design patterns and rollout](./04-design-patterns-and-rollout.md) · [Motion system](../motion-system.md)
+- Related docs: [02: Styling and tokens](./02-styling-and-tokens.md) | [03: Typography system](./03-typography-system.md) | [04: Design patterns and rollout](./04-design-patterns-and-rollout.md) | [Motion system](../motion-system.md)
 
 ---
 
-## 1. Minimalist glassmorphism for a developer utility
+## 1. Why Ambient Inset Workbench
 
-Ferry is an SFTP, SSH, and live remote log-tailing desktop client. Developer tools tend toward two extremes:
-1. Utilitarian flat grids: dense, opaque grey boxes with rigid 1px solid borders that feel heavy and dated.
-2. Conceptual Dribbble showpieces: over-blurred, low-contrast translucent cards floating over chaotic neon wallpapers that look striking in a static screenshot but fail under 8 hours of daily terminal and file-management work.
+Developer utilities and SFTP/SSH clients usually fall into two flawed extremes:
+1. **Rigid edge-to-edge grids:** Flat dark or gray boxes sliced by dense `1px` dividers (classic IDE / WinSCP chrome). Stacking 6 to 7 horizontal toolbars makes every region blend together and raises visual fatigue.
+2. **Heavy Dribbble Glassmorphism ("AI slop"):** Low-opacity frosted cards (`backdrop-filter: blur(24px)`) floating over saturated neon radial orbs. That pattern looks loud in static previews, hurts legibility over 8 hours of file management and terminal use, and creates heavy WebView2 GPU compositing overhead.
 
-Ferry's Modern Minimalist Glassmorphism direction combines Mikołaj Gałęziowski's optical glass hierarchy with [Arc UI's (`uiarc.dev`)](https://uiarc.dev/docs/introduction) motion philosophy, concentric surface geometry, and semantic restraint:
-- Depth through translucency: floating chrome, session cards, and modal overlays behave like panes of frosted glass (`backdrop-filter: blur() saturate()`) over a calm, colour-calibrated ambient canvas.
-- Restraint: every border, shadow, corner radius, and tint serves spatial hierarchy. Dense data viewports (`FileList`, `LogTailViewer`, `TerminalView`, `MonitorPanel`) sit inside high-legibility content wells (`0.82–0.92` alpha) framed by translucent chrome, which keeps contrast at WCAG 2.2 AA/AAA.
-- Opt-in rollout: the `glassUiEnabled` (`html.ferry-glass`, default `false`) feature switch in Settings → Appearance lets users adopt the new visual language at their own pace, and classic mode is unchanged.
-
----
-
-## 2. Case study: Mikołaj Gałęziowski (`dribbble.com/galeziowski`)
-
-Our visual direction draws on Mikołaj Gałęziowski's glassmorphism work on Dribbble, specifically his Glassmorphism Big Sur Creative Cloud App Redesign (Dark and Light variants), Glassmorphism Big Sur Messenger App Redesign, and Smart Home / Onboarding concepts.
-
-### Gałęziowski's four visual pillars
-
-| Visual pillar | Gałęziowski's technique | How Ferry adapts it |
-| :--- | :--- | :--- |
-| 1. Multi-layered frosted planes | Separates the application shell into distinct optical planes using graduated blur radii (`12px` -> `16px` -> `24px`) and subtle opacity steps (`0.12` to `0.75`) so the user immediately perceives z-axis elevation without heavy drop-shadows. | Ferry defines a 3-tier glass hierarchy: Tier 1 App Chrome (`blur(16px)`), Tier 2 Workspace Cards & Framed Wells (`blur(12px–16px)`), and Tier 3 Floating Overlays (`blur(24px)`). |
-| 2. 1px specular edge refraction | Real frosted glass catches light along its beveled top and outer edges. Gałęziowski outlines every translucent card with a `1px` semi-transparent border (`rgba(255,255,255,0.22)` in dark, `rgba(255,255,255,0.65)` in light) plus a luminous top-inner highlight (`inset 0 1px 0 rgba(255,255,255,0.28)`). | Every `.ferry-glass-card` and `.ferry-glass-overlay` pairs a `1px solid var(--ferry-glass-*-border)` outer edge with `box-shadow: var(--ferry-glass-*-highlight), var(--ferry-glass-*-shadow)` to simulate top-down studio lighting. |
-| 3. Diffused chromatic sub-surface backdrops | Glass is invisible over a flat solid background. Gałęziowski places soft, out-of-focus radial mesh gradients behind the application shell so translucent panels pick up warm and cool chromatic tints as they overlap different regions of the canvas. | Ferry renders a dedicated, zero-idle-GPU `.ferry-ambient-canvas` behind `#app` using multi-stop `oklch()` radial gradients anchored to the user's chosen `accentColor` (`--ui-color-primary-500`) and complementary cool/warm ambient orbs. |
-| 4. Soft ambient elevation shadows | Avoids muddy, high-opacity black shadows. Instead, uses wide, diffused ambient shadows (`0 12px 32px -4px rgba(0, 0, 0, 0.28)`) that anchor floating layers softly over the frosted plane below. | Tier 2 cards and Tier 3 modals use multi-layered ambient shadows tuned independently for Light mode (`rgba(15, 23, 42, 0.07)`) and Dark mode (`rgba(0, 0, 0, 0.42)`). |
-
-### Restraint lessons applied to Ferry
-While Gałęziowski's Dribbble shots sometimes use low-opacity (`0.15` to `0.25`) cards over saturated backgrounds for maximum showcase drama, a production SFTP client displaying thousands of filenames, permissions (`drwxr-xr-x`), and log lines requires a higher micro-tint floor:
-- Showcase cards (`SessionManagerView`): can embrace lower opacity (`0.60` Dark / `0.68` Light) because the card layout is spacious and the ambient mesh shines through the surrounding canvas.
-- Dense data viewports (`FileList`, `LogTailViewer`): step up to high-legibility content wells (`0.78` Dark / `0.82` Light) so background color shifts never reduce character contrast below 7:1 (WCAG AAA).
+Ferry v2 establishes its own signature design language, **Ambient Inset Workbench**, by fusing two complementary strengths:
+- **Inset Modular Shell (Spatial Clarity):** A recessed outer tray holds distinct, rounded workspace panels separated by standard `8px` gutters, making every functional zone (Sites, Local, Remote, Terminal/Tools, Companion) immediately scannable at a glance.
+- **GPU-Safe Prism Glass (Ferry Brand Signature):** Ferry pairs its static, accent-reactive prism wash in the outer tray (`in oklab`, attenuated via `--ferry-ambient-strength` for warm accents, zero hardcoded violet/neon) with tiered Layer 1 panel translucency (`0.76`/`0.82` Light, `0.74`/`0.80` Dark), flat `1px` hairline borders, subtle drop shadows, and a subtle `4.5%` rising ambient tint with **zero `backdrop-filter` blur** on main workspace surfaces.
 
 ---
 
-## 3. Material physics: light mode ("Frosted Quartz") and dark mode ("Smoked Obsidian")
+## 2. Visual Benchmarks & Design DNA
 
-Translucent materials behave differently in light and dark environments. Inverting background colors produces muddy grey glass in light mode or washed-out milky panels in dark mode.
+Our direction synthesizes two visual benchmarks (covering both Dark and Light polarity) grounded in production desktop tools (**Linear**, **Arc Browser**, **Raycast**, **Zed**, and **Transmit 5**):
 
-| Material property | Light Mode: "Frosted Quartz" (`html.ferry-glass`) | Dark Mode: "Smoked Obsidian" (`html.dark.ferry-glass`) | Optical rationale |
+| Design pillar | Dark benchmark (Amana Braimah Terminal UI + Linear / Zed) | Light benchmark (Ronas IT SaaS Workspace + Raycast) | How Ferry adapts it |
 | :--- | :--- | :--- | :--- |
-| Base Canvas (`--ferry-canvas-base`) | `#f4f6fb` (`oklch(0.97 0.008 255)`) | `#090d16` (`oklch(0.15 0.02 260)`) | Cool porcelain base in Light prevents yellowing; deep midnight-slate in Dark gives rich depth behind smoked glass. |
-| Primary Ambient Orb | `color-mix(in oklab, var(--ui-color-primary-400) 22%, transparent)` | `color-mix(in oklab, var(--ui-color-primary-500) 20%, transparent)` | Ties the entire glass atmosphere to the user's custom accent color preset or hex picker. |
-| Secondary Ambient Orb | `oklch(0.85 0.10 300 / 0.16)` (Soft Lavender/Sky) | `oklch(0.35 0.14 295 / 0.18)` (Deep Indigo/Violet) | Provides subtle secondary chromatic refraction across the right pane (`Remote` / `Quick Connect`). |
-| Backdrop Saturation Boost | `saturate(180%)` | `saturate(180%)` | Gaussian blur desaturates underlying colors; boosting saturation in `backdrop-filter` keeps refracted hues vibrant and crystalline. |
-| Card Surface Tint (`--ferry-glass-card-bg`) | `rgba(255, 255, 255, 0.68)` | `rgba(15, 23, 42, 0.60)` | Warm white frost in Light; deep slate-tinted smoked glass in Dark. |
-| Content Well Tint (`--ferry-glass-well-bg`) | `rgba(255, 255, 255, 0.82)` | `rgba(11, 15, 25, 0.78)` | High-legibility surface for virtualized file rows and log streams. |
-| Outer Specular Border (`1px`) | `rgba(255, 255, 255, 0.75)` + `0 0 0 1px rgba(15, 23, 42, 0.06)` | `rgba(255, 255, 255, 0.14)` | Light mode needs both a bright inner glass rim and a hairline dark keyline to separate white glass from a light canvas. |
-| Top Inner Specular Highlight | `inset 0 1px 0 0 rgba(255, 255, 255, 0.90)` | `inset 0 1px 0 0 rgba(255, 255, 255, 0.22)` | Simulates overhead light catching the top bevel of each card or dialog. |
+| **1. Recessed Tray + Inset Panels** | Near-black outer shell (`#09090B`) framing 3 rounded charcoal panels (`#121316`, `10-12px` radius) with explicit `8px` gutters and whisper `1px` borders. | Soft neutral-gray canvas (`#EEEEEE`) framing crisp white panels (`#FFFFFF`, `12-16px` radius) separated by clean gutters and tonal contrast. | Outer tray (`8px` padding and gutters on Desktop, `6px` Tablet, `0px` Compact) frames `12px`-rounded panels (`Sites`, `Local`, `Remote`, `Tool`, `Companion`). Gutters double as drag-resize handles. |
+| **2. Outer-Tray Navigation Chrome** | Top tab bar and bottom breadcrumb/status bar sit directly on the darker outer shell outside the 3 workspace panels. | Slim far-left icon rail sits directly on the outer shell, cleanly separate from the rounded sidebar panel beside it. | `SiteTabBar`, `ActivityRail`, and `BottomStatusBar` sit on Layer 0 (the outer tray) so navigation recedes naturally behind Layer 1 content panels. |
+| **3. Tactile Pill Affordances** | Active workspace tab, search input (`Cmd+F`), segmented bottom switcher (`Files / Changes / Git`), and status pills use elevated rounded surfaces. | Active view (`Board`), active sidebar item (`Publications`), search bar, filters, and primary CTA (`+ Add Task`) use clear tactile capsules. | Active session tabs, global Search (`Ctrl+K`), segmented controls, and Bottom Tray status triggers (`Transfers`, `Activity`, `Edits`) use elevated pill/control surfaces instead of flat text links. |
+| **4. Calm Neutral Majority + Selective Spotlight** | 95% layered charcoals; color appears only on folder identity, active running state, and completed edit indicators. | 95% monochromatic neutrals (`#1C1C1F`, `#EEEEEE`, `#F9F9F9`, `#FFFFFF`); mesh gradient appears only on the AI Assistant card and active dragged item. | Workspace panels stay calm and neutral with Ferry's subtle accent-derived ambient wash. Vivid accents are reserved for the primary CTA, active selection, environment dots (`Prod`/`Stage`), and the Companion panel. |
+| **5. Prism Glass Without Blur Lag** | Pure matte charcoal avoids visual noise, though stark dark UIs can feel interchangeable. | Clean light canvas avoids muddiness, though flat gray can feel sterile. | Ferry's static, `oklab`-calibrated `.ferry-ambient-canvas` glows gently through the outer tray and `8px` gutters, illuminating `0.74-0.82`-alpha panels with a subtle rising ambient tint and zero `backdrop-filter` cost. |
 
 ---
 
-## 4. Static ambient mesh canvas
+## 3. Material Physics: Obsidian Ambient (Dark) & Porcelain Ambient (Light)
 
-Glass needs a non-uniform backdrop to refract. Ferry adds a single fixed-position `.ferry-ambient-canvas` layer directly behind the application layout inside `App.vue` when `ui.glassUiEnabled` is `true`.
+Light and dark themes use distinct optical physics so neither looks washed out or muddy:
 
-```mermaid
-flowchart TD
-    subgraph Viewport["WebView2 Viewport (html.ferry-glass)"]
-        direction TB
-        Canvas[".ferry-ambient-canvas<br/>position: fixed; inset: 0; z-index: 0;<br/>pointer-events: none;<br/>3 Radial/Conic oklch() Orbs + Base Surface"]
-        Shell["App Shell (z-index: 10, bg-transparent)<br/>SiteTabBar + Main Workspace + BottomDock"]
-        Modals["Teleported Overlays (z-index: 50)<br/>SettingsDialog, CommandPalette, Popovers, Toasts"]
-    end
-    Canvas -. "Refracted via backdrop-filter" .-> Shell
-    Canvas -. "Refracted via backdrop-filter" .-> Modals
-```
-
-### Rules for `.ferry-ambient-canvas`
-1. Static at rest (zero idle GPU cost):
-   - Continuous `@keyframes` animations on a background layer underneath full-screen `backdrop-filter: blur()` surfaces force Chromium/WebView2 to invalidate and re-composite every blurred layer at 60Hz even when the app is completely idle.
-   - Therefore, `.ferry-ambient-canvas` is static at rest. It repaints only when the user toggles Light/Dark theme or picks a new `accentColor`.
-2. Accent-reactive color:
-   - The top-left radial orb (`at 12% 8%`) derives directly from `var(--ui-color-primary-500)` via `color-mix(in oklab, ...)`. When the user clicks a preset or drags the HSV picker in Settings → Appearance, the ambient glow behind the glass shifts in real time.
-3. Windows 11 native titlebar blending (`--ferry-caption-bg`):
-   - Because Ferry uses a native Windows titlebar (`borderless: false` in `neutralino.config.json`) colored via `DwmSetWindowAttribute(DWMWA_CAPTION_COLOR)` (`windowsWindow.ts`), the native titlebar can only paint a single opaque `0x00BBGGRR` color.
-   - To prevent a harsh seam above `SiteTabBar`, the top edge of `.ferry-ambient-canvas` and `SiteTabBar` blends into `--ferry-caption-bg`, a 100% opaque color (`alpha === 255`) computed by mixing the base canvas with 6% to 8% of `--ui-color-primary-500`.
+| Material property | Light Mode: **Porcelain Ambient** | Dark Mode: **Obsidian Ambient** | Optical rationale |
+| :--- | :--- | :--- | :--- |
+| **Outer Tray Base (`--ferry-tray-base`)** | `#ECEEF2` | `#090A0D` | Cool studio gray in Light makes white panels pop without harsh borders; deep obsidian in Dark frames charcoal panels cleanly without pure-black halation on content. |
+| **Windows 11 Titlebar (`--ferry-caption-bg`)** | `color-mix(in srgb, var(--ui-color-primary-500) 8%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 9%, #090A0D)` | 100% opaque (`alpha === 255`) so Windows DWM titlebar merges seamlessly into the Top Tray. |
+| **Static Ambient Wash (`.ferry-ambient-canvas`)** | 3 soft `oklab` radial washes (`12-22% * --ferry-ambient-strength`) using primary + `--ferry-accent-analog` | 3 soft `oklab` radial washes (`11-22% * --ferry-ambient-strength`) using primary + `--ferry-accent-analog` | Analogous Prism atmosphere derived from the chosen accent while keeping idle GPU cost at 0%. |
+| **Inset Panel Surface (1A / 1B)** | `0.76` (`.ferry-panel-soft`) / `0.82` (`.ferry-panel`) white | `0.74` (`.ferry-panel-soft`) / `0.80` (`.ferry-panel`) `#121419` | Tiered translucency locks text contrast at >= 7:1 (WCAG AAA) while letting the prism wash breathe through spacious tiles, with zero `backdrop-filter`. |
+| **Inset Panel Perimeter & Rising Tint** | `rgba(15, 23, 42, 0.11)` + rising `4.5%` `--ferry-panel-sheen` | `rgba(255, 255, 255, 0.12)` + rising `4.5%` `--ferry-panel-sheen` | Clean flat `1px` hairline edge paired with subtle bottom-up ambient warmth (no 2.5D bevels or top-left glare). |
+| **Inset Panel Elevation (`--ferry-panel-shadow`)** | `0 2px 6px -1px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)` | `0 4px 12px -2px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.28)` | Subtle lift in Light mode separates panels cleanly from the tray; grounded shadow in Dark mode. |
+| **Recessed Inner Well (`--ferry-surface-recessed`)** | `rgba(236, 238, 242, 0.65)` | `rgba(10, 11, 15, 0.58)` | Creates clear inward depth for search fields, segmented control tracks, table header rows, and sparkline charts. |
+| **Elevated Control (`--ferry-surface-elevated`)** | `rgba(255, 255, 255, 0.88)` | `rgba(34, 37, 45, 0.82)` | Lifts active session tabs, selected sidebar rows, and active pill buttons cleanly above their track. |
+| **Floating Overlays (2-Tier)** | Dialogs `0.90` (over `blur(8px)` scrim) / Menus `0.95` + `blur(24px) saturate(180%)` | Dialogs `0.89` (over `blur(8px)` scrim) / Menus `0.94` + `blur(24px) saturate(180%)` | High-opacity frosted menus eliminate text bleed-through while modals keep deep frosted separation. |
 
 ---
 
-## 5. The 3-tier glass and content well hierarchy
+## 4. The 3-Layer Surface Hierarchy
 
-To avoid Chromium's nested `backdrop-filter` compositing trap, every surface in Ferry belongs to one of three explicit elevation tiers (or an unblurred child inside a tier):
+Every element in Ferry belongs to one of three clean architectural layers:
 
 ```mermaid
 flowchart LR
-    subgraph T0["Layer 0: Backdrop"]
-        A[".ferry-ambient-canvas<br/>(Static Mesh Gradient)"]
+    subgraph L0["Layer 0: Recessed Ambient Tray"]
+        A0[".ferry-ambient-canvas<br/>(Static Low-Chroma Accent Wash)"]
+        A1["SiteTabBar (Top Tray)"]
+        A2["ActivityRail (Left Tray Edge)"]
+        A3["BottomStatusBar (Bottom Tray)"]
+        A4["8px Panel Gutters / Resize Zones"]
     end
 
-    subgraph T1["Tier 1: App Chrome (--ferry-glass-chrome)"]
-        B1["SiteTabBar.vue"]
-        B2["FileToolbar.vue & PathBreadcrumb.vue"]
-        B3["BottomDock.vue Header & Collapsed Rail"]
+    subgraph L1["Layer 1: Inset Modular Panels (Zero Blur)"]
+        B1["SitesSidebar Tile"]
+        B2["ConnectWorkspacePanel Tile"]
+        B3["FilePane Tiles (Local & Remote)"]
+        B4["BottomDock Tool Tiles (Terminal, Logs, Monitor, Tunnels, Transfers)"]
+        B5["CompanionPanel Tile (Selective Spotlight)"]
     end
 
-    subgraph T2["Tier 2: Workspace Surfaces"]
-        C1["Tier 2A: Frosted Cards (--ferry-glass-card)<br/>SessionManagerView: Sites, Quick Connect, SiteDetailsPanel"]
-        C2["Tier 2B: Content Wells (--ferry-glass-well)<br/>FileList, LogTailViewer, TransferQueue, MonitorPanel"]
+    subgraph L2["Layer 2: Floating Overlays (Frosted Blur 24px)"]
+        C1["SettingsDialog, HistoryDialog, ShortcutsDialog, EditorDialog"]
+        C2["CommandPalette, Popovers, Context Menus, Toasts"]
     end
 
-    subgraph T3["Tier 3: Floating Overlays (--ferry-glass-overlay)"]
-        D1["SettingsDialog, HistoryDialog, ShortcutsDialog"]
-        D2["CommandPalette, FileVisibilityPopover, ContextMenu, Toasts"]
-    end
-
-    T0 --> T1
-    T0 --> T2
-    T0 --> T3
+    L0 --> L1
+    L1 --> L2
 ```
 
-### Tiers
-
-1. Tier 1, structural app chrome (`--ferry-glass-chrome`):
-   - Components: `SiteTabBar`, `FileToolbar`, `PathBreadcrumb`, `BottomDock` tab strip, collapsed Local pane rail, and pane status footers.
-   - Visuals: `backdrop-filter: blur(18px) saturate(180%)`, moderate translucency (`0.68` Light / `0.62` Dark), `1px` hairline structural dividers (`--ferry-glass-chrome-border`).
-2. Tier 2A, session manager frosted cards (`--ferry-glass-card`):
-   - Components: `SessionManagerView` cards (`Sites` card, `Quick Connect` card, reconnect banner, `SiteDetailsPanel` slide-over).
-   - Visuals: Full Gałęziowski showcase treatment (`backdrop-filter: blur(20px) saturate(180%)`, `0.68` Light / `0.60` Dark tint, `1px` specular border + top-inner highlight, soft ambient shadow).
-3. Tier 2B, high-legibility content wells (`--ferry-glass-well`):
-   - Components: `FileList` virtualized viewport, `LogTailViewer` log stream, `TransferQueue` list, `ActivityPanel`, `MonitorPanel` tables, and `OpenEditsPanel`.
-   - Visuals: High-opacity translucent wells (`0.82` Light / `0.78` Dark) that let some ambient warmth through while keeping >= 7:1 text contrast and 60fps virtualized scrolling (zero `backdrop-filter` on individual rows).
-4. Tier 3, floating overlays and modals (`--ferry-glass-overlay`):
-   - Components: `SettingsDialog`, `CommandPalette`, `HistoryDialog`, `FilePreviewDialog`, `SyncDialog`, `CompareDialog`, `ChmodDialog`, `FileVisibilityPopover`, `ContextMenu`, `DropdownMenu`, and `UToaster` notifications.
-   - Visuals: Highest blur (`backdrop-filter: blur(24px) saturate(180%)`), `0.78` Light / `0.72` Dark tint, luminous `1px` border + top specular edge, and deep elevation shadow.
+### Layer responsibilities
+1. **Layer 0 (Recessed Ambient Tray):** Owns the static ambient backdrop, outer window framing, top session tabs, far-left rail, bottom status strip, and the `8px` gutters separating workspace tiles. Never hosts dense data tables.
+2. **Layer 1 (Inset Modular Panels):** Owns all primary user work. Each tile is a rounded `12px` container (`.ferry-panel` / `.ferry-panel-soft`, `--ferry-panel-border`, `--ferry-panel-sheen`, `--ferry-panel-shadow`) with zero `backdrop-filter`. Inside a tile, use `--ferry-surface-recessed` for inputs/tracks/sub-blocks and `--ferry-surface-elevated` for active selections; never nest a second full floating card inside a Layer 1 tile.
+3. **Layer 2 (Floating Overlays):** Owns transient, `<body>`-teleported surfaces (`[role="dialog"]`, popovers, menus, `CommandPalette`, toasts). Uses `blur(24px) saturate(180%)` and deep ambient shadow; drops `backdrop-filter` automatically when a menu opens over an already-open dialog or when "Reduce transparency" is active.
 
 ---
 
-## 6. Combining with Arc UI (`uiarc.dev`): geometry, restraint, and motion on glass
+## 5. Chrome Restraint & Signature Identity
 
-Ferry keeps its minimalist glassmorphism surfaces and Nuxt UI v4 / Vue 3.5 component foundation, and adopts Arc UI's (`uiarc.dev`) approach to how surfaces nest, how semantic accents are rationed, and how glass panes move:
-
-| Design dimension | Gałęziowski glassmorphism (Ferry materiality) | Arc UI craft principle | Combined Ferry standard |
-| :--- | :--- | :--- | :--- |
-| Surface materiality and shadows | 3-Tier frosted glass (`blur(16px–24px)`) + `1px` specular bevels + soft ambient elevation shadows on showcase cards & modals. | Resting interior surfaces and cards rely on clean `1px` borders with zero drop shadow, reserving shadows strictly for floating elevation layers. | Keep ambient shadows strictly on Tier 2A showcase cards (`SessionManagerView`) and Tier 3 floating overlays; keep all interior rows, wells, inputs, and grouped panes shadow-free with hairline `1px` borders. |
-| Concentric corner radii | Soft rounded containers (`--ui-radius: 0.625rem` / `10px` to `12px`) that frame frosted panels cleanly. | Nested corners share a common optical center via `innerRadius = max(0px, outerRadius - padding)`. | Step down corner radii mathematically whenever nesting controls, inputs, or list wells inside cards or dialogs (e.g., `12px` card with `4px–6px` padding houses `8px` inner wells/pills). |
-| Accent restraint over ambient glass | `.ferry-ambient-canvas` refracts subtle accent-tinted orbs beneath translucent chrome. | Semantic accent fills (`--accent`) are reserved for active, selected, progress, and primary emphasis, never decorative chrome. | Let `.ferry-ambient-canvas` provide atmospheric color quietly through glass; reserve solid `--ui-primary` fills strictly for primary CTAs, active selections, focus rings, and progress meters. |
-| Critically damped glass motion | Static ambient backdrop at rest; smooth, calm surface transitions without GPU churn. | `bounce: 0` critically damped springs and faster exits (`140ms`) ensure state changes never overshoot or lag. | Pair translucent panes with critically damped motion (`--ferry-motion-ease-spring` / `bounce: 0`) using `opacity` and `transform` only, and never bouncing frosted glass over the ambient mesh or animating `filter: blur()`. |
+To prevent chrome bloat and keep Ferry unmistakably distinct:
+- **Three vertical zones, never seven:** Place session navigation on the Top Tray, merge each panel's controls into a single header row inside its Layer 1 tile, and place background drawers (`Transfers`, `Activity`, `Edits`) and quick layout controls as compact pills on the Bottom Tray.
+- **Unified Home and Workspace:** Disconnected tabs render inside the same Ambient Tray (`SitesSidebar` tile on the left + `ConnectWorkspacePanel` tile in the center) so connecting feels like a smooth spatial transition rather than switching between two different apps.
+- **Selective Spotlight for Companion:** Companion keeps its recognizable subtle orb/accent identity inside its own panel and trigger, while keeping file panes, terminal, and monitor completely free of decorative AI gradients or amber warning badges.
+- **Compatibility with Legacy Classic:** Users who opt into the legacy Classic layout in Settings still benefit from Ferry's unified typography, contrast rules, and semantic colors, while all new design craft centers on **Ambient Inset Workbench**.

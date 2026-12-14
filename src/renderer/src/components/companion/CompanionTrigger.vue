@@ -2,11 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useUiStore } from '../../stores/ui.store'
+import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import CompanionAvatar from './CompanionAvatar.vue'
 
 const props = withDefaults(
   defineProps<{
-    placement: 'header' | 'dock-bottom' | 'dock-right-header' | 'dock-right-rail'
+    placement: 'header' | 'dock-bottom' | 'dock-right-header' | 'dock-right-rail' | 'rail' | 'compact-banner'
     showNotice?: boolean
   }>(),
   {
@@ -16,6 +17,7 @@ const props = withDefaults(
 
 const companion = useCompanionStore()
 const ui = useUiStore()
+const transfers = useTransferQueueStore()
 
 const triggerRef = ref<HTMLButtonElement | null>(null)
 const bubbleStyle = ref<Record<string, string>>({})
@@ -30,20 +32,53 @@ const tooltipText = computed(() =>
         'Ferry Companion (Ctrl+Space)'
       ]
         .filter(Boolean)
-        .join(' · ')
+        .join(', ')
 )
-const tooltipSide = computed(() => (props.placement === 'dock-right-rail' ? 'left' : 'bottom'))
+const tooltipSide = computed(() =>
+  props.placement === 'dock-right-rail' ? 'left' : props.placement === 'rail' ? 'right' : 'bottom'
+)
 
 const showBubble = computed(
   () => props.showNotice && companion.noticeReady && companion.notice !== null && !companion.quietMode && !companion.open
 )
 
 function updateBubblePosition(): void {
-  const el = triggerRef.value
-  if (!el || typeof window === 'undefined') return
-  const rect = el.getBoundingClientRect()
+  if (typeof window === 'undefined') return
   const bubbleWidth = Math.min(288, window.innerWidth - 16)
   const gap = 8
+
+  if (props.placement === 'compact-banner') {
+    const pillVisible = transfers.activeCount > 0 && ui.compactSurface !== 'transfers'
+    bubbleStyle.value = {
+      bottom: pillVisible ? 'calc(112px + env(safe-area-inset-bottom, 0px))' : 'calc(64px + env(safe-area-inset-bottom, 0px))',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      transformOrigin: 'center bottom',
+      '--ferry-anchor-x': '0px',
+      '--ferry-anchor-y': '6px',
+      width: `${bubbleWidth}px`,
+      maxWidth: 'calc(100vw - 16px)'
+    }
+    return
+  }
+
+  const el = triggerRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+
+  if (props.placement === 'rail') {
+    const left = Math.min(window.innerWidth - bubbleWidth - 8, rect.right + gap)
+    const bottom = Math.max(8, window.innerHeight - rect.bottom)
+    bubbleStyle.value = {
+      bottom: `${Math.round(bottom)}px`,
+      left: `${Math.round(left)}px`,
+      transformOrigin: 'left bottom',
+      '--ferry-anchor-x': '-6px',
+      '--ferry-anchor-y': '0px',
+      width: `${bubbleWidth}px`
+    }
+    return
+  }
 
   if (props.placement === 'header' || props.placement === 'dock-right-header') {
     const left = Math.max(8, Math.min(rect.right - bubbleWidth, window.innerWidth - bubbleWidth - 8))
@@ -51,6 +86,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       top: `${Math.round(top)}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'right top',
+      '--ferry-anchor-x': '0px',
+      '--ferry-anchor-y': '-6px',
       width: `${bubbleWidth}px`
     }
     return
@@ -62,6 +100,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       bottom: `${Math.round(bottom)}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'right bottom',
+      '--ferry-anchor-x': '6px',
+      '--ferry-anchor-y': '0px',
       width: `${bubbleWidth}px`
     }
     return
@@ -73,6 +114,9 @@ function updateBubblePosition(): void {
     bubbleStyle.value = {
       top: `${Math.round(Math.max(8, rect.bottom + gap))}px`,
       left: `${Math.round(left)}px`,
+      transformOrigin: 'right top',
+      '--ferry-anchor-x': '0px',
+      '--ferry-anchor-y': '-6px',
       width: `${bubbleWidth}px`
     }
     return
@@ -81,12 +125,23 @@ function updateBubblePosition(): void {
   bubbleStyle.value = {
     bottom: `${Math.round(bottom)}px`,
     left: `${Math.round(left)}px`,
+    transformOrigin: 'right bottom',
+    '--ferry-anchor-x': '0px',
+    '--ferry-anchor-y': '6px',
     width: `${bubbleWidth}px`
   }
 }
 
 watch(
-  [showBubble, () => ui.dockPosition, () => ui.dockHeight, () => ui.dockWidth, () => props.placement],
+  [
+    showBubble,
+    () => ui.dockPosition,
+    () => ui.dockHeight,
+    () => ui.dockWidth,
+    () => props.placement,
+    () => transfers.activeCount,
+    () => ui.compactSurface
+  ],
   ([visible]) => {
     if (visible) {
       void nextTick(updateBubblePosition)
@@ -121,7 +176,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative inline-flex items-center">
-    <UTooltip :text="tooltipText" :content="{ side: tooltipSide }">
+    <UTooltip v-if="placement !== 'compact-banner'" :text="tooltipText" :content="{ side: tooltipSide }">
       <button
         ref="triggerRef"
         type="button"
@@ -149,13 +204,13 @@ onBeforeUnmount(() => {
 
     <!-- Teleported to body so BottomDock overflow-hidden never clips it and glass blur never nests. -->
     <Teleport to="body">
-      <Transition name="fade">
+      <Transition name="anchor-pop">
         <div
           v-if="showBubble && companion.notice"
           role="status"
           aria-live="polite"
           :style="bubbleStyle"
-          class="fixed z-50 rounded-lg border border-default p-3 text-left shadow-lg"
+          class="fixed z-40 rounded-[var(--ferry-radius-panel)] border border-default p-3 text-left shadow-lg"
           :class="ui.glassUiEnabled ? 'ferry-glass-overlay' : 'bg-default'"
           data-companion-notice
         >
@@ -166,14 +221,16 @@ onBeforeUnmount(() => {
                 {{ companion.notice.title }}
               </p>
             </div>
-            <button
-              type="button"
-              aria-label="Dismiss companion notice"
-              class="rounded p-0.5 text-muted transition-colors hover:bg-elevated hover:text-default focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
-              @click="companion.dismissNotice()"
-            >
-              <UIcon name="i-lucide-x" class="size-3.5" />
-            </button>
+            <UTooltip text="Dismiss companion notice">
+              <button
+                type="button"
+                aria-label="Dismiss companion notice"
+                class="rounded p-0.5 text-muted transition-colors hover:bg-elevated hover:text-default focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                @click="companion.dismissNotice()"
+              >
+                <UIcon name="i-lucide-x" class="size-3.5" />
+              </button>
+            </UTooltip>
           </div>
           <p class="mt-1.5 text-xs leading-relaxed text-muted">
             {{ companion.notice.body }}

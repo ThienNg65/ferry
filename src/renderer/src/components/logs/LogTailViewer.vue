@@ -32,7 +32,9 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { MAX_TAIL_LINES, useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
   buildSafeSearchRegex,
   extractJsonPayload,
@@ -49,6 +51,8 @@ import LogRail from './LogRail.vue'
 import { tailControls } from '../../composables/useTailControls'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { KEYWORD_CLASSES, buildKeywordRegex } from '../../utils/keywordHighlight'
+import { formatCount } from '../../utils/format'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const MAX_REGEX_LINE_LENGTH = 16_384
 const MAX_MATCHES_PER_LINE = 200
@@ -87,6 +91,15 @@ const autoScroll = ref(true)
 const newLinesCount = ref(0)
 const restarting = ref(false)
 const levelFilter = ref<'all' | 'error' | 'warn' | 'info' | 'debug'>('all')
+const levelFilterRef = ref<HTMLElement | null>(null)
+const levelFilterIndicator = useTravelingIndicator({
+  containerRef: levelFilterRef,
+  activeSelector: 'button[aria-pressed="true"]',
+  watchSource: [levelFilter, () => filterOptions.value.map((opt) => opt.count).join(',')],
+  axis: 'x',
+  mode: 'pill',
+  pillRadius: '4px'
+})
 const pinnedOnly = ref(false)
 const selectedOriginalIndex = ref<number | null>(null)
 
@@ -541,7 +554,8 @@ async function onRestart(): Promise<void> {
   if (restarting.value) return
   restarting.value = true
   try {
-    await tailStreams.restart(props.tailId)
+    const restarted = await tailStreams.restart(props.tailId)
+    if (!restarted) return
     autoScroll.value = true
     newLinesCount.value = 0
     selectedOriginalIndex.value = null
@@ -553,10 +567,10 @@ async function onRestart(): Promise<void> {
   }
 }
 
-async function copyText(text: string, title: string, description?: string): Promise<void> {
+async function copyText(text: string, title: string, description?: string, copyKey?: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    notify.success(title, description)
+    notify.success(title, description, { log: false, copyKey })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
@@ -577,7 +591,7 @@ function explainLogEntry(originalIndex: number, lineText: string): void {
 async function onCopyAll(): Promise<void> {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to copy', 'Log view is empty')
+    notify.error('Nothing to copy', 'Log view is empty', { transient: true })
     return
   }
   await copyText(text, 'Copied to clipboard', `${filteredLines.value.length.toLocaleString()} lines copied`)
@@ -592,7 +606,7 @@ async function onCopyPath(): Promise<void> {
 function onExport(): void {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to export', 'Log view is empty')
+    notify.error('Nothing to export', 'Log view is empty', { transient: true })
     return
   }
   const filename = currentTab.value ? currentTab.value.remotePath.split(/[\\/]/).pop() || 'log' : 'tail'
@@ -810,16 +824,28 @@ watchEffect(() => {
       @close="closeSearch"
     >
       <div class="ml-auto flex max-w-full flex-wrap items-center gap-2">
-        <div role="group" aria-label="Filter by log level" class="flex flex-wrap items-center rounded-md bg-muted/60 p-0.5">
+        <div
+          ref="levelFilterRef"
+          role="group"
+          aria-label="Filter by log level"
+          class="relative flex flex-wrap items-center rounded-md bg-muted/60 p-0.5"
+          @keydown="levelFilterIndicator.onKeydown($event)"
+        >
+          <span
+            aria-hidden="true"
+            data-log-level-indicator
+            class="pointer-events-none absolute border border-default bg-default shadow-xs ring-1 ring-primary/40"
+            :style="levelFilterIndicator.indicatorStyle.value"
+          />
           <button
             v-for="opt in filterOptions"
             :key="opt.id"
             type="button"
             :aria-pressed="levelFilter === opt.id"
-            class="flex cursor-pointer items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors"
+            class="relative z-10 flex cursor-pointer items-center gap-1 rounded border border-transparent px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
-                ? 'border border-default/30 bg-default font-semibold text-default shadow-xs'
+                ? 'font-semibold text-highlighted'
                 : 'text-muted hover:bg-muted/40 hover:text-default'
             "
             @click="levelFilter = opt.id"
@@ -832,16 +858,17 @@ watchEffect(() => {
                 opt.id === 'error'
                   ? 'bg-error/20 text-error'
                   : opt.id === 'warn'
-                    ? 'bg-warning/20 text-warning'
+                    ? 'bg-warning/20 text-default'
                     : 'bg-default/80 text-default/80 ring-1 ring-muted'
               "
+              :title="opt.count.toLocaleString()"
             >
-              {{ opt.count }}
+              {{ formatCount(opt.count) }}
             </span>
           </button>
         </div>
 
-        <UTooltip v-if="pinnedCount > 0" text="Show pinned lines only">
+        <FeatureTooltip v-if="pinnedCount > 0" tooltip-id="logPinnedOnly">
           <button
             type="button"
             aria-label="Show pinned lines only"
@@ -854,10 +881,10 @@ watchEffect(() => {
             "
             @click="pinnedOnly = !pinnedOnly"
           >
-            <UIcon name="i-lucide-bookmark" class="size-3" />
-            <span class="font-bold tabular-nums">{{ pinnedCount }}</span>
+            <UIcon name="i-lucide-bookmark" class="size-3.5" />
+            <span class="font-bold tabular-nums" :title="pinnedCount.toLocaleString()">{{ formatCount(pinnedCount) }}</span>
           </button>
-        </UTooltip>
+        </FeatureTooltip>
       </div>
     </LogSearchBar>
 
@@ -992,7 +1019,7 @@ watchEffect(() => {
                       :data-active-match="tTok.isActiveMatch ? 'true' : undefined"
                       :class="
                         tTok.isActiveMatch
-                          ? 'bg-warning text-inverted font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                          ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
                           : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
                       "
                     >{{ tTok.text }}</mark>
@@ -1006,7 +1033,7 @@ watchEffect(() => {
                     :data-active-match="rTok.isActiveMatch ? 'true' : undefined"
                     :class="
                       rTok.isActiveMatch
-                        ? 'bg-warning text-inverted font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                        ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
                         : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
                     "
                   >{{ rTok.text }}</mark>
@@ -1050,9 +1077,9 @@ watchEffect(() => {
                   type="button"
                   aria-label="Copy line"
                   class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
-                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied')"
+                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${tailId}-${filteredLines[virtualRow.index].sequence}`)"
                 >
-                  <UIcon name="i-lucide-copy" class="size-3.5" />
+                  <CopyIcon :copy-key="`line-${tailId}-${filteredLines[virtualRow.index].sequence}`" />
                 </button>
               </UTooltip>
             </div>
@@ -1100,7 +1127,7 @@ watchEffect(() => {
           <button
             v-if="!autoScroll && lines.length > 0 && !selectedItem"
             type="button"
-            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-[transform,opacity,background-color] hover:scale-105 active:scale-95 cursor-pointer"
             @click="scrollToBottom"
           >
             <UIcon name="i-lucide-arrow-down" class="size-3.5" />
@@ -1138,7 +1165,7 @@ watchEffect(() => {
     >
       <template v-if="!autoScroll && streamStatus === 'streaming'">
         <span class="font-medium">
-          Paused<template v-if="newLinesCount > 0"> · {{ newLinesCount.toLocaleString() }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
+          Paused<template v-if="newLinesCount > 0"> · {{ formatCount(newLinesCount) }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
         </span>
         <button
           type="button"
@@ -1151,16 +1178,16 @@ watchEffect(() => {
       <template v-else>
         <span>
           <template v-if="streamStatus === 'streaming'">{{ linesPerSec.toLocaleString() }}/s · </template>
-          <span class="font-semibold text-default">{{ filteredLines.length.toLocaleString() }}</span>
-          <template v-if="filteredLines.length !== lines.length"> of {{ lines.length.toLocaleString() }}</template>
+          <span class="font-semibold text-default" :title="filteredLines.length.toLocaleString()">{{ formatCount(filteredLines.length) }}</span>
+          <template v-if="filteredLines.length !== lines.length"> of <span :title="lines.length.toLocaleString()">{{ formatCount(lines.length) }}</span></template>
           lines
         </span>
         <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
           <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
             <div
-              class="h-full rounded-full transition-all duration-300"
+              class="h-full w-full origin-left transition-[transform,background-color] duration-[var(--ferry-motion-standard)]"
               :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-              :style="{ width: `${bufferPct}%` }"
+              :style="{ transform: `scaleX(${bufferPct / 100})` }"
             />
           </div>
         </UTooltip>
@@ -1174,19 +1201,22 @@ watchEffect(() => {
       class="flex items-center justify-between gap-2 border-t border-muted bg-error/10 px-3 py-1.5 text-xs text-error"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <UIcon name="i-lucide-alert-circle" class="size-4 shrink-0 text-error" />
+        <UIcon name="i-lucide-alert-circle" class="size-3.5 shrink-0 text-error" />
         <span class="truncate" :title="error">{{ error }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <UTooltip text="Copy error">
           <UButton
             aria-label="Copy error"
-            icon="i-lucide-copy"
             size="xs"
             color="error"
             variant="ghost"
-            @click="copyText(error, 'Error copied')"
-          />
+            @click="copyText(error, 'Error copied', undefined, 'tail-error')"
+          >
+            <template #leading>
+              <CopyIcon copy-key="tail-error" icon-class="size-4" />
+            </template>
+          </UButton>
         </UTooltip>
         <UButton
           label="Restart stream"

@@ -121,7 +121,7 @@ if (skipBuild) throw new Error('--skip-build is forbidden because the cached Swi
 
 if (!skipBuild) {
   if (!adHoc) run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
-  run('npm', ['run', 'build'])
+  run('npm', ['run', 'build'], { env: { ...process.env, FERRY_MAS_BUILD: '1' } })
   // One build per architecture (works with just the Command Line Tools), merged with lipo below.
   for (const triple of ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']) {
     const swiftFlags = enableDevHooks ? ['-Xswiftc', '-DFERRY_ENABLE_DEV_HOOKS'] : []

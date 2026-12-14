@@ -12,7 +12,7 @@ const emit = defineEmits<{ dismiss: []; resolve: [choice: ConflictChoice] }>()
   <UModal
     :open="conflicts.length > 0"
     title="File conflict"
-    :ui="{ content: 'sm:max-w-xl', footer: 'flex-nowrap justify-end gap-1.5 overflow-x-auto' }"
+    :ui="{ content: 'sm:max-w-xl', footer: 'flex-wrap justify-end gap-1.5' }"
     @update:open="(v: boolean) => { if (!v) emit('dismiss') }"
   >
     <template #body>

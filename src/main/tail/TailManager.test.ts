@@ -144,7 +144,7 @@ describe('TailManager', () => {
     await vi.advanceTimersByTimeAsync(16)
 
     expect(readyEvents()).toEqual([{ tailId: 'tail-1' }])
-    expect(lineEvents()).toEqual([{ tailId: 'tail-1', line: 'hello world' }])
+    expect(lineEvents()).toEqual([{ tailId: 'tail-1', line: 'hello world', bytes: 11 }])
 
     await manager.stop('tail-1')
     await vi.advanceTimersByTimeAsync(0)
@@ -169,7 +169,8 @@ describe('TailManager', () => {
       {
         tailId: 'tail-nomarker',
         line: 'first line without marker',
-        lines: ['first line without marker', 'second line']
+        lines: ['first line without marker', 'second line'],
+        bytes: 36
       }
     ])
   })
@@ -238,7 +239,7 @@ describe('TailManager', () => {
     manager.start('tail-spoof', 'session-1', '/var/log/app.log')
     await vi.advanceTimersByTimeAsync(16)
 
-    expect(lineEvents()).toEqual([{ tailId: 'tail-spoof', line: 'FERRYPID:99999' }])
+    expect(lineEvents()).toEqual([{ tailId: 'tail-spoof', line: 'FERRYPID:99999', bytes: 14 }])
     await manager.stop('tail-spoof')
     await vi.advanceTimersByTimeAsync(0)
     expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
@@ -374,7 +375,7 @@ describe('TailManager', () => {
     manager.start('tail-5', 'session-1', '/var/log/app.log')
     await vi.advanceTimersByTimeAsync(7 * 60 * 60 * 1000 + 16)
 
-    expect(lineEvents()).toEqual([{ tailId: 'tail-5', line: 'log after seven hours' }])
+    expect(lineEvents()).toEqual([{ tailId: 'tail-5', line: 'log after seven hours', bytes: 21 }])
     expect(execLinesCommands).toHaveLength(1)
     expect(endEvents()).toEqual([])
     await manager.stop('tail-5')
@@ -409,11 +410,113 @@ describe('TailManager', () => {
     expect(endedIds.sort()).toEqual(['tail-a', 'tail-b'])
   })
 
-  it('applies stream pause/resume backpressure on 200-line bursts and skips remote kill when skipRemoteKill=true', async () => {
-    const pause = vi.fn()
-    const resume = vi.fn()
+  describe('ack-driven backpressure', () => {
+    const BIG_LINE = 'x'.repeat(1023)
+
+    function floodingExec(controls: { pause: () => void; resume: () => void }, lineCount: number): ExecLinesImpl {
+      return async (command, opts) => {
+        opts.onStream?.(controls)
+        opts.onLine('FERRYPID:777')
+        for (let i = 0; i < lineCount; i++) {
+          opts.onLine(BIG_LINE)
+        }
+        return abortablePendingExec(command, opts)
+      }
+    }
+
+    function sentBytes(): number {
+      return lineEvents().reduce<number>((sum, evt) => sum + ((evt as { bytes?: number }).bytes ?? 0), 0)
+    }
+
+    it('pauses the stream once unacknowledged bytes pass the high-water mark and keeps it paused', async () => {
+      const pause = vi.fn()
+      const resume = vi.fn()
+      execLinesImpl = floodingExec({ pause, resume }, 1000)
+      const manager = TailManager.getInstance()
+      manager.start('tail-flood', 'session-1', '/var/log/flood.log')
+
+      expect(sentBytes()).toBeGreaterThan(512 * 1024)
+      expect(pause).toHaveBeenCalledOnce()
+      expect(resume).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(resume).not.toHaveBeenCalled()
+      await manager.stop('tail-flood')
+    })
+
+    it('resumes only after the renderer acknowledges enough bytes', async () => {
+      const pause = vi.fn()
+      const resume = vi.fn()
+      execLinesImpl = floodingExec({ pause, resume }, 1000)
+      const manager = TailManager.getInstance()
+      manager.start('tail-ack', 'session-1', '/var/log/flood.log')
+      const total = sentBytes()
+
+      manager.ack('tail-ack', 100 * 1024)
+      expect(resume).not.toHaveBeenCalled()
+
+      manager.ack('tail-ack', total - 100 * 1024 - 160 * 1024)
+      expect(resume).not.toHaveBeenCalled()
+
+      manager.ack('tail-ack', 64 * 1024)
+      expect(resume).toHaveBeenCalledOnce()
+      manager.ack('tail-ack', total)
+      expect(resume).toHaveBeenCalledOnce()
+      await manager.stop('tail-ack')
+    })
+
+    it('never pauses a small burst that stays below the high-water mark', async () => {
+      const pause = vi.fn()
+      const resume = vi.fn()
+      execLinesImpl = async (command, opts) => {
+        opts.onStream?.({ pause, resume })
+        opts.onLine('FERRYPID:777')
+        for (let i = 0; i < 200; i++) {
+          opts.onLine(`line-${i}`)
+        }
+        return abortablePendingExec(command, opts)
+      }
+      const manager = TailManager.getInstance()
+      manager.start('tail-small', 'session-1', '/var/log/small.log')
+
+      expect(pause).not.toHaveBeenCalled()
+      expect(resume).not.toHaveBeenCalled()
+      await manager.stop('tail-small')
+    })
+
+    it('ignores acknowledgements for unknown tails', () => {
+      const manager = TailManager.getInstance()
+      expect(() => manager.ack('no-such-tail', 1024)).not.toThrow()
+    })
+
+    it('gives a reconnected stream a clean flow-control state', async () => {
+      const first = { pause: vi.fn(), resume: vi.fn() }
+      const second = { pause: vi.fn(), resume: vi.fn() }
+      execLinesImpl = async (command, opts) => {
+        if (execLinesCommands.length === 1) {
+          opts.onStream?.(first)
+          opts.onLine('FERRYPID:1')
+          for (let i = 0; i < 1000; i++) opts.onLine(BIG_LINE)
+          throw new Error('read ECONNRESET')
+        }
+        opts.onStream?.(second)
+        opts.onLine('FERRYPID:2')
+        opts.onLine('after reconnect')
+        return abortablePendingExec(command, opts)
+      }
+      const manager = TailManager.getInstance()
+      manager.start('tail-reconnect', 'session-1', '/var/log/flood.log')
+      expect(first.pause).toHaveBeenCalledOnce()
+
+      await vi.advanceTimersByTimeAsync(2_100)
+      expect(execLinesCommands).toHaveLength(2)
+      expect(second.pause).not.toHaveBeenCalled()
+      await manager.stop('tail-reconnect')
+    })
+  })
+
+  it('skips remote kill when skipRemoteKill=true and batches 200-line bursts into one event', async () => {
     execLinesImpl = async (command, opts) => {
-      opts.onStream?.({ pause, resume })
       opts.onLine('FERRYPID:777')
       for (let i = 0; i < 200; i++) {
         opts.onLine(`line-${i}`)
@@ -423,12 +526,27 @@ describe('TailManager', () => {
     const manager = TailManager.getInstance()
     manager.start('tail-burst', 'session-1', '/var/log/burst.log')
 
-    expect(pause).toHaveBeenCalledOnce()
-    expect(resume).toHaveBeenCalledOnce()
     expect(lineEvents()).toHaveLength(1)
     expect((lineEvents()[0] as { lines: string[] }).lines).toHaveLength(200)
 
     await manager.stopAllForSession('session-1', { skipRemoteKill: true })
     expect(execCommands).toEqual([])
+  })
+
+  it('tracks activeCount synchronously across start and stop', async () => {
+    execLinesImpl = abortablePendingExec
+    const manager = TailManager.getInstance()
+    expect(manager.activeCount()).toBe(0)
+
+    manager.start('tail-1', 'session-1', '/var/log/1.log')
+    manager.start('tail-2', 'session-1', '/var/log/2.log')
+    expect(manager.activeCount()).toBe(2)
+
+    const stopPromise = manager.stop('tail-1')
+    expect(manager.activeCount()).toBe(1)
+    await stopPromise
+
+    await manager.stopAll()
+    expect(manager.activeCount()).toBe(0)
   })
 })

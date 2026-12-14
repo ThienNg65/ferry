@@ -11,8 +11,10 @@ import { useCommandPalette } from '../../composables/useCommandPalette'
 import { useDockState } from '../../composables/useDockState'
 import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
+import { useReviewPromptStore } from '../../stores/reviewPrompt.store'
 import { useNotify } from '../../composables/useNotify'
 import { useShortcutsDialog } from '../../composables/useShortcutsDialog'
+import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { getPaneActions } from '../../composables/usePaneActions'
 import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { extractSnippetParams } from '../../utils/snippetParams'
@@ -41,8 +43,10 @@ const historyDialog = useHistoryDialog()
 const { openDock } = useDockState()
 const updateStore = useUpdateStore()
 const companion = useCompanionStore()
+const reviewPrompt = useReviewPromptStore()
 const notify = useNotify()
 const shortcutsDialog = useShortcutsDialog()
+const layoutPickerDialog = useLayoutPickerDialog()
 
 const listboxId = useId()
 const searchQuery = ref('')
@@ -105,6 +109,33 @@ const groups = computed<PaletteGroup[]>(() => {
       label: ui.showLocalPane ? 'Hide Local pane' : 'Show Local pane',
       icon: 'i-lucide-panel-left',
       onSelect: () => run(() => ui.toggleLocalPane())
+    },
+    {
+      id: 'act-layout-workbench',
+      label: 'Switch to Modern Workbench layout',
+      icon: 'i-lucide-layout-panel-left',
+      onSelect: () => run(() => ui.applyLayoutPreset('workbench'))
+    },
+    {
+      id: 'act-layout-classic',
+      label: 'Switch to Classic layout',
+      icon: 'i-lucide-layout-template',
+      onSelect: () => run(() => ui.applyLayoutPreset('classic'))
+    },
+    ...(ui.sitesSidebarEnabled
+      ? [{
+          id: 'act-toggle-sites-sidebar',
+          label: 'Toggle Sites sidebar',
+          icon: 'i-lucide-server',
+          suffix: 'Ctrl+B',
+          onSelect: () => run(() => ui.toggleSitesSidebar())
+        }]
+      : []),
+    {
+      id: 'act-open-layout-picker',
+      label: 'Open Layout Picker',
+      icon: 'i-lucide-sliders-horizontal',
+      onSelect: () => run(() => layoutPickerDialog.open())
     },
     { id: 'act-shortcuts', label: 'Keyboard shortcuts', icon: 'i-lucide-keyboard', onSelect: () => run(() => shortcutsDialog.open()) },
     {
@@ -171,12 +202,22 @@ const groups = computed<PaletteGroup[]>(() => {
                 : 'You are running the latest version'
             )
           } else if (res.status === 'disabled') {
-            notify.error('Updates unavailable', 'Auto-update is disabled in development mode')
+            notify.error('Updates unavailable', 'Auto-update is disabled in development mode', { transient: true })
           } else if (res.status === 'error' && res.error) {
             notify.error('Update check failed', res.error)
           }
         })
-    }])
+    }]),
+    ...(reviewPrompt.isWindows
+      ? [
+          {
+            id: 'act-rate-store',
+            label: 'Rate Ferry on Microsoft Store',
+            icon: 'i-lucide-star',
+            onSelect: () => run(() => void reviewPrompt.acceptRate())
+          }
+        ]
+      : [])
   ]
 
   if (updateStore.isDownloaded) {
@@ -193,7 +234,7 @@ const groups = computed<PaletteGroup[]>(() => {
 
   if (sessions.status === 'connected') {
     actionItems.push(
-      { id: 'act-dock-terminal', label: 'Open Terminal dock', icon: 'i-lucide-terminal', onSelect: () => run(() => openDock('terminal')) },
+      { id: 'act-dock-terminal', label: 'Open Terminal dock', icon: 'i-lucide-terminal', suffix: 'Ctrl+`', onSelect: () => run(() => openDock('terminal')) },
       { id: 'act-dock-tail', label: 'Open Log Tail dock', icon: 'i-lucide-scroll-text', onSelect: () => run(() => openDock('tail')) },
       { id: 'act-dock-monitor', label: 'Open Resource Monitor dock', icon: 'i-lucide-activity', onSelect: () => run(() => openDock('monitor')) },
       { id: 'act-dock-transfers', label: 'Open Transfers dock', icon: 'i-lucide-arrow-down-up', onSelect: () => run(() => openDock('transfers')) }
@@ -211,25 +252,27 @@ const groups = computed<PaletteGroup[]>(() => {
   const fileItems: PaletteItem[] = []
   if (sessions.status === 'connected' && paneActions && count > 0) {
     if (count === 1) {
-      fileItems.push({ id: 'file-rename', label: 'Rename selected', icon: 'i-lucide-pencil', onSelect: () => run(paneActions.rename) })
+      fileItems.push({ id: 'file-rename', label: 'Rename selected', icon: 'i-lucide-pencil', suffix: 'F2', onSelect: () => run(paneActions.rename) })
       fileItems.push({ id: 'file-edit', label: 'Edit selected', icon: 'i-lucide-file-pen', onSelect: () => run(paneActions.edit) })
     }
     if (paneActions.copy) {
-      fileItems.push({ id: 'file-copy', label: `Copy ${count} selected`, icon: 'i-lucide-copy', onSelect: () => run(paneActions.copy!) })
+      fileItems.push({ id: 'file-copy', label: `Copy ${count} selected`, icon: 'i-lucide-copy', suffix: 'Ctrl+C', onSelect: () => run(paneActions.copy!) })
     }
     fileItems.push({
       id: 'file-transfer',
       label: side === 'local' ? `Upload ${count} selected` : `Download ${count} selected`,
       icon: side === 'local' ? 'i-lucide-upload' : 'i-lucide-download',
+      suffix: 'F5',
       onSelect: () => run(paneActions.transfer)
     })
-    fileItems.push({ id: 'file-delete', label: `Delete ${count} selected`, icon: 'i-lucide-trash-2', onSelect: () => run(paneActions.remove) })
+    fileItems.push({ id: 'file-delete', label: `Delete ${count} selected`, icon: 'i-lucide-trash-2', suffix: 'Delete', onSelect: () => run(paneActions.remove) })
   }
   if (sessions.status === 'connected' && paneActions?.canPaste?.() && paneActions.paste) {
     fileItems.push({
       id: 'file-paste',
       label: `Paste ${fileClipboard.count} copied`,
       icon: 'i-lucide-clipboard-paste',
+      suffix: 'Ctrl+V',
       onSelect: () => run(paneActions.paste!)
     })
   }
@@ -244,7 +287,7 @@ const groups = computed<PaletteGroup[]>(() => {
         if (sessions.status !== 'connected') {
           try {
             await navigator.clipboard.writeText(snip.command)
-            notify.success('Snippet copied', snip.label)
+            notify.success('Snippet copied', snip.label, { log: false })
           } catch {
             notify.error('Copy failed', 'Could not access clipboard.')
           }

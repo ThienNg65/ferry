@@ -792,6 +792,62 @@ describe('sessions.store quick connect and promotion', () => {
     expect(mockTailStreams.closeForSession).toHaveBeenCalledWith(secondSid)
   })
 
+  describe('tail streams survive a reconnect that does not complete', () => {
+    const quickConnect = {
+      name: 'QC',
+      host: 'a.example.com',
+      port: 22,
+      username: 'alice',
+      authMethod: 'password' as const,
+      password: 'pw'
+    }
+
+    async function connectedTabInError() {
+      const { useSessionsStore } = await import('../sessions.store')
+      const store = useSessionsStore()
+      await store.connect(quickConnect)
+      const firstSid = store.activeTab.sessionId!
+      const tabId = store.activeTab.tabId
+      store.activeTab.status = 'error'
+      return { store, firstSid, tabId }
+    }
+
+    it('keeps tails when the reconnect attempt fails, and closes them when the tab is closed afterwards', async () => {
+      const { store, tabId } = await connectedTabInError()
+      vi.mocked(api.invoke).mockImplementation((channel) =>
+        channel === INVOKE_CHANNELS.sessionOpen ? Promise.reject(new Error('connection refused')) : Promise.resolve(undefined)
+      )
+
+      await store.reconnectTab(tabId).catch(() => undefined)
+      const failedSid = store.activeTab.sessionId!
+      expect(store.activeTab.status).toBe('error')
+      expect(mockTailStreams.closeForSession).not.toHaveBeenCalled()
+
+      vi.mocked(api.invoke).mockResolvedValue(undefined)
+      await store.closeTab(tabId)
+      expect(mockTailStreams.closeForSession).toHaveBeenCalledWith(failedSid)
+    })
+
+    it('keeps tails when a reconnect is cancelled, and closes them when the tab is closed afterwards', async () => {
+      const { store, tabId } = await connectedTabInError()
+      vi.mocked(api.invoke).mockImplementation((channel) =>
+        channel === INVOKE_CHANNELS.sessionOpen ? new Promise(() => {}) : Promise.resolve(undefined)
+      )
+
+      void store.reconnectTab(tabId)
+      const pendingSid = store.activeTab.sessionId!
+      expect(store.activeTab.connecting).toBe(true)
+
+      await store.cancelConnect(tabId)
+      expect(mockTailStreams.closeForSession).not.toHaveBeenCalled()
+      expect(store.activeTab.sessionId).toBeNull()
+      expect(store.activeTab.disconnectedSessionId).toBe(pendingSid)
+
+      await store.closeTab(tabId)
+      expect(mockTailStreams.closeForSession).toHaveBeenCalledWith(pendingSid)
+    })
+  })
+
   it('loads localInitialPath into localFs when connecting to a site and falls back to home dir if unavailable', async () => {
     const { useSessionsStore } = await import('../sessions.store')
     const store = useSessionsStore()

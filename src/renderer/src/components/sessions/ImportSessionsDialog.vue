@@ -2,16 +2,20 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS, type ImportedSessionCandidate, type SiteInput } from '@shared/contract'
 import { invoke } from '../../api'
+import { FREE_MAX_SAVED_SITES } from '@shared/license'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
 import { useUpdateStore } from '../../stores/update.store'
 // Not yet in the auto-generated global components.d.ts — deep-import instead
 // of relying on <UCheckbox> (see ChmodDialog.vue/FileRow.vue for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const sites = useSitesStore()
+const license = useLicenseStore()
 // The Mac App Store sandbox hides the real ~/.ssh, so the config must be picked explicitly.
 const sandboxed = computed(() => useUpdateStore().managedBy !== null)
 const sshConfigPath = ref<string | undefined>(undefined)
@@ -105,9 +109,21 @@ function close(): void {
 }
 
 async function importSelected(): Promise<void> {
+  const picked = rows.value.filter((r) => selected.has(r.index))
+  const proOnly = license.isPro ? [] : picked.filter((r) => (r.candidate.jumpHosts?.length ?? 0) > 0)
+  const targets = picked.filter((r) => !proOnly.includes(r))
+  if (proOnly.length > 0 && targets.length === 0) {
+    license.guard('jump_host')
+    return
+  }
+  const freeSlots = Math.max(0, FREE_MAX_SAVED_SITES - sites.sites.length)
+  if (!license.isPro && targets.length > freeSlots) {
+    error.value = `Free includes ${FREE_MAX_SAVED_SITES} saved sites (${freeSlots} free). Deselect ${targets.length - freeSlots} or upgrade to import them all.`
+    license.guard('sites_limit')
+    return
+  }
   importing.value = true
   error.value = null
-  const targets = rows.value.filter((r) => selected.has(r.index))
   try {
     for (const { candidate, index } of targets) {
       const input: SiteInput = {
@@ -126,7 +142,11 @@ async function importSelected(): Promise<void> {
       // doesn't re-create the ones that already went through.
       selected.delete(index)
     }
-    close()
+    if (proOnly.length > 0) {
+      error.value = `Imported ${targets.length}. Skipped ${proOnly.length} with jump hosts, which need Ferry Pro.`
+    } else {
+      close()
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -174,7 +194,10 @@ async function importSelected(): Promise<void> {
         </div>
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
-            <span role="status" aria-live="polite">{{ selected.size }} of {{ selectableCount }} ready to import</span>
+            <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
+              <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
+              <HelpTooltip tooltip-id="importSessionsInfo" />
+            </span>
             <UButton
               :label="allSelected ? 'Deselect all' : 'Select all'"
               size="xs"
@@ -201,7 +224,7 @@ async function importSelected(): Promise<void> {
               <UBadge color="neutral" variant="subtle" size="sm">{{ row.candidate.source }}</UBadge>
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-medium text-highlighted">{{ row.candidate.name }}</div>
-                <div class="truncate text-xs text-muted">
+                <div class="truncate text-meta text-toned">
                   {{ row.candidate.username }}@{{ row.candidate.host }}:{{ row.candidate.port }}
                   <span v-if="row.alreadySaved">(already saved)</span>
                 </div>

@@ -23,6 +23,12 @@ vi.mock('../sites/SiteStore', () => ({
   SiteStore: { getInstance: () => siteStoreMock }
 }))
 
+vi.mock('../license/gates', () => ({
+  requireSiteSlots: vi.fn(),
+  requireJumpProxyForNew: vi.fn(),
+  requireJumpProxyForUpdate: vi.fn(),
+  requireJumpProxyForDuplicate: vi.fn()
+}))
 vi.mock('../bookmarks/BookmarkStore', () => ({
   BookmarkStore: { getInstance: () => bookmarkStoreMock }
 }))

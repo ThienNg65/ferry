@@ -1,0 +1,12 @@
+{
+  "name": "ferry",
+  "owner": { "name": "Ferry" },
+  "description": "Ferry team agent skills",
+  "plugins": [
+    {
+      "name": "ferry",
+      "source": "./agent-plugin",
+      "description": "Ferry Paddle sandbox checklist, website pricing section and license support skills"
+    }
+  ]
+}

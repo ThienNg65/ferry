@@ -1,4 +1,6 @@
-import { readFile, stat, writeFile } from 'fs/promises'
+import { randomUUID } from 'crypto'
+import { open, readFile, rename, stat, unlink } from 'fs/promises'
+import * as path from 'path'
 import { host } from '../host/host'
 import { handle } from './envelope'
 import {
@@ -20,22 +22,46 @@ import { formatSitesAsSshConfig } from '../sites/sshConfigExporter'
 import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from '../sites/vaultCrypto'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { BookmarkStore } from '../bookmarks/BookmarkStore'
+import { requireJumpProxyForDuplicate, requireJumpProxyForNew, requireJumpProxyForUpdate, requireSiteSlots, withoutProOnlyConfigs } from '../license/gates'
 
-/** Registers CRUD handlers for saved connection profiles. */
+async function writeFileAtomically(filePath: string, content: string): Promise<void> {
+  const dir = path.dirname(filePath)
+  const base = path.basename(filePath)
+  const tmpPath = path.join(dir, `.${base}.${process.pid}.${randomUUID()}.tmp`)
+  const handle = await open(tmpPath, 'wx', 0o600)
+  let closed = false
+  try {
+    await handle.writeFile(content, 'utf8')
+    await handle.sync()
+    closed = true
+    await handle.close()
+    await rename(tmpPath, filePath)
+  } catch (err) {
+    if (!closed) {
+      await handle.close().catch(() => {})
+    }
+    await unlink(tmpPath).catch(() => {})
+    throw err
+  }
+}
+
 export function registerSitesHandlers(): void {
   handle<Site[]>(INVOKE_CHANNELS.sitesList, () => {
     return SiteStore.getInstance().list()
   })
 
   handle<Site>(INVOKE_CHANNELS.sitesCreate, (input) => {
-    return SiteStore.getInstance().create(validateSiteInput(input, INVOKE_CHANNELS.sitesCreate))
+    const validated = validateSiteInput(input, INVOKE_CHANNELS.sitesCreate)
+    requireSiteSlots(1)
+    requireJumpProxyForNew(validated)
+    return SiteStore.getInstance().create(validated)
   })
 
   handle<Site>(INVOKE_CHANNELS.sitesUpdate, (id, input) => {
-    return SiteStore.getInstance().update(
-      requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesUpdate),
-      validateSiteInput(input, INVOKE_CHANNELS.sitesUpdate)
-    )
+    const siteId = requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesUpdate)
+    const validated = validateSiteInput(input, INVOKE_CHANNELS.sitesUpdate)
+    requireJumpProxyForUpdate(siteId, validated)
+    return SiteStore.getInstance().update(siteId, validated)
   })
 
   handle<void>(INVOKE_CHANNELS.sitesDelete, (id) => {
@@ -46,7 +72,10 @@ export function registerSitesHandlers(): void {
   })
 
   handle<Site>(INVOKE_CHANNELS.sitesDuplicate, (id) => {
-    return SiteStore.getInstance().duplicate(requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesDuplicate))
+    const siteId = requireNonEmptyString(id, 'id', INVOKE_CHANNELS.sitesDuplicate)
+    requireSiteSlots(1)
+    requireJumpProxyForDuplicate(siteId)
+    return SiteStore.getInstance().duplicate(siteId)
   })
 
   handle<ImportedSessionCandidate[]>(INVOKE_CHANNELS.sitesImportScan, (sshConfigPath?: unknown) => {
@@ -80,7 +109,7 @@ export function registerSitesHandlers(): void {
     return formatSitesAsSshConfig(targetSites, { includeHeader })
   })
 
-  handle<{ imported: number; skipped: number } | null>(INVOKE_CHANNELS.sitesImportJson, async (filePathArg?: unknown) => {
+  handle<{ imported: number; skipped: number; skippedPro: number } | null>(INVOKE_CHANNELS.sitesImportJson, async (filePathArg?: unknown) => {
     const filePath =
       optionalString(filePathArg, 'filePath', INVOKE_CHANNELS.sitesImportJson) ??
       (await host().pickOpenFile({ filters: [{ name: 'Ferry sites backup', extensions: ['json'] }] }))
@@ -96,8 +125,9 @@ export function registerSitesHandlers(): void {
     const store = SiteStore.getInstance()
     const key = (host: string, port: number, username: string): string => `${host.toLowerCase()}:${port}:${username.toLowerCase()}`
     const existing = new Set(store.list().map((s) => key(s.host, s.port, s.username)))
+    const eligible = withoutProOnlyConfigs(incoming)
     const toCreate: SiteInput[] = []
-    for (const input of incoming) {
+    for (const input of eligible) {
       const k = key(input.host, input.port, input.username)
       if (existing.has(k)) {
         continue
@@ -105,8 +135,13 @@ export function registerSitesHandlers(): void {
       existing.add(k)
       toCreate.push(input)
     }
+    requireSiteSlots(toCreate.length)
     const created = store.createMany(toCreate)
-    return { imported: created.length, skipped: incoming.length - created.length }
+    return {
+      imported: created.length,
+      skipped: eligible.length - created.length,
+      skippedPro: incoming.length - eligible.length
+    }
   })
 
   handle<{ filePath: string; siteCount: number; snippetCount: number } | null>(
@@ -134,10 +169,11 @@ export function registerSitesHandlers(): void {
           localInitialPath: site.localInitialPath,
           group: site.group,
           environment: site.environment,
-          proxyMode: site.proxyMode,
+          ...(site.proxyMode === 'custom' && !proxy ? {} : { proxyMode: site.proxyMode }),
           ...(secrets.password ? { password: secrets.password } : {}),
           ...(secrets.passphrase ? { passphrase: secrets.passphrase } : {}),
           ...(jumpHosts.length > 0 ? { jumpHosts } : {}),
+          ...(site.tunnels && site.tunnels.length > 0 ? { tunnels: site.tunnels } : {}),
           ...(site.proxyMode === 'custom' && proxy ? { proxy } : {})
         }
       })
@@ -159,12 +195,12 @@ export function registerSitesHandlers(): void {
         { exportedAt: new Date().toISOString(), sites, customSnippets },
         passphrase
       )
-      await writeFile(filePath, encrypted, { encoding: 'utf8', mode: 0o600 })
+      await writeFileAtomically(filePath, encrypted)
       return { filePath, siteCount: sites.length, snippetCount: customSnippets.length }
     }
   )
 
-  handle<{ imported: number; skipped: number; customSnippets: FerryVaultSnippet[] } | null>(
+  handle<{ imported: number; skipped: number; skippedPro: number; customSnippets: FerryVaultSnippet[] } | null>(
     INVOKE_CHANNELS.sitesImportVault,
     async (req) => {
       const channel = INVOKE_CHANNELS.sitesImportVault
@@ -187,17 +223,20 @@ export function registerSitesHandlers(): void {
       const store = SiteStore.getInstance()
       const key = (h: string, p: number, u: string): string => `${h.toLowerCase()}:${p}:${u.toLowerCase()}`
       const existing = new Set(store.list().map((s) => key(s.host, s.port, s.username)))
+      const eligible = withoutProOnlyConfigs(payload.sites)
       const toCreate: SiteInput[] = []
-      for (const input of payload.sites) {
+      for (const input of eligible) {
         const k = key(input.host, input.port, input.username)
         if (existing.has(k)) continue
         existing.add(k)
         toCreate.push(input)
       }
+      requireSiteSlots(toCreate.length)
       const created = store.createMany(toCreate)
       return {
         imported: created.length,
-        skipped: payload.sites.length - created.length,
+        skipped: eligible.length - created.length,
+        skippedPro: payload.sites.length - eligible.length,
         customSnippets: payload.customSnippets ?? []
       }
     }

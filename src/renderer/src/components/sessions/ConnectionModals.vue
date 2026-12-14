@@ -81,7 +81,7 @@ async function onKeyboardCancel(): Promise<void> {
   <UModal
     :open="Boolean(sessions.pendingHostKeyMismatch)"
     title="Host key changed"
-    :ui="{ footer: 'flex-wrap justify-end' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55]', footer: 'flex-wrap justify-end' }"
     @update:open="(v: boolean) => { if (!v) sessions.dismissHostKeyMismatch(sessions.activeTabId) }"
   >
     <template #body>
@@ -121,7 +121,7 @@ async function onKeyboardCancel(): Promise<void> {
   <UModal
     :open="Boolean(sessions.pendingHostKeyPrompt)"
     title="Trust this server?"
-    :ui="{ footer: 'flex-wrap justify-end' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55]', footer: 'flex-wrap justify-end' }"
     @update:open="(v: boolean) => { if (!v) void onHostKeyRespond(false) }"
   >
     <template #body>
@@ -163,14 +163,16 @@ async function onKeyboardCancel(): Promise<void> {
         </p>
         <div class="flex items-start gap-2 rounded-md bg-muted p-2">
           <code class="min-w-0 flex-1 break-all font-mono text-xs text-highlighted">{{ sessions.pendingHostKeyPrompt?.fingerprint }}</code>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :icon="copiedFingerprint ? 'i-lucide-check' : 'i-lucide-copy'"
-            :aria-label="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'"
-            @click="copyFingerprint"
-          />
+          <UTooltip :text="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="copiedFingerprint ? 'i-lucide-check' : 'i-lucide-copy'"
+              :aria-label="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'"
+              @click="copyFingerprint"
+            />
+          </UTooltip>
         </div>
       </div>
     </template>
@@ -183,7 +185,7 @@ async function onKeyboardCancel(): Promise<void> {
   <UModal
     :open="Boolean(sessions.pendingKeyboardPrompt)"
     title="Authentication required"
-    :ui="{ footer: 'flex-wrap justify-end' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55]', footer: 'flex-wrap justify-end' }"
     @update:open="(v: boolean) => { if (!v) void onKeyboardCancel() }"
   >
     <template #body>

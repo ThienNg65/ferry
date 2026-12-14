@@ -2,31 +2,126 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
-## Unreleased
+## [1.12.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.11.0...ferry-v1.12.0) (2026-12-12)
 
-### Added
 
-- Local-first **Privacy Policy** (`PRIVACY.md`), **Terms of Service** (`TERMS.md`), and **Third-Party Licenses** (`THIRD_PARTY_LICENSES.txt` + `npm run licenses:generate`), all bundled into packaged/NSIS distributions.
-- First-run **Terms & Privacy** acceptance modal (`LegalConsentDialog`) recording `{ version, acceptedAt }`, with an `autoCheckUpdates` toggle and deferred startup update checks until accepted.
-- **Privacy & Legal** tab in Settings with policy/license viewers, configurable transfer/operation history retention (`30 days`, `90 days` default, `1 year`, `Unlimited`), **Export My Data** (JSON excluding passwords/passphrases), **Delete All Data**, and **Trusted SSH Hosts** management.
-- `Home`, `End`, `PageUp`, and `PageDown` (with `Shift+` range selection) keyboard navigation in file panes.
+### Features
 
-### Changed
+* **Workbench & AI Companion:** Updated the Ambient Inset Workbench layout and AI Companion experience ([#416](https://github.com/ThienNg65/ferry/issues/416)).
+* **Site Management:** Redesigned the site management interface with a global status indicator and smooth scroll fade ([#412](https://github.com/ThienNg65/ferry/issues/412)).
+* **Signed App Updates:** Added cryptographic Ed25519 signature verification for update manifests ([#401](https://github.com/ThienNg65/ferry/issues/401)).
+* **Microsoft Store:** Added an in-app review prompt with automatic cooldowns on errors ([#418](https://github.com/ThienNg65/ferry/issues/418)).
 
-- Switched Ferry to a genuine native OS window frame on Neutralinojs `6.10.0` (`borderless: false`, `hidden: true`), removing the custom `TitleBar` and `WindowResizeHandles` components and consolidating header controls into `SiteTabBar`.
-- Synced Windows 10/11 dark/light framing (`DWMWA_USE_IMMUTABLE_DARK_MODE`) and Windows 11 caption color (`DWMWA_CAPTION_COLOR`) to `SiteTabBar` before first paint, added multi-monitor `Screen.AllScreens` startup clamping, `Alt+F4` / close bounds persistence, and `F11` fullscreen toggle.
-- Prevented dual-pane toolbar and breadcrumb clipping on narrow split panes by collapsing `Filter (Ctrl+F)` into an expandable search button and hiding idle breadcrumb action buttons from layout flow.
-- The file lists now take most of the window: the bottom panel starts collapsed and opens when a transfer starts, the active pane is highlighted, and there is a Compact row-density setting.
-- File lists are easier to scan: shorter dates, aligned size and date columns, sentence-case headers, and a title bar and site tabs that read as one band.
-- Upgraded readable low-contrast `text-dimmed` UI labels to `text-muted` across dialogs, title bar, bottom dock, monitor, and log viewers.
+
+### Improvements
+
+* **File Browser Layout:** Moved file navigation next to the path bar and anchored panel collapse controls to their edges ([#411](https://github.com/ThienNg65/ferry/issues/411)).
+* **Interface Polish:** Improved tooltips, keyboard focus rings, delayed loading indicators, quiet prefetching, and smoother pane resizing ([#410](https://github.com/ThienNg65/ferry/issues/410)).
+* **Responsive File Panes:** Refined narrow file pane headers, active pane highlights, and keyboard focus behavior ([#419](https://github.com/ThienNg65/ferry/issues/419)).
+
+
+### Bug Fixes
+
+* **Live Log Tailing:** Added renderer acknowledgement throttling so high-volume log tails stay responsive ([#400](https://github.com/ThienNg65/ferry/issues/400)).
+* **Transfers & Remote Editing:** Stopped stalled edit re-uploads cleanly instead of hanging ([#399](https://github.com/ThienNg65/ferry/issues/399)), and checked SFTP liveness per channel rather than per request ([#397](https://github.com/ThienNg65/ferry/issues/397)).
+* **Session & License Stability:** Preserved cleanup state across disconnects and failed reconnects ([#395](https://github.com/ThienNg65/ferry/issues/395)), kept proxy banners intact while absorbing late SSH stream errors ([#392](https://github.com/ThienNg65/ferry/issues/392)), and revalidated licenses hourly while the app remains open ([#393](https://github.com/ThienNg65/ferry/issues/393)).
+
 
 ### Security
 
-- Added secret-redacted JSON-line security logging (`security.log`, 1 MB rotation) for SSH host key events, failed connections, updater rejections, blocked paths, and invalid IPC payloads.
-- Enforced `https://` and origin allowlisting in the sidecar auto-updater for packaged builds, and rejected control characters (`\r`, `\n`, `\0`) in HTTP `CONNECT` proxy headers.
-- Hardened remote-edit temp file naming against path traversal and Windows reserved device names, capped drag-and-drop staging to 1,000 entries, and added runtime validation across IPC handlers (including a 5 MB limit on `sitesImportJson`).
-- Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
-- Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
+* **Editor Macros:** Executed user macros inside an isolated QuickJS sandbox instead of `new Function` ([#407](https://github.com/ThienNg65/ferry/issues/407)).
+* **Host & Proxy Hardening:** Closed security gaps in external file opening, proxy secret handling, AI quota checks, and the dock resizer ([#396](https://github.com/ThienNg65/ferry/issues/396)).
+
+## [1.11.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.1...ferry-v1.11.0) (2026-12-09)
+
+
+### Features
+
+* **license:** refine Free/Pro limits, add Pro customization gates, and update paywall copy ([e2f56ca](https://github.com/ThienNg65/ferry/commit/e2f56ca7a4a87e21ffbeefb15ea2b9ee8161bce6))
+
+
+### Bug Fixes
+
+* **license:** align in-app refund window (7-day), AI quota copy, and TERMS.md ([0321e84](https://github.com/ThienNg65/ferry/commit/0321e84fb97ea706359ac96fe224e62e14d45f91))
+
+## [1.10.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.0...ferry-v1.10.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **release:** deduplicate 1.10.0 changelog and gate release PRs ([3292ef3](https://github.com/ThienNg65/ferry/commit/3292ef3011950344280ce61c201d95b656dfc7f7))
+
+## [1.10.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.1...ferry-v1.10.0) (2026-12-08)
+
+
+### Features
+
+* **macos:** hide Ferry Pro Managed AI in the Mac App Store build ([c338ea8](https://github.com/ThienNg65/ferry/commit/c338ea872a628cb0a28158136bea6832b56d636a))
+* **motion:** roll out Shared-Anchor Continuity across shell, secondary tabs, and site FLIP ([#368](https://github.com/ThienNg65/ferry/issues/368)) ([f413e0b](https://github.com/ThienNg65/ferry/commit/f413e0b7f60bb538eceeb6d7ebaa70f9f140a74c))
+* **notify:** quiet notifications with history bell ([#378](https://github.com/ThienNg65/ferry/issues/378)) ([f98cc3b](https://github.com/ThienNg65/ferry/commit/f98cc3b57939469f4336173eb4dd0cf9c1c887e6))
+* Phase 1 freemium licensing (Paddle + offline Ed25519 Pro) ([#347](https://github.com/ThienNg65/ferry/issues/347)) ([c38cfe4](https://github.com/ThienNg65/ferry/commit/c38cfe4518d1c4306de446fd65cc5cd9539e9d2a))
+
+
+### Bug Fixes
+
+* **companion:** mention Ferry Pro in Settings only when it is offered ([3d59e77](https://github.com/ThienNg65/ferry/commit/3d59e778862d72ea91e3b61fa05a0e84b9bb5af3))
+* **companion:** offer Ferry Pro only after the sidecar lists it ([a18af5b](https://github.com/ThienNg65/ferry/commit/a18af5bd71d681116bc04a09bedb3fa4e0bc9e68))
+* **fs:** validate remote listings and protect local symlink operations ([#349](https://github.com/ThienNg65/ferry/issues/349)) ([2350014](https://github.com/ThienNg65/ferry/commit/2350014040e0ac7600953fa6b96e7cbfbf2822ba))
+* harden licensing from review and restore monitor/log UI polish ([#377](https://github.com/ThienNg65/ferry/issues/377)) ([18d84c4](https://github.com/ThienNg65/ferry/commit/18d84c49727411d4fa33f9ef8c38cce32a110a6c))
+* **mas:** build releases unsigned while signing secrets are missing ([d3453e7](https://github.com/ThienNg65/ferry/commit/d3453e71270dc75c4c69f57452b3f5e5a48460e4))
+* **mas:** explain how to retry a failed App Store upload safely ([c8dc934](https://github.com/ThienNg65/ferry/commit/c8dc9349b04a4081eef49df2c5266ed9afc5d118))
+* **mas:** isolate rehearsal output and fail on leftover certificate trust ([5c0b89b](https://github.com/ThienNg65/ferry/commit/5c0b89b250237bf383861cbab2e1aac8bccc0568))
+* **mas:** retry failed uploads with a new build number ([9c5c1e4](https://github.com/ThienNg65/ferry/commit/9c5c1e4b684d5179b42d5d09ec5c6c9b30c53c07))
+* **mas:** retry uploads from the release tag ([27e81c3](https://github.com/ThienNg65/ferry/commit/27e81c31592d77b4ed9fa5b8e39c25e3540ee1fb))
+* **mas:** retry uploads with a new workflow run, not a re-run ([26fbeed](https://github.com/ThienNg65/ferry/commit/26fbeed8c8d0203f214588a196e34c142588fd59))
+* **mas:** stop rehearsal hanging on certificate trust removal ([3af083f](https://github.com/ThienNg65/ferry/commit/3af083f0f1e51e27c08244beb2ac1523d961051f))
+* **mas:** use Xcode 26 altool option names for the upload ([e752e98](https://github.com/ThienNg65/ferry/commit/e752e9870298c3567ea2ce90a6f466922a82418c))
+* **ui:** UI audit review fixes (neutral cancelled state, readable sync delete list) ([#357](https://github.com/ThienNg65/ferry/issues/357)) ([dde416b](https://github.com/ThienNg65/ferry/commit/dde416badd18297473387a508855883c45ea796b))
+
+
+### Documentation
+
+* **mas:** add Mac App Store submission kit ([ac9c40c](https://github.com/ThienNg65/ferry/commit/ac9c40cbb00709da1ff342f0963592eb02f5bf53))
+* **mas:** address store kit review findings ([1ec3469](https://github.com/ThienNg65/ferry/commit/1ec34695b288f61734e2a33caf97e70d6e8a8b94))
+* **mas:** cover the keep-France build change and the purchase claim ([04e4b3c](https://github.com/ThienNg65/ferry/commit/04e4b3cd1479758893c37afbf10861993c772fc2))
+* **mas:** require a testable purchase path in review ([43cb98a](https://github.com/ThienNg65/ferry/commit/43cb98a75058ab9692c870c35e157656991b7d46))
+
+
+### Miscellaneous Chores
+
+* **release:** announce releases in GitHub Discussions and document feed ([b1beae3](https://github.com/ThienNg65/ferry/commit/b1beae3fdb61cc5406d80d3ca34c7ee90c429785))
+
+
+### Continuous Integration
+
+* **mas:** rehearse the signed path with self-signed identities ([18b18d3](https://github.com/ThienNg65/ferry/commit/18b18d3c5561620dc4536633a655e8689d175fa1))
+* **mas:** upload signed packages to App Store Connect ([d92e655](https://github.com/ThienNg65/ferry/commit/d92e6550e9521e599cbe23ae15a67ec0a423edb0))
+
+## [1.9.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.0...ferry-v1.9.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **unzip:** skip POSIX shell tests on Windows runners ([#341](https://github.com/ThienNg65/ferry/issues/341)) ([19ecb2b](https://github.com/ThienNg65/ferry/commit/19ecb2b31a389f780ec075192fb2cde512b446db))
+
+## [1.9.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.1...ferry-v1.9.0) (2026-12-03)
+
+
+### Features
+
+* **ui:** add Modern Workbench layout, Noto Sans fonts, and koffi Win32 titlebar sync ([#339](https://github.com/ThienNg65/ferry/issues/339)) ([e878848](https://github.com/ThienNg65/ferry/commit/e878848798e23bd7c238a07e216f0c57e6923696))
+
+
+### Bug Fixes
+
+* **ssh:** prevent fish shell injection and add Zip-Slip pre-flight checks ([#336](https://github.com/ThienNg65/ferry/issues/336)) ([d8c9571](https://github.com/ThienNg65/ferry/commit/d8c9571267fdca7f036c78aaef9a266afdc9b540))
+* **vault:** preserve port-forwarding tunnels and write vaults atomically ([#334](https://github.com/ThienNg65/ferry/issues/334)) ([9a720b9](https://github.com/ThienNg65/ferry/commit/9a720b96d7619de3cfb2c4a06750f79d2f7d7238))
+* **windows:** use absolute System32 paths for PowerShell and reg ([#335](https://github.com/ThienNg65/ferry/issues/335)) ([6be19ac](https://github.com/ThienNg65/ferry/commit/6be19ac350e3502b7a66fe24d182f5ee91c14047))
+
+
+### Miscellaneous Chores
+
+* **ui,marketing:** simplify posters to Noto Sans and polish dark glass controls ([36862bb](https://github.com/ThienNg65/ferry/commit/36862bb1472822ed6ec15537a69e19032ff78967))
 
 ## [1.8.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.0...ferry-v1.8.1) (2026-12-02)
 

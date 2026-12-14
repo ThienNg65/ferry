@@ -11,6 +11,16 @@ export function isStoreManaged(): boolean {
   )
 }
 
+declare const __FERRY_MAS_BUILD__: boolean | undefined
+
+/**
+ * installed copy carrying Apple's receipt. Unlike `isStoreManaged`, MSIX installs do not count.
+ */
+export function isMacAppStoreBuild(): boolean {
+  if (typeof __FERRY_MAS_BUILD__ === 'boolean') return __FERRY_MAS_BUILD__ || isMacAppStoreInstall()
+  return process.env['FERRY_DISTRIBUTION'] === 'mas' || isMacAppStoreInstall()
+}
+
 function isWindowsStoreInstall(): boolean {
   return process.platform === 'win32' && /[\\/]WindowsApps[\\/]/i.test(process.execPath)
 }

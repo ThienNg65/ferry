@@ -621,6 +621,36 @@ describe('RemoteShell.execStream', () => {
     expect(destroySpy).toHaveBeenCalledTimes(1)
   })
 
+  it('absorbs an error from stdoutStream while it is destroyed after an abort', async () => {
+    const channel = Object.assign(new EventEmitter(), {
+      stderr: new EventEmitter(),
+      pipe: (dest: NodeJS.WritableStream): NodeJS.WritableStream => dest,
+      resume: (): void => undefined,
+      end: (): void => undefined,
+      destroy: (): void => undefined
+    })
+    const client = {
+      exec: (_command: string, callback: (error: Error | undefined, stream: ClientChannel) => void): void => {
+        callback(undefined, channel as unknown as ClientChannel)
+      }
+    } as unknown as Client
+    const shell = new RemoteShell(client)
+    const stdoutStream = new Writable({
+      write(_chunk, _enc, cb) {
+        cb()
+      },
+      destroy(_error, cb) {
+        cb(new Error('disk went away'))
+      }
+    })
+    const controller = new AbortController()
+    const execution = shell.execStream('sudo -n cat -- /etc/secret', { stdoutStream, signal: controller.signal, timeoutMs: 5_000 })
+    controller.abort()
+
+    await expect(execution).rejects.toMatchObject({ code: 'CANCELLED' })
+    await new Promise((resolve) => setImmediate(resolve))
+  })
+
   it('ends stdoutStream and resolves cleanly on abrupt channel close without end', async () => {
     let pipedTarget: NodeJS.WritableStream | null = null
     const channel = Object.assign(new EventEmitter(), {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import {
   extractJsonPayload,
@@ -112,10 +113,10 @@ const flattenedJson = computed<{ fields: Array<{ key: string; value: string }>; 
   return { fields, truncated: state.truncated }
 })
 
-async function copyValue(value: string, label = 'Copied to clipboard'): Promise<void> {
+async function copyValue(value: string, label: string, copyKey: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(value)
-    notify.success(label)
+    notify.success(label, undefined, { log: false, copyKey })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
@@ -243,9 +244,9 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
                 type="button"
                 :aria-label="`Copy ${field.key}`"
                 class="shrink-0 rounded p-0.5 text-muted opacity-60 transition-opacity hover:bg-muted hover:text-default group-hover/field:opacity-100 focus-visible:opacity-100 cursor-pointer"
-                @click="copyValue(field.value, `Copied ${field.key}`)"
+                @click="copyValue(field.value, `Copied ${field.key}`, `field-${field.key}`)"
               >
-                <UIcon name="i-lucide-copy" class="size-3" />
+                <CopyIcon :copy-key="`field-${field.key}`" />
               </button>
             </UTooltip>
           </div>
@@ -258,12 +259,15 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
           <span class="text-2xs font-medium text-muted">JSON payload</span>
           <UButton
             label="Copy JSON"
-            icon="i-lucide-copy"
             size="xs"
             color="neutral"
             variant="ghost"
-            @click="copyValue(formattedJson, 'Formatted JSON copied')"
-          />
+            @click="copyValue(formattedJson, 'Formatted JSON copied', 'json')"
+          >
+            <template #leading>
+              <CopyIcon copy-key="json" icon-class="size-4" />
+            </template>
+          </UButton>
         </div>
         <pre class="overflow-x-auto rounded-md border border-muted bg-muted/40 p-2.5 font-mono text-meta leading-relaxed text-default select-text">{{ formattedJson }}</pre>
       </div>
@@ -283,13 +287,16 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
     <div class="flex shrink-0 items-center gap-1.5 border-t border-muted bg-muted/20 px-3 py-2">
       <UButton
         label="Copy"
-        icon="i-lucide-copy"
         size="xs"
         color="neutral"
         variant="outline"
         aria-label="Copy raw line"
-        @click="copyValue(text, 'Line copied')"
-      />
+        @click="copyValue(text, 'Line copied', 'line')"
+      >
+        <template #leading>
+          <CopyIcon copy-key="line" icon-class="size-4" />
+        </template>
+      </UButton>
       <UButton
         :label="pinned ? 'Unpin' : 'Pin'"
         icon="i-lucide-bookmark"

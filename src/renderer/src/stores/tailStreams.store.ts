@@ -1,8 +1,18 @@
 import { defineStore } from 'pinia'
-import { ref, shallowRef, watch } from 'vue'
-import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
-import type { TailEndEvent, TailLineEvent, TailNoticeEvent, TailReadyEvent, TailStartResult } from '@shared/contract'
-import { invoke, onEvent } from '../api'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { EVENT_CHANNELS, INVOKE_CHANNELS, SEND_CHANNELS } from '@shared/contract'
+import type {
+  TailAckEvent,
+  TailEndEvent,
+  TailLineEvent,
+  TailNoticeEvent,
+  TailReadyEvent,
+  TailStartResult
+} from '@shared/contract'
+import { FREE_MAX_ACTIVE_TAILS } from '@shared/license'
+import { IpcError, invoke, onEvent } from '../api'
+import { useLicenseStore } from './license.store'
+import { useTailLimitDialog } from '../composables/useTailLimitDialog'
 
 export interface OpenTail {
   tailId: string
@@ -33,6 +43,21 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   const droppedCountMap = ref<Record<string, number>>({})
   const receivedCountMap = ref<Record<string, number>>({})
   const openingCount = ref(0)
+
+  const liveTabs = computed(() =>
+    tabs.value.filter((t) => {
+      const s = statusMap.value[t.tailId]
+      return s === 'connecting' || s === 'streaming'
+    })
+  )
+
+  function activeSlotCount(excludeTailId?: string): number {
+    let live = 0
+    for (const tab of liveTabs.value) {
+      if (tab.tailId !== excludeTailId) live += 1
+    }
+    return live + openingCount.value
+  }
 
   // Reset unread count whenever active tab changes
   watch(activeTailId, (newId) => {
@@ -67,14 +92,32 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
+  const pendingAckBytes = new Map<string, number>()
+
+  function sendAck(tailId: string, bytes: number): void {
+    if (bytes > 0) {
+      const ack: TailAckEvent = { tailId, bytes }
+      window.api.send(SEND_CHANNELS.tailAck, ack)
+    }
+  }
+
+  function releasePendingAck(tailId: string): void {
+    const bytes = pendingAckBytes.get(tailId)
+    if (bytes === undefined) return
+    pendingAckBytes.delete(tailId)
+    sendAck(tailId, bytes)
+  }
+
   function flushNow(tailId: string): void {
     clearFlushTimer(tailId)
     if (closedIds.has(tailId)) {
       buffers.delete(tailId)
+      releasePendingAck(tailId)
       return
     }
     const buffer = buffers.get(tailId)
     if (!buffer || buffer.length === 0) {
+      releasePendingAck(tailId)
       return
     }
     const addedCount = buffer.length
@@ -111,6 +154,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         [tailId]: (unreadMap.value[tailId] || 0) + addedCount
       }
     }
+    releasePendingAck(tailId)
   }
 
   function scheduleFlush(tailId: string): void {
@@ -138,7 +182,11 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   })
 
   onEvent<TailLineEvent>(EVENT_CHANNELS.tailLine, (evt) => {
-    if (closedIds.has(evt.tailId)) return
+    const bytes = typeof evt.bytes === 'number' && evt.bytes > 0 ? evt.bytes : 0
+    if (closedIds.has(evt.tailId)) {
+      sendAck(evt.tailId, bytes)
+      return
+    }
     let buf = buffers.get(evt.tailId)
     if (!buf) {
       buf = []
@@ -146,6 +194,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
     const incoming = evt.lines && evt.lines.length > 0 ? evt.lines : [evt.line]
     buf.push(...incoming)
+    if (bytes > 0) {
+      pendingAckBytes.set(evt.tailId, (pendingAckBytes.get(evt.tailId) ?? 0) + bytes)
+    }
     markStreaming(evt.tailId)
     scheduleFlush(evt.tailId)
   })
@@ -244,23 +295,31 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
     buffers.delete(tailId)
     clearFlushTimer(tailId)
+    releasePendingAck(tailId)
   }
 
-  async function open(sessionId: string, remotePath: string): Promise<void> {
+  async function open(sessionId: string, remotePath: string): Promise<boolean> {
     const existing = tabs.value.find((t) => t.sessionId === sessionId && t.remotePath === remotePath)
     if (existing) {
       activeTailId.value = existing.tailId
       unreadMap.value = { ...unreadMap.value, [existing.tailId]: 0 }
-      return
+      return true
     }
 
     const key = `${sessionId}\0${remotePath}`
     const inFlight = openingPromises.get(key)
     if (inFlight) {
-      return inFlight
+      await inFlight
+      return tabs.value.some((t) => t.sessionId === sessionId && t.remotePath === remotePath)
+    }
+
+    if (!useLicenseStore().isPro && activeSlotCount() >= FREE_MAX_ACTIVE_TAILS) {
+      useTailLimitDialog().open({ kind: 'open', sessionId, remotePath })
+      return false
     }
 
     const closeCountAtStart = sessionCloseCounts.get(sessionId) ?? 0
+    let opened = false
     const attempt = (async () => {
       openingCount.value += 1
       try {
@@ -275,6 +334,13 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         tabs.value.push({ tailId: result.tailId, sessionId, remotePath })
         activeTailId.value = result.tailId
         unreadMap.value = { ...unreadMap.value, [result.tailId]: 0 }
+        opened = true
+      } catch (e) {
+        if (e instanceof IpcError && e.code === 'PRO_REQUIRED' && e.proFeature === 'log_tail') {
+          useTailLimitDialog().open({ kind: 'open', sessionId, remotePath }, e.message)
+          return
+        }
+        throw e
       } finally {
         openingCount.value = Math.max(0, openingCount.value - 1)
         openingPromises.delete(key)
@@ -282,17 +348,25 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     })()
 
     openingPromises.set(key, attempt)
-    return attempt
+    await attempt
+    return opened
   }
 
-  async function restart(tailId: string): Promise<void> {
+  async function restart(tailId: string): Promise<boolean> {
     const existingRestart = restartingPromises.get(tailId)
     if (existingRestart) {
-      return existingRestart
+      await existingRestart
+      return tabs.value.some((t) => t.tailId === tailId && (statusMap.value[t.tailId] === 'connecting' || statusMap.value[t.tailId] === 'streaming'))
     }
     const tab = tabs.value.find((t) => t.tailId === tailId)
-    if (!tab) return
+    if (!tab) return false
 
+    if (!useLicenseStore().isPro && activeSlotCount(tailId) >= FREE_MAX_ACTIVE_TAILS) {
+      useTailLimitDialog().open({ kind: 'restart', tailId, sessionId: tab.sessionId, remotePath: tab.remotePath })
+      return false
+    }
+
+    let restarted = false
     const run = (async () => {
       const wasEnded = endedMap.value[tailId] === true
       statusMap.value[tailId] = 'connecting'
@@ -326,6 +400,15 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       } catch (e) {
         buffers.delete(tailId)
         clearFlushTimer(tailId)
+        releasePendingAck(tailId)
+        if (e instanceof IpcError && e.code === 'PRO_REQUIRED' && e.proFeature === 'log_tail') {
+          if (tabs.value.some((t) => t.tailId === tailId)) {
+            endedMap.value[tailId] = true
+            statusMap.value[tailId] = 'ended'
+          }
+          useTailLimitDialog().open({ kind: 'restart', tailId, sessionId: liveTab.sessionId, remotePath: liveTab.remotePath }, e.message)
+          return
+        }
         if (tabs.value.some((t) => t.tailId === tailId)) {
           const msg = e instanceof Error ? e.message : String(e)
           endedMap.value[tailId] = true
@@ -361,16 +444,19 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       }
       markClosed(tailId)
       cleanupTailState(tailId)
+      restarted = true
     })().finally(() => {
       restartingPromises.delete(tailId)
     })
 
     restartingPromises.set(tailId, run)
-    return run
+    await run
+    return restarted
   }
 
   function clear(tailId: string): void {
     clearFlushTimer(tailId)
+    releasePendingAck(tailId)
     linesMap.value = { ...linesMap.value, [tailId]: [] }
     buffers.set(tailId, [])
     unreadMap.value = { ...unreadMap.value, [tailId]: 0 }
@@ -390,6 +476,22 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
   function clearPins(tailId: string): void {
     pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
+  }
+
+  async function stop(tailId: string): Promise<void> {
+    if (!tabs.value.some((t) => t.tailId === tailId)) return
+    flushNow(tailId)
+    endedMap.value[tailId] = true
+    statusMap.value[tailId] = 'ended'
+    try {
+      await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
+    } catch {
+    }
+  }
+
+  async function stopOtherSessions(keepSessionId: string): Promise<void> {
+    const targets = liveTabs.value.filter((t) => t.sessionId !== keepSessionId)
+    await Promise.all(targets.map((t) => stop(t.tailId)))
   }
 
   async function close(tailId: string): Promise<void> {
@@ -449,6 +551,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
   return {
     tabs,
+    liveTabs,
     activeTailId,
     linesMap,
     statusMap,
@@ -462,6 +565,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     openingCount,
     open,
     restart,
+    stop,
+    stopOtherSessions,
     clear,
     togglePin,
     clearPins,

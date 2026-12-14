@@ -17,3 +17,6 @@ extensions/
 
 test-env/
 docs/product-testing/
+docs/marketing/posters/msstore-assets/
+.superpowers/
+.env

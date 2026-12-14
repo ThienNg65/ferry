@@ -14,6 +14,7 @@ import {
 import { SshError } from '../ssh/errors'
 import { PortForwardingManager, type PortForwardingSshClient } from '../ssh/PortForwardingManager'
 import { SessionManager } from '../ssh/SessionManager'
+import { requirePro } from '../license/LicenseService'
 
 const TUNNEL_TYPES = ['local', 'remote'] as const
 let statusBridgeAttached = false
@@ -72,6 +73,7 @@ export function registerTunnelsHandlers(): void {
     const request = requireObject(req, channel) as unknown as TunnelStartRequest
     const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', channel)
     const rule = parseTunnelRule(request.rule, channel)
+    requirePro('port_forwarding')
     const sshClient = SessionManager.getInstance().client(sessionId) as unknown as PortForwardingSshClient | null
     const result = await manager.startTunnel(sessionId, sshClient, rule)
     if (!result.ok) {

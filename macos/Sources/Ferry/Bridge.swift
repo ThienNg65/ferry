@@ -13,6 +13,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     self.bookmarks = bookmarks
     super.init()
     sidecar.onMessage = { [weak self] object, line in self?.forward(object, line) }
+    sidecar.onTermination = { [weak self] status in
+      guard let self else { return }
+      self.emit("extClientDisconnect", json: Data("\"js.ferry.sidecar\"".utf8))
+      let payload = (try? JSONSerialization.data(withJSONObject: ["status": status])) ?? Data("{}".utf8)
+      self.emit("sidecar:exit", json: payload)
+    }
   }
 
   // MARK: sidecar -> renderer

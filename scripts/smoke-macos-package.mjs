@@ -80,7 +80,7 @@ const hasIsolatedKeychainHook = executableStrings.includes('FERRY_KEYCHAIN_SERVI
 if (skipLaunch) {
   console.log('SKIP  launch self-test (Mac App Store-signed build cannot be launched locally)')
 } else if (!hasSelfTestHooks || !hasIsolatedKeychainHook) {
-  console.log('SKIP  launch self-test (artifact lacks the required isolated development hooks)')
+  console.log('SKIP  launch self-test (artifact has no explicitly enabled development hooks)')
 } else {
   // Launch for real: the shell reports what the page rendered and whether sidecar RPC answers.
   const cmd = arch ? '/usr/bin/arch' : exe
