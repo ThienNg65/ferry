@@ -204,7 +204,8 @@ async function main() {
 
   const portableRoot = path.join(stageRoot, 'portable', `ferry-${version}-linux-${options.arch}`);
   stagePayload(path.join(portableRoot, 'lib', 'ferry'), rustBinaryPath, nodeBinaryPath);
-  fs.copyFileSync(path.join(ROOT_DIR, 'build', 'linux', 'ferry.sh'), path.join(portableRoot, 'ferry'));
+  const ferryLauncher = fs.readFileSync(path.join(ROOT_DIR, 'build', 'linux', 'ferry.sh'), 'utf8').replace(/\r\n/g, '\n');
+  fs.writeFileSync(path.join(portableRoot, 'ferry'), ferryLauncher, 'utf8');
   fs.chmodSync(path.join(portableRoot, 'ferry'), 0o755);
 
   const tarballName = `Ferry-${version}-linux-${options.arch}.tar.gz`;
@@ -217,19 +218,25 @@ async function main() {
   fs.writeFileSync(path.join(usrLibFerry, '.packaged'), 'distro\n', 'utf8');
 
   fs.mkdirSync(path.join(distroStage, 'usr', 'bin'), { recursive: true });
-  fs.copyFileSync(path.join(ROOT_DIR, 'build', 'linux', 'ferry.sh'), path.join(distroStage, 'usr', 'bin', 'ferry'));
+  fs.writeFileSync(path.join(distroStage, 'usr', 'bin', 'ferry'), ferryLauncher, 'utf8');
   fs.chmodSync(path.join(distroStage, 'usr', 'bin', 'ferry'), 0o755);
 
   fs.mkdirSync(path.join(distroStage, 'usr', 'share', 'applications'), { recursive: true });
-  fs.copyFileSync(
-    path.join(ROOT_DIR, 'build', 'linux', 'com.ferryssh.Ferry.desktop'),
+  const desktopEntry = fs
+    .readFileSync(path.join(ROOT_DIR, 'build', 'linux', 'com.ferryssh.Ferry.desktop'), 'utf8')
+    .replace(/\r\n/g, '\n');
+  fs.writeFileSync(
     path.join(distroStage, 'usr', 'share', 'applications', 'com.ferryssh.Ferry.desktop'),
+    desktopEntry,
+    'utf8',
   );
 
   fs.mkdirSync(path.join(distroStage, 'usr', 'share', 'metainfo'), { recursive: true });
+  const releaseDate = new Date().toISOString().slice(0, 10);
   const metainfoXml = fs
     .readFileSync(path.join(ROOT_DIR, 'build', 'linux', 'com.ferryssh.Ferry.metainfo.xml'), 'utf8')
-    .replace(/<release version="[^"]+"/, `<release version="${version}"`);
+    .replace(/\r\n/g, '\n')
+    .replace(/<release version="[^"]+" date="[^"]+"/, `<release version="${version}" date="${releaseDate}"`);
   fs.writeFileSync(
     path.join(distroStage, 'usr', 'share', 'metainfo', 'com.ferryssh.Ferry.metainfo.xml'),
     metainfoXml,
@@ -252,14 +259,16 @@ async function main() {
     const rpmArch = options.arch === 'arm64' ? 'aarch64' : 'x86_64';
     const debPath = path.join(options.outDir, `ferry_${version}_${nfpmArch}.deb`);
     const rpmPath = path.join(options.outDir, `ferry-${version}-1.${rpmArch}.rpm`);
-    const nfpmEnv = {
-      FERRY_VERSION: version,
-      FERRY_ARCH: nfpmArch,
-      FERRY_STAGE_DIR: distroStage,
-    };
+    const renderedNfpmPath = path.join(stageRoot, 'nfpm.generated.yaml');
+    const renderedNfpm = fs
+      .readFileSync(path.join(ROOT_DIR, 'build', 'linux', 'nfpm.yaml'), 'utf8')
+      .replaceAll('${FERRY_VERSION}', version)
+      .replaceAll('${FERRY_ARCH}', nfpmArch)
+      .replaceAll('${FERRY_STAGE_DIR}', distroStage);
+    fs.writeFileSync(renderedNfpmPath, renderedNfpm, 'utf8');
 
-    run('nfpm', ['pkg', '--config', path.join(ROOT_DIR, 'build', 'linux', 'nfpm.yaml'), '--packager', 'deb', '--target', debPath], { env: nfpmEnv });
-    run('nfpm', ['pkg', '--config', path.join(ROOT_DIR, 'build', 'linux', 'nfpm.yaml'), '--packager', 'rpm', '--target', rpmPath], { env: nfpmEnv });
+    run('nfpm', ['pkg', '--config', renderedNfpmPath, '--packager', 'deb', '--target', debPath]);
+    run('nfpm', ['pkg', '--config', renderedNfpmPath, '--packager', 'rpm', '--target', rpmPath]);
     artifacts.push(debPath, rpmPath);
   }
 

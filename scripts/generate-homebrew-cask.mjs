@@ -31,7 +31,7 @@ const cask = `cask "ferry" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= 13.5"
+  depends_on macos: ">= :ventura"
 
   app "Ferry.app"
 

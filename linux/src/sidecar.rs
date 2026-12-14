@@ -138,11 +138,15 @@ fn has_existing_vault_files(data_dir: &Path) -> bool {
     };
     entries.flatten().any(|entry| {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        name.ends_with(".enc") || name == "vault.json" || name == "credentials.json"
+        matches!(
+            name.as_str(),
+            "sites.json" | "keys.json" | "vault.json" | "credentials.json"
+        ) || name.ends_with(".enc")
     })
 }
 
 pub fn load_or_create_master_key(app_data_dir: &Path) -> io::Result<String> {
+    let mut unavailable_reason = "Freedesktop Secret Service (secret-tool) is unavailable".to_string();
     match lookup_secret_tool_key() {
         KeyLookupResult::Found(existing) => return Ok(existing),
         KeyLookupResult::NotFound => {
@@ -181,7 +185,9 @@ pub fn load_or_create_master_key(app_data_dir: &Path) -> io::Result<String> {
                 }
             }
         }
-        KeyLookupResult::Unavailable(_) => {}
+        KeyLookupResult::Unavailable(reason) => {
+            unavailable_reason = reason;
+        }
     }
 
     if is_flatpak_env() {
@@ -198,7 +204,7 @@ pub fn load_or_create_master_key(app_data_dir: &Path) -> io::Result<String> {
 
     Err(io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "Freedesktop Secret Service (secret-tool) is unavailable",
+        unavailable_reason,
     ))
 }
 
@@ -402,7 +408,8 @@ impl Sidecar {
         };
         match tx.try_send(encoded) {
             Ok(()) => true,
-            Err(_) => {
+            Err(std::sync::mpsc::TrySendError::Full(_)) => false,
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
                 *guard = None;
                 false
             }
