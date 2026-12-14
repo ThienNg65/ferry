@@ -6,6 +6,8 @@ import { FREE_MAX_SAVED_SITES } from '@shared/license'
 import { useSitesStore } from '../../stores/sites.store'
 import { useLicenseStore } from '../../stores/license.store'
 import { useUpdateStore } from '../../stores/update.store'
+// Not yet in the auto-generated global components.d.ts — deep-import instead
+// of relying on <UCheckbox> (see ChmodDialog.vue/FileRow.vue for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
 import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
@@ -15,6 +17,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const sites = useSitesStore()
 const license = useLicenseStore()
+// The Mac App Store sandbox hides the real ~/.ssh, so the config must be picked explicitly.
 const sandboxed = computed(() => useUpdateStore().managedBy !== null)
 const sshConfigPath = ref<string | undefined>(undefined)
 const loading = ref(false)
@@ -29,6 +32,7 @@ const GROUP_LABELS = {
   sshconfig: 'Imported from ~/.ssh/config'
 } as const
 
+/** host:port:username identifies "the same connection" for dedup — matches how a human would recognize a duplicate. */
 function key(host: string, port: number, username: string): string {
   return `${host.toLowerCase()}:${port}:${username.toLowerCase()}`
 }
@@ -137,6 +141,8 @@ async function importSelected(): Promise<void> {
         group: GROUP_LABELS[candidate.source]
       }
       await sites.createSiteWithoutRefetch(input)
+      // Prune as each import succeeds, so retrying after a later failure
+      // doesn't re-create the ones that already went through.
       selected.delete(index)
     }
     if (proOnly.length > 0) {
@@ -193,7 +199,7 @@ async function importSelected(): Promise<void> {
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
             <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
-              <span class="tabular-nums">{{ Math.round(animatedSelectedCount) }} of {{ Math.round(animatedSelectableCount) }} ready to import</span>
+              <span class="tabular-nums">{{ animatedSelectedCount }} of {{ animatedSelectableCount }} ready to import</span>
               <HelpTooltip tooltip-id="importSessionsInfo" />
             </span>
             <UButton
@@ -239,7 +245,7 @@ async function importSelected(): Promise<void> {
     <template #footer>
       <UButton color="neutral" variant="outline" class="ferry-pressable" :disabled="importing" @click="close">Cancel</UButton>
       <UButton class="ferry-pressable" :loading="importing" :disabled="selected.size === 0 || selectableCount === 0" @click="importSelected">
-        Import {{ Math.round(animatedSelectedCount) }} selected
+        Import {{ animatedSelectedCount }} selected
       </UButton>
     </template>
   </UModal>

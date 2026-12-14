@@ -31,7 +31,7 @@ const busy = ref(false)
 const statusText = ref<string | null>(null)
 const generatedCard = ref<CompanionCommandCard | null>(null)
 const selectedIndex = ref(0)
-const copiedTarget = ref<'template' | 'generated' | null>(null)
+const copiedState = ref<{ target: 'template' | 'generated'; command: string } | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 onBeforeUnmount(() => { if (copyTimer) clearTimeout(copyTimer) })
 
@@ -150,9 +150,9 @@ async function runAndClose(card: CompanionCommandCard): Promise<void> {
 async function copyCommand(command: string, target: 'template' | 'generated'): Promise<void> {
   try {
     await navigator.clipboard.writeText(command)
-    copiedTarget.value = target
+    copiedState.value = { target, command }
     if (copyTimer) clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => { copiedTarget.value = null }, 1500)
+    copyTimer = setTimeout(() => { copiedState.value = null }, 1500)
     statusText.value = 'Copied to clipboard.'
   } catch {
     statusText.value = 'Could not access clipboard.'
@@ -293,9 +293,9 @@ function riskClass(risk: CompanionCommandRisk): string {
           @click="copyCommand(resolvedTemplateCommand, 'template')"
         >
           <template #leading>
-            <MorphIcon :active="copiedTarget === 'template'" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+            <MorphIcon :active="copiedState?.target === 'template' && copiedState?.command === resolvedTemplateCommand" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
           </template>
-          {{ copiedTarget === 'template' ? 'Copied' : 'Copy' }}
+          {{ copiedState?.target === 'template' && copiedState?.command === resolvedTemplateCommand ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
     </div>
@@ -336,9 +336,9 @@ function riskClass(risk: CompanionCommandRisk): string {
         </UButton>
         <UButton size="xs" color="neutral" variant="ghost" class="ferry-pressable" @click="copyCommand(generatedCard.command, 'generated')">
           <template #leading>
-            <MorphIcon :active="copiedTarget === 'generated'" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+            <MorphIcon :active="copiedState?.target === 'generated' && copiedState?.command === generatedCard.command" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
           </template>
-          {{ copiedTarget === 'generated' ? 'Copied' : 'Copy' }}
+          {{ copiedState?.target === 'generated' && copiedState?.command === generatedCard.command ? 'Copied' : 'Copy' }}
         </UButton>
       </div>
     </div>

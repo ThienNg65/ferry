@@ -108,6 +108,7 @@ function updateBubblePosition(): void {
     return
   }
 
+  // dock-bottom (with safety fallback if trigger sits near top edge)
   const left = Math.max(8, Math.min(rect.right - bubbleWidth, window.innerWidth - bubbleWidth - 8))
   if (rect.top < 160) {
     bubbleStyle.value = {
@@ -201,6 +202,7 @@ onBeforeUnmount(() => {
       </button>
     </UTooltip>
 
+    <!-- Teleported to body so BottomDock overflow-hidden never clips it and glass blur never nests. -->
     <Teleport to="body">
       <Transition name="anchor-pop">
         <div

@@ -137,16 +137,8 @@ const progressRightLabel = computed(() => {
       <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>
       <span v-else class="font-mono tabular-nums">{{ progressRightLabel }}</span>
     </div>
-    <div
-      v-if="error"
-      class="grid transition-[grid-template-rows,opacity] duration-[var(--ferry-motion-standard)] ease-[var(--ferry-motion-ease-emphasized)] motion-reduce:transition-none"
-      :class="errorExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'"
-    >
-      <div class="overflow-hidden">
-        <p class="mt-1 rounded bg-error/10 px-2 py-1 font-mono text-2xs break-all text-error">
-          {{ error }}
-        </p>
-      </div>
-    </div>
+    <p v-if="error && errorExpanded" class="mt-1 rounded bg-error/10 px-2 py-1 font-mono text-2xs break-all text-error">
+      {{ error }}
+    </p>
   </div>
 </template>

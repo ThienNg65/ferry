@@ -15,7 +15,6 @@ const settings = useSettingsStore()
 const notify = useNotify()
 const animatedDone = useAnimatedNumber(() => store.summary.filesDone)
 const animatedTotal = useAnimatedNumber(() => store.summary.filesTotal)
-const animatedPercent = useAnimatedNumber(() => store.summary.percent)
 
 onMounted(() => {
   store.ensureSubscription()
@@ -85,7 +84,7 @@ const bandwidthMenuItems = computed(() => {
     <div class="flex shrink-0 items-center justify-between gap-2 border-b border-muted px-2 py-1">
       <span class="truncate text-xs text-muted">
         <template v-if="store.list.length > 0">
-          {{ Math.round(animatedDone) }} of {{ Math.round(animatedTotal) }} · {{ Math.round(animatedPercent) }}%
+          {{ animatedDone }} of {{ animatedTotal }} · {{ store.summary.percent }}%
         </template>
       </span>
       <div class="flex shrink-0 items-center gap-1">

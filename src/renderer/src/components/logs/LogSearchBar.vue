@@ -37,7 +37,6 @@ const emit = defineEmits<{
 }>()
 
 const keywordDraft = ref('')
-const animatedCurrentMatch = useAnimatedNumber(() => props.currentMatch)
 const animatedMatchCount = useAnimatedNumber(() => props.matchCount)
 
 function submitKeyword(): void {
@@ -188,7 +187,7 @@ function onKeydown(e: KeyboardEvent): void {
         v-else-if="modelValue.length > 0 && matchCount > 0"
         class="rounded px-1.5 py-0.5 bg-default/80 border border-muted text-muted font-medium"
       >
-        <span class="font-bold text-default">{{ Math.round(animatedCurrentMatch) }}</span> of {{ Math.round(animatedMatchCount) }}
+        <span class="font-bold text-default">{{ currentMatch }}</span> of {{ animatedMatchCount }}
       </span>
       <span
         v-else-if="modelValue.length > 0 && !searchPending && matchCount === 0"

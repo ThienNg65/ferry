@@ -15,7 +15,6 @@ import { formatBytes } from '../../utils/format'
 import FileDiffModal from './FileDiffModal.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
-import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import { useMagneticHover } from '../../composables/useMagneticHover'
 
 const props = defineProps<{
@@ -43,8 +42,6 @@ const approval = shallowRef<{ options: SyncOptions; plan: SyncPlan } | null>(nul
 const previewDisk = shallowRef<MonitorDiskUsage | null>(null)
 const plan = computed(() => approval.value?.plan)
 const runMagnetic = useMagneticHover()
-const animatedTransferCount = useAnimatedNumber(() => plan.value?.toTransfer.length ?? 0)
-const animatedDeleteCount = useAnimatedNumber(() => plan.value?.toDelete.length ?? 0)
 const preFlight = computed(() =>
   plan.value && approval.value
     ? evaluateSyncPreFlight(plan.value, approval.value.options, previewDisk.value ?? monitor.latest?.disk)
@@ -355,7 +352,7 @@ function close(): void {
         </div>
 
         <div v-if="plan" class="rounded-md border border-default p-3 text-sm">
-          <div class="tabular-nums">{{ Math.round(animatedTransferCount) }} file(s) to transfer ({{ formatBytes(plan.totalBytes) }})</div>
+          <div class="tabular-nums">{{ plan.toTransfer.length }} file(s) to transfer ({{ formatBytes(plan.totalBytes) }})</div>
           <ul v-if="plan.toTransfer.length" class="mt-2 max-h-40 space-y-1 overflow-y-auto rounded bg-muted p-2">
             <li v-for="entry in plan.toTransfer.slice(0, 200)" :key="entry.relPath" class="flex items-center justify-between gap-2 text-xs">
               <span class="min-w-0 truncate font-mono">{{ entry.relPath }}</span>
@@ -384,7 +381,7 @@ function close(): void {
             </li>
           </ul>
           <div v-if="deleteExtras" class="mt-2 tabular-nums" :class="plan.toDelete.length > 0 ? 'text-error' : ''">
-            {{ Math.round(animatedDeleteCount) }} item(s) will be deleted from destination-only top-level items
+            {{ plan.toDelete.length }} item(s) will be deleted from destination-only top-level items
           </div>
           <div v-if="plan.toDelete.length && deletionBase" class="mt-2 truncate font-mono text-xs text-muted" :title="deletionBase">
             In {{ deletionBase }}

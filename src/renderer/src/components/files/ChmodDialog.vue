@@ -2,6 +2,9 @@
 import { computed, reactive, ref, watch } from 'vue'
 import type { FileEntry } from '@shared/contract'
 import { formatMode, parseMode, toTechnical } from '../../utils/permissions'
+// Neither has been used elsewhere in the app yet, so neither is in the
+// auto-generated global components.d.ts — deep-import instead of relying on
+// <UCheckbox>/<USwitch> (see FileRow.vue's ContextMenu for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
 

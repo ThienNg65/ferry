@@ -5,11 +5,13 @@ import type { KeyGenerateResult } from '@shared/contract'
 import { invoke } from '../../api'
 import { useNotify } from '../../composables/useNotify'
 import PasswordInput from '../shell/PasswordInput.vue'
-import CopyIcon from '../shell/CopyIcon.vue'
+import MorphIcon from '../shell/MorphIcon.vue'
 
 const props = defineProps<{
   open: boolean
+  /** Used only to seed the suggested filename, e.g. the site name being configured. */
   suggestedName?: string
+  /** When true, renders inline inside an outer dialog so no nested UModal focus trap is created. */
   embedded?: boolean
 }>()
 
@@ -164,7 +166,7 @@ function close(): void {
             @click="copyPublicKey"
           >
             <template #leading>
-              <CopyIcon copy-key="public-key" icon-class="size-4" />
+              <MorphIcon :active="copied" mode="swap" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-4" />
             </template>
             {{ copied ? 'Copied' : 'Copy' }}
           </UButton>

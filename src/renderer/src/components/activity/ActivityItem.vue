@@ -14,6 +14,7 @@ const props = defineProps<{
   progressUnit?: 'bytes' | 'items'
   error?: string
   summary?: string
+  /** Shared 1s tick from ActivityPanel — one interval drives the whole list, never per-row. */
   now: number
 }>()
 
@@ -71,6 +72,8 @@ const statusColor = computed(() => {
   }
 })
 
+// Full literal class strings (never built dynamically) so Tailwind's source
+// scanner picks them up.
 const statusIcon = computed(() => {
   switch (props.state) {
     case 'done':
@@ -112,6 +115,7 @@ const statusIcon = computed(() => {
         <UIcon v-if="statusIcon" :name="statusIcon.name" class="size-3.5 shrink-0" :class="statusIcon.class" />
       </div>
     </div>
+    <!-- Determinate when the op reports totals; indeterminate (animated) otherwise. -->
     <UProgress v-if="determinate" :model-value="percent" :color="statusColor" size="xs" />
     <UProgress v-else-if="running" :model-value="null" color="primary" size="xs" />
     <div class="flex items-center justify-between text-meta text-toned">
