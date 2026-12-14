@@ -134,3 +134,63 @@ test('signUpdateYml fails clearly without latest.yml or with a bad private key',
   assert.throws(() => signUpdateYml({ distDir: tmpDir, privateKeyPem: 'not a key' }), /UPDATE_SIGNING_PRIVATE_KEY/)
   assert.throws(() => signUpdateYml({ distDir: tmpDir, privateKeyPem: '' }), /UPDATE_SIGNING_PRIVATE_KEY/)
 })
+
+test('regenerates, verifies, and signs platform-specific manifests for Linux and macOS Direct', () => {
+  const pair = keyPair()
+  const linuxTarball = path.join(tmpDir, 'Ferry-1.13.0-linux-x64.tar.gz')
+  const linuxBytes = Buffer.from('tar-gz-linux-payload')
+  fs.writeFileSync(linuxTarball, linuxBytes)
+
+  const linuxRegen = regenerateUpdateYml({
+    distDir: tmpDir,
+    version: '1.13.0',
+    releaseDate: '2026-12-14T00:00:00.000Z',
+    artifactPath: linuxTarball,
+    manifestName: 'latest-linux-x64.yml'
+  })
+  assert.equal(linuxRegen.artifactName, 'Ferry-1.13.0-linux-x64.tar.gz')
+  assert.equal(
+    verifyUpdateYml({
+      distDir: tmpDir,
+      expectedVersion: '1.13.0',
+      artifactPath: linuxTarball,
+      manifestName: 'latest-linux-x64.yml'
+    }).size,
+    linuxBytes.length
+  )
+  const linuxSig = signUpdateYml({
+    distDir: tmpDir,
+    privateKeyPem: pair.privatePem,
+    expectedPublicKeyPem: pair.publicPem,
+    manifestName: 'latest-linux-x64.yml'
+  })
+  assert.equal(
+    crypto.verify(
+      null,
+      fs.readFileSync(path.join(tmpDir, 'latest-linux-x64.yml')),
+      pair.publicKey,
+      Buffer.from(linuxSig.signature, 'base64url')
+    ),
+    true
+  )
+
+  const macDmg = path.join(tmpDir, 'Ferry-1.13.0-arm64.dmg')
+  const macBytes = Buffer.from('dmg-arm64-payload')
+  fs.writeFileSync(macDmg, macBytes)
+  regenerateUpdateYml({
+    distDir: tmpDir,
+    version: '1.13.0',
+    releaseDate: '2026-12-14T00:00:00.000Z',
+    artifactPath: macDmg,
+    manifestName: 'latest-mac-arm64.yml'
+  })
+  assert.equal(
+    verifyUpdateYml({
+      distDir: tmpDir,
+      expectedVersion: '1.13.0',
+      artifactPath: macDmg,
+      manifestName: 'latest-mac-arm64.yml'
+    }).size,
+    macBytes.length
+  )
+})
