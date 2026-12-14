@@ -237,6 +237,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-toggle-activity-rail
+                  data-layout-control="activity-rail"
                   :aria-pressed="ui.showActivityRail"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showActivityRail ? 'bg-primary text-inverted hover:opacity-90 active:opacity-80' : 'bg-muted text-default hover:bg-elevated active:opacity-80'"
@@ -257,6 +258,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     :key="m.value"
                     type="button"
                     :aria-pressed="ui.sitesSidebarMode === m.value"
+                    :data-layout-control="`sites-${m.value}`"
                     class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted active:opacity-80'"
                     @click="selectSitesSidebarMode(m.value)"
@@ -271,6 +273,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-toggle-local-pane
+                  data-layout-control="file-panes"
                   :aria-pressed="ui.showLocalPane"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showLocalPane ? 'bg-primary text-inverted hover:opacity-90 active:opacity-80' : 'bg-muted text-default hover:bg-elevated active:opacity-80'"
@@ -291,6 +294,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     :key="p.value"
                     type="button"
                     :aria-pressed="ui.toolPlacement === p.value"
+                    :data-layout-control="`tools-${p.value}`"
                     class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted active:opacity-80'"
                     @click="selectToolPlacement(p.value)"
