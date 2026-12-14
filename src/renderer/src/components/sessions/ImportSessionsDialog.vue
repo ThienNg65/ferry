@@ -192,7 +192,7 @@ async function importSelected(): Promise<void> {
             @click="chooseSshConfig"
           />
         </div>
-        <template>
+        <template v-if="!loading">
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
             <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
               <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
@@ -231,6 +231,7 @@ async function importSelected(): Promise<void> {
               </div>
             </li>
           </ul>
+        </template>
         </template>
 
         <UAlert v-if="error" role="alert" color="error" variant="soft" :title="error" />
