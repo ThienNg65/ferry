@@ -120,7 +120,7 @@ if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks i
 if (skipBuild) throw new Error('--skip-build is forbidden because the cached Swift binaries have no verifiable development-hook provenance')
 
 if (!skipBuild) {
-  if (!adHoc) run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
+  run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
   run('npm', ['run', 'build'], { env: { ...process.env, FERRY_MAS_BUILD: '1' } })
   // One build per architecture (works with just the Command Line Tools), merged with lipo below.
   for (const triple of ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']) {
