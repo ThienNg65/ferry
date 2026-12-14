@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::process::Command;
 use std::rc::Rc;
@@ -19,6 +19,7 @@ pub struct Bridge {
     window: gtk4::ApplicationWindow,
     sidecar: Arc<Sidecar>,
     in_flight_rpcs: RefCell<HashSet<String>>,
+    doc_generation: Cell<u64>,
 }
 
 impl Bridge {
@@ -33,6 +34,7 @@ impl Bridge {
             window,
             sidecar,
             in_flight_rpcs: RefCell::new(HashSet::new()),
+            doc_generation: Cell::new(0),
         });
 
         let bridge_for_msg = Rc::clone(&bridge);
@@ -135,10 +137,19 @@ impl Bridge {
             .evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| {});
     }
 
+    fn reply_for_generation(&self, generation: u64, id: i64, result: Value, error: Option<&str>) {
+        if !is_current_generation(self.doc_generation.get(), generation) {
+            return;
+        }
+        self.reply(id, result, error);
+    }
+
     fn handle_op(self: &Rc<Self>, id: i64, op: &str, args: Value) {
         match op {
             "init" => {
                 watchdog::mark_renderer_ready();
+                self.doc_generation
+                    .set(self.doc_generation.get().wrapping_add(1));
                 self.in_flight_rpcs.borrow_mut().clear();
                 self.reply(id, Value::Null, None);
                 if self.sidecar.is_running() {
@@ -287,14 +298,15 @@ impl Bridge {
                     return;
                 }
                 let bridge = Rc::clone(self);
+                let generation = self.doc_generation.get();
                 let url_owned = url.to_string();
                 glib::MainContext::default().spawn_local(async move {
                     let result = gio::spawn_blocking(move || open_external_https_checked(&url_owned))
                         .await
                         .unwrap_or(Err("Could not open the external URL"));
                     match result {
-                        Ok(()) => bridge.reply(id, Value::Null, None),
-                        Err(msg) => bridge.reply(id, Value::Null, Some(msg)),
+                        Ok(()) => bridge.reply_for_generation(generation, id, Value::Null, None),
+                        Err(msg) => bridge.reply_for_generation(generation, id, Value::Null, Some(msg)),
                     }
                 });
             }
@@ -309,10 +321,11 @@ impl Bridge {
             }
             "clipboard.readText" => {
                 let bridge = Rc::clone(self);
+                let generation = self.doc_generation.get();
                 let clipboard = self.window.clipboard();
                 clipboard.read_text_async(gio::Cancellable::NONE, move |res| {
                     let text = res.ok().flatten().map(|s| s.to_string()).unwrap_or_default();
-                    bridge.reply(id, json!(text), None);
+                    bridge.reply_for_generation(generation, id, json!(text), None);
                 });
             }
             "path.get" => {
@@ -344,6 +357,7 @@ impl Bridge {
         }
 
         let bridge = Rc::clone(self);
+        let generation = self.doc_generation.get();
         if folder {
             dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |res| {
                 let path = res
@@ -351,7 +365,7 @@ impl Bridge {
                     .and_then(|f| f.path())
                     .map(|p| p.to_string_lossy().to_string())
                     .unwrap_or_default();
-                bridge.reply(id, json!(path), None);
+                bridge.reply_for_generation(generation, id, json!(path), None);
             });
             return;
         }
@@ -376,7 +390,7 @@ impl Bridge {
                         }
                     }
                 }
-                bridge.reply(id, json!(paths), None);
+                bridge.reply_for_generation(generation, id, json!(paths), None);
             });
         } else {
             dialog.open(Some(&self.window), gio::Cancellable::NONE, move |res| {
@@ -385,7 +399,7 @@ impl Bridge {
                     .and_then(|f| f.path())
                     .map(|p| vec![p.to_string_lossy().to_string()])
                     .unwrap_or_default();
-                bridge.reply(id, json!(paths), None);
+                bridge.reply_for_generation(generation, id, json!(paths), None);
             });
         }
     }
@@ -412,13 +426,14 @@ impl Bridge {
         }
         apply_file_filters(&dialog, args);
         let bridge = Rc::clone(self);
+        let generation = self.doc_generation.get();
         dialog.save(Some(&self.window), gio::Cancellable::NONE, move |res| {
             let path = res
                 .ok()
                 .and_then(|f| f.path())
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default();
-            bridge.reply(id, json!(path), None);
+            bridge.reply_for_generation(generation, id, json!(path), None);
         });
     }
 }
@@ -467,6 +482,10 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
             dialog.set_default_filter(Some(&default_filter));
         }
     }
+}
+
+pub fn is_current_generation(current: u64, captured: u64) -> bool {
+    current == captured
 }
 
 pub fn is_trusted_app_origin(uri: &str) -> bool {
@@ -530,5 +549,11 @@ mod tests {
         assert!(!validate_external_https_url("javascript:alert(1)"));
         assert!(!validate_external_https_url("file:///etc/passwd"));
         assert!(!validate_external_https_url("https://"));
+    }
+
+    #[test]
+    fn guards_stale_document_generation() {
+        assert!(is_current_generation(1, 1));
+        assert!(!is_current_generation(2, 1));
     }
 }

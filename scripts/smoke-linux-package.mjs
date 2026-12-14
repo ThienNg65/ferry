@@ -9,6 +9,7 @@ function parseArgs(argv) {
     desktopFile: '',
     metainfoFile: '',
     expectPackaged: null,
+    requireReleaseKeys: false,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -23,6 +24,8 @@ function parseArgs(argv) {
       options.expectPackaged = true;
     } else if (arg === '--expect-portable') {
       options.expectPackaged = false;
+    } else if (arg === '--require-release-keys') {
+      options.requireReleaseKeys = true;
     }
   }
 
@@ -62,6 +65,29 @@ function commandExists(cmd) {
     return true;
   } catch {
     return false;
+  }
+}
+
+function normalizePemBody(pem) {
+  return String(pem || '')
+    .replace(/\\r|\\n|\r|\n|\s+/g, '')
+    .replace(/-----BEGIN[^-]+-----/g, '')
+    .replace(/-----END[^-]+-----/g, '');
+}
+
+function assertEmbeddedPublicKey(sidecarPath, envName, fallbackRequireHeader) {
+  const content = fs.readFileSync(sidecarPath, 'utf8');
+  const expectedPem = process.env[envName] || '';
+  const expectedBody = normalizePemBody(expectedPem);
+  if (expectedBody) {
+    const blocks = content.match(/-----BEGIN PUBLIC KEY-----[^"'`]{1,2048}-----END PUBLIC KEY-----/g) ?? [];
+    if (!blocks.some((block) => normalizePemBody(block) === expectedBody)) {
+      throw new Error(`Embedded ${envName} in ${sidecarPath} does not match expected public key`);
+    }
+    return;
+  }
+  if (fallbackRequireHeader && !content.includes('BEGIN PUBLIC KEY')) {
+    throw new Error(`Missing embedded public key in ${sidecarPath}`);
   }
 }
 
@@ -215,6 +241,10 @@ async function main() {
   }
 
   const sidecarEntry = resolveSidecarEntry(options.payloadDir);
+  if (options.requireReleaseKeys) {
+    assertEmbeddedPublicKey(sidecarEntry, 'FERRY_LICENSE_PUBLIC_KEY', true);
+    assertEmbeddedPublicKey(sidecarEntry, 'FERRY_UPDATE_PUBLIC_KEY', true);
+  }
   await verifySidecarHandshake(nodePath, sidecarEntry);
   console.log('Linux package smoke check passed');
 }

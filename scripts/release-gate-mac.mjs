@@ -75,14 +75,31 @@ function findWin32Koffi(dir) {
   return found
 }
 
+const requireDevHookFree = !args.includes('--allow-dev-hooks')
+
+function normalizePemBody(pem) {
+  return String(pem || '')
+    .replace(/\\r|\\n|\r|\n|\s+/g, '')
+    .replace(/-----BEGIN[^-]+-----/g, '')
+    .replace(/-----END[^-]+-----/g, '')
+}
+
 function findDevHookMarkers(binaryPath) {
   const buf = readFileSync(binaryPath)
   return ['FERRY_SELFTEST', 'FERRY_SELFTEST_JS'].filter((marker) => buf.includes(Buffer.from(marker, 'utf8')))
 }
 
-function hasEmbeddedLicensePublicKey(sidecarPath) {
+function hasEmbeddedLicensePublicKey(sidecarPath, expectedPem = process.env.FERRY_LICENSE_PUBLIC_KEY || '') {
   const content = readFileSync(sidecarPath, 'utf8')
-  return content.includes('BEGIN PUBLIC KEY')
+  if (!content.includes('BEGIN PUBLIC KEY')) {
+    return false
+  }
+  const expectedBody = normalizePemBody(expectedPem)
+  if (!expectedBody) {
+    return true
+  }
+  const blocks = content.match(/-----BEGIN PUBLIC KEY-----[^"'`]{1,2048}-----END PUBLIC KEY-----/g) ?? []
+  return blocks.some((block) => normalizePemBody(block) === expectedBody)
 }
 
 function notNewer(a, b) {
@@ -166,7 +183,7 @@ const koffiLeaks = findWin32Koffi(appPath)
 check('no Win32 koffi artifacts bundled', koffiLeaks.length === 0, koffiLeaks.join(', '))
 
 const devHooks = findDevHookMarkers(exe)
-if (requireNotarized) {
+if (requireDevHookFree) {
   check('no Swift dev-hook markers in release binary', devHooks.length === 0, devHooks.join(', '))
 }
 
