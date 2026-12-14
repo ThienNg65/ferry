@@ -60,14 +60,15 @@ const ui = useUiStore()
 const notify = useNotify()
 const confirm = useConfirm()
 const undoableDelete = useUndoableDelete<Site>()
-const animatedSiteCount = useAnimatedNumber(() => sites.sites.length)
+const visibleSites = computed(() => sites.sites.filter((s) => !undoableDelete.pendingIds.has(s.id)))
+const animatedSiteCount = useAnimatedNumber(() => visibleSites.value.length)
 const { isCompact } = useViewportBreakpoint()
 
 onMounted(() => {
   void sites.fetchSites()
 })
 
-const noSites = computed(() => !sites.loading && sites.sites.length === 0)
+const noSites = computed(() => !sites.loading && visibleSites.value.length === 0)
 const activeTabSiteId = computed(() => sessions.activeTab?.siteId ?? null)
 
 function isSiteOpenInTab(siteId: string): boolean {
@@ -159,9 +160,13 @@ async function confirmDelete(site: Site): Promise<void> {
   if (!hasOpenTab) {
     const originalIndex = sites.sites.findIndex((s) => s.id === site.id)
     if (originalIndex !== -1) {
+      const followingIds = sites.sites.slice(originalIndex + 1).map((s) => s.id)
       sites.sites.splice(originalIndex, 1)
       if (props.selectedSiteId === site.id) {
         emit('update:selectedSiteId', null)
+        focusSiteRow(null)
+      } else {
+        focusSiteRow(props.selectedSiteId ?? null)
       }
       const dismissToast = notify.undo(
         'Site removed',
@@ -179,8 +184,17 @@ async function confirmDelete(site: Site): Promise<void> {
           await sites.deleteSite(site.id)
           await sessions.unlinkDeletedSites([site.id])
         },
+        onError: (err) => {
+          notify.error('Failed to delete site', err instanceof Error ? err.message : String(err))
+          void sites.fetchSites(true)
+        },
         restore: (restored, idx) => {
-          const insertAt = Math.min(idx, sites.sites.length)
+          if (sites.sites.some((s) => s.id === restored.id)) return
+          const anchorIdx = followingIds.reduce((found, id) => {
+            if (found !== -1) return found
+            return sites.sites.findIndex((s) => s.id === id)
+          }, -1)
+          const insertAt = anchorIdx !== -1 ? anchorIdx : Math.min(idx, sites.sites.length)
           sites.sites.splice(insertAt, 0, restored)
         }
       })
@@ -356,8 +370,8 @@ function onSearchEsc(event: KeyboardEvent): void {
 
 const filteredSites = computed(() => {
   const q = debouncedSearch.value.trim().toLowerCase()
-  if (!q) return sites.sites
-  return sites.sites.filter(
+  if (!q) return visibleSites.value
+  return visibleSites.value.filter(
     (s) =>
       s.name.toLowerCase().includes(q) ||
       s.host.toLowerCase().includes(q) ||
@@ -870,7 +884,11 @@ defineExpose({
             <h2 class="text-xs font-medium text-muted">{{ section.name }}</h2>
             <span class="font-mono text-3xs tabular-nums text-muted">{{ section.sites.length }}</span>
           </div>
-          <ul class="flex flex-col gap-1">
+          <TransitionGroup
+            :name="filteredSites.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
+            tag="ul"
+            class="flex flex-col gap-1"
+          >
             <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
               <SiteRow
                 :site="site"
@@ -883,6 +901,7 @@ defineExpose({
                 :busy="duplicatingId === site.id"
                 :menu-items="siteMenuItems(site)"
                 :single-click-connect="singleClickConnect"
+                :class="undoableDelete.restoredIds.has(site.id) ? 'ferry-undo-highlight' : ''"
                 @select="emit('update:selectedSiteId', site.id)"
                 @connect="onConnectSite(site)"
                 @connect-new-tab="onConnectSite(site, { newTabIfBusy: true })"
@@ -890,7 +909,7 @@ defineExpose({
                 @delete="confirmDelete(site)"
               />
             </ContextMenu>
-          </ul>
+          </TransitionGroup>
         </div>
       </div>
     </template>

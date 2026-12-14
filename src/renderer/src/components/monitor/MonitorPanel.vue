@@ -32,7 +32,7 @@ const license = useLicenseStore()
 const upgradeDialog = useUpgradeDialog()
 const cpuGradId = useId()
 const spotlight = usePointerSpotlight()
-const animatedCpuPct = useAnimatedNumber(() => monitor.latest?.cpu?.aggregatePct ?? 0, { decimals: 1 })
+const animatedCpuPct = useAnimatedNumber(() => monitor.latest?.cpu?.aggregatePct ?? 0, { decimals: 1, resetKey: () => sessions.activeSessionId })
 const headerSlots = inject(DOCK_HEADER_SLOTS_KEY, null)
 const useEmbeddedHeader = computed(() =>
   Boolean(headerSlots?.active.value && headerSlots.statusEl.value && headerSlots.actionsEl.value)
@@ -168,9 +168,9 @@ const diskPercent = computed(() => {
   return disk && disk.totalBytes > 0 ? Math.round((disk.usedBytes / disk.totalBytes) * 100) : 0
 })
 
-const animatedMemPct = useAnimatedNumber(() => memPercent.value)
-const animatedSwapPct = useAnimatedNumber(() => swapPercent.value)
-const animatedDiskPct = useAnimatedNumber(() => diskPercent.value)
+const animatedMemPct = useAnimatedNumber(() => memPercent.value, { resetKey: () => sessions.activeSessionId })
+const animatedSwapPct = useAnimatedNumber(() => swapPercent.value, { resetKey: () => sessions.activeSessionId })
+const animatedDiskPct = useAnimatedNumber(() => diskPercent.value, { resetKey: () => sessions.activeSessionId })
 
 const memoryBreakdown = computed(() =>
   monitor.latest ? computeMemoryBreakdown(monitor.latest.memory) : null
@@ -569,7 +569,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                 {{ formatBytes(monitor.latest.memory.usedBytes) }} / {{ formatBytes(monitor.latest.memory.totalBytes) }}
               </span>
               <span class="font-mono text-sm font-semibold tabular-nums" :class="toneTextClass(usageTone(memPercent))">
-                {{ Math.round(animatedMemPct) }}%
+                {{ animatedMemPct }}%
               </span>
             </div>
           </div>
@@ -616,7 +616,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               >
                 <span class="flex items-center gap-1">
                   <span class="size-1.5 rounded-full" :class="toneBgClass(usageTone(swapPercent))" />
-                  Swap {{ Math.round(animatedSwapPct) }}%
+                  Swap {{ animatedSwapPct }}%
                 </span>
               </UTooltip>
             </div>
@@ -636,7 +636,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               class="font-mono text-sm font-semibold tabular-nums"
               :class="toneTextClass(usageTone(diskPercent))"
             >
-              {{ Math.round(animatedDiskPct) }}%
+              {{ animatedDiskPct }}%
             </span>
           </div>
 
