@@ -484,7 +484,7 @@ export const useSessionsStore = defineStore('sessions', {
       const [moved] = this.tabs.splice(fromIndex, 1)
       if (!moved) return
       this.tabs.splice(toIndex, 0, moved)
-      void this.persistOpenTabs()
+      this.persistOpenTabs()
     },
 
     /** Opens a new picker tab (site not chosen yet) and activates it. */

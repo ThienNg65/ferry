@@ -747,7 +747,7 @@ watch(
     seedNetwork()
     await settings.fetch()
     const hosts = await settings.listKnownHosts()
-    knownHosts.value = Array.isArray(hosts) ? hosts : []
+    knownHosts.value = Array.isArray(hosts) ? hosts.filter((h) => !undoableKnownHost.pendingIds.has(h.hostPort)) : []
     void update.init()
     if (!props.open) {
       return
@@ -849,6 +849,7 @@ async function onRetentionChange(value: number): Promise<void> {
 function onForgetHost(hostPort: string): void {
   const originalIndex = knownHosts.value.findIndex((h) => h.hostPort === hostPort)
   if (originalIndex === -1) return
+  const followingIds = knownHosts.value.slice(originalIndex + 1).map((h) => h.hostPort)
   const [entry] = knownHosts.value.splice(originalIndex, 1)
   if (!entry) return
   const dismissToast = notify.undo('Host forgotten', hostPort, () => {
@@ -860,16 +861,20 @@ function onForgetHost(hostPort: string): void {
     originalIndex,
     dismissToast,
     commit: async () => {
-      try {
-        await settings.forgetKnownHost(hostPort)
-      } catch (err) {
-        const insertAt = Math.min(originalIndex, knownHosts.value.length)
-        knownHosts.value.splice(insertAt, 0, entry)
-        notify.error('Failed to forget host', err instanceof Error ? err.message : String(err))
-      }
+      await settings.forgetKnownHost(hostPort)
+    },
+    onError: async (err) => {
+      notify.error('Failed to forget host', err instanceof Error ? err.message : String(err))
+      const hosts = await settings.listKnownHosts()
+      knownHosts.value = Array.isArray(hosts) ? hosts.filter((h) => !undoableKnownHost.pendingIds.has(h.hostPort)) : []
     },
     restore: (restored, idx) => {
-      const insertAt = Math.min(idx, knownHosts.value.length)
+      if (knownHosts.value.some((h) => h.hostPort === restored.hostPort)) return
+      const anchorIdx = followingIds.reduce((found, id) => {
+        if (found !== -1) return found
+        return knownHosts.value.findIndex((h) => h.hostPort === id)
+      }, -1)
+      const insertAt = anchorIdx !== -1 ? anchorIdx : Math.min(idx, knownHosts.value.length)
       knownHosts.value.splice(insertAt, 0, restored)
     }
   })
@@ -885,6 +890,7 @@ async function onClearKnownHosts(): Promise<void> {
   if (!ok) return
   try {
     await settings.clearKnownHosts()
+    undoableKnownHost.invalidateAll()
     knownHosts.value = []
   } catch (err) {
     notify.error('Failed to clear hosts', err instanceof Error ? err.message : String(err))
@@ -913,6 +919,7 @@ async function onDeleteAllData(): Promise<void> {
   if (!ok) return
   try {
     await settings.deleteAllLocalData()
+    undoableKnownHost.invalidateAll()
     knownHosts.value = []
     bookmarks.reset()
     historyStore.reset()
