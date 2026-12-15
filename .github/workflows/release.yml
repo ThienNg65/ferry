@@ -348,6 +348,15 @@ jobs:
             gh release create "$TAG" "${assets[@]}" --repo "$PUBLIC_REPO" --title "Ferry $VERSION" --notes-file "$NOTES_FILE" --target "$VERIFIED_SHA" --discussion-category "Announcements"
           fi
 
+      - name: Publish WinGet package PR
+        if: ${{ !contains(steps.target.outputs.version, '-') }}
+        shell: bash
+        env:
+          WINGET_PR_TOKEN: ${{ secrets.WINGET_PR_TOKEN }}
+          RELEASE_VERSION: ${{ steps.target.outputs.version }}
+          MANIFEST_DIR: dist/winget/manifests/t/ThienNg65/Ferry/${{ steps.target.outputs.version }}
+        run: node .github/scripts/publish-winget-pr.mjs
+
       - name: Trigger website rebuild
         shell: bash
         env:

@@ -61,7 +61,7 @@ function stepEnv(stepLines) {
 function assertNoReleaseCredentials(envLines, context) {
   assert.doesNotMatch(
     envLines.join('\n'),
-    /^\s*(?:GH_TOKEN|PUBLIC_RELEASE_TOKEN|SOURCE_RELEASE_TOKEN|SIGNPATH_API_TOKEN|LEGACY_TOKEN|RELEASE_SYNC_TOKEN):/m,
+    /^\s*(?:GH_TOKEN|PUBLIC_RELEASE_TOKEN|SOURCE_RELEASE_TOKEN|SIGNPATH_API_TOKEN|LEGACY_TOKEN|RELEASE_SYNC_TOKEN|WINGET_PR_TOKEN):/m,
     `${context} must not inherit release credentials`
   )
 }
@@ -173,6 +173,10 @@ test('GitHub CLI publishing and legacy bridge credentials remain step-scoped', (
   assert.match(stepEnv(legacy).join('\n'), /^\s+LEGACY_TOKEN: \$\{\{ secrets\.RELEASE_TOKEN \|\| secrets\.GITHUB_TOKEN \}\}$/m)
   assert.match(legacy.join('\n'), /GH_TOKEN="\$LEGACY_TOKEN" gh release upload/)
   assert.doesNotMatch(stepEnv(legacy).join('\n'), /^\s+GH_TOKEN:/m)
+
+  const wingetPr = step(publishJob, 'Publish WinGet package PR')
+  assert.match(stepEnv(wingetPr).join('\n'), /^\s+WINGET_PR_TOKEN: \$\{\{ secrets\.WINGET_PR_TOKEN \}\}$/m)
+  assert.doesNotMatch(stepEnv(wingetPr).join('\n'), /^\s+(?:GH_TOKEN|PUBLIC_RELEASE_TOKEN|SOURCE_RELEASE_TOKEN):/m)
 })
 
 test('publish-linux-x64 build steps receive no publishing credentials and upload stays step-scoped', () => {
