@@ -9,6 +9,7 @@ import {
   useTerminalStreamsStore
 } from '../../stores/terminalStreams.store'
 import { useUiStore } from '../../stores/ui.store'
+import { DEFAULT_WEBGL_POOL_SIZE, TerminalWebglPool } from '../../utils/terminalWebglPool'
 import LogSearchBar from '../logs/LogSearchBar.vue'
 import TerminalCommandBar from './TerminalCommandBar.vue'
 
@@ -64,16 +65,105 @@ function onFixLastCommand(): void {
   )
 }
 
+const webglPool = new TerminalWebglPool(DEFAULT_WEBGL_POOL_SIZE)
+let webglAddonCtor: typeof import('@xterm/addon-webgl').WebglAddon | null = null
+let zoomPillTimer: ReturnType<typeof setTimeout> | null = null
+let zoomResizeTimer: ReturnType<typeof setTimeout> | null = null
+const zoomPillVisible = ref(false)
+let lastObservedFontSize = ui.effectiveTerminalFontSize
+
+function activateWebglForSession(sessionId: string): void {
+  const inst = terminalStreams.getInstance(sessionId)
+  if (!inst || !attachedSessions.has(sessionId)) {
+    return
+  }
+  const Ctor = inst.WebglAddonCtor ?? webglAddonCtor
+  if (Ctor) {
+    webglPool.activate(sessionId, () => {
+      try {
+        const webgl = new Ctor()
+        inst.term.loadAddon(webgl)
+        return webgl
+      } catch {
+        return null
+      }
+    })
+    return
+  }
+  void import('@xterm/addon-webgl')
+    .then(({ WebglAddon }) => {
+      webglAddonCtor = WebglAddon
+      if (unmounted || isStale(sessionId) || terminalStreams.getInstance(sessionId) !== inst) {
+        return
+      }
+      webglPool.activate(sessionId, () => {
+        try {
+          const webgl = new WebglAddon()
+          inst.term.loadAddon(webgl)
+          return webgl
+        } catch {
+          return null
+        }
+      })
+    })
+    .catch(() => undefined)
+}
+
+function onTerminalWheel(e: WheelEvent): void {
+  if (!props.active || (!e.ctrlKey && !e.metaKey)) {
+    return
+  }
+  e.preventDefault()
+  if (e.deltaY < 0) {
+    ui.zoomTerminalIn()
+  } else if (e.deltaY > 0) {
+    ui.zoomTerminalOut()
+  }
+}
+
 watch(
   () => JSON.stringify(ui.terminalAppearance),
   () => {
-    terminalStreams.applyAppearance()
     const sessionId = sessions.activeSessionId
+    terminalStreams.applyAppearance(sessionId ?? undefined)
+    const nextFontSize = ui.effectiveTerminalFontSize
+    const fontSizeChanged = nextFontSize !== lastObservedFontSize
+    lastObservedFontSize = nextFontSize
+    if (fontSizeChanged && props.active) {
+      zoomPillVisible.value = true
+      if (zoomPillTimer !== null) clearTimeout(zoomPillTimer)
+      zoomPillTimer = setTimeout(() => {
+        zoomPillTimer = null
+        zoomPillVisible.value = false
+      }, 900)
+    }
     if (props.active && sessionId) {
-      void nextTick(() => fitAndResize(sessionId))
+      if (fontSizeChanged) {
+        if (zoomResizeTimer !== null) clearTimeout(zoomResizeTimer)
+        zoomResizeTimer = setTimeout(() => {
+          zoomResizeTimer = null
+          if (!unmounted && props.active && sessions.activeSessionId === sessionId) {
+            void fitAndResize(sessionId)
+          }
+        }, 120)
+      } else {
+        void nextTick(() => fitAndResize(sessionId))
+      }
     }
   },
   { immediate: true }
+)
+
+watch(
+  () => [...terminalStreams.knownSessionIds],
+  (ids) => {
+    const activeSet = new Set(ids)
+    for (const id of webglPool.activeIds()) {
+      if (!activeSet.has(id)) {
+        webglPool.release(id)
+      }
+    }
+  }
 )
 
 watch(
@@ -100,26 +190,6 @@ function attachContainer(sessionId: string, el: Element | null): void {
   }
   inst.term.open(el as HTMLElement)
   attachedSessions.add(sessionId)
-  if (inst.WebglAddonCtor) {
-    try {
-      const webgl = new inst.WebglAddonCtor()
-      webgl.onContextLoss(() => webgl.dispose())
-      inst.term.loadAddon(webgl)
-    } catch {
-      // Fall back to default DOM renderer when WebGL context creation fails.
-    }
-  } else {
-    void import('@xterm/addon-webgl')
-      .then(({ WebglAddon }) => {
-        if (unmounted || terminalStreams.getInstance(sessionId) !== inst) {
-          return
-        }
-        const webgl = new WebglAddon()
-        webgl.onContextLoss(() => webgl.dispose())
-        inst.term.loadAddon(webgl)
-      })
-      .catch(() => undefined)
-  }
   // Terminal convention: right-click copies the selection if there is one,
   // otherwise pastes. The listener lives exactly as long as the container div.
   el.addEventListener('contextmenu', (e) => {
@@ -177,6 +247,8 @@ async function syncActiveTerminal(): Promise<void> {
   if (isStale(sessionId)) {
     return
   }
+  terminalStreams.syncAppearance(sessionId)
+  activateWebglForSession(sessionId)
   await fitAndResize(sessionId)
   // Focus so keystrokes land in the shell immediately — without this the user
   // has to click inside the terminal before any key (incl. Ctrl+C) works.
@@ -372,6 +444,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unmounted = true
   attachedSessions.clear()
+  webglPool.disposeAll()
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener(TERMINAL_SEARCH_EVENT, onTerminalSearchEvent)
   window.removeEventListener(TERMINAL_QUICK_BAR_EVENT, onTerminalQuickBarEvent)
@@ -387,12 +460,24 @@ onBeforeUnmount(() => {
   if (remoteResizeTimer !== null) {
     clearTimeout(remoteResizeTimer)
   }
+  if (zoomPillTimer !== null) {
+    clearTimeout(zoomPillTimer)
+  }
+  if (zoomResizeTimer !== null) {
+    clearTimeout(zoomResizeTimer)
+  }
 })
 </script>
 
 <template>
   <div class="flex h-full w-full flex-col">
-    <div ref="containerRef" class="relative min-h-0 flex-1">
+    <div ref="containerRef" class="relative min-h-0 flex-1" @wheel="onTerminalWheel">
+      <div
+        v-if="zoomPillVisible"
+        class="ferry-glass-menu pointer-events-none absolute right-3 top-2 z-20 rounded-full border border-[var(--ferry-panel-border)] px-2.5 py-0.5 font-mono text-2xs font-medium tabular-nums text-default shadow-sm"
+      >
+        {{ ui.effectiveTerminalFontSize }}px
+      </div>
       <div
         v-if="
           sessions.activeSessionId &&

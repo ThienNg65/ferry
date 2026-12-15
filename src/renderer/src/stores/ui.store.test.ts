@@ -142,8 +142,8 @@ describe('ui store layout state', () => {
     ui.setTerminalScheme('nord')
     ui.setTerminalFontSize(99)
     expect(data.get('ferry:ui:terminalScheme')).toBe('nord')
-    expect(ui.terminalFontSize).toBe(24)
-    expect(data.get('ferry:ui:terminalFontSize')).toBe('24')
+    expect(ui.terminalFontSize).toBe(28)
+    expect(data.get('ferry:ui:terminalFontSize')).toBe('28')
   })
 
   it('falls back to defaults for invalid stored terminal values', async () => {

@@ -6,11 +6,17 @@ import { shellEscape } from '../ssh/shellEscape'
 import { FlowControl } from '../terminal/FlowControl'
 import {
   EVENT_CHANNELS,
+  type TailClearResult,
   type TailEndEvent,
-  type TailLineEvent,
+  type TailMetaEvent,
   type TailNoticeEvent,
-  type TailReadyEvent
+  type TailRangeResult,
+  type TailReadyEvent,
+  type TailSearchRequest,
+  type TailSearchResult,
+  type TailSliceResult
 } from '../../shared/contract'
+import { TailLogStore } from './TailLogStore'
 
 interface TailEntry {
   controller: AbortController
@@ -77,6 +83,7 @@ export function sanitizeHistoryLines(value: unknown): number {
 export class TailManager {
   private static instance: TailManager | null = null
   private readonly tails = new Map<string, TailEntry>()
+  private readonly store = new TailLogStore()
 
   static getInstance(): TailManager {
     if (TailManager.instance === null) {
@@ -89,16 +96,33 @@ export class TailManager {
     return this.tails.size
   }
 
+  slice(tailId: string, startOffset: number, count: number, filtered = false): TailSliceResult {
+    return this.store.slice(tailId, startOffset, count, filtered)
+  }
+
+  search(req: TailSearchRequest): TailSearchResult {
+    return this.store.search(req)
+  }
+
+  getRange(tailId: string, startSeq: number, endSeq: number, stripAnsi = true): TailRangeResult {
+    return this.store.getRange(tailId, startSeq, endSeq, stripAnsi)
+  }
+
+  clear(tailId: string): TailClearResult {
+    return this.store.clear(tailId)
+  }
+
+  discardBuffer(tailId: string): void {
+    this.store.delete(tailId)
+  }
+
   private broadcastReady(tailId: string): void {
     const payload: TailReadyEvent = { tailId }
     host().broadcast(EVENT_CHANNELS.tailReady, payload)
   }
 
-  private broadcastLines(tailId: string, lines: string[], bytes: number): void {
-    if (lines.length === 0) return
-    const payload: TailLineEvent =
-      lines.length === 1 ? { tailId, line: lines[0], bytes } : { tailId, line: lines[0], lines, bytes }
-    host().broadcast(EVENT_CHANNELS.tailLine, payload)
+  private broadcastMeta(payload: TailMetaEvent): void {
+    host().broadcast(EVENT_CHANNELS.tailMeta, payload)
   }
 
   /** Credits bytes the renderer has finished with; resumes the SSH stream once enough are acknowledged. */
@@ -132,7 +156,8 @@ export class TailManager {
     const bytes = entry.lineBatchBytes
     entry.lineBatch = []
     entry.lineBatchBytes = 0
-    this.broadcastLines(tailId, batch, bytes)
+    const meta = this.store.append(tailId, batch)
+    this.broadcastMeta({ ...meta, bytes })
     entry.flow?.sent(bytes)
   }
 
@@ -207,6 +232,9 @@ export class TailManager {
       const line = raw.replace(/\r$/, '').trim()
       if (line.length > 0) {
         entry.lastStderr = line
+        const isRotation = /replaced|truncated|inaccessible|following end of new file/i.test(line)
+        const meta = this.store.append(tailId, [line], isRotation ? 'rotated' : 'notice')
+        this.broadcastMeta(meta)
         this.broadcastNotice(tailId, line)
       }
     }
@@ -325,13 +353,19 @@ export class TailManager {
   /**
    * Stops a stream, kills its remote `tail` (bounded to 750ms), and notifies the renderer.
    */
-  stop(tailId: string, opts?: { skipRemoteKill?: boolean }): Promise<void> {
+  stop(tailId: string, opts?: { skipRemoteKill?: boolean; discardBuffer?: boolean }): Promise<void> {
     const entry = this.tails.get(tailId)
     if (!entry) {
+      if (opts?.discardBuffer) {
+        this.store.delete(tailId)
+      }
       return Promise.resolve()
     }
     entry.controller.abort()
     this.finishEntry(tailId, entry)
+    if (opts?.discardBuffer) {
+      this.store.delete(tailId)
+    }
     if (opts?.skipRemoteKill) {
       return Promise.resolve()
     }

@@ -1036,7 +1036,7 @@ export const useCompanionStore = defineStore('companion', {
               const basename = tailTab.remotePath.split('/').pop() || tailTab.remotePath
               signal.logBasename = basename.slice(0, 120)
               signal.logPath = redactSensitiveText(tailTab.remotePath, { mode: 'diagnostic' }).text.slice(0, 260)
-              const lines = tailStreams.linesMap[tailTab.tailId] ?? []
+              const lines = tailStreams.getRecentLines(tailTab.tailId, 50)
               if (lines.length > 0) {
                 const errorLines = lines.filter((l) => /\b(error|err|fatal|panic|exception|fail(?:ed)?|oom|warn)\b/i.test(l))
                 const chosen = (errorLines.length > 0 ? errorLines.slice(-10) : lines.slice(-8)).join('\n')
@@ -1588,7 +1588,7 @@ export const useCompanionStore = defineStore('companion', {
         ? tailStreams.tabs.find((t) => t.tailId === tailStreams.activeTailId && t.sessionId === sessionId) ??
           tailStreams.tabs.find((t) => t.sessionId === sessionId)
         : undefined
-      const tailLines = tailTab ? (tailStreams.linesMap[tailTab.tailId] ?? []).slice(-15) : []
+      const tailLines = tailTab ? tailStreams.getRecentLines(tailTab.tailId, 15) : []
       const logSnippet = tailLines.length > 0
         ? redactSensitiveText(tailLines.join('\n'), { mode: 'diagnostic' }).text.slice(0, 2000)
         : undefined

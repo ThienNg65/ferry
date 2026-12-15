@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { KEYWORD_CLASSES } from '../../utils/keywordHighlight'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const props = withDefaults(defineProps<{
@@ -11,7 +10,6 @@ const props = withDefaults(defineProps<{
   isRegex: boolean
   filterOnly?: boolean
   regexError?: string | null
-  keywords?: string[]
   searchPending?: boolean
   placeholder?: string
   showLogControls?: boolean
@@ -26,23 +24,10 @@ const emit = defineEmits<{
   'update:caseSensitive': [value: boolean]
   'update:isRegex': [value: boolean]
   'update:filterOnly': [value: boolean]
-  addKeyword: [keyword: string]
-  removeKeyword: [index: number]
-  clearKeywords: []
   next: []
   prev: []
   close: []
 }>()
-
-const keywordDraft = ref('')
-
-function submitKeyword(): void {
-  const value = keywordDraft.value.trim()
-  if (value) {
-    emit('addKeyword', value)
-  }
-  keywordDraft.value = ''
-}
 
 const rootRef = ref<HTMLDivElement | null>(null)
 const inputRef = ref<{ inputRef?: HTMLInputElement } | HTMLInputElement | null>(null)
@@ -73,18 +58,6 @@ defineExpose({
   focusInput,
   contains
 })
-
-// The bar is always visible now; the keyword row only shows once opened or populated.
-const highlightOpen = ref(false)
-
-function closeKeywordInput(e: KeyboardEvent): void {
-  highlightOpen.value = false
-  keywordDraft.value = ''
-  ;(e.target as HTMLElement | null)?.blur()
-  if (!props.modelValue) {
-    emit('close')
-  }
-}
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Enter') {
@@ -234,20 +207,6 @@ function onKeydown(e: KeyboardEvent): void {
           @click="emit('update:filterOnly', !filterOnly)"
         />
       </FeatureTooltip>
-
-      <FeatureTooltip tooltip-id="logHighlightKeywords">
-        <UButton
-          aria-label="Highlight keywords"
-          :aria-expanded="highlightOpen || (keywords?.length ?? 0) > 0"
-          :aria-pressed="highlightOpen || (keywords?.length ?? 0) > 0"
-          icon="i-lucide-highlighter"
-          size="xs"
-          :color="highlightOpen || (keywords?.length ?? 0) > 0 ? 'primary' : 'neutral'"
-          :variant="highlightOpen || (keywords?.length ?? 0) > 0 ? 'soft' : 'ghost'"
-          class="px-1.5"
-          @click="highlightOpen = !highlightOpen"
-        />
-      </FeatureTooltip>
     </template>
 
     <slot />
@@ -263,48 +222,5 @@ function onKeydown(e: KeyboardEvent): void {
       />
     </UTooltip>
     </div>
-
-    <!-- Keyword Highlight Chips Row -->
-    <Transition name="slide-down">
-    <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
-      <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
-        <UIcon name="i-lucide-highlighter" class="size-3.5" />
-        Highlight
-      </span>
-      <span
-        v-for="(keyword, kIdx) in (keywords ?? [])"
-        :key="keyword"
-        class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-2xs font-medium"
-        :class="KEYWORD_CLASSES[kIdx % KEYWORD_CLASSES.length]"
-      >
-        {{ keyword }}
-        <button
-          type="button"
-          class="leading-none opacity-70 hover:opacity-100 cursor-pointer"
-          :aria-label="`Remove ${keyword}`"
-          @click="emit('removeKeyword', kIdx)"
-        >
-          ×
-        </button>
-      </span>
-      <UInput
-        v-if="(keywords?.length ?? 0) < KEYWORD_CLASSES.length"
-        v-model="keywordDraft"
-        size="xs"
-        placeholder="Add keyword, press Enter…"
-        class="w-44"
-        @keyup.enter="submitKeyword"
-        @keydown.escape.stop="closeKeywordInput"
-      />
-      <UButton
-        v-if="(keywords?.length ?? 0) > 0"
-        label="Clear"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        @click="emit('clearKeywords')"
-      />
-    </div>
-    </Transition>
   </div>
 </template>

@@ -1,12 +1,18 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { EVENT_CHANNELS, INVOKE_CHANNELS, SEND_CHANNELS } from '@shared/contract'
 import type {
   TailAckEvent,
+  TailClearResult,
   TailEndEvent,
-  TailLineEvent,
+  TailMetaEvent,
   TailNoticeEvent,
+  TailRangeResult,
   TailReadyEvent,
+  TailSearchRequest,
+  TailSearchResult,
+  TailSliceItem,
+  TailSliceResult,
   TailStartResult
 } from '@shared/contract'
 import { FREE_MAX_ACTIVE_TAILS } from '@shared/license'
@@ -20,25 +26,31 @@ export interface OpenTail {
   remotePath: string
 }
 
+export interface TailStreamMeta {
+  total: number
+  seqStart: number
+  nextSeq: number
+  dropped: number
+}
+
 export type TailStreamStatus = 'connecting' | 'streaming' | 'ended' | 'error'
 
-export const MAX_TAIL_LINES = 5000
-// Coalesce SSH events into roughly 20 updates/second, including background windows.
-const TAIL_FLUSH_MS = 50
+export const MAX_TAIL_LINES = 100_000
+const MAX_OVERSCAN_CACHE_ENTRIES = 1_200
 const MAX_CLOSED_TOMBSTONES = 500
 
-/** Tracks which remote files currently have an open `tail -F` tab in the dock. */
+const overscanCache = new Map<string, Map<number, TailSliceItem>>()
+const recentLinesCache = new Map<string, string[]>()
+
 export const useTailStreamsStore = defineStore('tailStreams', () => {
   const tabs = ref<OpenTail[]>([])
   const activeTailId = ref<string | null>(null)
 
-  // Stream state
-  const linesMap = shallowRef<Record<string, string[]>>({})
+  const metaMap = ref<Record<string, TailStreamMeta>>({})
   const statusMap = ref<Record<string, TailStreamStatus>>({})
   const endedMap = ref<Record<string, boolean>>({})
   const errorMap = ref<Record<string, string | undefined>>({})
   const unreadMap = ref<Record<string, number>>({})
-  const pinnedLinesMap = ref<Record<string, number[]>>({})
   const startedAtMap = ref<Record<string, number>>({})
   const droppedCountMap = ref<Record<string, number>>({})
   const receivedCountMap = ref<Record<string, number>>({})
@@ -59,16 +71,12 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     return live + openingCount.value
   }
 
-  // Reset unread count whenever active tab changes
   watch(activeTailId, (newId) => {
     if (newId && unreadMap.value[newId]) {
       unreadMap.value = { ...unreadMap.value, [newId]: 0 }
     }
   })
 
-  // Unlike rAF, timers continue draining pending events while the window is hidden.
-  const buffers = new Map<string, string[]>()
-  const flushHandles = new Map<string, ReturnType<typeof setTimeout>>()
   const openingPromises = new Map<string, Promise<void>>()
   const restartingPromises = new Map<string, Promise<void>>()
   const closedIds = new Set<string>()
@@ -84,88 +92,11 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
-  function clearFlushTimer(tailId: string): void {
-    const handle = flushHandles.get(tailId)
-    if (handle !== undefined) {
-      clearTimeout(handle)
-      flushHandles.delete(tailId)
-    }
-  }
-
-  const pendingAckBytes = new Map<string, number>()
-
   function sendAck(tailId: string, bytes: number): void {
-    if (bytes > 0) {
+    if (bytes > 0 && typeof window !== 'undefined' && typeof window.api?.send === 'function') {
       const ack: TailAckEvent = { tailId, bytes }
       window.api.send(SEND_CHANNELS.tailAck, ack)
     }
-  }
-
-  function releasePendingAck(tailId: string): void {
-    const bytes = pendingAckBytes.get(tailId)
-    if (bytes === undefined) return
-    pendingAckBytes.delete(tailId)
-    sendAck(tailId, bytes)
-  }
-
-  function flushNow(tailId: string): void {
-    clearFlushTimer(tailId)
-    if (closedIds.has(tailId)) {
-      buffers.delete(tailId)
-      releasePendingAck(tailId)
-      return
-    }
-    const buffer = buffers.get(tailId)
-    if (!buffer || buffer.length === 0) {
-      releasePendingAck(tailId)
-      return
-    }
-    const addedCount = buffer.length
-    const current = linesMap.value[tailId] || []
-    const next = current.concat(buffer)
-    buffers.set(tailId, [])
-
-    const dropped = next.length > MAX_TAIL_LINES ? next.length - MAX_TAIL_LINES : 0
-    linesMap.value = {
-      ...linesMap.value,
-      [tailId]: dropped > 0 ? next.slice(dropped) : next
-    }
-    receivedCountMap.value = {
-      ...receivedCountMap.value,
-      [tailId]: (receivedCountMap.value[tailId] || 0) + addedCount
-    }
-
-    if (dropped > 0) {
-      droppedCountMap.value = {
-        ...droppedCountMap.value,
-        [tailId]: (droppedCountMap.value[tailId] || 0) + dropped
-      }
-      if (pinnedLinesMap.value[tailId]?.length) {
-        pinnedLinesMap.value = {
-          ...pinnedLinesMap.value,
-          [tailId]: pinnedLinesMap.value[tailId].map((idx) => idx - dropped).filter((idx) => idx >= 0)
-        }
-      }
-    }
-
-    if (activeTailId.value !== tailId) {
-      unreadMap.value = {
-        ...unreadMap.value,
-        [tailId]: (unreadMap.value[tailId] || 0) + addedCount
-      }
-    }
-    releasePendingAck(tailId)
-  }
-
-  function scheduleFlush(tailId: string): void {
-    if (closedIds.has(tailId) || flushHandles.has(tailId)) {
-      return
-    }
-    const handle = setTimeout(() => {
-      flushHandles.delete(tailId)
-      flushNow(tailId)
-    }, TAIL_FLUSH_MS)
-    flushHandles.set(tailId, handle)
   }
 
   function markStreaming(tailId: string): void {
@@ -175,47 +106,64 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
-  // Setup global listeners once
   onEvent<TailReadyEvent>(EVENT_CHANNELS.tailReady, (evt) => {
     if (closedIds.has(evt.tailId)) return
     markStreaming(evt.tailId)
   })
 
-  onEvent<TailLineEvent>(EVENT_CHANNELS.tailLine, (evt) => {
+  onEvent<TailMetaEvent>(EVENT_CHANNELS.tailMeta, (evt) => {
     const bytes = typeof evt.bytes === 'number' && evt.bytes > 0 ? evt.bytes : 0
     if (closedIds.has(evt.tailId)) {
       sendAck(evt.tailId, bytes)
       return
     }
-    let buf = buffers.get(evt.tailId)
-    if (!buf) {
-      buf = []
-      buffers.set(evt.tailId, buf)
+    metaMap.value = {
+      ...metaMap.value,
+      [evt.tailId]: {
+        total: evt.total,
+        seqStart: evt.seqStart,
+        nextSeq: evt.nextSeq,
+        dropped: evt.dropped
+      }
     }
-    const incoming = evt.lines && evt.lines.length > 0 ? evt.lines : [evt.line]
-    buf.push(...incoming)
-    if (bytes > 0) {
-      pendingAckBytes.set(evt.tailId, (pendingAckBytes.get(evt.tailId) ?? 0) + bytes)
+    if (evt.added > 0) {
+      receivedCountMap.value = {
+        ...receivedCountMap.value,
+        [evt.tailId]: (receivedCountMap.value[evt.tailId] || 0) + evt.added
+      }
+      if (activeTailId.value !== evt.tailId) {
+        unreadMap.value = {
+          ...unreadMap.value,
+          [evt.tailId]: (unreadMap.value[evt.tailId] || 0) + evt.added
+        }
+      }
+    }
+    if (evt.dropped > 0) {
+      droppedCountMap.value = {
+        ...droppedCountMap.value,
+        [evt.tailId]: (droppedCountMap.value[evt.tailId] || 0) + evt.dropped
+      }
+      const cached = overscanCache.get(evt.tailId)
+      if (cached && cached.size > 0) {
+        for (const seq of cached.keys()) {
+          if (seq < evt.seqStart) cached.delete(seq)
+        }
+      }
+    }
+    if (evt.recentLines && evt.recentLines.length > 0) {
+      recentLinesCache.set(evt.tailId, evt.recentLines)
     }
     markStreaming(evt.tailId)
-    scheduleFlush(evt.tailId)
+    sendAck(evt.tailId, bytes)
   })
 
   onEvent<TailNoticeEvent>(EVENT_CHANNELS.tailNotice, (evt) => {
     if (closedIds.has(evt.tailId)) return
-    let buf = buffers.get(evt.tailId)
-    if (!buf) {
-      buf = []
-      buffers.set(evt.tailId, buf)
-    }
-    buf.push(`⚠ ${evt.message}`)
     markStreaming(evt.tailId)
-    scheduleFlush(evt.tailId)
   })
 
   onEvent<TailEndEvent>(EVENT_CHANNELS.tailEnd, (evt) => {
     if (closedIds.has(evt.tailId)) return
-    flushNow(evt.tailId)
     endedMap.value[evt.tailId] = true
     if (evt.error) {
       errorMap.value[evt.tailId] = evt.error
@@ -230,7 +178,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     for (const tab of tabs.value) {
       const status = statusMap.value[tab.tailId]
       if (status === 'connecting' || status === 'streaming') {
-        flushNow(tab.tailId)
         endedMap.value[tab.tailId] = true
         errorMap.value[tab.tailId] = 'Background service disconnected'
         statusMap.value[tab.tailId] = 'error'
@@ -244,7 +191,10 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     const preError = errorMap.value[tailId]
     const preStatus = statusMap.value[tailId]
 
-    linesMap.value = { ...linesMap.value, [tailId]: linesMap.value[tailId] ?? [] }
+    metaMap.value = {
+      ...metaMap.value,
+      [tailId]: metaMap.value[tailId] ?? { total: 0, seqStart: 0, nextSeq: 0, dropped: 0 }
+    }
     endedMap.value[tailId] = preEnded
     errorMap.value[tailId] = preError
     statusMap.value[tailId] = preEnded
@@ -255,47 +205,97 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         ? 'streaming'
         : 'connecting'
     unreadMap.value = { ...unreadMap.value, [tailId]: unreadMap.value[tailId] ?? 0 }
-    pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: pinnedLinesMap.value[tailId] ?? [] }
     startedAtMap.value = { ...startedAtMap.value, [tailId]: startedAtMap.value[tailId] ?? Date.now() }
     droppedCountMap.value = { ...droppedCountMap.value, [tailId]: droppedCountMap.value[tailId] ?? 0 }
     receivedCountMap.value = { ...receivedCountMap.value, [tailId]: receivedCountMap.value[tailId] ?? 0 }
-    if (!buffers.has(tailId)) {
-      buffers.set(tailId, [])
-    }
   }
 
   function cleanupTailState(tailId: string): void {
-    const newLinesMap = { ...linesMap.value }
-    delete newLinesMap[tailId]
-    linesMap.value = newLinesMap
+    const nextMeta = { ...metaMap.value }
+    delete nextMeta[tailId]
+    metaMap.value = nextMeta
 
     delete statusMap.value[tailId]
     delete endedMap.value[tailId]
     delete errorMap.value[tailId]
 
-    const newUnreadMap = { ...unreadMap.value }
-    delete newUnreadMap[tailId]
-    unreadMap.value = newUnreadMap
+    const nextUnread = { ...unreadMap.value }
+    delete nextUnread[tailId]
+    unreadMap.value = nextUnread
 
-    const newPinnedMap = { ...pinnedLinesMap.value }
-    delete newPinnedMap[tailId]
-    pinnedLinesMap.value = newPinnedMap
+    const nextStarted = { ...startedAtMap.value }
+    delete nextStarted[tailId]
+    startedAtMap.value = nextStarted
 
-    const newStartedMap = { ...startedAtMap.value }
-    delete newStartedMap[tailId]
-    startedAtMap.value = newStartedMap
+    const nextDropped = { ...droppedCountMap.value }
+    delete nextDropped[tailId]
+    droppedCountMap.value = nextDropped
 
-    const newDroppedMap = { ...droppedCountMap.value }
-    delete newDroppedMap[tailId]
-    droppedCountMap.value = newDroppedMap
+    const nextReceived = { ...receivedCountMap.value }
+    delete nextReceived[tailId]
+    receivedCountMap.value = nextReceived
 
-    const newReceivedMap = { ...receivedCountMap.value }
-    delete newReceivedMap[tailId]
-    receivedCountMap.value = newReceivedMap
+    overscanCache.delete(tailId)
+    recentLinesCache.delete(tailId)
+  }
 
-    buffers.delete(tailId)
-    clearFlushTimer(tailId)
-    releasePendingAck(tailId)
+  function getLineCount(tailId: string): number {
+    return metaMap.value[tailId]?.total ?? 0
+  }
+
+  function getRecentLines(tailId: string, limit = 15): string[] {
+    const list = recentLinesCache.get(tailId) ?? []
+    return list.slice(-limit)
+  }
+
+  function getCachedItem(tailId: string, seq: number): TailSliceItem | undefined {
+    return overscanCache.get(tailId)?.get(seq)
+  }
+
+  async function fetchSlice(
+    tailId: string,
+    startOffset: number,
+    count: number,
+    filtered = false
+  ): Promise<TailSliceResult> {
+    const result = await invoke<TailSliceResult>(INVOKE_CHANNELS.tailSlice, {
+      tailId,
+      startOffset,
+      count,
+      filtered
+    })
+    if (!filtered && result.items.length > 0) {
+      let cache = overscanCache.get(tailId)
+      if (!cache) {
+        cache = new Map()
+        overscanCache.set(tailId, cache)
+      }
+      if (cache.size + result.items.length > MAX_OVERSCAN_CACHE_ENTRIES) {
+        cache.clear()
+      }
+      for (const item of result.items) {
+        cache.set(item.seq, item)
+      }
+    }
+    return result
+  }
+
+  async function search(req: TailSearchRequest): Promise<TailSearchResult> {
+    return invoke<TailSearchResult>(INVOKE_CHANNELS.tailSearch, req)
+  }
+
+  async function copyRange(
+    tailId: string,
+    startSeq: number,
+    endSeq: number,
+    stripAnsi = true
+  ): Promise<TailRangeResult> {
+    return invoke<TailRangeResult>(INVOKE_CHANNELS.tailRange, {
+      tailId,
+      startSeq,
+      endSeq,
+      stripAnsi
+    })
   }
 
   async function open(sessionId: string, remotePath: string): Promise<boolean> {
@@ -327,7 +327,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         if ((sessionCloseCounts.get(sessionId) ?? 0) !== closeCountAtStart) {
           markClosed(result.tailId)
           cleanupTailState(result.tailId)
-          await invoke<void>(INVOKE_CHANNELS.tailStop, result.tailId).catch(() => {})
+          await invoke<void>(INVOKE_CHANNELS.tailStop, { tailId: result.tailId, discardBuffer: true }).catch(() => {})
           return
         }
         initTailState(result.tailId)
@@ -378,7 +378,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         try {
           await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
         } catch {
-          // Stream may have already ended
         }
       }
 
@@ -398,9 +397,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
           remotePath: liveTab.remotePath
         })
       } catch (e) {
-        buffers.delete(tailId)
-        clearFlushTimer(tailId)
-        releasePendingAck(tailId)
         if (e instanceof IpcError && e.code === 'PRO_REQUIRED' && e.proFeature === 'log_tail') {
           if (tabs.value.some((t) => t.tailId === tailId)) {
             endedMap.value[tailId] = true
@@ -424,10 +420,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         !currentTab ||
         (sessionCloseCounts.get(currentTab.sessionId) ?? 0) !== closeCountAtStart
       ) {
-        // Tab or session was closed while tailStart was in-flight; stop the new stream to avoid leaking it.
         markClosed(result.tailId)
         cleanupTailState(result.tailId)
-        await invoke<void>(INVOKE_CHANNELS.tailStop, result.tailId).catch(() => {})
+        await invoke<void>(INVOKE_CHANNELS.tailStop, { tailId: result.tailId, discardBuffer: true }).catch(() => {})
         return
       }
       initTailState(result.tailId)
@@ -444,6 +439,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       }
       markClosed(tailId)
       cleanupTailState(tailId)
+      void invoke<void>(INVOKE_CHANNELS.tailStop, { tailId, discardBuffer: true }).catch(() => {})
       restarted = true
     })().finally(() => {
       restartingPromises.delete(tailId)
@@ -454,33 +450,33 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     return restarted
   }
 
-  function clear(tailId: string): void {
-    clearFlushTimer(tailId)
-    releasePendingAck(tailId)
-    linesMap.value = { ...linesMap.value, [tailId]: [] }
-    buffers.set(tailId, [])
+  async function clear(tailId: string): Promise<void> {
+    overscanCache.delete(tailId)
+    recentLinesCache.delete(tailId)
     unreadMap.value = { ...unreadMap.value, [tailId]: 0 }
-    pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
     droppedCountMap.value = { ...droppedCountMap.value, [tailId]: 0 }
     receivedCountMap.value = { ...receivedCountMap.value, [tailId]: 0 }
-  }
-
-  function togglePin(tailId: string, originalIndex: number): void {
-    const current = pinnedLinesMap.value[tailId] || []
-    const exists = current.includes(originalIndex)
-    pinnedLinesMap.value = {
-      ...pinnedLinesMap.value,
-      [tailId]: exists ? current.filter((i) => i !== originalIndex) : [...current, originalIndex]
+    try {
+      const res = await invoke<TailClearResult>(INVOKE_CHANNELS.tailClear, tailId)
+      metaMap.value = {
+        ...metaMap.value,
+        [tailId]: {
+          total: 0,
+          seqStart: res?.seqStart ?? 0,
+          nextSeq: res?.nextSeq ?? 0,
+          dropped: 0
+        }
+      }
+    } catch {
+      metaMap.value = {
+        ...metaMap.value,
+        [tailId]: { total: 0, seqStart: 0, nextSeq: 0, dropped: 0 }
+      }
     }
-  }
-
-  function clearPins(tailId: string): void {
-    pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
   }
 
   async function stop(tailId: string): Promise<void> {
     if (!tabs.value.some((t) => t.tailId === tailId)) return
-    flushNow(tailId)
     endedMap.value[tailId] = true
     statusMap.value[tailId] = 'ended'
     try {
@@ -502,9 +498,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
     cleanupTailState(tailId)
     try {
-      await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
+      await invoke<void>(INVOKE_CHANNELS.tailStop, { tailId, discardBuffer: true })
     } catch {
-      // Stream may have already ended or session closed
     }
   }
 
@@ -518,8 +513,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     await Promise.all(targets.map((t) => close(t.tailId)))
   }
 
-  /** Closes every tail tab belonging to a session — called when that session's tab closes, so a
-   * stale entry can never be matched against a later, unrelated session (see `open`'s dedup). */
   async function closeForSession(sessionId: string): Promise<void> {
     sessionCloseCounts.set(sessionId, (sessionCloseCounts.get(sessionId) ?? 0) + 1)
     if (sessionCloseCounts.size > MAX_CLOSED_TOMBSTONES) {
@@ -532,8 +525,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     await Promise.all(targets.map((t) => close(t.tailId)))
   }
 
-  /** Updates open tail tabs from a previous sessionId to a newly reconnected sessionId so
-   * `restart()` and `closeForSession()` remain bound to the live tab. */
   function rebindSession(oldSessionId: string, newSessionId: string): void {
     if (!oldSessionId || oldSessionId === newSessionId) return
     let changed = false
@@ -553,23 +544,26 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     tabs,
     liveTabs,
     activeTailId,
-    linesMap,
+    metaMap,
     statusMap,
     endedMap,
     errorMap,
     unreadMap,
-    pinnedLinesMap,
     startedAtMap,
     droppedCountMap,
     receivedCountMap,
     openingCount,
+    getLineCount,
+    getRecentLines,
+    getCachedItem,
+    fetchSlice,
+    search,
+    copyRange,
     open,
     restart,
     stop,
     stopOtherSessions,
     clear,
-    togglePin,
-    clearPins,
     close,
     closeAll,
     closeOthers,

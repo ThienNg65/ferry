@@ -45,7 +45,7 @@ function readyEvents(): unknown[] {
   return sent.filter((s) => s.channel === EVENT_CHANNELS.tailReady).map((s) => s.evt)
 }
 function lineEvents(): unknown[] {
-  return sent.filter((s) => s.channel === EVENT_CHANNELS.tailLine).map((s) => s.evt)
+  return sent.filter((s) => s.channel === EVENT_CHANNELS.tailMeta).map((s) => s.evt)
 }
 function noticeEvents(): unknown[] {
   return sent.filter((s) => s.channel === EVENT_CHANNELS.tailNotice).map((s) => s.evt)
@@ -144,7 +144,8 @@ describe('TailManager', () => {
     await vi.advanceTimersByTimeAsync(16)
 
     expect(readyEvents()).toEqual([{ tailId: 'tail-1' }])
-    expect(lineEvents()).toEqual([{ tailId: 'tail-1', line: 'hello world', bytes: 11 }])
+    expect(lineEvents()).toMatchObject([{ tailId: 'tail-1', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0, bytes: 11 }])
+    expect(manager.slice('tail-1', 0, 10).items.map((x) => x.raw)).toEqual(['hello world'])
 
     await manager.stop('tail-1')
     await vi.advanceTimersByTimeAsync(0)
@@ -165,13 +166,17 @@ describe('TailManager', () => {
     await vi.advanceTimersByTimeAsync(16)
 
     expect(readyEvents()).toEqual([{ tailId: 'tail-nomarker' }])
-    expect(lineEvents()).toEqual([
+    expect(lineEvents()).toMatchObject([
       {
         tailId: 'tail-nomarker',
-        line: 'first line without marker',
-        lines: ['first line without marker', 'second line'],
+        total: 2,
+        added: 2,
         bytes: 36
       }
+    ])
+    expect(manager.slice('tail-nomarker', 0, 10).items.map((x) => x.raw)).toEqual([
+      'first line without marker',
+      'second line'
     ])
   })
 
@@ -239,7 +244,8 @@ describe('TailManager', () => {
     manager.start('tail-spoof', 'session-1', '/var/log/app.log')
     await vi.advanceTimersByTimeAsync(16)
 
-    expect(lineEvents()).toEqual([{ tailId: 'tail-spoof', line: 'FERRYPID:99999', bytes: 14 }])
+    expect(lineEvents()).toMatchObject([{ tailId: 'tail-spoof', total: 1, added: 1, bytes: 14 }])
+    expect(manager.slice('tail-spoof', 0, 10).items.map((x) => x.raw)).toEqual(['FERRYPID:99999'])
     await manager.stop('tail-spoof')
     await vi.advanceTimersByTimeAsync(0)
     expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
@@ -375,7 +381,8 @@ describe('TailManager', () => {
     manager.start('tail-5', 'session-1', '/var/log/app.log')
     await vi.advanceTimersByTimeAsync(7 * 60 * 60 * 1000 + 16)
 
-    expect(lineEvents()).toEqual([{ tailId: 'tail-5', line: 'log after seven hours', bytes: 21 }])
+    expect(lineEvents()).toMatchObject([{ tailId: 'tail-5', total: 1, added: 1, bytes: 21 }])
+    expect(manager.slice('tail-5', 0, 10).items.map((x) => x.raw)).toEqual(['log after seven hours'])
     expect(execLinesCommands).toHaveLength(1)
     expect(endEvents()).toEqual([])
     await manager.stop('tail-5')
@@ -527,7 +534,7 @@ describe('TailManager', () => {
     manager.start('tail-burst', 'session-1', '/var/log/burst.log')
 
     expect(lineEvents()).toHaveLength(1)
-    expect((lineEvents()[0] as { lines: string[] }).lines).toHaveLength(200)
+    expect((lineEvents()[0] as { added: number }).added).toBe(200)
 
     await manager.stopAllForSession('session-1', { skipRemoteKill: true })
     expect(execCommands).toEqual([])

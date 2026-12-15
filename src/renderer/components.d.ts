@@ -53,7 +53,6 @@ declare module 'vue' {
     LegalConsentDialog: typeof import('./src/components/shell/LegalConsentDialog.vue')['default']
     LicensePanel: typeof import('./src/components/shell/LicensePanel.vue')['default']
     LogLineInspector: typeof import('./src/components/logs/LogLineInspector.vue')['default']
-    LogRail: typeof import('./src/components/logs/LogRail.vue')['default']
     LogSearchBar: typeof import('./src/components/logs/LogSearchBar.vue')['default']
     LogTailControls: typeof import('./src/components/logs/LogTailControls.vue')['default']
     LogTailViewer: typeof import('./src/components/logs/LogTailViewer.vue')['default']

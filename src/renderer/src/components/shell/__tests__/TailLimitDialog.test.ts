@@ -89,7 +89,7 @@ describe('TailLimitDialog', () => {
 
     const tails = useTailStreamsStore()
     await tails.open('s1', '/var/log/a.log')
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'preserved-line' })
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 't-1', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0, recentLines: ['preserved-line'] })
     await new Promise((r) => setTimeout(r, 70))
 
     // Try opening a 2nd log on the same site.
@@ -111,7 +111,8 @@ describe('TailLimitDialog', () => {
     await flushPromises()
 
     expect(api.invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.tailStop, 't-1')
-    expect(tails.linesMap['t-1']).toEqual(['preserved-line'])
+    expect(tails.getLineCount('t-1')).toBe(1)
+    expect(tails.getRecentLines('t-1')).toEqual(['preserved-line'])
     expect(tails.statusMap['t-1']).toBe('ended')
     expect(wrapper.findAll('[data-live-tail-row]')).toHaveLength(0)
     expect((openBtn.element as HTMLButtonElement).disabled).toBe(false)

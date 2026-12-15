@@ -108,6 +108,8 @@ describe('buildFontFamily', () => {
 
 describe('clamps', () => {
   it('clamps and rounds font size', () => {
+    expect(MIN_FONT_SIZE).toBe(9)
+    expect(MAX_FONT_SIZE).toBe(28)
     expect(clampFontSize(2)).toBe(MIN_FONT_SIZE)
     expect(clampFontSize(99)).toBe(MAX_FONT_SIZE)
     expect(clampFontSize(13.6)).toBe(14)

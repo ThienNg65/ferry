@@ -868,7 +868,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
 
               <UIcon name="i-lucide-file-text" class="size-3.5 shrink-0 opacity-70 group-hover:opacity-100" />
 
-              <UTooltip :text="`${openTail.remotePath} (${(tailStreams.linesMap[openTail.tailId]?.length || 0).toLocaleString()} lines)`">
+              <UTooltip :text="`${openTail.remotePath} (${tailStreams.getLineCount(openTail.tailId).toLocaleString()} lines)`">
                 <span class="max-w-[150px] truncate select-none">
                   {{ basename(openTail.remotePath) }}
                 </span>

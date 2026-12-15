@@ -14,7 +14,6 @@ const props = defineProps<{
   lineNumber: number
   text: string
   level: LogLevel
-  pinned: boolean
   hasPrev: boolean
   hasNext: boolean
 }>()
@@ -22,10 +21,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   prev: []
   next: []
-  togglePin: []
   explain: []
   close: []
 }>()
+
+const sidecarCapped = computed(() => props.text.endsWith(' … [truncated]'))
 
 const notify = useNotify()
 
@@ -144,6 +144,12 @@ async function copyValue(value: string, label: string, copyKey: string): Promise
           class="inline-block shrink-0 rounded bg-primary/10 px-1 py-0.2 font-mono text-2xs font-semibold text-primary ring-1 ring-primary/20"
         >
           JSON
+        </span>
+        <span
+          v-if="sidecarCapped"
+          class="inline-block shrink-0 rounded bg-warning/15 px-1.5 py-0.2 font-mono text-2xs font-medium text-default ring-1 ring-warning/25"
+        >
+          Captured up to 64 KiB cap
         </span>
       </div>
 
@@ -297,16 +303,6 @@ async function copyValue(value: string, label: string, copyKey: string): Promise
           <CopyIcon copy-key="line" icon-class="size-4" />
         </template>
       </UButton>
-      <UButton
-        :label="pinned ? 'Unpin' : 'Pin'"
-        icon="i-lucide-bookmark"
-        size="xs"
-        color="neutral"
-        :variant="pinned ? 'soft' : 'outline'"
-        :aria-label="pinned ? 'Unpin line' : 'Pin line'"
-        :aria-pressed="pinned"
-        @click="emit('togglePin')"
-      />
       <UButton
         label="Ask Companion"
         icon="i-lucide-sparkles"

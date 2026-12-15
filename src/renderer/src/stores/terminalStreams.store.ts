@@ -31,7 +31,10 @@ interface TerminalInstance {
   pendingUtf8Bytes: number
   bufferChangeSub?: { dispose: () => void }
   osc133Sub?: { dispose: () => void }
+  appliedAppearanceVersion: number
 }
+
+let appearanceVersion = 0
 
 const ACK_BATCH_BYTES = 100 * 1024
 const MAX_EARLY_BUFFER_BYTES = 64 * 1024
@@ -553,7 +556,8 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             scrollMarker: null,
             scrollMarkerLastLine: 0,
             decoder: new TextDecoder('utf-8', { fatal: false }),
-            pendingUtf8Bytes: 0
+            pendingUtf8Bytes: 0,
+            appliedAppearanceVersion: appearanceVersion
           }
           term.onData((data) => {
             if (data.includes('\r') && sessionId in this.lastErrorBySession) {
@@ -617,6 +621,23 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             if (ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.code === 'Backquote') {
               return false
             }
+            if (ev.type === 'keydown' && (ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+              if (ev.key === '=' || ev.key === '+' || ev.code === 'Equal' || ev.code === 'NumpadAdd') {
+                ev.preventDefault()
+                useUiStore().zoomTerminalIn()
+                return false
+              }
+              if (ev.key === '-' || ev.code === 'Minus' || ev.code === 'NumpadSubtract') {
+                ev.preventDefault()
+                useUiStore().zoomTerminalOut()
+                return false
+              }
+              if (ev.key === '0' || ev.code === 'Digit0' || ev.code === 'Numpad0') {
+                ev.preventDefault()
+                useUiStore().resetTerminalZoom()
+                return false
+              }
+            }
             if (ev.type === 'keydown' && ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === 'f') {
               ev.preventDefault()
               window.dispatchEvent(new CustomEvent(TERMINAL_SEARCH_EVENT))
@@ -661,15 +682,32 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
       }
     },
 
-    applyAppearance(): void {
-      const { fontFamily, fontSize, lineHeight, theme } = useUiStore().terminalAppearance
-      for (const { term } of instances.values()) {
-        term.options.scrollback = useUiStore().terminalScrollback
-        term.options.fontFamily = fontFamily
-        term.options.fontSize = fontSize
-        term.options.lineHeight = lineHeight
-        term.options.theme = { ...theme }
-        term.clearTextureAtlas()
+    syncAppearance(sessionId: string): void {
+      const inst = instances.get(sessionId)
+      if (!inst || inst.appliedAppearanceVersion === appearanceVersion) {
+        return
+      }
+      const ui = useUiStore()
+      const { fontFamily, fontSize, lineHeight, theme } = ui.terminalAppearance
+      inst.term.options.scrollback = ui.terminalScrollback
+      inst.term.options.fontFamily = fontFamily
+      inst.term.options.fontSize = fontSize
+      inst.term.options.lineHeight = lineHeight
+      inst.term.options.theme = { ...theme }
+      inst.term.clearTextureAtlas()
+      inst.appliedAppearanceVersion = appearanceVersion
+    },
+
+    applyAppearance(activeSessionId?: string): void {
+      appearanceVersion += 1
+      if (activeSessionId) {
+        this.syncAppearance(activeSessionId)
+        return
+      }
+      if (instances.size <= 1) {
+        for (const sid of instances.keys()) {
+          this.syncAppearance(sid)
+        }
       }
     },
 

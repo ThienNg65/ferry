@@ -197,6 +197,7 @@ interface UiState {
   terminalFont: string
   terminalFontCustom: string
   terminalFontSize: number
+  terminalZoomDelta: number
   terminalLineHeight: number
   layoutPreset: LayoutPreset
   showActivityRail: boolean
@@ -403,6 +404,7 @@ export const useUiStore = defineStore('ui', {
     terminalFont: loadTerminalFont(),
     terminalFontCustom: (readStored(TERM_FONT_CUSTOM_KEY) ?? '').slice(0, 60),
     terminalFontSize: loadTerminalNumber(TERM_FONT_SIZE_KEY, DEFAULT_FONT_SIZE, clampFontSize),
+    terminalZoomDelta: 0,
     terminalLineHeight: loadTerminalNumber(TERM_LINE_HEIGHT_KEY, DEFAULT_LINE_HEIGHT, clampLineHeight),
     layoutPreset: loadLayoutPreset(),
     showActivityRail: readStored(SHOW_ACTIVITY_RAIL_KEY) !== 'false',
@@ -425,9 +427,14 @@ export const useUiStore = defineStore('ui', {
         : state.paneWidth.remote) < COMPACT_HEADER_PX,
     sitesSidebarMode: (state): SitesSidebarMode =>
       !state.sitesSidebarEnabled ? 'page' : state.sitesSidebarPinned ? 'pinned' : 'auto',
+    baseTerminalFontSize: (state): number => state.terminalFontSize,
+    effectiveTerminalFontSize: (state): number =>
+      clampFontSize(state.terminalFontSize + state.terminalZoomDelta),
+    isTerminalZoomed: (state): boolean =>
+      clampFontSize(state.terminalFontSize + state.terminalZoomDelta) !== state.terminalFontSize,
     terminalAppearance: (state): TerminalAppearance => ({
       fontFamily: buildFontFamily(state.terminalFont, state.terminalFontCustom),
-      fontSize: state.terminalFontSize,
+      fontSize: clampFontSize(state.terminalFontSize + state.terminalZoomDelta),
       lineHeight: state.terminalLineHeight,
       theme: resolveTheme(state.terminalScheme, state.theme, state.glassUiEnabled)
     })
@@ -451,7 +458,24 @@ export const useUiStore = defineStore('ui', {
 
     setTerminalFontSize(size: number): void {
       this.terminalFontSize = clampFontSize(size)
+      this.terminalZoomDelta = 0
       writeStored(TERM_FONT_SIZE_KEY, String(this.terminalFontSize))
+    },
+
+    zoomTerminalIn(): void {
+      const current = clampFontSize(this.terminalFontSize + this.terminalZoomDelta)
+      const next = clampFontSize(current + 1)
+      this.terminalZoomDelta = next - this.terminalFontSize
+    },
+
+    zoomTerminalOut(): void {
+      const current = clampFontSize(this.terminalFontSize + this.terminalZoomDelta)
+      const next = clampFontSize(current - 1)
+      this.terminalZoomDelta = next - this.terminalFontSize
+    },
+
+    resetTerminalZoom(): void {
+      this.terminalZoomDelta = 0
     },
 
     setTerminalLineHeight(height: number): void {

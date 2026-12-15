@@ -12,7 +12,11 @@ vi.mock('crypto', () => ({
 const tailManagerMock = {
   start: vi.fn(),
   stop: vi.fn(),
-  activeCount: vi.fn(() => 0)
+  activeCount: vi.fn(() => 0),
+  slice: vi.fn(() => ({ total: 0, filteredTotal: 0, seqStart: 0, nextSeq: 0, items: [] })),
+  search: vi.fn(() => ({ searchGen: 1, matchCount: 0, filteredCount: 0, matchOffsets: [] })),
+  getRange: vi.fn(() => ({ text: '', lineCount: 0 })),
+  clear: vi.fn(() => ({ seqStart: 0, nextSeq: 0 }))
 }
 
 let isProMock = false
@@ -117,11 +121,58 @@ describe('tail.ipc', () => {
       expect(result).toEqual({ ok: true, data: undefined })
     })
 
+    it('forwards object tail:stop with discardBuffer to TailManager.stop', async () => {
+      const result = await invoke('tail:stop', { tailId: 'tail-1', discardBuffer: true })
+      expect(tailManagerMock.stop).toHaveBeenCalledWith('tail-1', { discardBuffer: true })
+      expect(result).toEqual({ ok: true, data: undefined })
+    })
+
     it('rejects empty or non-string tailId with VALIDATION', async () => {
       expect(await invoke('tail:stop', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
       expect(await invoke('tail:stop', '   ')).toMatchObject({ ok: false, code: 'VALIDATION' })
       expect(await invoke('tail:stop', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
       expect(tailManagerMock.stop).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('tail:slice / tail:search / tail:range / tail:clear', () => {
+    it('forwards valid slice, search, range, and clear calls to TailManager', async () => {
+      expect(await invoke('tail:slice', { tailId: 't1', startOffset: 0, count: 50, filtered: true })).toMatchObject({ ok: true })
+      expect(tailManagerMock.slice).toHaveBeenCalledWith('t1', 0, 50, true)
+
+      expect(
+        await invoke('tail:search', {
+          tailId: 't1',
+          query: 'err',
+          caseSensitive: false,
+          isRegex: false,
+          grepMode: true,
+          levelFilter: 'error',
+          searchGen: 7
+        })
+      ).toMatchObject({ ok: true })
+      expect(tailManagerMock.search).toHaveBeenCalledWith({
+        tailId: 't1',
+        query: 'err',
+        caseSensitive: false,
+        isRegex: false,
+        grepMode: true,
+        levelFilter: 'error',
+        searchGen: 7
+      })
+
+      expect(await invoke('tail:range', { tailId: 't1', startSeq: 1, endSeq: 5, stripAnsi: true })).toMatchObject({ ok: true })
+      expect(tailManagerMock.getRange).toHaveBeenCalledWith('t1', 1, 5, true)
+
+      expect(await invoke('tail:clear', 't1')).toMatchObject({ ok: true })
+      expect(tailManagerMock.clear).toHaveBeenCalledWith('t1')
+    })
+
+    it('rejects invalid slice, search, range, and clear payloads with VALIDATION', async () => {
+      expect(await invoke('tail:slice', { tailId: 't1', startOffset: 'bad', count: 10 })).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('tail:search', { tailId: 't1', query: 123, searchGen: 1 })).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('tail:range', { tailId: 't1', startSeq: NaN, endSeq: 2 })).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('tail:clear', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
     })
   })
 })

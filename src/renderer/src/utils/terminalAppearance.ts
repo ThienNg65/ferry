@@ -206,8 +206,8 @@ export function buildFontFamily(fontId: string, custom: string): string {
   return name ? `'${name}', monospace` : DEFAULT_FONT_STACK
 }
 
-export const MIN_FONT_SIZE = 10
-export const MAX_FONT_SIZE = 24
+export const MIN_FONT_SIZE = 9
+export const MAX_FONT_SIZE = 28
 export const DEFAULT_FONT_SIZE = 14
 export const MIN_LINE_HEIGHT = 1
 export const MAX_LINE_HEIGHT = 1.5

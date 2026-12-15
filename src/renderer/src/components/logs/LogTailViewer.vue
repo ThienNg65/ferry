@@ -1,114 +1,577 @@
 <script lang="ts">
-import { ref as moduleRef } from 'vue'
-
-const FONT_SIZE_KEY = 'ferry:tail:fontSize'
+const RETIRED_FONT_SIZE_KEY = 'ferry:tail:fontSize'
 const WRAP_LINES_KEY = 'ferry:tail:wrapLines'
-type TailFontSize = 'sm' | 'md' | 'lg'
 
-function loadFontSize(): TailFontSize {
-  try {
-    const raw = localStorage.getItem(FONT_SIZE_KEY)
-    return raw === 'sm' || raw === 'md' || raw === 'lg' ? raw : 'md'
-  } catch {
-    return 'md'
-  }
+try {
+  localStorage.removeItem(RETIRED_FONT_SIZE_KEY)
+} catch {
 }
 
-function loadWrapLines(): boolean {
+function loadDefaultWrapLines(): boolean {
   try {
     return localStorage.getItem(WRAP_LINES_KEY) === 'true'
   } catch {
     return false
   }
 }
-
-const fontSize = moduleRef<TailFontSize>(loadFontSize())
-const wrapLines = moduleRef<boolean>(loadWrapLines())
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect, type ComponentPublicInstance } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
+import type { TailLogLevelFilter, TailSliceItem } from '@shared/contract'
 import { MAX_TAIL_LINES, useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useCompanionStore } from '../../stores/companion.store'
-import { useSessionsStore } from '../../stores/sessions.store'
-import CopyIcon from '../shell/CopyIcon.vue'
+import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
-import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
-import {
-  buildSafeSearchRegex,
-  extractJsonPayload,
-  getLogLevelStyles,
-  logDateKey,
-  parseTimestampPrefix,
-  timestampDisplayTokens,
-  tokenizeLogLine
-} from '../../utils/logParser'
-import { reconcileTailLines, type TailLineCache } from '../../utils/tailLineCache'
-import LogSearchBar from './LogSearchBar.vue'
-import LogLineInspector from './LogLineInspector.vue'
-import LogRail from './LogRail.vue'
 import { tailControls } from '../../composables/useTailControls'
-import { useDebouncedRef } from '../../composables/useDebouncedRef'
-import { KEYWORD_CLASSES, buildKeywordRegex } from '../../utils/keywordHighlight'
+import { parseAnsiLine, type AnsiRenderedLine } from '../../utils/ansiSgr'
+import { parseLogLevel } from '../../utils/logParser'
 import { formatCount } from '../../utils/format'
-import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import LogLineInspector from './LogLineInspector.vue'
 
-const MAX_REGEX_LINE_LENGTH = 16_384
-const MAX_MATCHES_PER_LINE = 200
-const MAX_JSON_LINE_LENGTH = 32_768
+const SLICE_FETCH_SIZE = 600
+const SLICE_OVERSCAN_BEFORE = 200
+const MAX_DISPLAY_CHARS = 12_288
 
 const props = withDefaults(defineProps<{ tailId: string; active?: boolean }>(), { active: true })
 const isActive = computed(() => props.active)
 
 const tailStreams = useTailStreamsStore()
 const companion = useCompanionStore()
-const sessions = useSessionsStore()
+const ui = useUiStore()
 const notify = useNotify()
 
-const lines = computed(() => tailStreams.linesMap[props.tailId] || [])
+const rootEl = ref<HTMLDivElement | null>(null)
+const scrollEl = ref<HTMLDivElement | null>(null)
+const searchInputEl = ref<HTMLInputElement | null>(null)
+
+const wrapLines = ref(loadDefaultWrapLines())
+const tintLevelToken = ref(true)
+const autoScroll = ref(true)
+const newLinesCount = ref(0)
+const restarting = ref(false)
+const evictedNotice = ref(false)
+const zoomPillVisible = ref(false)
+
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const caseSensitive = ref(false)
+const isRegex = ref(false)
+const grepMode = ref(false)
+const levelFilter = ref<TailLogLevelFilter>('all')
+const searchPending = ref(false)
+const regexError = ref<string | null>(null)
+const matchOffsets = ref<number[]>([])
+const matchCount = ref(0)
+const currentMatchIdx = ref(0)
+const filteredTotal = ref(0)
+
+const selectionAnchorSeq = ref<number | null>(null)
+const selectionFocusSeq = ref<number | null>(null)
+const inspectedItem = ref<TailSliceItem | null>(null)
+const contextMenu = ref<{ x: number; y: number; item: TailSliceItem } | null>(null)
+
+const windowVersion = ref(0)
+const sliceWindow = new Map<number, TailSliceItem>()
+let fetchedRangeStart = -1
+let fetchedRangeEnd = -1
+let fetchInFlight: Promise<void> | null = null
+let pendingFetchStart: number | null = null
+let searchGen = 0
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let zoomPillTimer: ReturnType<typeof setTimeout> | null = null
+let lastSeqStart = 0
+let lastNextSeq = 0
+let anchorSeq: number | null = null
+
+const meta = computed(() => tailStreams.metaMap[props.tailId] ?? { total: 0, seqStart: 0, nextSeq: 0, dropped: 0 })
 const ended = computed(() => tailStreams.endedMap[props.tailId] || false)
 const error = computed(() => tailStreams.errorMap[props.tailId])
 const streamStatus = computed<'connecting' | 'streaming' | 'ended' | 'error'>(() => {
   if (error.value) return 'error'
   if (ended.value) return 'ended'
-  return tailStreams.statusMap?.[props.tailId] ?? (lines.value.length > 0 ? 'streaming' : 'connecting')
+  return tailStreams.statusMap?.[props.tailId] ?? (meta.value.total > 0 ? 'streaming' : 'connecting')
 })
-const currentTab = computed(() => tailStreams.tabs.find((t) => t.tailId === props.tailId))
-const sessionLabel = computed(() => {
-  const sid = currentTab.value?.sessionId
-  if (!sid) return null
-  const tab = sessions.tabs.find((t) => t.sessionId === sid)
-  return tab?.label ?? tab?.hostLabel ?? null
-})
-const bufferPct = computed(() => Math.min(100, Math.round((lines.value.length / MAX_TAIL_LINES) * 100)))
 
-// UI & Controls State
-const rootEl = ref<HTMLDivElement | null>(null)
-const scrollEl = ref<HTMLDivElement | null>(null)
-const searchBarRef = ref<InstanceType<typeof LogSearchBar> | null>(null)
-const autoScroll = ref(true)
-const newLinesCount = ref(0)
-const restarting = ref(false)
-const levelFilter = ref<'all' | 'error' | 'warn' | 'info' | 'debug'>('all')
-const levelFilterRef = ref<HTMLElement | null>(null)
-const levelFilterIndicator = useTravelingIndicator({
-  containerRef: levelFilterRef,
-  activeSelector: 'button[aria-pressed="true"]',
-  watchSource: [levelFilter, () => filterOptions.value.map((opt) => opt.count).join(',')],
-  axis: 'x',
-  mode: 'pill',
-  pillRadius: '4px'
-})
-const pinnedOnly = ref(false)
-const selectedOriginalIndex = ref<number | null>(null)
+const filterActive = computed(() => grepMode.value || levelFilter.value !== 'all')
+const rowCount = computed(() => (filterActive.value ? filteredTotal.value : meta.value.total))
 
-function setFontSize(size: TailFontSize): void {
-  fontSize.value = size
+const appearance = computed(() => ui.terminalAppearance)
+const estimatedRowHeight = computed(() => Math.max(16, Math.round(appearance.value.fontSize * appearance.value.lineHeight) + 2))
+
+const virtualizer = useVirtualizer(
+  computed(() => ({
+    count: rowCount.value,
+    getScrollElement: () => scrollEl.value,
+    estimateSize: () => estimatedRowHeight.value,
+    overscan: 20
+  }))
+)
+
+const virtualItems = computed(() => virtualizer.value.getVirtualItems())
+const totalSize = computed(() => virtualizer.value.getTotalSize())
+
+function measureRowEl(el: Element | ComponentPublicInstance | null): void {
+  if (wrapLines.value && el instanceof HTMLElement) {
+    virtualizer.value.measureElement(el)
+  }
+}
+
+function getRowItem(offset: number): TailSliceItem | undefined {
+  void windowVersion.value
+  const cached = sliceWindow.get(offset)
+  if (cached) return cached
+  if (!filterActive.value) {
+    return tailStreams.getCachedItem(props.tailId, meta.value.seqStart + offset)
+  }
+  return undefined
+}
+
+const parsedCache = new Map<string, AnsiRenderedLine>()
+watch([appearance, tintLevelToken], () => {
+  parsedCache.clear()
+})
+
+function renderItem(item: TailSliceItem): AnsiRenderedLine {
+  const key = `${item.seq}:${tintLevelToken.value ? 1 : 0}:${appearance.value.theme.background}`
+  let parsed = parsedCache.get(key)
+  if (!parsed) {
+    parsed = parseAnsiLine(item.raw, appearance.value.theme, {
+      tintLevelToken: tintLevelToken.value,
+      maxDisplayChars: MAX_DISPLAY_CHARS
+    })
+    if (parsedCache.size > 1200) {
+      parsedCache.clear()
+    }
+    parsedCache.set(key, parsed)
+  }
+  return parsed
+}
+
+async function ensureWindowForOffset(targetOffset: number): Promise<void> {
+  if (rowCount.value === 0) return
+  const clamped = Math.max(0, Math.min(rowCount.value - 1, targetOffset))
+  if (clamped >= fetchedRangeStart && clamped < fetchedRangeEnd && sliceWindow.has(clamped)) {
+    return
+  }
+  if (fetchInFlight) {
+    pendingFetchStart = clamped
+    return
+  }
+  const start = Math.max(0, clamped - SLICE_OVERSCAN_BEFORE)
+  fetchInFlight = (async () => {
+    try {
+      const res = await tailStreams.fetchSlice(props.tailId, start, SLICE_FETCH_SIZE, filterActive.value)
+      if (sliceWindow.size > 1800) {
+        sliceWindow.clear()
+      }
+      for (let i = 0; i < res.items.length; i++) {
+        sliceWindow.set(start + i, res.items[i])
+      }
+      fetchedRangeStart = start
+      fetchedRangeEnd = start + res.items.length
+      if (filterActive.value) {
+        filteredTotal.value = res.filteredTotal
+      }
+      windowVersion.value += 1
+    } finally {
+      fetchInFlight = null
+      if (pendingFetchStart !== null) {
+        const next = pendingFetchStart
+        pendingFetchStart = null
+        void ensureWindowForOffset(next)
+      }
+    }
+  })()
+  await fetchInFlight
+}
+
+watch(
+  () => virtualItems.value,
+  (items) => {
+    if (!isActive.value || items.length === 0) return
+    const first = items[0].index
+    const last = items[items.length - 1].index
+    if (!sliceWindow.has(first) || !sliceWindow.has(last)) {
+      void ensureWindowForOffset(first)
+    }
+  },
+  { immediate: true }
+)
+
+function pauseAutoScroll(): void {
+  if (!autoScroll.value) return
+  autoScroll.value = false
+  const firstVisible = virtualItems.value[0]?.index ?? 0
+  anchorSeq = meta.value.seqStart + firstVisible
+}
+
+function resumeAutoScroll(): void {
+  autoScroll.value = true
+  newLinesCount.value = 0
+  evictedNotice.value = false
+  anchorSeq = null
+  scrollToBottom()
+}
+
+function toggleAutoScroll(): void {
+  if (autoScroll.value) {
+    pauseAutoScroll()
+  } else {
+    resumeAutoScroll()
+  }
+}
+
+function scrollToBottom(): void {
+  if (rowCount.value === 0) return
+  void nextTick(() => {
+    const el = scrollEl.value
+    if (!el) return
+    const bottomOffset = Math.max(0, rowCount.value - 1)
+    void ensureWindowForOffset(bottomOffset).then(() => {
+      virtualizer.value.scrollToIndex(bottomOffset, { align: 'end' })
+    })
+  })
+}
+
+function onScroll(): void {
+  const el = scrollEl.value
+  if (!el) return
+  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  const threshold = estimatedRowHeight.value + 4
+  if (distanceFromBottom <= threshold) {
+    if (!autoScroll.value) {
+      autoScroll.value = true
+      newLinesCount.value = 0
+      evictedNotice.value = false
+      anchorSeq = null
+    }
+  }
+}
+
+function onWheel(e: WheelEvent): void {
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault()
+    if (e.deltaY < 0) ui.zoomTerminalIn()
+    else if (e.deltaY > 0) ui.zoomTerminalOut()
+    return
+  }
+  if (e.deltaY < 0) {
+    pauseAutoScroll()
+  }
+}
+
+watch(
+  () => meta.value,
+  (nextMeta) => {
+    const evicted = Math.max(0, nextMeta.seqStart - lastSeqStart)
+    const added = Math.max(0, nextMeta.nextSeq - lastNextSeq)
+    lastSeqStart = nextMeta.seqStart
+    lastNextSeq = nextMeta.nextSeq
+
+    if (evicted > 0) {
+      sliceWindow.clear()
+      fetchedRangeStart = -1
+      fetchedRangeEnd = -1
+    }
+
+    if (filterActive.value && (searchQuery.value || levelFilter.value !== 'all')) {
+      scheduleSearch()
+    }
+
+    if (autoScroll.value) {
+      if (added > 0 && isActive.value) {
+        scrollToBottom()
+      }
+    } else {
+      if (added > 0) {
+        newLinesCount.value += added
+      }
+      if (evicted > 0 && scrollEl.value) {
+        scrollEl.value.scrollTop = Math.max(0, scrollEl.value.scrollTop - evicted * estimatedRowHeight.value)
+        if (anchorSeq !== null && anchorSeq < nextMeta.seqStart) {
+          evictedNotice.value = true
+        }
+      }
+    }
+  },
+  { deep: true }
+)
+
+watch(isActive, (active) => {
+  if (active) {
+    void nextTick(() => {
+      const first = virtualItems.value[0]?.index ?? Math.max(0, rowCount.value - 30)
+      void ensureWindowForOffset(first)
+      if (autoScroll.value) scrollToBottom()
+      rootEl.value?.focus()
+    })
+  }
+})
+
+let lastZoomSize = ui.effectiveTerminalFontSize
+watch(
+  () => ui.effectiveTerminalFontSize,
+  (nextSize) => {
+    if (nextSize === lastZoomSize) return
+    const topOffset = virtualItems.value[0]?.index ?? 0
+    lastZoomSize = nextSize
+    if (isActive.value) {
+      zoomPillVisible.value = true
+      if (zoomPillTimer !== null) clearTimeout(zoomPillTimer)
+      zoomPillTimer = setTimeout(() => {
+        zoomPillTimer = null
+        zoomPillVisible.value = false
+      }, 900)
+      void nextTick(() => {
+        virtualizer.value.measure()
+        if (autoScroll.value) {
+          scrollToBottom()
+        } else {
+          virtualizer.value.scrollToIndex(topOffset, { align: 'start' })
+        }
+      })
+    }
+  }
+)
+
+function scheduleSearch(): void {
+  if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null
+    void runSearchNow()
+  }, 45)
+}
+
+async function runSearchNow(): Promise<void> {
+  const gen = ++searchGen
+  if (!searchQuery.value && levelFilter.value === 'all') {
+    searchPending.value = false
+    regexError.value = null
+    matchOffsets.value = []
+    matchCount.value = 0
+    currentMatchIdx.value = 0
+    filteredTotal.value = 0
+    sliceWindow.clear()
+    fetchedRangeStart = -1
+    fetchedRangeEnd = -1
+    if (rowCount.value > 0) {
+      void ensureWindowForOffset(autoScroll.value ? Math.max(0, rowCount.value - 30) : (virtualItems.value[0]?.index ?? 0))
+    }
+    return
+  }
+
+  searchPending.value = true
   try {
-    localStorage.setItem(FONT_SIZE_KEY, size)
-  } catch {
-    // Ignore storage quota / privacy mode errors
+    const res = await tailStreams.search({
+      tailId: props.tailId,
+      query: searchQuery.value,
+      caseSensitive: caseSensitive.value,
+      isRegex: isRegex.value,
+      grepMode: grepMode.value,
+      levelFilter: levelFilter.value,
+      searchGen: gen
+    })
+    if (res.searchGen !== searchGen) return
+    regexError.value = res.regexError ?? null
+    matchOffsets.value = res.matchOffsets
+    matchCount.value = res.matchCount
+    filteredTotal.value = res.filteredCount
+    currentMatchIdx.value = res.matchOffsets.length > 0 ? 1 : 0
+    sliceWindow.clear()
+    fetchedRangeStart = -1
+    fetchedRangeEnd = -1
+    const jumpTarget = res.matchOffsets[0] ?? 0
+    void ensureWindowForOffset(jumpTarget).then(() => {
+      if (res.matchOffsets.length > 0 && !autoScroll.value) {
+        virtualizer.value.scrollToIndex(res.matchOffsets[0], { align: 'center' })
+      }
+    })
+  } finally {
+    if (gen === searchGen) {
+      searchPending.value = false
+    }
+  }
+}
+
+watch([searchQuery, caseSensitive, isRegex, grepMode, levelFilter], () => {
+  scheduleSearch()
+})
+
+function jumpMatch(delta: 1 | -1): void {
+  const list = matchOffsets.value
+  if (list.length === 0) return
+  pauseAutoScroll()
+  const next = (currentMatchIdx.value - 1 + delta + list.length) % list.length
+  currentMatchIdx.value = next + 1
+  const targetOffset = list[next]
+  void ensureWindowForOffset(targetOffset).then(() => {
+    virtualizer.value.scrollToIndex(targetOffset, { align: 'center' })
+  })
+}
+
+async function showInFullLog(): Promise<void> {
+  const selectedSeq = selectionFocusSeq.value ?? getRowItem(matchOffsets.value[Math.max(0, currentMatchIdx.value - 1)] ?? 0)?.seq
+  grepMode.value = false
+  levelFilter.value = 'all'
+  pauseAutoScroll()
+  await nextTick()
+  sliceWindow.clear()
+  fetchedRangeStart = -1
+  fetchedRangeEnd = -1
+  const targetOffset = selectedSeq !== undefined ? Math.max(0, selectedSeq - meta.value.seqStart) : 0
+  await ensureWindowForOffset(targetOffset)
+  virtualizer.value.scrollToIndex(targetOffset, { align: 'center' })
+}
+
+function openSearch(): void {
+  searchOpen.value = true
+  void nextTick(() => {
+    searchInputEl.value?.focus()
+    searchInputEl.value?.select()
+  })
+}
+
+function closeSearch(): void {
+  searchOpen.value = false
+  rootEl.value?.focus()
+}
+
+function selectionBounds(): { lo: number; hi: number } | null {
+  if (selectionAnchorSeq.value === null && selectionFocusSeq.value === null) return null
+  const a = selectionAnchorSeq.value ?? selectionFocusSeq.value!
+  const b = selectionFocusSeq.value ?? selectionAnchorSeq.value!
+  return { lo: Math.min(a, b), hi: Math.max(a, b) }
+}
+
+function isSeqSelected(seq: number): boolean {
+  const bounds = selectionBounds()
+  return bounds !== null && seq >= bounds.lo && seq <= bounds.hi
+}
+
+function onSelectLine(item: TailSliceItem, e: MouseEvent): void {
+  pauseAutoScroll()
+  if (e.shiftKey && selectionAnchorSeq.value !== null) {
+    selectionFocusSeq.value = item.seq
+  } else {
+    selectionAnchorSeq.value = item.seq
+    selectionFocusSeq.value = item.seq
+  }
+}
+
+async function copySelection(stripAnsi = true): Promise<void> {
+  const nativeSel = window.getSelection()?.toString()
+  if (nativeSel && stripAnsi) {
+    await navigator.clipboard.writeText(nativeSel)
+    notify.success('Copied selection', undefined, { log: false })
+    return
+  }
+  const bounds = selectionBounds()
+  if (!bounds) return
+  const res = await tailStreams.copyRange(props.tailId, bounds.lo, bounds.hi, stripAnsi)
+  await navigator.clipboard.writeText(res.text)
+  notify.success(`Copied ${res.lineCount} ${res.lineCount === 1 ? 'line' : 'lines'}`, undefined, { log: false })
+}
+
+function openInspectorForItem(item: TailSliceItem): void {
+  pauseAutoScroll()
+  selectionAnchorSeq.value = item.seq
+  selectionFocusSeq.value = item.seq
+  inspectedItem.value = item
+}
+
+function stepInspector(delta: -1 | 1): void {
+  if (!inspectedItem.value) return
+  const currentOffset = inspectedItem.value.seq - meta.value.seqStart
+  const targetOffset = Math.max(0, Math.min(rowCount.value - 1, currentOffset + delta))
+  void ensureWindowForOffset(targetOffset).then(() => {
+    const next = getRowItem(targetOffset)
+    if (next) openInspectorForItem(next)
+  })
+}
+
+function explainLine(item: TailSliceItem): void {
+  const tab = tailStreams.tabs.find((t) => t.tailId === props.tailId)
+  if (!tab) return
+  const plain = parseAnsiLine(item.raw, appearance.value.theme).plainText
+  companion.openPanel('chat')
+  void companion.ask(`Explain this log line from ${tab.remotePath}:\n\`\`\`\n${plain}\n\`\`\``)
+}
+
+function onRowContextMenu(item: TailSliceItem, e: MouseEvent): void {
+  e.preventDefault()
+  if (!isSeqSelected(item.seq)) {
+    selectionAnchorSeq.value = item.seq
+    selectionFocusSeq.value = item.seq
+  }
+  contextMenu.value = { x: e.clientX, y: e.clientY, item }
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    openSearch()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    if (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+      e.preventDefault()
+      ui.zoomTerminalIn()
+      return
+    }
+    if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+      e.preventDefault()
+      ui.zoomTerminalOut()
+      return
+    }
+    if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
+      e.preventDefault()
+      ui.resetTerminalZoom()
+      return
+    }
+    if (e.key.toLowerCase() === 'c') {
+      const bounds = selectionBounds()
+      const nativeSel = window.getSelection()?.toString()
+      if (bounds || nativeSel) {
+        e.preventDefault()
+        void copySelection(true)
+      }
+      return
+    }
+  }
+
+  const target = e.target as HTMLElement | null
+  const inInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA'
+  if (inInput) return
+
+  if (e.key === 'Escape') {
+    if (contextMenu.value) {
+      contextMenu.value = null
+      return
+    }
+    if (inspectedItem.value) {
+      inspectedItem.value = null
+      return
+    }
+    if (searchOpen.value) {
+      closeSearch()
+      return
+    }
+  } else if (e.key === ' ') {
+    e.preventDefault()
+    toggleAutoScroll()
+  } else if (e.key === 'End') {
+    e.preventDefault()
+    resumeAutoScroll()
+  } else if (e.key === 'PageUp' || e.key === 'ArrowUp') {
+    pauseAutoScroll()
+  } else if ((e.key === 'Enter' || e.key.toLowerCase() === 'i') && selectionFocusSeq.value !== null) {
+    const item = getRowItem(selectionFocusSeq.value - meta.value.seqStart)
+    if (item) {
+      e.preventDefault()
+      openInspectorForItem(item)
+    }
   }
 }
 
@@ -117,1135 +580,369 @@ function toggleWrap(): void {
   try {
     localStorage.setItem(WRAP_LINES_KEY, String(wrapLines.value))
   } catch {
-    // Ignore storage quota / privacy mode errors
   }
+  void nextTick(() => virtualizer.value.measure())
 }
 
-const fontSizeClass = computed(() => {
-  switch (fontSize.value) {
-    case 'sm':
-      return 'text-2xs leading-[19px]'
-    case 'lg':
-      return 'text-sm leading-6'
-    default:
-      return 'text-row leading-[22px]'
-  }
-})
-
-const rowEstimateSize = computed(() => {
-  switch (fontSize.value) {
-    case 'sm':
-      return 19
-    case 'lg':
-      return 24
-    default:
-      return 22
-  }
-})
-
-// Search & Keyword Highlight State
-const searchQuery = ref('')
-const { debounced: debouncedSearchQuery, flush: flushSearchQuery } = useDebouncedRef(searchQuery, 150)
-const caseSensitive = ref(false)
-const isRegex = ref(false)
-const filterOnly = ref(false)
-const regexError = ref<string | null>(null)
-const activeMatchIndex = ref(0)
-const keywords = ref<string[]>([])
-const keywordRegex = computed(() => buildKeywordRegex(keywords.value))
-
-function addKeyword(value: string): void {
-  const trimmed = value.trim()
-  if (trimmed && !keywords.value.includes(trimmed) && keywords.value.length < KEYWORD_CLASSES.length) {
-    keywords.value = [...keywords.value, trimmed]
-  }
-}
-
-function removeKeyword(index: number): void {
-  keywords.value = keywords.value.filter((_, i) => i !== index)
-}
-
-function clearKeywords(): void {
-  keywords.value = []
-}
-
-// Pinned Lines
-const pinnedSet = computed(() => new Set(tailStreams.pinnedLinesMap[props.tailId] || []))
-const pinnedCount = computed(() => pinnedSet.value.size)
-
-watch(pinnedCount, (count) => {
-  if (count === 0) {
-    pinnedOnly.value = false
-  }
-})
-
-// Reuse parsed entries across updates instead of reclassifying the entire 5,000-line window.
-let parsedCache: TailLineCache | null = null
-let cachedTailId: string | null = null
-const parsedLines = computed(() => {
-  const tailId = props.tailId
-  // Hidden tabs skip re-parsing (and don't track the line buffer); they catch up on activation.
-  if (!isActive.value && parsedCache && cachedTailId === tailId) return parsedCache.items
-  parsedCache = reconcileTailLines(
-    lines.value,
-    tailStreams.droppedCountMap[tailId] || 0,
-    cachedTailId === tailId ? parsedCache : null
-  )
-  cachedTailId = tailId
-  return parsedCache.items
-})
-
-// Counts per level
-const levelCounts = computed(() => {
-  let errors = 0
-  let warns = 0
-  let infos = 0
-  let debugs = 0
-  for (const item of parsedLines.value) {
-    if (item.level === 'error') errors++
-    else if (item.level === 'warn') warns++
-    else if (item.level === 'info') infos++
-    else if (item.level === 'debug') debugs++
-  }
-  return { errors, warns, infos, debugs }
-})
-
-// Search Regex Builder
-const searchRegex = computed<RegExp | null>(() => {
-  const { regex, error } = buildSafeSearchRegex(debouncedSearchQuery.value, isRegex.value, caseSensitive.value)
-  regexError.value = error
-  return regex
-})
-
-// Filtered Lines according to selected level, pins, and search filter mode
-const filteredLines = computed(() => {
-  let all = parsedLines.value
-  switch (levelFilter.value) {
-    case 'error':
-      all = all.filter((l) => l.level === 'error')
-      break
-    case 'warn':
-      all = all.filter((l) => l.level === 'error' || l.level === 'warn')
-      break
-    case 'info':
-      all = all.filter((l) => l.level === 'info')
-      break
-    case 'debug':
-      all = all.filter((l) => l.level === 'debug')
-      break
-  }
-
-  if (pinnedOnly.value && pinnedSet.value.size > 0) {
-    all = all.filter((l) => pinnedSet.value.has(l.originalIndex))
-  }
-
-  if (filterOnly.value && searchRegex.value) {
-    const re = searchRegex.value
-    all = all.filter((l) => {
-      if (l.text.length > MAX_REGEX_LINE_LENGTH) return false
-      re.lastIndex = 0
-      return re.test(l.text)
-    })
-  }
-
-  return all
-})
-
-// A date divider sits above the first visible line of each day (keyed by sequence, which is stable across evictions).
-const dateKeyCache = new Map<number, { text: string; key: string | null }>()
-const dateDividers = computed<Array<string | null>>(() => {
-  let previous: string | null = null
-  const live = new Set<number>()
-  const out = filteredLines.value.map((l) => {
-    live.add(l.sequence)
-    let hit = dateKeyCache.get(l.sequence)
-    // Sequence numbers restart after Clear, so a cached key is only valid for the same line text.
-    if (!hit || hit.text !== l.text) {
-      const ts = parseTimestampPrefix(l.text).timestamp
-      hit = { text: l.text, key: ts ? logDateKey(ts) : null }
-      dateKeyCache.set(l.sequence, hit)
-    }
-    const key = hit.key
-    if (key && key !== previous) {
-      previous = key
-      return key
-    }
-    return null
-  })
-  if (dateKeyCache.size > live.size * 2 + 1000) {
-    for (const k of dateKeyCache.keys()) if (!live.has(k)) dateKeyCache.delete(k)
-  }
-  return out
-})
-
-// Filter pills configuration (every count matches its exact filter predicate)
-const filterOptions = computed(() => [
-  { id: 'all' as const, label: 'All', count: parsedLines.value.length },
-  { id: 'error' as const, label: 'Errors', count: levelCounts.value.errors },
-  { id: 'warn' as const, label: 'Warn+', count: levelCounts.value.errors + levelCounts.value.warns },
-  { id: 'info' as const, label: 'Info', count: levelCounts.value.infos },
-  { id: 'debug' as const, label: 'Debug', count: levelCounts.value.debugs }
-])
-
-// Search Matches Index across filtered lines
-interface SearchIndex {
-  matchCount: number
-  matches: Array<{ filteredIndex: number; matchIndexInLine: number }>
-  lineMatchStarts: number[]
-}
-
-const searchIndex = computed<SearchIndex>(() => {
-  const re = searchRegex.value
-  if (!re) {
-    return { matchCount: 0, matches: [], lineMatchStarts: [] }
-  }
-
-  const items = filteredLines.value
-  const matches: Array<{ filteredIndex: number; matchIndexInLine: number }> = []
-  const lineMatchStarts = new Array<number>(items.length).fill(-1)
-
-  let globalCounter = 0
-  let flags = re.flags
-  if (!flags.includes('g')) flags += 'g'
-  const searchRe = new RegExp(re.source, flags)
-
-  for (let i = 0; i < items.length; i++) {
-    const text = items[i].text
-    if (text.length > MAX_REGEX_LINE_LENGTH) continue
-    searchRe.lastIndex = 0
-    let match: RegExpExecArray | null
-    let lineHasMatch = false
-    let matchInLine = 0
-
-    while (matchInLine < MAX_MATCHES_PER_LINE && (match = searchRe.exec(text)) !== null) {
-      if (match[0].length === 0) {
-        searchRe.lastIndex++
-        continue
-      }
-      if (!lineHasMatch) {
-        lineMatchStarts[i] = globalCounter
-        lineHasMatch = true
-      }
-      matches.push({ filteredIndex: i, matchIndexInLine: matchInLine })
-      matchInLine++
-      globalCounter++
-    }
-  }
-
-  return {
-    matchCount: matches.length,
-    matches,
-    lineMatchStarts
-  }
-})
-
-watch(
-  () => searchIndex.value.matchCount,
-  (newCount) => {
-    if (newCount === 0) {
-      activeMatchIndex.value = 0
-    } else if (activeMatchIndex.value >= newCount) {
-      activeMatchIndex.value = newCount - 1
-    }
-  }
-)
-
-function jumpToActiveMatch(): void {
-  const match = searchIndex.value.matches[activeMatchIndex.value]
-  if (!match) return
-  autoScroll.value = false
-  rowVirtualizer.value.scrollToIndex(match.filteredIndex, { align: 'center' })
-  if (!wrapLines.value) {
-    void nextTick(() => {
-      const el = scrollEl.value?.querySelector<HTMLElement>('[data-active-match="true"]')
-      el?.scrollIntoView({ block: 'nearest', inline: 'center' })
-    })
-  }
-}
-
-function stepMatch(delta: 1 | -1): void {
-  const flushed = searchQuery.value !== debouncedSearchQuery.value
-  flushSearchQuery()
-  if (searchIndex.value.matchCount === 0) return
-  activeMatchIndex.value =
-    (activeMatchIndex.value + delta + searchIndex.value.matchCount) % searchIndex.value.matchCount
-  if (filterOnly.value && flushed) {
-    // Wait for Vue to propagate filteredLines.length to rowVirtualizer before scrolling.
-    void nextTick(jumpToActiveMatch)
-  } else {
-    jumpToActiveMatch()
-  }
-}
-
-function nextMatch(): void {
-  stepMatch(1)
-}
-
-function prevMatch(): void {
-  stepMatch(-1)
-}
-
-function closeSearch(): void {
-  if (searchQuery.value) {
-    searchQuery.value = ''
-    return
-  }
-  scrollEl.value?.focus()
-}
-
-// Pulse rail: lit cells for search matches, plus the visible window as a thumb.
-const matchedIndices = computed(() => new Set(searchIndex.value.matches.map((m) => m.filteredIndex)))
-const thumb = ref({ top: 0, height: 1 })
-
-function updateThumb(): void {
-  const el = scrollEl.value
-  if (!el || el.scrollHeight === 0) return
-  thumb.value = { top: el.scrollTop / el.scrollHeight, height: el.clientHeight / el.scrollHeight }
-}
-
-function jumpToIndex(index: number): void {
-  autoScroll.value = false
-  rowVirtualizer.value.scrollToIndex(index, { align: 'center' })
-}
-
-// Lines per second, sampled once a second from the arrival counter.
-const linesPerSec = ref(0)
-let rateTimer: ReturnType<typeof setInterval> | undefined
-let lastReceived = 0
-
-// TanStack Virtualizer for 60fps rendering
-const rowVirtualizer = useVirtualizer(
-  computed(() => ({
-    count: filteredLines.value.length,
-    getScrollElement: () => scrollEl.value,
-    estimateSize: () => rowEstimateSize.value,
-    overscan: 12,
-    getItemKey: (index: number) => filteredLines.value[index]?.sequence ?? index
-  }))
-)
-
-const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
-const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
-
-function measureRow(el: Element | ComponentPublicInstance | null): void {
-  if (el instanceof Element) {
-    rowVirtualizer.value.measureElement(el)
-  }
-}
-
-// Wrapped lines and font changes invalidate TanStack's cached measurements.
-watch([fontSize, wrapLines], async () => {
-  await nextTick()
-  rowVirtualizer.value.measure()
-  if (autoScroll.value) scrollToBottom()
-})
-
-// Selected Line & Inspector
-const selectedFilteredIndex = computed(() =>
-  selectedOriginalIndex.value === null
-    ? -1
-    : filteredLines.value.findIndex((l) => l.originalIndex === selectedOriginalIndex.value)
-)
-const selectedItem = computed(() =>
-  selectedFilteredIndex.value >= 0 ? filteredLines.value[selectedFilteredIndex.value] : null
-)
-
-function selectLine(originalIndex: number): void {
-  selectedOriginalIndex.value = selectedOriginalIndex.value === originalIndex ? null : originalIndex
-  if (selectedOriginalIndex.value !== null) autoScroll.value = false
-}
-
-function stepSelectedLine(delta: -1 | 1): void {
-  const idx = selectedFilteredIndex.value
-  if (idx === -1) return
-  const nextIdx = idx + delta
-  if (nextIdx < 0 || nextIdx >= filteredLines.value.length) return
-  selectedOriginalIndex.value = filteredLines.value[nextIdx].originalIndex
-  autoScroll.value = false
-  rowVirtualizer.value.scrollToIndex(nextIdx, { align: 'auto' })
-}
-
-// Scroll & Auto-Scroll Management
-function isNearBottom(): boolean {
-  const el = scrollEl.value
-  if (!el) return true
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 40
-}
-
-function onScroll(): void {
-  updateThumb()
-  const near = isNearBottom()
-  if (near) {
-    autoScroll.value = true
-    newLinesCount.value = 0
-  } else {
-    autoScroll.value = false
-  }
-}
-
-function scrollToBottom(): void {
-  const el = scrollEl.value
-  if (!el) return
-  autoScroll.value = true
-  newLinesCount.value = 0
-  if (filteredLines.value.length > 0) {
-    rowVirtualizer.value.scrollToIndex(filteredLines.value.length - 1, { align: 'end' })
-  }
-}
-
-function toggleAutoScroll(): void {
-  if (streamStatus.value !== 'streaming') return
-  if (autoScroll.value) {
-    autoScroll.value = false
-  } else {
-    scrollToBottom()
-  }
-}
-
-// The rolling buffer length stays capped; count actual arrivals rather than growth.
-watch(
-  () => tailStreams.receivedCountMap[props.tailId] || 0,
-  (received, previous = 0) => {
-    const added = received - previous
-    if (added < 0) {
-      newLinesCount.value = 0
-    } else if (added > 0 && autoScroll.value) {
-      if (isActive.value) {
-        void nextTick(() => {
-          if (autoScroll.value && isActive.value) scrollToBottom()
-        })
-      }
-    } else if (added > 0) {
-      newLinesCount.value += added
-    }
-  }
-)
-
-watch(isActive, async (active) => {
-  if (!active) return
-  await nextTick()
-  rowVirtualizer.value.measure()
-  if (autoScroll.value) {
-    scrollToBottom()
-  }
-  updateThumb()
-})
-
-watch(
-  () => tailStreams.droppedCountMap[props.tailId] || 0,
-  (nextDropped, prevDropped = 0) => {
-    const delta = nextDropped - prevDropped
-    if (delta > 0 && selectedOriginalIndex.value !== null) {
-      const shifted = selectedOriginalIndex.value - delta
-      selectedOriginalIndex.value = shifted >= 0 ? shifted : null
-    }
-  }
-)
-
-// Stream & Line Actions
-function onClear(): void {
-  tailStreams.clear(props.tailId)
-  newLinesCount.value = 0
-  selectedOriginalIndex.value = null
-  rowVirtualizer.value.measure()
-}
-
-async function onRestart(): Promise<void> {
+async function restartTail(): Promise<void> {
   if (restarting.value) return
   restarting.value = true
   try {
-    const restarted = await tailStreams.restart(props.tailId)
-    if (!restarted) return
-    autoScroll.value = true
-    newLinesCount.value = 0
-    selectedOriginalIndex.value = null
-    notify.success('Stream restarted')
-  } catch (e) {
-    notify.error('Failed to restart stream', e instanceof Error ? e.message : String(e))
+    await tailStreams.restart(props.tailId)
   } finally {
     restarting.value = false
   }
 }
 
-async function copyText(text: string, title: string, description?: string, copyKey?: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    notify.success(title, description, { log: false, copyKey })
-  } catch (e) {
-    notify.error('Copy failed', e instanceof Error ? e.message : String(e))
-  }
-}
-
-function explainLogEntry(originalIndex: number, lineText: string): void {
-  const contextLines = parsedLines.value
-    .filter((l) => Math.abs(l.originalIndex - originalIndex) <= 3)
-    .map((l) => l.text)
-  void companion.explainLogLine({
-    remotePath: currentTab.value?.remotePath ?? '',
-    lineText,
-    lineNumber: originalIndex + 1,
-    contextLines
-  })
-}
-
-async function onCopyAll(): Promise<void> {
-  const text = filteredLines.value.map((l) => l.text).join('\n')
-  if (!text) {
-    notify.error('Nothing to copy', 'Log view is empty', { transient: true })
-    return
-  }
-  await copyText(text, 'Copied to clipboard', `${filteredLines.value.length.toLocaleString()} lines copied`)
-}
-
-async function onCopyPath(): Promise<void> {
-  const path = currentTab.value?.remotePath
-  if (!path) return
-  await copyText(path, 'Path copied', path)
-}
-
-function onExport(): void {
-  const text = filteredLines.value.map((l) => l.text).join('\n')
-  if (!text) {
-    notify.error('Nothing to export', 'Log view is empty', { transient: true })
-    return
-  }
-  const filename = currentTab.value ? currentTab.value.remotePath.split(/[\\/]/).pop() || 'log' : 'tail'
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${filename}-${timestamp}.log`
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
-  notify.success('Log exported', `${filteredLines.value.length.toLocaleString()} lines saved`)
-}
-
-function hasJsonLine(text: string): boolean {
-  if (text.length > MAX_JSON_LINE_LENGTH) return false
-  if (!text.includes('{') && !text.trimStart().startsWith('[')) return false
-  return extractJsonPayload(text) !== null
-}
-
-// Keyboard shortcuts
-function onViewerKeydown(e: KeyboardEvent): void {
-  if (e.defaultPrevented) return
-  if (e.key === 'Escape') {
-    if (selectedOriginalIndex.value !== null) {
-      e.preventDefault()
-      selectedOriginalIndex.value = null
-      scrollEl.value?.focus()
-      return
-    }
-  }
-  const target = e.target instanceof HTMLElement ? e.target : null
-  if (target?.closest('input, textarea, select, [contenteditable="true"]')) {
-    return
-  }
-  if (e.key === 'ArrowUp' && selectedItem.value) {
-    e.preventDefault()
-    stepSelectedLine(-1)
-    return
-  }
-  if (e.key === 'ArrowDown' && selectedItem.value) {
-    e.preventDefault()
-    stepSelectedLine(1)
-    return
-  }
-  if (target?.closest('button, [role="button"], a[href]')) {
-    return
-  }
-  if ((e.key === ' ' || e.key.toLowerCase() === 'p') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    e.preventDefault()
-    toggleAutoScroll()
-  } else if (e.key === 'End' || (e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.metaKey)) {
-    e.preventDefault()
-    scrollToBottom()
-  } else if (e.key === 'Home') {
-    e.preventDefault()
-    autoScroll.value = false
-    if (filteredLines.value.length > 0) {
-      rowVirtualizer.value.scrollToIndex(0, { align: 'start' })
-    }
-  }
-}
-
-function onWindowKeydown(e: KeyboardEvent): void {
-  // Inactive tail tabs stay mounted (v-show); only the visible viewer may claim Ctrl+F.
-  if (!rootEl.value || rootEl.value.getClientRects().length === 0) return
-  if (document.querySelector('[role="dialog"]')) return
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-    const inSearchBar = searchBarRef.value?.contains(e.target) ?? false
-    if (
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLTextAreaElement ||
-      (e.target instanceof HTMLElement && e.target.isContentEditable)
-    ) {
-      if (!rootEl.value.contains(e.target) && !inSearchBar) {
-        return
-      }
-    }
-    if (
-      inSearchBar ||
-      rootEl.value.contains(document.activeElement) ||
-      document.activeElement === document.body
-    ) {
-      e.preventDefault()
-      searchBarRef.value?.focusInput()
-    }
-  }
-}
-
-watch(totalSize, () => void nextTick(updateThumb))
-
-let scrollObserver: ResizeObserver | null = null
-let lastScrollWidth = 0
-let isUnmounted = false
-
-onMounted(() => {
-  window.addEventListener('keydown', onWindowKeydown)
-  void nextTick(() => {
-    if (isUnmounted) return
-    scrollToBottom()
-    updateThumb()
-    const el = scrollEl.value
-    if (el) {
-      lastScrollWidth = el.clientWidth
-      scrollObserver = new ResizeObserver(() => {
-        const current = scrollEl.value
-        if (!current || (current.clientWidth === 0 && current.clientHeight === 0)) return
-        const widthChanged = current.clientWidth !== lastScrollWidth
-        lastScrollWidth = current.clientWidth
-        if (wrapLines.value && widthChanged) {
-          rowVirtualizer.value.measure()
-        }
-        updateThumb()
-        if (autoScroll.value) {
-          scrollToBottom()
-        }
-      })
-      scrollObserver.observe(el)
-    }
-  })
-  lastReceived = tailStreams.receivedCountMap[props.tailId] || 0
-  let initialSettled = lastReceived > 0
-  rateTimer = setInterval(() => {
-    const received = tailStreams.receivedCountMap[props.tailId] || 0
-    if (!initialSettled) {
-      initialSettled = true
-      lastReceived = received
-      linesPerSec.value = 0
-      return
-    }
-    linesPerSec.value = Math.max(0, received - lastReceived)
-    lastReceived = received
-  }, 1000)
-})
-
-function releaseControls(): void {
-  if (tailControls.value?.tailId === props.tailId) tailControls.value = null
-}
-
-onUnmounted(() => {
-  isUnmounted = true
-  window.removeEventListener('keydown', onWindowKeydown)
-  scrollObserver?.disconnect()
-  clearInterval(rateTimer)
-  releaseControls()
-})
-
-// Overflow menu: rarely used actions live here instead of a row of icon buttons.
 const menuItems = computed(() => [
-  (['sm', 'md', 'lg'] as const).map((size) => ({
-    label: `Text size: ${{ sm: 'small', md: 'medium', lg: 'large' }[size]}`,
-    icon: fontSize.value === size ? 'i-lucide-check' : 'i-lucide-type',
-    onSelect: () => setFontSize(size)
-  })),
   [
     {
-      label: wrapLines.value ? 'Turn off line wrap' : 'Wrap long lines',
+      label: wrapLines.value ? 'Disable line wrap' : 'Wrap long lines',
       icon: 'i-lucide-wrap-text',
       onSelect: toggleWrap
     },
-    { label: 'Copy visible lines', icon: 'i-lucide-copy', onSelect: onCopyAll },
-    { label: 'Copy file path', icon: 'i-lucide-link', onSelect: onCopyPath },
-    { label: 'Export to file', icon: 'i-lucide-download', onSelect: onExport }
+    {
+      label: tintLevelToken.value ? 'Pure monochrome (raw)' : 'Tint level token',
+      icon: 'i-lucide-palette',
+      onSelect: () => {
+        tintLevelToken.value = !tintLevelToken.value
+      }
+    },
+    {
+      label: 'Find / Filter (Ctrl+F)',
+      icon: 'i-lucide-search',
+      onSelect: openSearch
+    }
   ],
-  [{ label: 'Clear log view', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: onClear }]
+  [
+    {
+      label: 'Clear log buffer',
+      icon: 'i-lucide-trash-2',
+      onSelect: () => {
+        sliceWindow.clear()
+        selectionAnchorSeq.value = null
+        selectionFocusSeq.value = null
+        inspectedItem.value = null
+        void tailStreams.clear(props.tailId)
+      }
+    }
+  ]
 ])
 
-// Only the visible viewer owns the dock's control strip.
-watchEffect(() => {
-  if (!isActive.value) {
-    releaseControls()
-    return
+watch(
+  () => [
+    isActive.value,
+    props.tailId,
+    streamStatus.value,
+    ended.value,
+    error.value,
+    autoScroll.value,
+    newLinesCount.value,
+    rowCount.value,
+    meta.value.total,
+    restarting.value,
+    wrapLines.value,
+    tintLevelToken.value
+  ],
+  () => {
+    if (!isActive.value) {
+      if (tailControls.value?.tailId === props.tailId) {
+        tailControls.value = null
+      }
+      return
+    }
+    tailControls.value = {
+      tailId: props.tailId,
+      status: streamStatus.value,
+      ended: ended.value,
+      error: error.value,
+      autoScroll: autoScroll.value,
+      newLinesCount: newLinesCount.value,
+      linesPerSec: 0,
+      visibleCount: rowCount.value,
+      totalCount: meta.value.total,
+      bufferPct: Math.min(100, Math.round((meta.value.total / MAX_TAIL_LINES) * 100)),
+      maxLines: MAX_TAIL_LINES,
+      restarting: restarting.value,
+      menuItems: menuItems.value,
+      toggleAutoScroll,
+      restart: () => void restartTail()
+    }
+  },
+  { immediate: true }
+)
+
+function closeContextMenuOnOutsideClick(): void {
+  if (contextMenu.value) contextMenu.value = null
+}
+
+onMounted(() => {
+  window.addEventListener('click', closeContextMenuOnOutsideClick)
+  if (meta.value.total > 0) {
+    void ensureWindowForOffset(Math.max(0, meta.value.total - 40)).then(() => {
+      if (autoScroll.value) scrollToBottom()
+    })
   }
-  tailControls.value = {
-    tailId: props.tailId,
-    status: streamStatus.value,
-    ended: ended.value,
-    error: error.value,
-    autoScroll: autoScroll.value,
-    newLinesCount: newLinesCount.value,
-    linesPerSec: linesPerSec.value,
-    visibleCount: filteredLines.value.length,
-    totalCount: lines.value.length,
-    bufferPct: bufferPct.value,
-    maxLines: MAX_TAIL_LINES,
-    restarting: restarting.value,
-    menuItems: menuItems.value,
-    toggleAutoScroll,
-    restart: () => void onRestart()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('click', closeContextMenuOnOutsideClick)
+  if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+  if (zoomPillTimer !== null) clearTimeout(zoomPillTimer)
+  if (tailControls.value?.tailId === props.tailId) {
+    tailControls.value = null
   }
 })
 </script>
 
 <template>
-  <div ref="rootEl" class="relative flex h-full flex-col overflow-hidden bg-default" @keydown="onViewerKeydown">
-    <!-- Row 2: find + level filters, always visible -->
-    <LogSearchBar
-      ref="searchBarRef"
-      v-model="searchQuery"
-      v-model:case-sensitive="caseSensitive"
-      v-model:is-regex="isRegex"
-      v-model:filter-only="filterOnly"
-      :match-count="searchIndex.matchCount"
-      :current-match="searchIndex.matchCount > 0 ? activeMatchIndex + 1 : 0"
-      :regex-error="regexError"
-      :keywords="keywords"
-      :search-pending="searchQuery !== debouncedSearchQuery"
-      @add-keyword="addKeyword"
-      @remove-keyword="removeKeyword"
-      @clear-keywords="clearKeywords"
-      @next="nextMatch"
-      @prev="prevMatch"
-      @close="closeSearch"
+  <div
+    ref="rootEl"
+    tabindex="0"
+    class="relative flex h-full w-full flex-col overflow-hidden outline-none"
+    :style="{
+      backgroundColor: appearance.theme.background,
+      color: appearance.theme.foreground,
+      fontFamily: appearance.fontFamily,
+      fontSize: `${appearance.fontSize}px`,
+      lineHeight: String(appearance.lineHeight)
+    }"
+    @keydown="onKeydown"
+  >
+    <div
+      v-if="zoomPillVisible"
+      class="ferry-glass-menu pointer-events-none absolute right-3 top-2 z-20 rounded-full border border-[var(--ferry-panel-border)] px-2.5 py-0.5 font-mono text-2xs font-medium tabular-nums text-default shadow-sm"
     >
-      <div class="ml-auto flex max-w-full flex-wrap items-center gap-2">
-        <div
-          ref="levelFilterRef"
-          role="group"
-          aria-label="Filter by log level"
-          class="relative flex flex-wrap items-center rounded-md bg-muted/60 p-0.5"
-          @keydown="levelFilterIndicator.onKeydown($event)"
-        >
-          <span
-            aria-hidden="true"
-            data-log-level-indicator
-            class="pointer-events-none absolute border border-default bg-default shadow-xs ring-1 ring-primary/40"
-            :style="levelFilterIndicator.indicatorStyle.value"
-          />
-          <button
-            v-for="opt in filterOptions"
-            :key="opt.id"
-            type="button"
-            :aria-pressed="levelFilter === opt.id"
-            class="relative z-10 flex cursor-pointer items-center gap-1 rounded border border-transparent px-2.5 py-1 text-xs transition-colors"
-            :class="
-              levelFilter === opt.id
-                ? 'font-semibold text-highlighted'
-                : 'text-muted hover:bg-muted/40 hover:text-default'
-            "
-            @click="levelFilter = opt.id"
-          >
-            <span>{{ opt.label }}</span>
-            <span
-              v-if="opt.count > 0 && opt.id !== 'all'"
-              class="rounded-full px-1 text-2xs font-bold leading-tight tabular-nums"
-              :class="
-                opt.id === 'error'
-                  ? 'bg-error/20 text-error'
-                  : opt.id === 'warn'
-                    ? 'bg-warning/20 text-default'
-                    : 'bg-default/80 text-default/80 ring-1 ring-muted'
-              "
-              :title="opt.count.toLocaleString()"
-            >
-              {{ formatCount(opt.count) }}
-            </span>
-          </button>
-        </div>
-
-        <FeatureTooltip v-if="pinnedCount > 0" tooltip-id="logPinnedOnly">
-          <button
-            type="button"
-            aria-label="Show pinned lines only"
-            :aria-pressed="pinnedOnly"
-            class="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-2xs transition-colors"
-            :class="
-              pinnedOnly
-                ? 'border-primary/40 bg-primary/15 font-semibold text-primary'
-                : 'border-muted bg-muted/50 text-muted hover:text-default'
-            "
-            @click="pinnedOnly = !pinnedOnly"
-          >
-            <UIcon name="i-lucide-bookmark" class="size-3.5" />
-            <span class="font-bold tabular-nums" :title="pinnedCount.toLocaleString()">{{ formatCount(pinnedCount) }}</span>
-          </button>
-        </FeatureTooltip>
-      </div>
-    </LogSearchBar>
-
-    <!-- Tier 3: Main Split Body (Virtualized Stream + Slide-over Inspector) -->
-    <div class="relative flex min-h-0 flex-1 overflow-hidden">
-      <div class="relative flex min-h-0 flex-1 overflow-hidden">
-        <!-- Virtualized Log Line Viewer -->
-        <div
-          ref="scrollEl"
-          role="listbox"
-          aria-label="Log output"
-          tabindex="0"
-          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-          :class="fontSizeClass"
-          @scroll="onScroll"
-        >
-        <div
-          :style="{
-            height: `${totalSize}px`,
-            minWidth: '100%',
-            width: wrapLines ? '100%' : 'max-content',
-            position: 'relative'
-          }"
-        >
-          <div
-            v-for="virtualRow in virtualRows"
-            :key="String(virtualRow.key)"
-            :ref="measureRow"
-            v-memo="[
-              virtualRow.start,
-              virtualRow.index,
-              filteredLines[virtualRow.index],
-              selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex,
-              pinnedSet.has(filteredLines[virtualRow.index].originalIndex),
-              searchIndex.lineMatchStarts[virtualRow.index],
-              searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? activeMatchIndex : -1,
-              searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
-              keywordRegex,
-              wrapLines,
-              dateDividers[virtualRow.index]
-            ]"
-            role="option"
-            :aria-selected="selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex"
-            :data-index="virtualRow.index"
-            :style="{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              minWidth: '100%',
-              transform: `translateY(${virtualRow.start}px)`
-            }"
-            class="group"
-          >
-            <div
-              v-if="dateDividers[virtualRow.index]"
-              class="flex h-5 items-center gap-2 px-3 text-2xs font-medium text-muted select-none"
-            >
-              <span class="tabular-nums">{{ dateDividers[virtualRow.index] }}</span>
-              <span class="h-px flex-1 bg-[var(--ui-border)]" />
-            </div>
-            <div
-              class="flex items-start cursor-pointer transition-colors"
-              :class="[
-                selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
-                  ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
-                  : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
-              ]"
-              @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
-            >
-            <!-- Left border color accent bar -->
-            <div
-              class="self-stretch w-1 shrink-0"
-              :class="getLogLevelStyles(filteredLines[virtualRow.index].level).borderClass"
-            />
-
-            <!-- Line number gutter -->
-            <div
-              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-2xs leading-[inherit] tabular-nums text-muted border-r border-default/20"
-            >
-              {{ filteredLines[virtualRow.index].originalIndex + 1 }}
-            </div>
-
-            <!-- Log line content area -->
-            <div
-              class="flex-1 min-w-0 pl-2 pr-14"
-              :class="[
-                wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                getLogLevelStyles(filteredLines[virtualRow.index].level).textClass
-              ]"
-            >
-              <!-- Log Level Badge -->
-              <span
-                v-if="getLogLevelStyles(filteredLines[virtualRow.index].level).badgeText"
-                class="rounded px-1 py-0.2 mr-1.5 text-2xs font-bold leading-none align-middle select-none"
-                :class="[
-                  getLogLevelStyles(filteredLines[virtualRow.index].level).badgeClass,
-                  // Only errors and warnings carry a permanent badge; info/debug reveal it on hover.
-                  ['error', 'warn'].includes(filteredLines[virtualRow.index].level)
-                    ? 'inline-block'
-                    : 'hidden group-hover:inline-block'
-                ]"
-              >
-                {{ getLogLevelStyles(filteredLines[virtualRow.index].level).badgeText }}
-              </span>
-
-              <!-- JSON Indicator Chip -->
-              <span
-                v-if="hasJsonLine(filteredLines[virtualRow.index].text)"
-                class="inline-block rounded bg-primary/10 px-1 py-0.2 mr-1.5 font-mono text-2xs leading-none font-semibold text-primary ring-1 ring-primary/20 align-middle select-none"
-              >
-                JSON
-              </span>
-
-              <!-- Composed Timestamp + Search + Keyword Tokens -->
-              <template
-                v-for="tokenized in [
-                  tokenizeLogLine(
-                    filteredLines[virtualRow.index].text,
-                    searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
-                    keywordRegex,
-                    searchIndex.lineMatchStarts[virtualRow.index],
-                    activeMatchIndex
-                  )
-                ]"
-                :key="'tok'"
-              >
-                <span v-if="tokenized.timestamp" :title="tokenized.timestamp" class="text-muted text-2xs font-mono mr-1.5 select-text tracking-tight inline-block">
-                  <template v-for="(tTok, tIdx) in timestampDisplayTokens(tokenized.timestampTokens, tokenized.timestamp)" :key="tIdx">
-                    <mark
-                      v-if="tTok.isMatch"
-                      :data-active-match="tTok.isActiveMatch ? 'true' : undefined"
-                      :class="
-                        tTok.isActiveMatch
-                          ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
-                          : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
-                      "
-                    >{{ tTok.text }}</mark>
-                    <span v-else>{{ tTok.text }}</span>
-                  </template>
-                </span>
-
-                <template v-for="(rTok, rIdx) in tokenized.restTokens" :key="rIdx">
-                  <mark
-                    v-if="rTok.isMatch"
-                    :data-active-match="rTok.isActiveMatch ? 'true' : undefined"
-                    :class="
-                      rTok.isActiveMatch
-                        ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
-                        : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
-                    "
-                  >{{ rTok.text }}</mark>
-                  <mark
-                    v-else-if="rTok.keywordGroup !== null"
-                    class="rounded-xs px-0.5 text-inherit"
-                    :class="[KEYWORD_CLASSES[rTok.keywordGroup], rTok.dim ? 'opacity-60' : '']"
-                  >{{ rTok.text }}</mark>
-                  <span v-else :class="rTok.dim ? 'opacity-60' : ''">{{ rTok.text }}</span>
-                </template>
-              </template>
-            </div>
-
-            <!-- Row Quick Hover Actions (sticky right) -->
-            <div
-              class="sticky right-1.5 ml-auto -my-1 flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
-              :class="
-                pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
-                  ? 'opacity-100'
-                  : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
-              "
-              @click.stop
-            >
-              <UTooltip :text="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'">
-                <button
-                  type="button"
-                  :aria-label="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'"
-                  class="inline-flex size-6 items-center justify-center rounded transition-colors cursor-pointer"
-                  :class="
-                    pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
-                      ? 'text-primary hover:bg-primary/10'
-                      : 'text-muted hover:text-default hover:bg-muted'
-                  "
-                  @click="tailStreams.togglePin(tailId, filteredLines[virtualRow.index].originalIndex)"
-                >
-                  <UIcon name="i-lucide-bookmark" class="size-3.5" />
-                </button>
-              </UTooltip>
-              <UTooltip text="Copy line">
-                <button
-                  type="button"
-                  aria-label="Copy line"
-                  class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
-                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${tailId}-${filteredLines[virtualRow.index].sequence}`)"
-                >
-                  <CopyIcon :copy-key="`line-${tailId}-${filteredLines[virtualRow.index].sequence}`" />
-                </button>
-              </UTooltip>
-            </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Empty / Connecting / Terminal State -->
-        <div
-          v-if="filteredLines.length === 0"
-          role="status"
-          aria-live="polite"
-          class="flex h-full flex-col items-center justify-center gap-1.5 px-4 py-12 text-center select-none"
-        >
-          <template v-if="lines.length === 0">
-            <UIcon v-if="error" name="i-lucide-alert-circle" class="size-6 text-error" />
-            <UIcon v-else-if="ended" name="i-lucide-circle-slash" class="size-6 text-muted" />
-            <UIcon v-else-if="streamStatus === 'connecting'" name="i-lucide-loader-2" class="size-6 animate-spin text-primary" />
-            <UIcon v-else name="i-lucide-scroll-text" class="size-6 text-muted" />
-            <p class="text-xs text-muted">
-              <template v-if="error">Can't stream this file. See the error below.</template>
-              <template v-else-if="ended">Stream ended with no output</template>
-              <template v-else-if="streamStatus === 'connecting'">Connecting to remote log stream…</template>
-              <template v-else>Waiting for output…</template>
-            </p>
-          </template>
-          <template v-else>
-            <UIcon name="i-lucide-filter-x" class="size-6 text-muted" />
-            <p class="text-xs text-muted">No logs match the current filter</p>
-          </template>
-        </div>
-        </div>
-
-        <LogRail
-          :items="filteredLines"
-          :matched-indices="matchedIndices"
-          :pinned="pinnedSet"
-          :thumb-top="thumb.top"
-          :thumb-height="thumb.height"
-          @jump="jumpToIndex"
-        />
-
-        <!-- Floating Jump to Latest Button -->
-        <Transition name="slide-up">
-          <button
-            v-if="!autoScroll && lines.length > 0 && !selectedItem"
-            type="button"
-            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-[transform,opacity,background-color] hover:scale-105 active:scale-95 cursor-pointer"
-            @click="scrollToBottom"
-          >
-            <UIcon name="i-lucide-arrow-down" class="size-3.5" />
-            <span>{{ newLinesCount > 0 ? `Jump to latest (+${newLinesCount})` : 'Jump to latest' }}</span>
-          </button>
-        </Transition>
-      </div>
-
-      <!-- Slide-over Line Inspector Drawer -->
-      <Transition name="slide-right">
-        <LogLineInspector
-          v-if="selectedItem"
-          :line-number="selectedItem.originalIndex + 1"
-          :text="selectedItem.text"
-          :level="selectedItem.level"
-          :pinned="pinnedSet.has(selectedItem.originalIndex)"
-          :has-prev="selectedFilteredIndex > 0"
-          :has-next="selectedFilteredIndex < filteredLines.length - 1"
-          @prev="stepSelectedLine(-1)"
-          @next="stepSelectedLine(1)"
-          @toggle-pin="tailStreams.togglePin(tailId, selectedItem.originalIndex)"
-          @explain="explainLogEntry(selectedItem.originalIndex, selectedItem.text)"
-          @close="selectedOriginalIndex = null"
-        />
-      </Transition>
+      {{ ui.effectiveTerminalFontSize }}px
     </div>
 
-    <!-- Footer: stream stats, or a clear Paused bar while following is off -->
     <div
-      v-if="lines.length > 0"
-      role="status"
-      aria-live="polite"
-      class="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-muted px-2.5 text-2xs tabular-nums select-none"
-      :class="!autoScroll && streamStatus === 'streaming' ? 'bg-primary/10 text-primary' : 'text-muted'"
+      v-if="searchOpen"
+      class="ferry-glass-menu absolute right-3 top-2 z-20 flex w-[420px] max-w-[calc(100%-24px)] flex-col gap-1.5 rounded-lg border border-[var(--ferry-panel-border)] p-2 text-xs text-default shadow-lg"
     >
-      <template v-if="!autoScroll && streamStatus === 'streaming'">
-        <span class="font-medium">
-          Paused<template v-if="newLinesCount > 0"> · {{ formatCount(newLinesCount) }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
-        </span>
+      <div class="flex items-center gap-1">
+        <UInput
+          ref="searchInputEl"
+          v-model="searchQuery"
+          size="xs"
+          icon="i-lucide-search"
+          placeholder="Find or grep log (Ctrl+F)"
+          class="min-w-0 flex-1"
+          :color="regexError ? 'error' : 'neutral'"
+          @keydown.enter.exact.prevent="jumpMatch(1)"
+          @keydown.shift.enter.prevent="jumpMatch(-1)"
+          @keydown.escape.prevent="closeSearch"
+        />
         <button
           type="button"
-          class="cursor-pointer rounded px-1.5 py-0.5 font-semibold hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
-          @click="toggleAutoScroll"
+          aria-label="Match case"
+          :aria-pressed="caseSensitive"
+          class="h-6 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs"
+          :class="caseSensitive ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted/60 hover:text-default'"
+          @click="caseSensitive = !caseSensitive"
         >
-          Resume (Space)
+          Aa
         </button>
-      </template>
-      <template v-else>
-        <span>
-          <template v-if="streamStatus === 'streaming'">{{ linesPerSec.toLocaleString() }}/s · </template>
-          <span class="font-semibold text-default" :title="filteredLines.length.toLocaleString()">{{ formatCount(filteredLines.length) }}</span>
-          <template v-if="filteredLines.length !== lines.length"> of <span :title="lines.length.toLocaleString()">{{ formatCount(lines.length) }}</span></template>
-          lines
+        <button
+          type="button"
+          aria-label="Regex"
+          :aria-pressed="isRegex"
+          class="h-6 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs"
+          :class="isRegex ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted/60 hover:text-default'"
+          @click="isRegex = !isRegex"
+        >
+          .*
+        </button>
+        <span class="px-1 font-mono text-2xs tabular-nums text-muted">
+          {{ regexError ? 'Invalid' : matchCount > 0 ? `${currentMatchIdx}/${formatCount(matchCount)}` : searchQuery ? '0' : '' }}
         </span>
-        <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
-          <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
-            <div
-              class="h-full w-full origin-left transition-[transform,background-color] duration-[var(--ferry-motion-standard)]"
-              :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-              :style="{ transform: `scaleX(${bufferPct / 100})` }"
-            />
-          </div>
-        </UTooltip>
-      </template>
-    </div>
-
-    <!-- Error Banner if Stream Failed -->
-    <div
-      v-if="error"
-      role="alert"
-      class="flex items-center justify-between gap-2 border-t border-muted bg-error/10 px-3 py-1.5 text-xs text-error"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <UIcon name="i-lucide-alert-circle" class="size-3.5 shrink-0 text-error" />
-        <span class="truncate" :title="error">{{ error }}</span>
+        <UButton icon="i-lucide-chevron-up" size="xs" color="neutral" variant="ghost" :disabled="matchCount === 0" @click="jumpMatch(-1)" />
+        <UButton icon="i-lucide-chevron-down" size="xs" color="neutral" variant="ghost" :disabled="matchCount === 0" @click="jumpMatch(1)" />
+        <UButton icon="i-lucide-x" size="xs" color="neutral" variant="ghost" @click="closeSearch" />
       </div>
-      <div class="flex shrink-0 items-center gap-1">
-        <UTooltip text="Copy error">
+
+      <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <div class="flex items-center gap-1">
           <UButton
-            aria-label="Copy error"
+            label="Filter"
+            icon="i-lucide-filter"
             size="xs"
-            color="error"
-            variant="ghost"
-            @click="copyText(error, 'Error copied', undefined, 'tail-error')"
-          >
-            <template #leading>
-              <CopyIcon copy-key="tail-error" icon-class="size-4" />
-            </template>
-          </UButton>
-        </UTooltip>
+            :color="grepMode ? 'primary' : 'neutral'"
+            :variant="grepMode ? 'soft' : 'ghost'"
+            @click="grepMode = !grepMode"
+          />
+          <div class="flex items-center rounded-md border border-muted/60 p-0.5">
+            <button
+              v-for="lvl in (['all', 'error', 'warn'] as const)"
+              :key="lvl"
+              type="button"
+              class="cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium capitalize"
+              :class="levelFilter === lvl ? 'bg-primary/15 text-primary' : 'text-muted hover:text-default'"
+              @click="levelFilter = lvl"
+            >
+              {{ lvl === 'warn' ? 'Warn+' : lvl }}
+            </button>
+          </div>
+        </div>
         <UButton
-          label="Restart stream"
-          icon="i-lucide-rotate-cw"
+          v-if="filterActive"
+          label="Show in full log"
           size="xs"
-          color="error"
-          variant="soft"
-          :loading="restarting"
-          @click="onRestart"
+          color="neutral"
+          variant="outline"
+          @click="showInFullLog"
         />
       </div>
     </div>
 
-    <!-- Stream Ended Banner -->
     <div
-      v-else-if="ended"
-      role="status"
-      class="flex items-center justify-center gap-2 border-t border-muted bg-muted/20 px-3 py-1 text-2xs text-muted"
+      ref="scrollEl"
+      class="min-h-0 flex-1 overflow-y-auto px-3 py-2 select-text"
+      @scroll="onScroll"
+      @wheel="onWheel"
     >
-      <span>Stream ended</span>
-      <UButton
-        label="Restart"
-        icon="i-lucide-rotate-cw"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        :loading="restarting"
-        @click="onRestart"
-      />
+      <div
+        v-if="rowCount === 0"
+        class="flex h-full items-center justify-center text-xs opacity-60"
+      >
+        <span v-if="streamStatus === 'connecting'">Connecting to log stream...</span>
+        <span v-else-if="filterActive">No matching log lines</span>
+        <span v-else>Waiting for log output...</span>
+      </div>
+
+      <div v-else class="relative w-full" :style="{ height: `${totalSize}px` }">
+        <div
+          v-for="vRow in virtualItems"
+          :key="vRow.index"
+          :ref="measureRowEl"
+          :data-index="vRow.index"
+          class="group absolute left-0 right-0 flex items-baseline gap-3 px-1"
+          :style="{ transform: `translateY(${vRow.start}px)` }"
+          :class="[
+            getRowItem(vRow.index) && isSeqSelected(getRowItem(vRow.index)!.seq) ? 'bg-white/10' : '',
+            wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre overflow-hidden'
+          ]"
+          @contextmenu="getRowItem(vRow.index) && onRowContextMenu(getRowItem(vRow.index)!, $event)"
+        >
+          <template v-if="getRowItem(vRow.index)?.marker === 'rotated'">
+            <div class="my-1 flex w-full items-center justify-center py-0.5 text-2xs opacity-60 select-none">
+              --- File rotated / truncated ---
+            </div>
+          </template>
+          <template v-else-if="getRowItem(vRow.index)">
+            <button
+              type="button"
+              class="w-14 shrink-0 cursor-pointer text-right font-mono text-2xs opacity-45 hover:opacity-90 select-none tabular-nums"
+              @click="onSelectLine(getRowItem(vRow.index)!, $event)"
+            >
+              {{ getRowItem(vRow.index)!.seq + 1 }}
+            </button>
+            <div class="min-w-0 flex-1">
+              <template v-for="(span, sIdx) in renderItem(getRowItem(vRow.index)!).spans" :key="sIdx">
+                <span
+                  :style="{
+                    color: span.fg,
+                    backgroundColor: span.bg,
+                    fontWeight: span.bold ? '600' : undefined,
+                    opacity: span.dim ? '0.65' : undefined,
+                    fontStyle: span.italic ? 'italic' : undefined,
+                    textDecoration: span.underline ? 'underline' : undefined
+                  }"
+                >{{ span.text }}</span>
+              </template>
+              <button
+                v-if="renderItem(getRowItem(vRow.index)!).visuallyTruncated"
+                type="button"
+                class="ml-1 cursor-pointer underline opacity-75 hover:opacity-100"
+                @click="openInspectorForItem(getRowItem(vRow.index)!)"
+              >
+                [truncated, inspect]
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-label="Inspect line"
+              class="shrink-0 cursor-pointer rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-70 hover:!opacity-100"
+              @click="openInspectorForItem(getRowItem(vRow.index)!)"
+            >
+              <UIcon name="i-lucide-panel-right-open" class="size-3.5" />
+            </button>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="!autoScroll || filterActive || evictedNotice || error"
+      class="flex h-6 shrink-0 items-center justify-between border-t border-white/10 px-3 font-sans text-2xs select-none"
+    >
+      <div class="flex items-center gap-2">
+        <span v-if="error" class="text-error">{{ error }}</span>
+        <span v-else-if="evictedNotice" class="opacity-70">Earlier lines evicted from 100k buffer</span>
+        <span v-else-if="filterActive" class="opacity-75 tabular-nums">
+          Filtered: {{ formatCount(filteredTotal) }} of {{ formatCount(meta.total) }} lines
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="font-mono opacity-60 tabular-nums">{{ formatCount(meta.total) }} lines</span>
+        <button
+          v-if="!autoScroll"
+          type="button"
+          class="cursor-pointer rounded bg-primary/20 px-2 py-0.5 font-medium text-primary hover:bg-primary/30 tabular-nums"
+          @click="resumeAutoScroll"
+        >
+          Resume{{ newLinesCount > 0 ? ` (+${formatCount(newLinesCount)} new)` : '' }}
+        </button>
+      </div>
+    </div>
+
+    <LogLineInspector
+      v-if="inspectedItem"
+      :line-number="inspectedItem.seq + 1"
+      :text="inspectedItem.raw"
+      :level="parseLogLevel(inspectedItem.raw)"
+      :has-prev="inspectedItem.seq > meta.seqStart"
+      :has-next="inspectedItem.seq < meta.nextSeq - 1"
+      @prev="stepInspector(-1)"
+      @next="stepInspector(1)"
+      @explain="explainLine(inspectedItem!)"
+      @close="inspectedItem = null"
+    />
+
+    <div
+      v-if="contextMenu"
+      class="ferry-glass-menu fixed z-40 min-w-44 rounded-lg border border-[var(--ferry-panel-border)] p-1 text-xs text-default shadow-lg"
+      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+      @click.stop
+    >
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-muted/60"
+        @click="void copySelection(true); contextMenu = null"
+      >
+        Copy plain
+      </button>
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-muted/60"
+        @click="void copySelection(false); contextMenu = null"
+      >
+        Copy raw (with ANSI)
+      </button>
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-muted/60"
+        @click="openInspectorForItem(contextMenu!.item); contextMenu = null"
+      >
+        Inspect line
+      </button>
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-muted/60"
+        @click="explainLine(contextMenu!.item); contextMenu = null"
+      >
+        Explain with Companion
+      </button>
     </div>
   </div>
 </template>

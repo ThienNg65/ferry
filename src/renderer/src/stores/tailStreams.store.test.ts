@@ -105,51 +105,50 @@ describe('tailStreams.store', () => {
     const store = useTailStreamsStore()
 
     const opening = store.open('sess-1', '/var/log/fast.log')
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-fast', line: 'early line 1' })
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-fast', total: 2, seqStart: 0, nextSeq: 2, added: 2, dropped: 0, recentLines: ['early line 1', 'rotated'] })
     emitEvent(EVENT_CHANNELS.tailNotice, { tailId: 'tail-fast', message: 'rotated' })
     emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 'tail-fast', error: 'permission denied' })
 
     resolveStart({ tailId: 'tail-fast' })
     await opening
 
-    expect(store.linesMap['tail-fast']).toEqual(['early line 1', '⚠ rotated'])
+    expect(store.getLineCount('tail-fast')).toBe(2)
+    expect(store.getRecentLines('tail-fast')).toEqual(['early line 1', 'rotated'])
     expect(store.endedMap['tail-fast']).toBe(true)
     expect(store.errorMap['tail-fast']).toBe('permission denied')
     expect(store.statusMap['tail-fast']).toBe('error')
   })
 
-  it('coalesces lines in 50ms batches, synchronously flushes on tail:end, and shifts/evicts pins at MAX_TAIL_LINES', async () => {
-    vi.mocked(api.invoke).mockResolvedValue({ tailId: 'tail-buf' })
-    const { MAX_TAIL_LINES, useTailStreamsStore } = await import('./tailStreams.store')
+  it('tracks metaMap totals, dropped counts, and overscan slice cache', async () => {
+    vi.mocked(api.invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.tailStart) return { tailId: 'tail-buf' }
+      if (channel === INVOKE_CHANNELS.tailSlice) {
+        return {
+          total: 100,
+          filteredTotal: 0,
+          seqStart: 2,
+          nextSeq: 102,
+          items: [{ seq: 2, raw: 'line-2' }, { seq: 3, raw: 'line-3' }]
+        }
+      }
+      return undefined
+    })
+    const { useTailStreamsStore } = await import('./tailStreams.store')
     const store = useTailStreamsStore()
 
     await store.open('sess-1', '/var/log/big.log')
-
-    for (let i = 0; i < MAX_TAIL_LINES; i++) {
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-buf', line: `line-${i}` })
-    }
-    // Still buffered until 50ms timer fires
-    expect(store.linesMap['tail-buf']).toEqual([])
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-buf', total: 100, seqStart: 0, nextSeq: 100, added: 100, dropped: 0 })
     expect(store.statusMap['tail-buf']).toBe('streaming')
+    expect(store.getLineCount('tail-buf')).toBe(100)
+    expect(store.receivedCountMap['tail-buf']).toBe(100)
 
-    vi.advanceTimersByTime(50)
-    expect(store.linesMap['tail-buf']).toHaveLength(MAX_TAIL_LINES)
-    expect(store.receivedCountMap['tail-buf']).toBe(MAX_TAIL_LINES)
+    const slice = await store.fetchSlice('tail-buf', 0, 2, false)
+    expect(slice.items).toHaveLength(2)
+    expect(store.getCachedItem('tail-buf', 2)?.raw).toBe('line-2')
 
-    store.togglePin('tail-buf', 0)
-    store.togglePin('tail-buf', 5)
-    expect(store.pinnedLinesMap['tail-buf']).toEqual([0, 5])
-
-    // Push 2 more lines and end immediately without advancing timers: tail:end must flush synchronously
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-buf', line: 'tail-a' })
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-buf', line: 'tail-b' })
-    emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 'tail-buf' })
-
-    expect(store.linesMap['tail-buf']).toHaveLength(MAX_TAIL_LINES)
-    expect(store.linesMap['tail-buf'][MAX_TAIL_LINES - 1]).toBe('tail-b')
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-buf', total: 100, seqStart: 2, nextSeq: 102, added: 2, dropped: 2 })
     expect(store.droppedCountMap['tail-buf']).toBe(2)
-    expect(store.pinnedLinesMap['tail-buf']).toEqual([3])
-    expect(store.statusMap['tail-buf']).toBe('ended')
+    expect(store.metaMap['tail-buf'].seqStart).toBe(2)
   })
 
   it('ignores post-close events and cleans up even when tailStop rejects', async () => {
@@ -179,11 +178,11 @@ describe('tailStreams.store', () => {
     expect(store.activeTailId).toBeNull()
 
     // Late events for closed tailIds must not recreate state or buffers
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-1', line: 'late line' })
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-1', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0 })
     emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 'tail-1', error: 'late err' })
     vi.advanceTimersByTime(100)
 
-    expect(store.linesMap['tail-1']).toBeUndefined()
+    expect(store.metaMap['tail-1']).toBeUndefined()
     expect(store.statusMap['tail-1']).toBeUndefined()
     expect(store.errorMap['tail-1']).toBeUndefined()
   })
@@ -223,7 +222,7 @@ describe('tailStreams.store', () => {
     resolveSecondStart({ tailId: 'tail-orphan' })
     await restartPromise
 
-    expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.tailStop, 'tail-orphan')
+    expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.tailStop, { tailId: 'tail-orphan', discardBuffer: true })
     expect(store.tabs).toHaveLength(0)
   })
 
@@ -246,18 +245,15 @@ describe('tailStreams.store', () => {
     await store.open('s-old', '/b.log')
     expect(store.activeTailId).toBe('t-2')
 
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'bg line' })
-    vi.advanceTimersByTime(50)
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 't-1', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0 })
     expect(store.unreadMap['t-1']).toBe(1)
 
     store.activeTailId = 't-1'
     await Promise.resolve()
     expect(store.unreadMap['t-1']).toBe(0)
 
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'pending' })
-    store.clear('t-1')
-    vi.advanceTimersByTime(50)
-    expect(store.linesMap['t-1']).toEqual([])
+    await store.clear('t-1')
+    expect(store.getLineCount('t-1')).toBe(0)
 
     store.rebindSession('s-old', 's-new')
     expect(store.tabs.every((t) => t.sessionId === 's-new')).toBe(true)
@@ -283,14 +279,14 @@ describe('tailStreams.store', () => {
     const store = useTailStreamsStore()
 
     await store.open('s1', '/var/log/live.log')
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-live', line: 'buffered before crash' })
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 't-live', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0, recentLines: ['buffered before crash'] })
     const inflightOpen = store.open('s1', '/var/log/pending.log')
     expect(store.openingCount).toBe(1)
 
     emitEvent(EVENT_CHANNELS.sidecarDisconnected, { reason: 'Sidecar died' })
 
     expect(store.openingCount).toBe(0)
-    expect(store.linesMap['t-live']).toEqual(['buffered before crash'])
+    expect(store.getRecentLines('t-live')).toEqual(['buffered before crash'])
     expect(store.statusMap['t-live']).toBe('error')
     expect(store.endedMap['t-live']).toBe(true)
     expect(store.errorMap['t-live']).toBe('Background service disconnected')
@@ -322,9 +318,9 @@ describe('tailStreams.store', () => {
     const store = useTailStreamsStore()
     await store.open('s-old', '/var/log/app.log')
 
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'l1', lines: ['l1', 'l2'] })
-    vi.advanceTimersByTime(50)
-    expect(store.linesMap['t-1']).toEqual(['l1', 'l2'])
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 't-1', total: 2, seqStart: 0, nextSeq: 2, added: 2, dropped: 0, recentLines: ['l1', 'l2'] })
+    expect(store.getLineCount('t-1')).toBe(2)
+    expect(store.getRecentLines('t-1')).toEqual(['l1', 'l2'])
 
     const r1 = store.restart('t-1')
     const r2 = store.restart('t-1')
@@ -333,7 +329,7 @@ describe('tailStreams.store', () => {
     await Promise.all([r1, r2])
 
     expect(startCount).toBe(2)
-    expect(api.invoke).toHaveBeenLastCalledWith(INVOKE_CHANNELS.tailStart, {
+    expect(api.invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.tailStart, {
       sessionId: 's-new',
       remotePath: '/var/log/app.log'
     })
@@ -367,11 +363,11 @@ describe('tailStreams.store', () => {
     limitDialog.close()
 
     // Add lines to t-1 then stop() it: tab and lines stay, liveTabs shrinks to 0.
-    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'kept line' })
-    vi.advanceTimersByTime(50)
+    emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 't-1', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0, recentLines: ['kept line'] })
     await store.stop('t-1')
     expect(store.tabs).toHaveLength(1)
-    expect(store.linesMap['t-1']).toEqual(['kept line'])
+    expect(store.getLineCount('t-1')).toBe(1)
+    expect(store.getRecentLines('t-1')).toEqual(['kept line'])
     expect(store.statusMap['t-1']).toBe('ended')
     expect(store.liveTabs).toHaveLength(0)
 
@@ -426,50 +422,26 @@ describe('tailStreams.store', () => {
       return store
     }
 
-    it('acknowledges committed lines once per flush, with the byte total main reported', async () => {
+    it('acknowledges tail:meta bytes immediately to keep FlowControl moving', async () => {
       await openTail('tail-ack')
 
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-ack', line: 'a', lines: ['a', 'b'], bytes: 100 })
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-ack', line: 'c', bytes: 200 })
-      expect(send).not.toHaveBeenCalled()
-
-      vi.advanceTimersByTime(50)
+      emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-ack', total: 3, seqStart: 0, nextSeq: 3, added: 3, dropped: 0, bytes: 300 })
       expect(send).toHaveBeenCalledTimes(1)
       expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-ack', bytes: 300 })
-
-      vi.advanceTimersByTime(500)
-      expect(send).toHaveBeenCalledTimes(1)
     })
 
-    it('acknowledges pending bytes when tail:end flushes the buffer', async () => {
-      await openTail('tail-end')
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-end', line: 'a', bytes: 64 })
-      emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 'tail-end' })
-      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-end', bytes: 64 })
-    })
-
-    it('acknowledges bytes it throws away on clear() so the stream is not left paused', async () => {
-      const store = await openTail('tail-clear')
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-clear', line: 'a', bytes: 77 })
-      store.clear('tail-clear')
-      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-clear', bytes: 77 })
-      vi.advanceTimersByTime(500)
-      expect(send).toHaveBeenCalledTimes(1)
-    })
-
-    it('acknowledges late lines for a closed tail immediately instead of buffering them', async () => {
+    it('acknowledges late tail:meta for a closed tail immediately', async () => {
       const store = await openTail('tail-closed')
       await store.close('tail-closed')
       send.mockClear()
 
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-closed', line: 'late', bytes: 42 })
+      emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-closed', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0, bytes: 42 })
       expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-closed', bytes: 42 })
     })
 
-    it('sends nothing for line events that carry no byte count', async () => {
+    it('sends nothing for tail:meta events that carry no byte count', async () => {
       await openTail('tail-nobytes')
-      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-nobytes', line: 'a' })
-      vi.advanceTimersByTime(100)
+      emitEvent(EVENT_CHANNELS.tailMeta, { tailId: 'tail-nobytes', total: 1, seqStart: 0, nextSeq: 1, added: 1, dropped: 0 })
       expect(send).not.toHaveBeenCalled()
     })
   })

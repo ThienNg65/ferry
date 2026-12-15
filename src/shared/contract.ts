@@ -830,6 +830,80 @@ export interface TailEndEvent {
   error?: string
 }
 
+export type TailLogLevelFilter = 'all' | 'error' | 'warn'
+
+export type TailLineMarker = 'rotated' | 'reconnected' | 'notice'
+
+export interface TailSliceItem {
+  seq: number
+  raw: string
+  marker?: TailLineMarker
+  isContinuation?: boolean
+}
+
+export interface TailSliceRequest {
+  tailId: string
+  startOffset: number
+  count: number
+  filtered?: boolean
+}
+
+export interface TailSliceResult {
+  total: number
+  filteredTotal: number
+  seqStart: number
+  nextSeq: number
+  items: TailSliceItem[]
+}
+
+export interface TailSearchRequest {
+  tailId: string
+  query: string
+  caseSensitive: boolean
+  isRegex: boolean
+  grepMode: boolean
+  levelFilter: TailLogLevelFilter
+  searchGen: number
+}
+
+export interface TailSearchResult {
+  searchGen: number
+  matchCount: number
+  filteredCount: number
+  matchOffsets: number[]
+  regexError?: string
+}
+
+export interface TailRangeRequest {
+  tailId: string
+  startSeq: number
+  endSeq: number
+  stripAnsi: boolean
+}
+
+export interface TailRangeResult {
+  text: string
+  lineCount: number
+}
+
+export interface TailClearResult {
+  seqStart: number
+  nextSeq: number
+}
+
+export interface TailMetaEvent {
+  tailId: string
+  total: number
+  seqStart: number
+  nextSeq: number
+  added: number
+  dropped: number
+  bytes?: number
+  recentLines?: string[]
+}
+
+export type TailStopRequest = string | { tailId: string; discardBuffer?: boolean }
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Domain models — edit in external editor
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1304,6 +1378,10 @@ export const INVOKE_CHANNELS = {
   // remote log tail
   tailStart: 'tail:start',
   tailStop: 'tail:stop',
+  tailSlice: 'tail:slice',
+  tailSearch: 'tail:search',
+  tailRange: 'tail:range',
+  tailClear: 'tail:clear',
   // edit in external editor
   editOpenLocal: 'edit:openLocal',
   editOpenRemote: 'edit:openRemote',
@@ -1682,6 +1760,7 @@ export const EVENT_CHANNELS = {
   tunnelsStatus: 'tunnels:status',
   tailReady: 'tail:ready',
   tailLine: 'tail:line',
+  tailMeta: 'tail:meta',
   tailNotice: 'tail:notice',
   tailEnd: 'tail:end',
   editEvent: 'edit:event',
