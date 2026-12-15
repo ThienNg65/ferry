@@ -22,6 +22,7 @@ const sandboxed = computed(() => {
   return m === 'the Mac App Store' || m === 'the Microsoft Store'
 })
 const sshConfigPath = ref<string | undefined>(undefined)
+const fileZillaNotice = ref<string | null>(null)
 const loading = ref(false)
 const scanned = ref<ImportedSessionCandidate[]>([])
 const selected = reactive(new Set<number>())
@@ -31,7 +32,8 @@ const error = ref<string | null>(null)
 const GROUP_LABELS = {
   winscp: 'Imported from WinSCP',
   putty: 'Imported from PuTTY',
-  sshconfig: 'Imported from ~/.ssh/config'
+  sshconfig: 'Imported from ~/.ssh/config',
+  filezilla: 'Imported from FileZilla'
 } as const
 
 /** host:port:username identifies "the same connection" for dedup — matches how a human would recognize a duplicate. */
@@ -65,6 +67,7 @@ function toggleSelectAll(): void {
 
 async function scan(): Promise<void> {
   error.value = null
+  fileZillaNotice.value = null
   selected.clear()
   loading.value = true
   try {
@@ -86,6 +89,32 @@ async function chooseSshConfig(): Promise<void> {
   if (picked) {
     sshConfigPath.value = picked
     await scan()
+  }
+}
+
+async function chooseFileZillaXml(): Promise<void> {
+  const picked = await invoke<string | null>(INVOKE_CHANNELS.dialogPickFile)
+  if (!picked) return
+  error.value = null
+  fileZillaNotice.value = null
+  loading.value = true
+  try {
+    const result = await sites.importFileZilla(picked)
+    const nonFileZilla = scanned.value.filter((c) => c.source !== 'filezilla')
+    scanned.value = [...nonFileZilla, ...result.candidates]
+    selected.clear()
+    rows.value.forEach((r) => {
+      if (!r.alreadySaved) {
+        selected.add(r.index)
+      }
+    })
+    fileZillaNotice.value = result.skippedNonSftp > 0
+      ? `FileZilla: ${result.candidates.length} SFTP site(s) ready; skipped ${result.skippedNonSftp} non-SFTP entry(ies).`
+      : `FileZilla: ${result.candidates.length} SFTP site(s) found.`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -165,7 +194,7 @@ async function importSelected(): Promise<void> {
     :dismissible="!importing"
     :close="!importing"
     title="Import sites"
-    description="Scans this machine's saved WinSCP and PuTTY sessions (Windows) and ~/.ssh/config."
+    description="Scans WinSCP, PuTTY, ~/.ssh/config, and FileZilla sitemanager.xml."
     :ui="{ footer: 'flex-wrap justify-end', content: 'max-w-lg' }"
     @update:open="(v: boolean) => { if (!v && !importing) close() }"
   >
@@ -176,17 +205,12 @@ async function importSelected(): Promise<void> {
           variant="soft"
           icon="i-lucide-info"
           title="Passwords aren't imported"
-          description="WinSCP/PuTTY don't store passwords in a form Ferry can safely decode. Set one after import if the site needs it."
+          description="WinSCP, PuTTY, and FileZilla passwords aren't imported for security. Set one after import if the site needs it."
         />
 
-        <div v-if="loading" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
-          Scanning for saved sessions…
-        </div>
-        <div v-else-if="scanned.length === 0" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
-          No WinSCP, PuTTY or ~/.ssh/config sessions found on this machine.
-        </div>
-        <div v-if="sandboxed && !loading" class="flex justify-center">
+        <div v-if="!loading" class="flex flex-wrap items-center justify-center gap-2">
           <UButton
+            v-if="sandboxed"
             label="Choose ~/.ssh/config…"
             icon="i-lucide-file-search"
             size="xs"
@@ -194,6 +218,25 @@ async function importSelected(): Promise<void> {
             variant="subtle"
             @click="chooseSshConfig"
           />
+          <UButton
+            label="FileZilla (sitemanager.xml)…"
+            icon="i-lucide-file-code"
+            size="xs"
+            color="neutral"
+            variant="subtle"
+            title="Default on Windows: %APPDATA%\FileZilla\sitemanager.xml"
+            @click="chooseFileZillaXml"
+          />
+        </div>
+        <div v-if="fileZillaNotice" role="status" aria-live="polite" class="text-center text-xs text-muted">
+          {{ fileZillaNotice }}
+        </div>
+
+        <div v-if="loading" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
+          Scanning for saved sessions…
+        </div>
+        <div v-else-if="scanned.length === 0" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
+          No WinSCP, PuTTY, FileZilla or ~/.ssh/config sessions found on this machine.
         </div>
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">

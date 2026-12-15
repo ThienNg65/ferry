@@ -6,7 +6,7 @@ import { promisify } from 'util'
 import { resolveWindowsRegPath } from '../host/windowsSystemBinary'
 import { isStoreManaged } from '../host/distribution'
 import { runConcurrent } from '../util/concurrency'
-import type { ImportedSessionCandidate, JumpHostConfig } from '../../shared/contract'
+import type { FileZillaImportResult, ImportedSessionCandidate, JumpHostConfig } from '../../shared/contract'
 import { decodeSessionName, listRegSubkeyPaths, parseDword, parseRegValues } from './regQuery'
 
 function safeDefaultUsername(): string {
@@ -341,12 +341,281 @@ export async function scanSshConfig(filePath?: string): Promise<ImportedSessionC
   return parseSshConfig(await readFile(filePath ?? path.join(os.homedir(), '.ssh', 'config'), 'utf-8'))
 }
 
+const MAX_FILEZILLA_DEPTH = 32
+
+function decodeXmlEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (full, entity: string) => {
+    switch (entity) {
+      case 'amp':
+        return '&'
+      case 'lt':
+        return '<'
+      case 'gt':
+        return '>'
+      case 'quot':
+        return '"'
+      case 'apos':
+        return "'"
+      default: {
+        const code = entity.startsWith('#x')
+          ? Number.parseInt(entity.slice(2), 16)
+          : Number.parseInt(entity.slice(1), 10)
+        return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full
+      }
+    }
+  })
+}
+
+export function decodeFileZillaRemoteDir(raw: string): string | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  if (trimmed.startsWith('/')) return trimmed
+
+  let pos = 0
+  const readInt = (): number | null => {
+    while (pos < trimmed.length && trimmed[pos] === ' ') pos += 1
+    const start = pos
+    while (pos < trimmed.length && trimmed[pos] >= '0' && trimmed[pos] <= '9') pos += 1
+    if (pos === start) return null
+    return Number.parseInt(trimmed.slice(start, pos), 10)
+  }
+
+  const serverType = readInt()
+  const prefixLen = readInt()
+  if (serverType !== 1 || prefixLen === null || prefixLen < 0) return undefined
+  if (prefixLen > 0) {
+    if (pos < trimmed.length && trimmed[pos] === ' ') pos += 1
+    if (pos + prefixLen > trimmed.length) return undefined
+    pos += prefixLen
+  }
+
+  const segments: string[] = []
+  while (pos < trimmed.length) {
+    while (pos < trimmed.length && trimmed[pos] === ' ') pos += 1
+    if (pos >= trimmed.length) break
+    const segLen = readInt()
+    if (segLen === null || segLen < 0) return undefined
+    if (trimmed[pos] !== ' ') return undefined
+    pos += 1
+    if (pos + segLen > trimmed.length) return undefined
+    segments.push(trimmed.slice(pos, pos + segLen))
+    pos += segLen
+  }
+  return segments.length === 0 ? '/' : `/${segments.join('/')}`
+}
+
+export function parseFileZillaXml(
+  xmlText: string,
+  defaultUser: string = safeDefaultUsername()
+): FileZillaImportResult {
+  const text = xmlText.replace(/^\uFEFF/, '')
+  const trimmed = text.trim()
+  if (!trimmed) {
+    throw new Error('Invalid FileZilla sitemanager.xml: file is empty')
+  }
+
+  const tagStack: string[] = []
+  const folderStack: string[] = []
+  let serversDepth: number | null = null
+  let sawServers = false
+  let inServer = false
+  let serverFields: Record<string, string> = {}
+  let activeField: string | null = null
+  let activeFieldBuf = ''
+  let capturingFolderName = false
+  let folderNameBuf = ''
+
+  const candidates: ImportedSessionCandidate[] = []
+  let skippedNonSftp = 0
+
+  let i = 0
+  while (i < text.length) {
+    const lt = text.indexOf('<', i)
+    if (lt === -1) {
+      const trailing = text.slice(i)
+      if (tagStack.length > 0 && trailing.trim()) {
+        throw new Error('Invalid FileZilla sitemanager.xml: unexpected trailing text')
+      }
+      break
+    }
+
+    if (lt > i) {
+      const chunk = text.slice(i, lt)
+      if (activeField !== null) {
+        activeFieldBuf += chunk
+      } else if (capturingFolderName) {
+        folderNameBuf += chunk
+      }
+    }
+
+    if (text.startsWith('<!--', lt)) {
+      const endComment = text.indexOf('-->', lt + 4)
+      if (endComment === -1) {
+        throw new Error('Invalid FileZilla sitemanager.xml: unclosed XML comment')
+      }
+      i = endComment + 3
+      continue
+    }
+
+    if (text.startsWith('<?', lt)) {
+      const endPi = text.indexOf('?>', lt + 2)
+      if (endPi === -1) {
+        throw new Error('Invalid FileZilla sitemanager.xml: unclosed processing instruction')
+      }
+      i = endPi + 2
+      continue
+    }
+
+    const gt = text.indexOf('>', lt + 1)
+    if (gt === -1) {
+      throw new Error('Invalid FileZilla sitemanager.xml: unclosed tag')
+    }
+
+    const rawTag = text.slice(lt + 1, gt).trim()
+    if (!rawTag) {
+      throw new Error('Invalid FileZilla sitemanager.xml: empty tag')
+    }
+
+    const isClosing = rawTag.startsWith('/')
+    const isSelfClosing = !isClosing && rawTag.endsWith('/')
+    const tagBody = (isClosing ? rawTag.slice(1) : isSelfClosing ? rawTag.slice(0, -1) : rawTag).trim()
+    const tagName = tagBody.split(/\s+/)[0]
+    if (!tagName || !/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(tagName)) {
+      throw new Error('Invalid FileZilla sitemanager.xml: malformed tag name')
+    }
+
+    const flushFolderName = (): void => {
+      if (capturingFolderName && folderStack.length > 0) {
+        folderStack[folderStack.length - 1] = decodeXmlEntities(folderNameBuf).trim()
+        capturingFolderName = false
+        folderNameBuf = ''
+      }
+    }
+
+    if (isClosing) {
+      const expected = tagStack.pop()
+      if (expected !== tagName) {
+        throw new Error(`Invalid FileZilla sitemanager.xml: mismatched </${tagName}>`)
+      }
+      if (serversDepth !== null) {
+        if (inServer && activeField === tagName) {
+          if (tagName !== 'Pass') {
+            serverFields[tagName] = decodeXmlEntities(activeFieldBuf).trim()
+          }
+          activeField = null
+          activeFieldBuf = ''
+        } else if (inServer && tagName === 'Server') {
+          inServer = false
+          const protocol = serverFields.Protocol?.trim()
+          if (protocol === '1') {
+            const host = serverFields.Host?.trim()
+            if (host) {
+              const parsedPort = serverFields.Port ? Number.parseInt(serverFields.Port, 10) : 22
+              const port = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 22
+              const leafName = serverFields.Name?.trim() || host
+              const prefix = folderStack.filter((seg) => seg.length > 0)
+              const name = [...prefix, leafName].join('/')
+              const username = serverFields.User?.trim() || defaultUser
+              const privateKeyPath = serverFields.Keyfile?.trim() || undefined
+              const remoteInitialPath = decodeFileZillaRemoteDir(serverFields.RemoteDir ?? '')
+              candidates.push({
+                source: 'filezilla',
+                name,
+                host,
+                port,
+                username,
+                privateKeyPath,
+                remoteInitialPath
+              })
+            }
+          } else {
+            skippedNonSftp += 1
+          }
+          serverFields = {}
+        } else if (tagName === 'Folder' && folderStack.length > 0) {
+          flushFolderName()
+          folderStack.pop()
+        } else if (tagName === 'Servers' && tagStack.length === serversDepth) {
+          serversDepth = null
+        }
+      }
+    } else if (!isSelfClosing) {
+      if (tagStack.length >= MAX_FILEZILLA_DEPTH + 10) {
+        throw new Error('Invalid FileZilla sitemanager.xml: nesting depth exceeded')
+      }
+      if (serversDepth !== null) {
+        if (tagName === 'Folder' && !inServer) {
+          flushFolderName()
+          if (folderStack.length < MAX_FILEZILLA_DEPTH) {
+            folderStack.push('')
+            capturingFolderName = true
+            folderNameBuf = ''
+          }
+        } else if (tagName === 'Server' && !inServer) {
+          flushFolderName()
+          inServer = true
+          serverFields = {}
+          activeField = null
+          activeFieldBuf = ''
+        } else if (inServer && activeField === null) {
+          activeField = tagName
+          activeFieldBuf = ''
+        }
+      } else if (tagName === 'Servers') {
+        sawServers = true
+        serversDepth = tagStack.length
+      }
+      tagStack.push(tagName)
+    } else if (serversDepth !== null && tagName === 'Folder' && !inServer) {
+      flushFolderName()
+    }
+
+    i = gt + 1
+  }
+
+  if (tagStack.length > 0) {
+    throw new Error(`Invalid FileZilla sitemanager.xml: unclosed <${tagStack[tagStack.length - 1]}>`)
+  }
+  if (!sawServers) {
+    throw new Error('Invalid FileZilla sitemanager.xml: missing <Servers> element')
+  }
+
+  return { candidates, skippedNonSftp }
+}
+
+export function defaultFileZillaPath(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = os.homedir()
+): string {
+  if (platform === 'win32') {
+    const appData = env.APPDATA || path.join(home, 'AppData', 'Roaming')
+    return path.join(appData, 'FileZilla', 'sitemanager.xml')
+  }
+  return path.join(home, '.config', 'filezilla', 'sitemanager.xml')
+}
+
+export async function scanFileZillaFile(filePath: string): Promise<FileZillaImportResult> {
+  const xml = await readFile(filePath, 'utf-8')
+  return parseFileZillaXml(xml)
+}
+
+export async function scanFileZillaSessions(filePath?: string): Promise<ImportedSessionCandidate[]> {
+  if (!filePath && isStoreManaged()) return []
+  const result = await scanFileZillaFile(filePath ?? defaultFileZillaPath())
+  return result.candidates
+}
+
 /** Scans every supported source. One source failing (e.g. a locked-down registry) doesn't hide results from the other. */
-export async function scanImportCandidates(sshConfigPath?: string): Promise<ImportedSessionCandidate[]> {
-  const [putty, winscp, sshConfig] = await Promise.all([
+export async function scanImportCandidates(
+  sshConfigPath?: string,
+  fileZillaPath?: string
+): Promise<ImportedSessionCandidate[]> {
+  const [putty, winscp, sshConfig, fileZilla] = await Promise.all([
     scanPuttySessions().catch(() => []),
     scanWinScpSessions().catch(() => []),
-    scanSshConfig(sshConfigPath).catch(() => [])
+    scanSshConfig(sshConfigPath).catch(() => []),
+    scanFileZillaSessions(fileZillaPath).catch(() => [])
   ])
-  return [...winscp, ...putty, ...sshConfig]
+  return [...winscp, ...putty, ...sshConfig, ...fileZilla]
 }
