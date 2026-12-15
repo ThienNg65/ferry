@@ -1,13 +1,13 @@
 {
   "name": "ferry",
-  "version": "1.9.1",
-  "description": "Ferry — a lightweight SFTP client with live remote log tailing",
+  "version": "1.13.0",
+  "description": "Ferry: lightweight SSH, SFTP, terminal, live log tailing, and server monitor",
   "main": "out/sidecar/index.cjs",
   "engines": {
     "node": ">=24.15.0"
   },
   "license": "SEE LICENSE IN LICENSE",
-  "author": "ThienNg65",
+  "author": "The Ferry Team <support@ferryssh.com>",
   "repository": {
     "type": "git",
     "url": "https://github.com/ThienNg65/ferry.git"
@@ -24,7 +24,6 @@
     "smoke:neutralino": "node scripts/smoke-neutralino-package.mjs",
     "smoke:sidecar": "node scripts/smoke-neutralino-package.mjs --sidecar-only",
     "typecheck": "vue-tsc --build --noEmit && tsc --build tsconfig.node.json --noEmit",
-    "typecheck:worker": "tsc -p workers/license-api/tsconfig.json --noEmit",
     "licenses:generate": "node scripts/generate-third-party-licenses.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -48,6 +47,7 @@
     "@codemirror/lint": "^6.9.8",
     "@codemirror/search": "^6.7.3",
     "@codemirror/theme-one-dark": "^6.1.3",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@neutralinojs/lib": "^6.10.0",
     "@replit/codemirror-vim": "^6.4.0",
     "@xterm/addon-search": "^0.15.0",
@@ -56,6 +56,7 @@
     "codemirror": "^6.0.2",
     "conf": "^10.2.0",
     "koffi": "^3.4.0",
+    "quickjs-emscripten-core": "0.32.0",
     "socks": "^2.8.9",
     "ssh2": "^1.16.0",
     "vue-codemirror": "^6.1.1",

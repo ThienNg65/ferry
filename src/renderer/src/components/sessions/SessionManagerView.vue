@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { INVOKE_CHANNELS, type AppVersionResult } from '@shared/contract'
+import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
 import { useUiStore } from '../../stores/ui.store'
 import SitesListPanel from './SitesListPanel.vue'
@@ -8,6 +10,15 @@ import ReconnectBanner from './ReconnectBanner.vue'
 
 const sites = useSitesStore()
 const ui = useUiStore()
+const version = ref('')
+
+onMounted(() => {
+  void invoke<AppVersionResult>(INVOKE_CHANNELS.systemGetAppVersion)
+    .then((result) => {
+      version.value = result?.version ?? ''
+    })
+    .catch(() => {})
+})
 
 const selectedSiteId = ref<string | null>(null)
 const selectedSite = computed(() => sites.sites.find((s) => s.id === selectedSiteId.value) ?? null)
@@ -44,10 +55,9 @@ function onViewEsc(): void {
         @edit-quick-connect="() => connectPanelRef?.editQuickConnectFromBanner()"
       />
       <div
-        class="grid grid-cols-1 gap-6"
-        :class="noSites ? '@[860px]:grid-cols-[1fr_1.2fr]' : '@[860px]:grid-cols-[1.2fr_1fr] @[860px]:items-start'"
+        class="grid grid-cols-1 gap-5 @[860px]:grid-cols-[1.15fr_1fr] @[860px]:items-stretch"
       >
-        <section aria-labelledby="sites-heading" :class="noSites ? '@[860px]:order-2 h-full' : ''">
+        <section aria-labelledby="sites-heading" class="h-full">
           <SitesListPanel
             ref="sitesListRef"
             v-model:selected-site-id="selectedSiteId"
@@ -55,13 +65,14 @@ function onViewEsc(): void {
           />
         </section>
 
-        <div :class="noSites ? '@[860px]:order-1 h-full' : ''">
+        <div class="h-full">
           <ConnectWorkspacePanel
             ref="connectPanelRef"
             :selected-site="selectedSite"
             :duplicating-id="sitesListRef?.duplicatingId ?? null"
             :show-banner="false"
-            :equal-height="noSites"
+            :show-version-footer="false"
+            :equal-height="true"
             @close-details="closeSiteDetails"
             @edit-site="(site) => sitesListRef?.openEditDialog(site)"
             @duplicate-site="(site) => sitesListRef?.onDuplicate(site)"
@@ -71,6 +82,8 @@ function onViewEsc(): void {
           />
         </div>
       </div>
+
+      <p v-if="version" class="text-center font-mono text-2xs tabular-nums text-muted">Ferry v{{ version }}</p>
     </div>
   </div>
 </template>

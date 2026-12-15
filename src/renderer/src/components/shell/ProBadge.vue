@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useLicenseStore } from '../../stores/license.store'
 
-/** Crown icon marking a Ferry Pro feature. Hidden once Pro or a trial is active. */
 const license = useLicenseStore()
 </script>
 

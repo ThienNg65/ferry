@@ -10,6 +10,7 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useSyncStore } from '../../stores/sync.store'
 import { useNotify } from '../../composables/useNotify'
 import { evaluateSyncPreFlight } from '../../utils/companionGuardrails'
+import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import { formatBytes } from '../../utils/format'
 import FileDiffModal from './FileDiffModal.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
@@ -166,7 +167,7 @@ function finishRun(title: string, description: string | undefined, completed: bo
   status.value = null
   if (completed) {
     status.value = description ? `${title}. ${description}` : title
-    if (!props.open) notify.success(title, description)
+    if (!props.open) notify.success(title, description, { unread: true })
   } else {
     error.value = description ? `${title}. ${description}` : title
     if (!props.open) notify.error(title, description?.split('\n', 1)[0])
@@ -183,6 +184,7 @@ async function runSync(): Promise<void> {
   status.value = 'Sync running…'
   try {
     const result = await sync.run({ requestId, options: reviewed.options, approvedPlan: reviewed.plan })
+    useTransferQueueStore().excludeFromSummary(result.queuedTransferIds)
     if (run.value?.requestId === requestId) {
       finishRun('Sync complete', `${result.deletedCount} destination item(s) deleted. ${result.queuedTransferIds.length} transfer(s) queued.`, true)
     }

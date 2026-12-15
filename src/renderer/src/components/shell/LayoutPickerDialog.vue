@@ -8,6 +8,9 @@ import {
   type ToolPlacement
 } from '../../stores/ui.store'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
+import { useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import ProBadge from './ProBadge.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -24,6 +27,8 @@ const emit = defineEmits<{
 }>()
 
 const ui = useUiStore()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
 const initialSnapshot = ref<LayoutSnapshot | null>(null)
 const selectedChoice = ref<LayoutPreset>(ui.layoutPreset)
 let confirmed = false
@@ -41,6 +46,10 @@ watch(
 )
 
 function selectPreset(preset: LayoutPreset): void {
+  if (preset === 'custom' && !license.status.isPro) {
+    upgradeDialog.open('custom_layout')
+    return
+  }
   selectedChoice.value = preset
   if (preset === 'workbench' || preset === 'classic') {
     ui.applyLayoutPreset(preset)
@@ -195,6 +204,7 @@ const modalOverlayClass = computed(() =>
             <div class="flex flex-col gap-1">
               <div class="flex items-center justify-between gap-1.5">
                 <span class="text-sm font-semibold text-highlighted">{{ preset.title }}</span>
+                <ProBadge v-if="preset.id === 'custom'" />
                 <span
                   v-if="preset.badge"
                   class="rounded bg-primary/15 px-1.5 py-0.5 text-3xs font-medium text-primary"

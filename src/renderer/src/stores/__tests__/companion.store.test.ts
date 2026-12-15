@@ -371,7 +371,7 @@ describe('orb state', () => {
       // An older sidecar answers without the list and offers every provider
       ;(window as { api?: unknown }).api = { invoke: vi.fn().mockResolvedValue({ ok: true, data: base }) }
       await s.loadAiConfig()
-      expect(s.availableAiProviders).toEqual(['none', 'gemini', 'ferry-pro'])
+      expect(s.availableAiProviders).toEqual(['none', 'ferry-builtin', 'gemini', 'ferry-pro'])
     } finally {
       ;(window as { api?: unknown }).api = prevApi
     }
@@ -586,17 +586,22 @@ describe('companion.store remediation behaviors', () => {
     ;(window as { api?: unknown }).api = { invoke: invokeSpy, on: vi.fn(() => () => {}) }
     try {
       const store = useCompanionStore()
-      store.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+      store.aiConfig = { provider: 'ferry-builtin', endpoint: 'https://example.test', model: 'gemini-3.5-flash-lite', hasApiKey: false }
 
       const res = await store.requestAiChat('explain ssh error')
-      expect(res).toEqual({ result: null, errorHint: 'out of free AI chats today' })
+      expect(res).toMatchObject({ result: null, errorHint: 'out of free AI chats today', quotaExhausted: true })
       expect(invokeSpy).not.toHaveBeenCalled()
 
-      // Midnight rollover resets the effective count to 0 even before a sidecar broadcast arrives.
+      store.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+      const byokRes = await store.requestAiChat('explain ssh error')
+      expect(byokRes.result?.ok).toBe(true)
+      expect(invokeSpy).toHaveBeenCalledOnce()
+
+      store.aiConfig = { provider: 'ferry-builtin', endpoint: 'https://example.test', model: 'gemini-3.5-flash-lite', hasApiKey: false }
       vi.setSystemTime(new Date(2026, 11, 5, 0, 1, 0))
       const nextDayRes = await store.requestAiChat('explain ssh error')
       expect(nextDayRes.result?.ok).toBe(true)
-      expect(invokeSpy).toHaveBeenCalledOnce()
+      expect(invokeSpy).toHaveBeenCalledTimes(2)
     } finally {
       ;(window as { api?: unknown }).api = prevApi
     }

@@ -9,6 +9,7 @@ struct ResourceLocator {
 
   static func resolve() -> ResourceLocator? {
     let fm = FileManager.default
+    #if FERRY_ENABLE_DEV_HOOKS
     if let out = ProcessInfo.processInfo.environment["FERRY_OUT"] {
       let base = URL(fileURLWithPath: out)
       let node = ProcessInfo.processInfo.environment["FERRY_NODE"].map { URL(fileURLWithPath: $0) }
@@ -18,6 +19,7 @@ struct ResourceLocator {
         sidecarScript: base.appendingPathComponent("sidecar/index.cjs"),
         nodeBinary: node)
     }
+    #endif
     guard let res = Bundle.main.resourceURL else { return nil }
     let loc = ResourceLocator(
       rendererDir: res.appendingPathComponent("renderer"),

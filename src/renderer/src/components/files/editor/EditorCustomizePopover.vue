@@ -9,7 +9,10 @@ import {
   MIN_EDITOR_LINE_HEIGHT,
   TAB_SIZE_OPTIONS
 } from '../../../utils/editorConfig'
-import { CUSTOM_FONT_ID, FONT_PRESETS, SCHEME_OPTIONS } from '../../../utils/terminalAppearance'
+import { CUSTOM_FONT_ID, DEFAULT_SCHEME_ID, FONT_PRESETS, SCHEME_OPTIONS } from '../../../utils/terminalAppearance'
+import { useLicenseStore } from '../../../stores/license.store'
+import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
+import ProBadge from '../../shell/ProBadge.vue'
 import HelpTooltip from '../../shell/HelpTooltip.vue'
 
 const emit = defineEmits<{
@@ -18,6 +21,8 @@ const emit = defineEmits<{
 
 const prefs = useEditorPrefsStore()
 const editorDialog = useEditorDialog()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
 
 const themeItems = computed(() => SCHEME_OPTIONS.map((s) => ({ label: s.name, value: s.id })))
 const fontItems = computed(() => [
@@ -26,21 +31,50 @@ const fontItems = computed(() => [
 ])
 const tabSizeItems = TAB_SIZE_OPTIONS.map((n) => ({ label: `${n} spaces`, value: n }))
 
+function onSelectTheme(themeId: string): void {
+  if (themeId !== DEFAULT_SCHEME_ID && !license.status.isPro) {
+    upgradeDialog.open('terminal_customization')
+    return
+  }
+  prefs.updateConfig({ theme: themeId })
+}
+
+function onSelectFont(fontId: string): void {
+  if (fontId === CUSTOM_FONT_ID && !license.status.isPro) {
+    upgradeDialog.open('terminal_customization')
+    return
+  }
+  prefs.updateConfig({ font: fontId })
+}
+
+function onToggleMacros(enabled: boolean): void {
+  if (enabled && !license.status.isPro) {
+    upgradeDialog.open('editor_power_customization')
+    return
+  }
+  prefs.updateConfig({ enableUserMacros: enabled })
+}
+
 function openCodeTab(id: EditorVirtualId): void {
+  if (!license.status.isPro) {
+    upgradeDialog.open('editor_power_customization')
+    return
+  }
   editorDialog.openVirtual(id)
 }
 </script>
 
 <template>
   <UPopover :content="{ align: 'end', sideOffset: 6 }">
-    <UButton
-      icon="i-lucide-sliders-horizontal"
-      size="xs"
-      color="neutral"
-      variant="ghost"
-      aria-label="Customize editor"
-      title="Customize editor"
-    />
+    <UTooltip text="Customize editor">
+      <UButton
+        icon="i-lucide-sliders-horizontal"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        aria-label="Customize editor"
+      />
+    </UTooltip>
 
     <template #content>
       <div class="flex w-80 max-h-[70vh] flex-col gap-3 overflow-y-auto p-3 text-xs">
@@ -67,12 +101,15 @@ function openCodeTab(id: EditorVirtualId): void {
 
         <div class="grid grid-cols-2 gap-2">
           <label class="flex flex-col gap-1">
-            <span class="text-2xs text-muted">Theme</span>
+            <span class="inline-flex items-center gap-1 text-2xs text-muted">
+              <span>Theme</span>
+              <ProBadge />
+            </span>
             <USelect
               size="xs"
               :model-value="prefs.config.theme"
               :items="themeItems"
-              @update:model-value="(v: string) => prefs.updateConfig({ theme: v })"
+              @update:model-value="(v: string) => onSelectTheme(v)"
             />
           </label>
           <label class="flex flex-col gap-1">
@@ -92,7 +129,7 @@ function openCodeTab(id: EditorVirtualId): void {
             size="xs"
             :model-value="prefs.config.font"
             :items="fontItems"
-            @update:model-value="(v: string) => prefs.updateConfig({ font: v })"
+            @update:model-value="(v: string) => onSelectFont(v)"
           />
           <UInput
             v-if="prefs.config.font === CUSTOM_FONT_ID"
@@ -213,11 +250,12 @@ function openCodeTab(id: EditorVirtualId): void {
             <span class="inline-flex items-center gap-1">
               <span>Allow User JS Macros</span>
               <HelpTooltip tooltip-id="editorUserMacros" />
+              <ProBadge />
             </span>
             <USwitch
               size="xs"
               :model-value="prefs.config.enableUserMacros"
-              @update:model-value="(v: boolean) => prefs.updateConfig({ enableUserMacros: v })"
+              @update:model-value="(v: boolean) => onToggleMacros(v)"
             />
           </div>
         </div>
@@ -228,6 +266,7 @@ function openCodeTab(id: EditorVirtualId): void {
           <div class="flex items-center gap-1">
             <span class="text-2xs font-medium uppercase tracking-wide text-muted">Customize in Code</span>
             <HelpTooltip tooltip-id="editorCustomizeCode" />
+            <ProBadge />
           </div>
           <div class="grid grid-cols-2 gap-1.5">
             <UButton size="xs" color="neutral" variant="soft" icon="i-lucide-braces" @click="openCodeTab('config')">

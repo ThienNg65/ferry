@@ -76,7 +76,6 @@ export function registerSessionHandlers(): void {
     }
     if (request.quickConnect !== undefined) {
       const qc = validateQuickConnect(request.quickConnect, INVOKE_CHANNELS.sessionOpen)
-      // Saved sites (siteId branch above) are never gated for jump-host/proxy; only ad-hoc configs are.
       requireJumpProxyForNew(qc)
       return SessionManager.getInstance().openQuickConnect(qc, sessionId, trustedHostKey)
     }

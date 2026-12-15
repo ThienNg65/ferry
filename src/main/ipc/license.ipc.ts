@@ -10,10 +10,8 @@ import {
 } from '../../shared/contract'
 import { LicenseService } from '../license/LicenseService'
 
-/** Registers the license status/trial/activation handlers (the five `license:*` invoke channels). */
 export function registerLicenseHandlers(): void {
   const service = LicenseService.getInstance()
-  service.start()
 
   handle<LicenseStatus>(INVOKE_CHANNELS.licenseGetStatus, () => service.getStatus())
 

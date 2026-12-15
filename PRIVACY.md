@@ -2,8 +2,8 @@
 
 **Effective Date:** 2026-12-04  
 **Policy Version:** 1.3  
-**Maintainer / Data Controller:** ThienNg65  
-**Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
+**Maintainer / Data Controller:** The Ferry Team  
+**Contact:** [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
 
 Ferry is a local-first desktop SFTP/SSH client with a free tier for Windows and macOS. By default, Ferry operates entirely locally without user accounts, analytics, or advertising networks.
 
@@ -52,17 +52,17 @@ The Mac App Store build runs in the App Sandbox. Ferry can read or write local f
 
 ## 5. Ferry Pro Plans, Trials & Licensing
 
-**Plans.** Free ($0) may be used anywhere, including at work, with up to 3 saved sites, 2 simultaneous tabs, 3 concurrent live logs, and 10 Companion AI chats per day. Pro Personal is bought and owned by an individual and may be used anywhere, including at work. Pro Commercial is bought and owned by a company, with a VAT invoice and seats that can be reassigned between staff.
+**Plans.** Free ($0) may be used anywhere, including at work, with up to 3 saved sites, 2 simultaneous tabs, 3 concurrent live logs, and 10 Companion AI chats per day. Pro (Monthly or Yearly subscription) includes a 7-day free trial and activation on up to 3 devices. Pro Lifetime (One-Time Purchase) is a single payment that includes 1 year of app updates and activation on up to 3 devices.
 
-**Opt-in 14-day trial.** If you start a trial, Ferry sends the license service your email address and a device hash. With your consent at that moment, we send you **one** reminder email around day 12 of the trial. The email carries an unsubscribe instruction (reply "unsubscribe"), and the reminder is cancelled automatically if you buy Ferry Pro first. The email and hash are used only to enforce one trial per person and device and to send that reminder.
+**Opt-in 7-day trial.** If you start a trial, Ferry sends the license service your email address and a device hash. With your consent at that moment, we send you **one** reminder email around day 5 of the trial. The email carries an unsubscribe instruction (reply "unsubscribe"), and the reminder is cancelled automatically if you buy Ferry Pro first. The email and hash are used only to enforce one trial per person and device and to send that reminder.
 
-**Device hash.** Ferry derives a one-way, salted SHA-256 hash from the Windows `MachineGuid`; on macOS and Linux (and if the Windows registry cannot be read) it uses your computer's hostname and OS username instead. The raw identifier never leaves your computer. The Mac App Store build never computes or sends this hash. The hash is a **stable per-device identifier**: the same device always produces the same hash, so the license service can bind a trial or license to a device and count activations. It is sent only when you start a trial, activate a license, or deactivate a device.
+**Device hash.** Ferry derives a one-way, salted SHA-256 hash from the Windows `MachineGuid`; on macOS and Linux (and if the Windows registry cannot be read) it uses your computer's hostname and OS username instead. The raw identifier never leaves your computer. The Mac App Store build never computes or sends this hash. The hash is a **stable per-device identifier**: the same device always produces the same hash, so the license service can bind a trial or license to a device and count activations. It is sent only when you start a trial, activate a license, deactivate a device, or when Ferry checks an activated license at startup (the hash is part of the signed token).
 
-**Buying and activating.** Payments, taxes and invoicing are handled by Paddle, our merchant of record; Paddle's privacy policy governs checkout data. After purchase, Resend delivers your license key to the email address you gave Paddle, and keys are stored encrypted at rest on our license service. Activating a key sends the key and the device hash; the service returns a signed token that is stored locally in `license.json` and verified offline. The license service keeps your purchase email, the key, the hashes of activated devices and their device names (your PC's hostname) so that we can enforce device limits, re-send a lost key and process refunds.
+**Buying and activating.** Payments, taxes and invoicing are handled by Paddle, our merchant of record; Paddle's privacy policy governs checkout data. After purchase, Resend delivers your license key to the email address you gave Paddle, and keys are stored encrypted at rest on our license service. Activating a key sends the key and the device hash; the service returns a signed token that is stored locally in `license.json` and verified offline. When Ferry starts and can reach the license service, it sends that token once to check that the key has not been refunded and the device has not been deactivated; if the service cannot be reached, Ferry keeps working offline as before. The license service keeps your purchase email, the key, the hashes of activated devices and their device names (your PC's hostname) so that we can enforce device limits, re-send a lost key and process refunds.
 
 **What never leaves your device.** SSH hosts, usernames, passwords, private keys, file names and transferred files are never sent to the license service, Paddle or Resend.
 
-**Deletion.** Send a privacy or deletion request through the private [GitHub Security Advisory](https://github.com/ThienNg65/ferry-release/security/advisories/new) form on `ThienNg65/ferry-release`, not a public issue (do not post your email address or license key publicly); the maintainer will follow up privately to remove trial or purchase records. Delete All Local Data in Settings keeps `license.json` so a purchased license is not lost; delete it manually from `%APPDATA%\Ferry` to remove it.
+**Deletion.** Send a privacy or deletion request through the private [GitHub Security Advisory](https://github.com/ThienNg65/ferry-release/security/advisories/new) form on `ThienNg65/ferry-release`, not a public issue (do not post your email address or license key publicly); the Ferry Team will follow up privately to remove trial or purchase records. Delete All Local Data in Settings keeps `license.json` so a purchased license is not lost; delete it manually from `%APPDATA%\Ferry` to remove it.
 
 ## 6. Changes to This Policy
 

@@ -70,7 +70,6 @@ watch(
 
 const license = useLicenseStore()
 
-/** Renderer-only soft gate: editing filters needs Pro; existing filters keep working and stay clearable. */
 function canEditFilters(): boolean {
   return license.guard('file_filters')
 }
@@ -149,7 +148,7 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         :aria-expanded="open"
       >
         <span v-if="isActive" class="text-2xs font-semibold tabular-nums">{{ activeRuleCount }}</span>
-        <ProBadge v-else />
+        <ProBadge v-else-if="!license.isPro && !license.storeBuild" />
       </UButton>
     </FeatureTooltip>
     <template #content>

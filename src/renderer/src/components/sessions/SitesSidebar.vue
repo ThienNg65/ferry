@@ -9,6 +9,7 @@ import {
   useUiStore
 } from '../../stores/ui.store'
 import { trapTabWithinElement } from '../../composables/useDialogFocusTrap'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import SitesListPanel from './SitesListPanel.vue'
 
 const props = withDefaults(
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 
 const ui = useUiStore()
 const sessions = useSessionsStore()
+const { isTablet } = useViewportBreakpoint()
 const listPanelRef = ref<InstanceType<typeof SitesListPanel> | null>(null)
 const overlayAsideRef = ref<HTMLElement | null>(null)
 let previouslyFocusedEl: HTMLElement | null = null
@@ -60,6 +62,7 @@ function onResizeMove(e: PointerEvent): void {
 }
 
 function detachResizeListeners(): void {
+  delete document.documentElement.dataset.resizing
   window.removeEventListener('pointermove', onResizeMove)
   window.removeEventListener('pointerup', onResizeEnd)
   window.removeEventListener('pointercancel', onResizeEnd)
@@ -87,6 +90,7 @@ function onResizePointerDown(event: PointerEvent): void {
   if (props.overlay || event.button !== 0) return
   event.preventDefault()
   dragging.value = true
+  document.documentElement.dataset.resizing = 'true'
   dragStartX = event.clientX
   latestPointerX = event.clientX
   dragStartWidth = liveWidth.value
@@ -184,7 +188,7 @@ defineExpose({
   <div
     v-if="overlay"
     class="absolute inset-0 z-30 flex"
-    :class="ui.showActivityRail ? 'left-12' : 'left-0'"
+    :class="ui.showActivityRail ? 'left-[50px]' : 'left-0'"
   >
     <Transition name="fade" appear>
       <div
@@ -201,12 +205,7 @@ defineExpose({
         aria-modal="true"
         aria-label="Saved sites"
         tabindex="-1"
-        class="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-        :class="
-          ui.glassUiEnabled
-            ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
-            : 'border-muted bg-default'
-        "
+        class="ferry-overlay relative z-10 flex h-full w-72 max-w-[85vw] flex-col rounded-l-none border-l-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
         @keydown.esc.stop="handleCloseSidebar"
         @keydown.tab="onOverlayTabKeydown"
       >
@@ -230,27 +229,27 @@ defineExpose({
   <aside
     v-else
     aria-label="Saved sites"
-    class="relative flex h-full shrink-0 flex-col border-r"
-    :class="
-      ui.glassUiEnabled
-        ? 'ferry-glass-well border-[var(--ferry-glass-chrome-border)]'
-        : 'border-muted bg-default'
-    "
+    class="relative flex h-full shrink-0"
     :style="{ width: `${liveWidth}px` }"
   >
-    <SitesListPanel
-      ref="listPanelRef"
-      variant="sidebar"
-      :selected-site-id="selectedSiteId"
-      :single-click-connect="isConnected"
-      :show-quick-connect-action="isConnected"
-      :pinned="ui.sitesSidebarPinned"
-      :show-pin-controls="isConnected"
-      @update:selected-site-id="(id) => emit('update:selectedSiteId', id)"
-      @quick-connect="sessions.openNewTab()"
-      @toggle-pin="handleTogglePin"
-      @close-sidebar="handleCloseSidebar"
-    />
+    <div
+      class="flex h-full w-full flex-col"
+      :class="ui.showActivityRail ? 'ferry-panel ferry-panel-soft' : 'border-r border-muted bg-[var(--ferry-panel-bg)]'"
+    >
+      <SitesListPanel
+        ref="listPanelRef"
+        variant="sidebar"
+        :selected-site-id="selectedSiteId"
+        :single-click-connect="isConnected"
+        :show-quick-connect-action="isConnected"
+        :pinned="ui.sitesSidebarPinned"
+        :show-pin-controls="isConnected"
+        @update:selected-site-id="(id) => emit('update:selectedSiteId', id)"
+        @quick-connect="sessions.openNewTab()"
+        @toggle-pin="handleTogglePin"
+        @close-sidebar="handleCloseSidebar"
+      />
+    </div>
     <div
       role="separator"
       aria-orientation="vertical"
@@ -259,8 +258,9 @@ defineExpose({
       :aria-valuemax="MAX_SITES_SIDEBAR_WIDTH"
       :aria-valuenow="liveWidth"
       tabindex="0"
-      class="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize transition-colors hover:bg-primary/40 focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-primary"
-      :class="dragging ? 'bg-primary/50' : ''"
+      :data-active="dragging ? 'true' : undefined"
+      class="ferry-gutter-resizer absolute top-0 bottom-0 z-20 cursor-col-resize"
+      :class="!ui.showActivityRail ? '-right-1 w-2' : isTablet ? '-right-1.5 w-1.5' : '-right-2 w-2'"
       @pointerdown="onResizePointerDown"
       @keydown="onResizeKeydown"
       @dblclick="resetWidth"

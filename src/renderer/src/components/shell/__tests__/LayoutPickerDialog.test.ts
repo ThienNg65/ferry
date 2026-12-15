@@ -67,7 +67,9 @@ describe('LayoutPickerDialog', () => {
     expect(ui.layoutPickerSeen).toBe(true)
   })
 
-  it('reveals 4 Quick Toggles inline when Custom is selected and confirms custom layout on CTA', async () => {
+  it('reveals 4 Quick Toggles inline when Custom is selected on Pro and confirms custom layout on CTA', async () => {
+    const { useLicenseStore } = await import('../../../stores/license.store')
+    useLicenseStore().status = { ...useLicenseStore().status, tier: 'personal', isPro: true }
     const ui = useUiStore()
     const w = mountDialog(false)
     await w.setProps({ open: true })

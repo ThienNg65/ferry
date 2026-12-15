@@ -45,20 +45,20 @@ const ANSI_KEYS = [
 ] as const
 
 const FERRY_DARK: SchemeDef = {
-  id: 'ferry-dark', name: 'Ferry', background: '#1e1e1e', foreground: '#d4d4d4', cursor: '#d4d4d4', selectionBackground: '#264f78',
+  id: 'ferry-dark', name: 'Ferry', background: '#121419', foreground: '#e4e4e7', cursor: '#e4e4e7', selectionBackground: '#264f78',
   ansi: ['#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5',
     '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff']
 }
 
 const FERRY_LIGHT: SchemeDef = {
-  id: 'ferry-light', name: 'Ferry', background: '#ffffff', foreground: '#1f2328', cursor: '#1f2328', selectionBackground: '#add6ff',
+  id: 'ferry-light', name: 'Ferry', background: '#f8fafc', foreground: '#18181b', cursor: '#18181b', selectionBackground: '#add6ff',
   ansi: ['#000000', '#cd3131', '#00bc00', '#949800', '#0451a5', '#bc05bc', '#0598bc', '#555555',
     '#666666', '#cd3131', '#14ce14', '#b5ba00', '#0451a5', '#bc05bc', '#0598bc', '#a5a5a5']
 }
 
 const FERRY_GLASS_DARK: SchemeDef = {
   ...FERRY_DARK,
-  background: '#0b0f19',
+  background: '#121419',
   foreground: '#e4e4e7',
   cursor: '#e4e4e7'
 }

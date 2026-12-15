@@ -10,6 +10,7 @@ import { TerminalEchoPredictor, updatePendingUtf8, type BufferSnapshot } from '.
 import { terminalKeyAction } from '../utils/terminalKeys'
 import { useNotify } from '../composables/useNotify'
 import { useUiStore } from './ui.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 
 interface TerminalInstance {
   terminalId: string
@@ -515,14 +516,17 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
       ensureSubscriptions()
       const openPromise = (async (): Promise<string> => {
         opensInFlight++
+        let openP: Promise<TerminalOpenResult> | undefined
+        let registered = false
         try {
+          openP = invoke<TerminalOpenResult>(INVOKE_CHANNELS.terminalOpen, {
+            sessionId,
+            cols: 80,
+            rows: 24
+          })
           // Overlap xterm module loading with the SSH PTY open round-trip.
           const [{ terminalId }, { Terminal }, { FitAddon }, { SearchAddon }, webglMod] = await Promise.all([
-            invoke<TerminalOpenResult>(INVOKE_CHANNELS.terminalOpen, {
-              sessionId,
-              cols: 80,
-              rows: 24
-            }),
+            openP,
             import('@xterm/xterm'),
             import('@xterm/addon-fit'),
             import('@xterm/addon-search'),
@@ -557,6 +561,10 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             }
             const input: TerminalInputEvent = { terminalId: inst.terminalId, data }
             window.api.send(SEND_CHANNELS.terminalInput, input)
+            try {
+              useReviewPromptStore().markTerminalInput()
+            } catch {
+            }
             if (!useUiStore().terminalPredictiveEcho) {
               return
             }
@@ -628,9 +636,15 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             return true
           })
           instances.set(sessionId, inst)
+          registered = true
           drainEarlyOutput(sessionId, inst)
           this.knownSessionIds.push(sessionId)
           return terminalId
+        } catch (error) {
+          if (!registered && openP) {
+            void openP.then((r) => invoke<void>(INVOKE_CHANNELS.terminalClose, r.terminalId)).catch(() => {})
+          }
+          throw error
         } finally {
           opensInFlight--
           if (opensInFlight === 0) {

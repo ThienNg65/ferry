@@ -23,7 +23,7 @@ describe('travelingIndicator', () => {
     expect(geometry.offset).toBe(97)
     expect(geometry.size).toBe(64)
     expect(geometry.rowChanged).toBe(false)
-    expect(geometry.transform).toBe('translate3d(97px, 0, 0) scaleX(64)')
+    expect(geometry.transform).toBe('translate3d(97px, 0, 0)')
     expect(geometry.clipPath).toBe('')
   })
 
@@ -40,7 +40,7 @@ describe('travelingIndicator', () => {
     expect(geometry.visible).toBe(true)
     expect(geometry.offset).toBe(98)
     expect(geometry.size).toBe(24)
-    expect(geometry.transform).toBe('translate3d(0, 98px, 0) scaleY(24)')
+    expect(geometry.transform).toBe('translate3d(0, 98px, 0)')
   })
 
   it('computes rounded clip-path insets for pill mode without scaling distortion', () => {
@@ -156,8 +156,8 @@ describe('travelingIndicator', () => {
       snapOpacity: true
     })
     expect(initialSnap.transition).toBe('none')
-    expect(initialSnap.width).toBe('1px')
-    expect(initialSnap.transformOrigin).toBe('left center')
+    expect(initialSnap.width).toBe('60px')
+    expect(initialSnap.transform).toBe('translate3d(20px, 0, 0)')
     expect(initialSnap.opacity).toBe('1')
     expect(initialSnap.pointerEvents).toBe('none')
 
@@ -169,8 +169,28 @@ describe('travelingIndicator', () => {
       snapPosition: false,
       snapOpacity: false
     })
-    expect(gliding.transition).toContain('var(--ferry-motion-spring)')
+    expect(gliding.transition).toContain('transform var(--ferry-motion-spring)')
+    expect(gliding.transition).toContain('width var(--ferry-motion-spring)')
     expect(gliding.transition).toContain('var(--ferry-motion-fast)')
+
+    const verticalBar = computeIndicatorGeometry({
+      containerRect: { left: 0, top: 0, width: 48, height: 200 },
+      targetRect: { left: 6, top: 40, width: 36, height: 32 },
+      axis: 'y',
+      mode: 'bar',
+      inset: 4
+    })
+    const verticalStyle = buildIndicatorStyle({
+      geometry: verticalBar,
+      previousGeometry: verticalBar,
+      axis: 'y',
+      mode: 'bar',
+      snapPosition: false,
+      snapOpacity: false
+    })
+    expect(verticalStyle.height).toBe('24px')
+    expect(verticalStyle.transform).toBe('translate3d(0, 44px, 0)')
+    expect(verticalStyle.transition).toContain('height var(--ferry-motion-spring)')
 
     const reappearing = buildIndicatorStyle({
       geometry: activeBar,
@@ -206,7 +226,7 @@ describe('travelingIndicator', () => {
     expect(fadingOutMidGlide.opacity).toBe('0')
     expect(fadingOutMidGlide.transform).toBe(activeBar.transform)
     expect(fadingOutMidGlide.transition).toBe(
-      'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+      'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), width var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
     )
 
     const activePill = computeIndicatorGeometry({

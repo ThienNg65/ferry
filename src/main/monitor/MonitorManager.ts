@@ -137,6 +137,14 @@ export class MonitorManager {
   }
 
   /** Stops polling for a session. Safe to call when nothing is running. */
+  downgradeAll(intervalMs: number): void {
+    for (const entry of this.entries.values()) {
+      entry.intervalMs = sanitizeIntervalMs(intervalMs)
+      entry.includeProcesses = false
+      entry.prevProcesses = null
+    }
+  }
+
   stop(sessionId: string): void {
     const entry = this.entries.get(sessionId)
     if (!entry) {

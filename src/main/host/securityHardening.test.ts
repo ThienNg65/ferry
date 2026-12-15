@@ -93,6 +93,7 @@ describe('Security Hardening', () => {
     )
     const updater2 = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       fetchImpl: untrustedManifestFetch as unknown as typeof fetch
     })
     await expect(updater2.checkForUpdates()).rejects.toThrow(/untrusted installer origin/i)

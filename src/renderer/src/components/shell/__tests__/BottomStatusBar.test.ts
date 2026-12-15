@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import BottomStatusBar from '../BottomStatusBar.vue'
 import { useUiStore } from '../../../stores/ui.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
 import { useTransferQueueStore } from '../../../stores/transferQueue.store'
 import { useDockState } from '../../../composables/useDockState'
 import { useLayoutPickerDialog } from '../../../composables/useLayoutPickerDialog'
+import { useLicenseStore } from '../../../stores/license.store'
+import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
 
 describe('BottomStatusBar', () => {
   beforeEach(() => {
@@ -20,6 +22,7 @@ describe('BottomStatusBar', () => {
     dock.collapsed.value = true
     dock.isMaximized.value = false
     useLayoutPickerDialog().close()
+    useUpgradeDialog().close()
   })
 
   function mountBar() {
@@ -86,9 +89,49 @@ describe('BottomStatusBar', () => {
     expect(dock.collapsed.value).toBe(true)
   })
 
+  it('gates every per-element control for Free users without changing the layout', async () => {
+    const ui = useUiStore()
+    const upgrade = useUpgradeDialog()
+    const w = mountBar()
+
+    for (const selector of [
+      '[data-layout-control="activity-rail"]',
+      '[data-layout-control="sites-page"]',
+      '[data-layout-control="file-panes"]',
+      '[data-layout-control="tools-right"]'
+    ]) {
+      await w.get(selector).trigger('click')
+      await flushPromises()
+      expect(upgrade.isOpen.value).toBe(true)
+      expect(upgrade.feature.value).toBe('custom_layout')
+      expect(ui.layoutPreset).toBe('workbench')
+    }
+  })
+
+  it('allows Pro users to change every per-element layout setting', async () => {
+    const ui = useUiStore()
+    useLicenseStore().status.isPro = true
+    const w = mountBar()
+
+    await w.get('[data-layout-control="activity-rail"]').trigger('click')
+    expect(ui.showActivityRail).toBe(false)
+    expect(ui.layoutPreset).toBe('custom')
+
+    await w.get('[data-layout-control="sites-pinned"]').trigger('click')
+    expect(ui.sitesSidebarMode).toBe('pinned')
+
+    await w.get('[data-layout-control="file-panes"]').trigger('click')
+    expect(ui.showLocalPane).toBe(false)
+
+    await w.get('[data-layout-control="tools-right"]').trigger('click')
+    expect(ui.toolPlacement).toBe('right')
+    expect(ui.layoutPreset).toBe('custom')
+  })
+
   it('Quick Layout Switcher switches presets, flips Quick Toggles to custom, and opens LayoutPickerDialog', async () => {
     const ui = useUiStore()
     const picker = useLayoutPickerDialog()
+    useLicenseStore().status.isPro = true
 
     const w = mountBar()
     await w.get('button[data-layout-preset="classic"]').trigger('click')
@@ -104,5 +147,27 @@ describe('BottomStatusBar', () => {
 
     await w.get('button[data-open-layout-picker]').trigger('click')
     expect(picker.isOpen.value).toBe(true)
+  })
+})
+
+describe('BottomStatusBar notification bell', () => {
+  it('renders the notification bell', () => {
+    ;(window as unknown as { api: unknown }).api = {
+      invoke: vi.fn().mockResolvedValue({}),
+      on: vi.fn(() => () => {})
+    }
+    setActivePinia(createPinia())
+    const w = mount(BottomStatusBar, {
+      global: {
+        stubs: {
+          UIcon: true,
+          NotificationBell: { template: '<i data-bell />' },
+          UPopover: { template: '<div><slot /><slot name="content" /></div>' },
+          USwitch: true,
+          UButton: true
+        }
+      }
+    })
+    expect(w.find('[data-bell]').exists()).toBe(true)
   })
 })

@@ -97,11 +97,11 @@ describe('tail.ipc', () => {
       expect(result).toEqual({ ok: false, code: 'NOT_FOUND', message: 'Session s1 is not connected', hostKey: undefined })
     })
 
-    it('gates tail:start on Free once 3 active tails are running and unlocks on Pro', async () => {
-      tailManagerMock.activeCount.mockReturnValue(3)
+    it('gates tail:start on Free once 1 active tail is running and unlocks on Pro', async () => {
+      tailManagerMock.activeCount.mockReturnValue(1)
       const gated = await invoke('tail:start', { sessionId: 's1', remotePath: '/var/log/app.log' })
       expect(gated).toMatchObject({ ok: false, code: 'PRO_REQUIRED', proFeature: 'log_tail' })
-      expect((gated as { message: string }).message).toContain('3 of 3')
+      expect((gated as { message: string }).message).toContain('1 of 1')
       expect(tailManagerMock.start).not.toHaveBeenCalled()
 
       isProMock = true

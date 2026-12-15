@@ -42,6 +42,7 @@ vi.mock('@nuxt/ui/components/ColorPicker.vue', () => ({ default: { template: '<d
 vi.mock('@nuxt/ui/components/Popover.vue', () => ({ default: { template: '<div><slot /><slot name="content" /></div>' } }))
 vi.mock('@nuxt/ui/components/CommandPalette.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../../../composables/useNotify', () => ({
+  NOTIFY_LIVE_REGION_ID: 'ferry-notify-live',
   useNotify: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() })
 }))
 vi.mock('../../../composables/useConfirm', () => ({
@@ -124,7 +125,7 @@ describe('WorkbenchShellIntegration', () => {
     })
   }
 
-  it('gates LayoutPickerDialog strictly after !needsLegalConsent and !ui.layoutPickerSeen', async () => {
+  it('does not auto-open LayoutPickerDialog on first launch after legal consent (users land directly in Workbench)', async () => {
     const settings = useSettingsStore()
     const picker = useLayoutPickerDialog()
     settings.loaded = true
@@ -136,7 +137,7 @@ describe('WorkbenchShellIntegration', () => {
 
     settings.termsAcceptance = { version: LEGAL_POLICY_VERSION, acceptedAt: new Date().toISOString() }
     await nextTick()
-    expect(picker.isOpen.value).toBe(true)
+    expect(picker.isOpen.value).toBe(false)
     w.unmount()
   })
 
@@ -371,6 +372,8 @@ describe('WorkbenchShellIntegration', () => {
 
   it('SettingsDialog changing Tool placement flips ui.layoutPreset to custom', async () => {
     const ui = useUiStore()
+    const { useLicenseStore } = await import('../../../stores/license.store')
+    useLicenseStore().status = { ...useLicenseStore().status, tier: 'personal', isPro: true }
     ui.applyLayoutPreset('workbench')
     expect(ui.layoutPreset).toBe('workbench')
 

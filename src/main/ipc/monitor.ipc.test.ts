@@ -6,15 +6,18 @@ const registered = handlers as unknown as Map<string, (...args: unknown[]) => Pr
 
 const monitorManagerMock = {
   start: vi.fn(),
-  stop: vi.fn()
+  stop: vi.fn(),
+  downgradeAll: vi.fn()
 }
 
 let isProMock = true
+const downgradeListeners: (() => void)[] = []
 vi.mock('../license/LicenseService', () => ({
   requirePro: vi.fn(),
   LicenseService: {
     getInstance: () => ({
-      isPro: () => isProMock
+      isPro: () => isProMock,
+      onDowngrade: (listener: () => void) => downgradeListeners.push(listener)
     })
   }
 }))
@@ -37,6 +40,11 @@ describe('monitor.ipc', () => {
     isProMock = true
     const { registerMonitorHandlers } = await import('./monitor.ipc')
     registerMonitorHandlers()
+  })
+
+  it('drops running monitors to the Free summary rate when Pro ends', () => {
+    downgradeListeners.at(-1)!()
+    expect(monitorManagerMock.downgradeAll).toHaveBeenCalledWith(30_000)
   })
 
   describe('monitor:start', () => {

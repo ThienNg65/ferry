@@ -62,7 +62,6 @@ export interface IpcErr {
    * user-confirmed retry can scope its trust override to that host:port alone instead of every
    * hop in the connection. */
   hostKey?: { host: string; port: number }
-  /** Set only for `PRO_REQUIRED` — the gated feature, so the renderer can open a contextual upgrade dialog. */
   proFeature?: ProFeatureId
 }
 
@@ -814,6 +813,8 @@ export interface TailLineEvent {
   line: string
   /** Optional batched lines when multiple lines arrive within a flush window. */
   lines?: string[]
+  /** UTF-8 byte size of the lines in this event; the renderer echoes it back on `tail:ack`. */
+  bytes?: number
 }
 
 /** Payload for the `tail:notice` channel (e.g. remote file truncated/rotated). */
@@ -1231,7 +1232,6 @@ export interface NativeDisplayInfo {
  * `window.api.invoke(channel, …)` and always receives an {@link IpcResult}.
  */
 export const INVOKE_CHANNELS = {
-  // license (Phase 1 monetization)
   licenseGetStatus: 'license:getStatus',
   licenseStartTrial: 'license:startTrial',
   licenseActivate: 'license:activate',
@@ -1378,13 +1378,14 @@ export const INVOKE_CHANNELS = {
   profileReport: 'profile:report'
 } as const
 
-export type CompanionAiProvider = 'none' | 'gemini' | 'ferry-pro'
-export const COMPANION_AI_PROVIDERS: readonly CompanionAiProvider[] = ['none', 'gemini', 'ferry-pro']
+export type CompanionAiProvider = 'none' | 'ferry-builtin' | 'gemini' | 'ferry-pro'
+export const COMPANION_AI_PROVIDERS: readonly CompanionAiProvider[] = ['none', 'ferry-builtin', 'gemini', 'ferry-pro']
 export type CompanionTier = 'free' | 'pro'
 export type CompanionCommandRisk = 'read_only' | 'mutating' | 'destructive'
 
 export const DEFAULT_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com'
 export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen'
+export const DEFAULT_BUILTIN_GEMINI_MODEL = 'gemini-3.5-flash-lite'
 export const GEMINI_MODEL_OPTIONS = [
   'gemini-4-hydrogen',
   'gemini-3.5-flash-lite',
@@ -1505,7 +1506,7 @@ const DESTRUCTIVE_COMMAND_RE =
   /(\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)|\bunlink\b|\bfind\b[^\r\n]*\s-delete\b|\bfind\b[^\r\n]*\s-exec(?:dir)?\b[^\r\n]*\b(?:rm|unlink|shred|truncate|dd|kill|chmod\s+(?:-R\s+)?000|(?:ba|z|da|k)?sh)\b|\bxargs\b[^\r\n]*\b(?:rm|unlink|shred|truncate|kill)\b|\bshred\b|\bwipefs\b|\bmkfs(?:\.\w+)?\b|\bfdisk\b|\bparted\b|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|\bhalt\b|\binit\s+[06]\b|\bkill\s+(?:-(?:9|KILL|SIGKILL)\b|-s\s*(?:9|KILL|SIGKILL)\b)|\bkillall\b|\bpkill\b|\btruncate\b|\biptables\s+-F\b|\bufw\s+disable\b|\bsystemctl\s+(?:stop|disable|mask)\b|\bservice\s+\S+\s+stop\b|\bdocker\s+(?:rm|rmi|system\s+prune)\b|\bdocker(?:[\s-]+)compose\b[^\r\n]*\bdown\b[^\r\n]*(?:-v\b|--volumes\b)|\bchmod\s+(?:-R\s+)?(?:777|000)\b|\bgit\s+push\b[^\r\n]*(?:--force(?:-with-lease)?\b|-f\b)|\brsync\b[^\r\n]*--delete(?:-(?:before|during|after|delay|excluded))?\b|\bkubectl\s+delete\b|\bterraform\s+destroy\b|\b(?:ba|z|da|k)?sh\s+-[a-zA-Z]*c\b|\beval\b|<\(|\|\s*(?:sudo\s+)?(?:env\s+)?(?:ba|z|da|k)?sh\b|\bcurl\b[^\r\n]*(?:(?:-d|--data(?:-(?:raw|binary|urlencode|ascii))?)\s*@|(?:-F|--form)\s+\S+=@|(?:-T|--upload-file)\s+)|(?:^|[;&|]\s*):\s*>\s*(?!\/dev\/null\b)|\b(?:echo|printf|cat)\b[^\r\n]*>\s*\/(?:dev\/(?!null\b)|etc\/|boot\/|usr\/|bin\/|sbin\/|lib\/|var\/log\/|root\/)|>\s*(?:\/(?:dev\/(?!null\b)|etc\/|boot\/|usr\/|bin\/|sbin\/|lib\/|var\/log\/|root\/)|~\/\.ssh\/)|\bdrop\s+(?:table|database|schema)\b|:\(\)\s*\{)/i
 
 const MUTATING_COMMAND_RE =
-  /(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\bchgrp\b|\bln\b|\bsed\s+-i\b|\btee\b|\bcrontab\b|\buseradd\b|\busermod\b|\buserdel\b|\bpasswd\b|\bufw\b|\biptables\b|\bsysctl\s+-w\b|\bkill\s+(?:-\S+\s+)*\d+\b|\bfind\b[^\r\n]*\s-exec(?:dir)?\b|\bsystemctl\s+(?:restart|reload|start|enable)\b|\bservice\s+\S+\s+(?:restart|reload|start)\b|\b(?:apt|apt-get|yum|dnf|apk|pacman|brew|npm|pnpm|yarn|pip)\s+(?:install|remove|purge|update|upgrade|add)\b|\bgit\s+(?:push|reset|clean|checkout|merge|rebase)\b|\bdocker\s+(?:restart|stop|start|run|exec)\b|\btar\s+-[a-zA-Z]*x|\bunzip\b|\$\(|`[^`]+`|(?:^|[^0-9>&])>>?\s*(?!&)(?!\/dev\/null\b)\S+)/i
+  /(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\bchgrp\b|\bln\b|\bsed\s+-i\b|\btee\b|\bcrontab\b|\buseradd\b|\busermod\b|\buserdel\b|\bpasswd\b|\bufw\b|\biptables\b|\bsysctl\s+-w\b|\bkill\s+(?:-\S+\s+)*\d+\b|\bfind\b[^\r\n]*\s-exec(?:dir)?\s+(?!(?:ls|stat|file|du|wc|head|tail|cat|grep|rg|md5sum|sha256sum)\b)|\bsystemctl\s+(?:restart|reload|start|enable)\b|\bservice\s+\S+\s+(?:restart|reload|start)\b|\b(?:apt|apt-get|yum|dnf|apk|pacman|brew|npm|pnpm|yarn|pip)\s+(?:install|remove|purge|update|upgrade|add)\b|\bgit\s+(?:push|reset|clean|checkout|merge|rebase)\b|\bdocker\s+(?:restart|stop|start|run|exec)\b|\btar\s+-[a-zA-Z]*x|\bunzip\b|\$\(|`[^`]+`|(?:^|[^0-9>&])>>?\s*(?!&)(?!\/dev\/null\b)\S+)/i
 
 const RISK_ORDER: Record<CompanionCommandRisk, number> = {
   read_only: 0,
@@ -1608,6 +1609,7 @@ export interface CompanionAiChatResult {
   structured?: CompanionStructuredOutput
   provider?: CompanionAiProvider
   error?: string
+  rateLimited?: boolean
 }
 
 export interface CompanionReleaseHighlight {
@@ -1636,7 +1638,6 @@ export interface LicenseActivateRequest {
 export interface LicenseImportTokenRequest {
   token: string
 }
-/** Payload of the `license:status-change` event. */
 export type LicenseStatusEvent = LicenseStatus
 
 /** Union of every valid invoke channel string. */
@@ -1696,6 +1697,7 @@ export const EVENT_CHANNELS = {
 } as const
 
 export const SEND_CHANNELS = {
+  tailAck: 'tail:ack',
   terminalAck: 'terminal:ack',
   terminalInput: 'terminal:input',
   terminalResize: 'terminal:resize'
@@ -1706,6 +1708,11 @@ export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]
 
 export interface TerminalAckEvent {
   terminalId: string
+  bytes: number
+}
+
+export interface TailAckEvent {
+  tailId: string
   bytes: number
 }
 

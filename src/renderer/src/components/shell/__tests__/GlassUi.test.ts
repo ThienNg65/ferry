@@ -92,6 +92,7 @@ vi.mock('../../../bridge/neutralinoApi', () => ({
 }))
 
 vi.mock('../../../composables/useNotify', () => ({
+  NOTIFY_LIVE_REGION_ID: 'ferry-notify-live',
   useNotify: () => notifyMock
 }))
 
@@ -223,7 +224,7 @@ describe('Modern Glass UI rollout', () => {
     const ui = useUiStore()
 
     expect(w.find('.ferry-ambient-canvas').exists()).toBe(false)
-    expect(w.html()).toContain('bg-default')
+    expect(w.html()).toContain('bg-[var(--ferry-tray-base)]')
 
     ui.setGlassUiEnabled(true)
     await nextTick()
@@ -243,7 +244,7 @@ describe('Modern Glass UI rollout', () => {
     expect(document.documentElement.classList.contains('ferry-glass')).toBe(true)
     expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'dark',
-      captionColor: 0x160d09
+      captionColor: 0x0d0a09
     })
   })
 
@@ -297,20 +298,26 @@ describe('Modern Glass UI rollout', () => {
     expect(toastMock.add).not.toHaveBeenCalled()
   })
 
-  it('SiteTabBar uses floating pill tabs with inset indicator and hides FerryLogo in Glass mode (outside fullscreen)', async () => {
+  it('SiteTabBar uses inset indicator without pinched border-t-2 and hides FerryLogo outside fullscreen in both modes', async () => {
     localStorage.setItem('ferry:ui:glassUi', 'false')
     const ui = useUiStore()
     const sessions = useSessionsStore()
     const w = trackMount(mount(SiteTabBar, { global: { stubs: commonStubs } }))
 
-    // Classic mode: folder tab + FerryLogo visible
-    expect(w.find('[data-ferry-logo]').exists()).toBe(true)
-    expect(w.find('[data-site-tab-indicator]').exists()).toBe(false)
+    ui.applyLayoutPreset('classic')
+    await nextTick()
+    expect(w.find('[data-ferry-logo]').exists()).toBe(false)
+    expect(w.find('[data-site-tab-indicator]').exists()).toBe(true)
     const classicTab = w.get('.ferry-site-tab')
     expect(classicTab.classes()).toContain('rounded-t-md')
-    expect(classicTab.classes()).toContain('border-t-2')
+    expect(classicTab.classes()).not.toContain('border-t-2')
 
-    // Glass mode: centered floating pill tab, no pinched border-t-2, inset bottom indicator, FerryLogo hidden
+    ui.applyLayoutPreset('workbench')
+    await nextTick()
+    const workbenchOpaqueTab = w.get('.ferry-site-tab')
+    expect(workbenchOpaqueTab.classes()).toContain('rounded-lg')
+    expect(workbenchOpaqueTab.classes()).toContain('ferry-tab-active')
+
     ui.setGlassUiEnabled(true)
     await nextTick()
 
@@ -429,12 +436,29 @@ describe('Modern Glass UI rollout', () => {
     expect(localStorage.getItem('ferry:ui:glassUi')).toBe('true')
   })
 
-  it('main.css separates menu surface tokens and disables nested backdrop-filter over dialogs and Companion panels', () => {
+  it('main.css keeps Layer 1 panels free of backdrop-filter, caps overlay blur, and disables nested blur over dialogs and Companion panels', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/assets/main.css'), 'utf8')
-    expect(css).toContain('--ferry-glass-menu-bg:')
+    expect(css).toContain('.ferry-panel {')
+    expect(css).toContain('.ferry-panel-soft {')
+    expect(css).toContain('--ferry-panel-glass-bg:')
+    expect(css).not.toContain('--ferry-panel-bevel')
+    expect(css).not.toContain('--ferry-panel-specular')
+    expect(css).not.toContain('.ferry-panel::before')
+    expect(css).toContain('--ferry-panel-sheen:')
+    expect(css).toContain('--ferry-overlay-bg: rgba(255, 255, 255, 0.90);')
+    expect(css).toContain('--ferry-overlay-bg: rgba(20, 23, 31, 0.89);')
+    expect(css).toContain('--ferry-overlay-blur: blur(24px) saturate(180%);')
+    expect(css).toContain('--ferry-glass-chrome-blur: none;')
+    expect(css).toContain('--ferry-glass-menu-bg: rgba(255, 255, 255, 0.95);')
+    expect(css).toContain('--ferry-glass-menu-bg: rgba(20, 23, 31, 0.94);')
     expect(css).toContain('--ferry-glass-menu-nested-bg:')
+    expect(css).toContain('backdrop-filter: blur(8px);')
+    expect(css).not.toMatch(/backdrop-filter:[^;]+;\s*-webkit-backdrop-filter:/)
     expect(css).toContain('html.ferry-glass [role="listbox"]')
     expect(css).toContain(':has([role="dialog"])')
     expect(css).toContain(':has([data-companion-panel])')
+    expect(css).toContain('--ferry-surface-elevated: #ffffff;')
+    expect(css).toContain('--ferry-surface-elevated: #22252d;')
+    expect(css).toContain("html.dark.ferry-glass [data-companion-panel][data-companion-mode='overlay']")
   })
 })

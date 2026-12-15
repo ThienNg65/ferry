@@ -206,7 +206,7 @@ describe('LicenseService network flows', () => {
     await expect(svc().startTrial('not-an-email')).rejects.toMatchObject({ code: 'VALIDATION' })
   })
 
-  it('deactivate posts the signed token and clears local state even when the Worker is down', async () => {
+  it('deactivate posts the signed token and clears local state even when the license server is down', async () => {
     const token = mint({})
     svc().importOfflineToken(token)
     const fetchMock = reply(200, { ok: true })
@@ -221,6 +221,146 @@ describe('LicenseService network flows', () => {
     svc().importOfflineToken(token)
     vi.stubGlobal('fetch', reply(400, { error: 'BAD_TOKEN' }))
     expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: false })
+  })
+
+  it('deactivating a support-minted token without an activation confirms without calling the license server', async () => {
+    svc().importOfflineToken(mint({ activationId: undefined }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await svc().deactivate()).toMatchObject({ tier: 'free', deactivateConfirmed: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('revalidate drops a token the license server reports as deactivated or revoked', async () => {
+    for (const error of ['DEACTIVATED', 'REVOKED']) {
+      const token = mint({})
+      svc().importOfflineToken(token)
+      const fetchMock = reply(403, { error })
+      vi.stubGlobal('fetch', fetchMock)
+      await svc().revalidate()
+      expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/license\/validate$/)
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token })
+      expect(svc().getStatus()).toMatchObject({ isPro: false, maskedKey: null })
+    }
+  })
+
+  it('revalidate keeps Pro on network errors, 5xx, 429 and tokens without an activation', async () => {
+    svc().importOfflineToken(mint({}))
+    for (const fetchMock of [vi.fn().mockRejectedValue(new TypeError('offline')), reply(503, {}), reply(429, { error: 'RATE_LIMITED' }), reply(200, { ok: true })]) {
+      vi.stubGlobal('fetch', fetchMock)
+      await svc().revalidate()
+      expect(svc().getStatus().isPro).toBe(true)
+    }
+    svc().importOfflineToken(mint({ activationId: undefined }))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await svc().revalidate()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('caches a successful Pro revalidation for 4 hours across restarts', async () => {
+    vi.useFakeTimers()
+    const t0 = new Date('2026-12-08T10:00:00Z').getTime()
+    vi.setSystemTime(t0)
+
+    svc().importOfflineToken(mint({}))
+    const fetchMock = reply(200, { ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await svc().revalidate()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Simulate closing and reopening the app 10 times within 4 hours
+    for (let i = 0; i < 10; i++) {
+      LicenseService.resetForTests()
+      vi.setSystemTime(t0 + (i + 1) * 10 * 60_000)
+      await svc().revalidate()
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // After 4 hours, revalidation hits the server again
+    LicenseService.resetForTests()
+    vi.setSystemTime(t0 + 4 * 60 * 60 * 1000 + 1000)
+    await svc().revalidate()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  describe('periodic revalidation while the app stays open', () => {
+    const HOUR = 60 * 60 * 1000
+    const respond = (status: number, body: unknown) =>
+      vi.fn().mockImplementation(async () => new Response(JSON.stringify(body), { status }))
+
+    it('re-checks the license server every 4 hours without a restart', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      const fetchMock = respond(200, { ok: true })
+      vi.stubGlobal('fetch', fetchMock)
+
+      svc().start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(3 * HOUR)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      await vi.advanceTimersByTimeAsync(HOUR + 1000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/license\/validate$/)
+    })
+
+    it('drops Pro when a later periodic check reports the license revoked', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      vi.stubGlobal('fetch', respond(200, { ok: true }))
+      svc().start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(svc().getStatus().isPro).toBe(true)
+
+      vi.stubGlobal('fetch', respond(403, { error: 'REVOKED' }))
+      await vi.advanceTimersByTimeAsync(5 * HOUR)
+      expect(svc().getStatus()).toMatchObject({ isPro: false, maskedKey: null })
+    })
+
+    it('stops checking after dispose', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      const fetchMock = respond(200, { ok: true })
+      vi.stubGlobal('fetch', fetchMock)
+      svc().start()
+      await vi.advanceTimersByTimeAsync(0)
+      svc().dispose()
+      expect(vi.getTimerCount()).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(24 * HOUR)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not stack timers when start is called twice', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-12-08T10:00:00Z'))
+      svc().importOfflineToken(mint({}))
+      vi.stubGlobal('fetch', respond(200, { ok: true }))
+      svc().start()
+      const timers = vi.getTimerCount()
+      svc().start()
+      expect(vi.getTimerCount()).toBe(timers)
+      svc().dispose()
+    })
+  })
+
+  it('notifies downgrade listeners only when Pro turns into Free', async () => {
+    const listener = vi.fn()
+    svc().onDowngrade(listener)
+    svc().importOfflineToken(mint({}))
+    expect(listener).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch', reply(200, { ok: true }))
+    await svc().deactivate()
+    expect(listener).toHaveBeenCalledTimes(1)
+    await svc().deactivate()
+    expect(listener).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the clock floor in memory between throttled disk flushes', () => {
@@ -239,16 +379,16 @@ describe('LicenseService network flows', () => {
 })
 
 describe('LicenseService daily Companion AI quota', () => {
-  it('allows 10 chats per day on Free, gates the 11th with companion_ai, and exposes counts in getStatus', () => {
+  it('allows 5 chats per day on Free, gates the 6th with companion_ai, and exposes counts in getStatus', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 5; i++) {
       expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     }
     expect(svc().getStatus()).toMatchObject({
-      aiChatsUsedToday: 10,
-      aiChatsDailyLimit: 10,
+      aiChatsUsedToday: 5,
+      aiChatsDailyLimit: 5,
       aiChatsDay: '2026-12-04'
     })
     expect(() => svc().reserveFreeAiChat()).toThrowError(
@@ -282,8 +422,8 @@ describe('LicenseService daily Companion AI quota', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 23, 55, 0))
 
-    for (let i = 0; i < 10; i++) svc().reserveFreeAiChat()
-    expect(svc().getAiChatsUsedToday()).toBe(10)
+    for (let i = 0; i < 5; i++) svc().reserveFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(5)
 
     vi.setSystemTime(new Date(2026, 11, 5, 0, 5, 0))
     expect(svc().getAiChatsUsedToday()).toBe(0)
@@ -300,12 +440,21 @@ describe('LicenseService daily Companion AI quota', () => {
     expect(svc().getAiChatsUsedToday()).toBe(1)
   })
 
-  it('does not meter Pro users', () => {
+  it('meters Pro users up to 75 built-in chats per day', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
     svc().importOfflineToken(mint({}))
-    for (let i = 0; i < 15; i++) {
-      expect(svc().reserveFreeAiChat()).toBeNull()
+    for (let i = 0; i < 75; i++) {
+      expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     }
-    expect(svc().getAiChatsUsedToday()).toBe(0)
+    expect(svc().getStatus()).toMatchObject({
+      isPro: true,
+      aiChatsUsedToday: 75,
+      aiChatsDailyLimit: 75
+    })
+    expect(() => svc().reserveFreeAiChat()).toThrowError(
+      expect.objectContaining({ code: 'PERMISSION_DENIED' })
+    )
   })
 })
 

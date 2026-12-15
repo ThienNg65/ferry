@@ -14,7 +14,6 @@ export class SshError extends Error {
   public readonly transient: boolean
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
   public readonly hostKey?: { host: string; port: number }
-  /** Set only for `PRO_REQUIRED` — the gated feature. */
   public readonly proFeature?: ProFeatureId
 
   /**
@@ -22,7 +21,6 @@ export class SshError extends Error {
    * @param message   - human-readable description
    * @param transient - whether a retry might succeed
    * @param hostKey   - for `HOST_KEY_MISMATCH`, the specific host:port that mismatched
-   * @param proFeature - for `PRO_REQUIRED`, the gated feature
    */
   constructor(
     code: IpcErrorCode,

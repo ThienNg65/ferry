@@ -541,7 +541,6 @@ async function runSidecarSmoke({ nodeBin, sidecarEntry }) {
   const settingsRes = await rpcInvoke('settings:get')
   if (!settingsRes?.ok) throw new Error(`settings:get failed: ${JSON.stringify(settingsRes)}`)
 
-  // Phase 1 licensing: an unlicensed packaged build is Free and the sidecar enforces Pro gates.
   const licenseRes = await rpcInvoke('license:getStatus')
   if (!licenseRes?.ok || licenseRes.data?.tier !== 'free' || licenseRes.data?.isPro !== false) {
     throw new Error(`license:getStatus should report Free on an unlicensed build: ${JSON.stringify(licenseRes)}`)
@@ -703,7 +702,6 @@ async function runSidecarSmoke({ nodeBin, sidecarEntry }) {
   }
   await rpcInvoke('monitor:stop', sessionId)
 
-  // Optional: a token minted for this machine (mint-offline-token.mjs) also exercises the Pro path.
   if (process.env.FERRY_SMOKE_LICENSE_TOKEN) {
     const imported = await rpcInvoke('license:importToken', { token: process.env.FERRY_SMOKE_LICENSE_TOKEN })
     if (!imported?.ok || !imported.data?.isPro) throw new Error(`license:importToken failed: ${JSON.stringify(imported)}`)

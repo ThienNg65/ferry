@@ -12,6 +12,7 @@ import { EVENT_CHANNELS } from '../../shared/contract'
 import {
   evaluateLicensePayload,
   FREE_MAX_AI_CHATS_PER_DAY,
+  PRO_MAX_AI_CHATS_PER_DAY,
   parseSignedToken,
   type LicenseDeactivateResult,
   type LicenseStatus,
@@ -24,14 +25,14 @@ declare const __FERRY_ALLOW_TEST_OVERRIDE__: boolean | undefined
 declare const __FERRY_LICENSE_PUBLIC_KEY__: string | undefined
 declare const __FERRY_LICENSE_API_URL__: string | undefined
 
-// `typeof` on an undeclared identifier is safe: undefined under Vitest, compiled to `false` in the shipped
-// sidecar bundle (vite.sidecar.config.mts), so the override branch is stripped from release builds.
 const ALLOW_TEST_OVERRIDE = typeof __FERRY_ALLOW_TEST_OVERRIDE__ === 'undefined' && Boolean(process.env.VITEST)
 
 const MAX_TIMER_MS = 2_147_483_647
 const REQUEST_TIMEOUT_MS = 15_000
 const MAX_RESPONSE_BYTES = 64 * 1024
 const LAST_SEEN_FLUSH_MS = 60_000
+const REVALIDATE_INTERVAL_MS = 4 * 60 * 60 * 1000
+const REVALIDATE_CHECK_MS = 60 * 60 * 1000
 
 type StoreSchema = {
   schemaVersion?: number
@@ -40,6 +41,7 @@ type StoreSchema = {
   activationId?: string
   trialUsed: boolean
   lastSeenAtMs: number
+  lastValidatedAtMs?: number
   aiChatDay?: string
   aiChatCount?: number
 }
@@ -67,7 +69,7 @@ function apiUrl(): string {
       ? process.env.FERRY_TEST_LICENSE_API_URL
       : typeof __FERRY_LICENSE_API_URL__ === 'string' && __FERRY_LICENSE_API_URL__
         ? __FERRY_LICENSE_API_URL__
-        : 'https://api.ferryssh.com'
+        : 'https://www.ferryssh.com/api'
   return raw.replace(/\/+$/, '')
 }
 
@@ -85,19 +87,16 @@ interface ActivationResponse {
   maskedKey?: string
 }
 
-/**
- * Offline Ed25519 license verification and persistence (`license.json`).
- *
- * Free is the default; a valid signed trial/pro token bound to this machine unlocks Pro. Pro verification
- * is 100% offline after activation. Only the Worker ever sees the key/email/machine hash.
- */
 export class LicenseService {
   private static instance: LicenseService | null = null
   private _store: Conf<StoreSchema> | null = null
   private _publicKey: KeyObject | null | undefined
   private expiryTimer: ReturnType<typeof setTimeout> | null = null
+  private revalidateTimer: ReturnType<typeof setInterval> | null = null
   private lastFlushMs = 0
   private maxSeenMs = 0
+  private lastBroadcastPro: boolean | null = null
+  private readonly downgradeListeners: (() => void)[] = []
 
   static getInstance(): LicenseService {
     if (LicenseService.instance === null) {
@@ -106,7 +105,6 @@ export class LicenseService {
     return LicenseService.instance
   }
 
-  /** Test helper: drop the singleton and any pending timer. */
   static resetForTests(): void {
     LicenseService.instance?.dispose()
     LicenseService.instance = null
@@ -142,7 +140,6 @@ export class LicenseService {
     return this._publicKey
   }
 
-  /** Returns the payload only when the Ed25519 signature checks out against the embedded public key. */
   private verifyToken(token: string): LicenseTokenPayload | null {
     const key = this.publicKey
     const parsed = parseSignedToken(token)
@@ -160,7 +157,6 @@ export class LicenseService {
     return Math.max(this.maxSeenMs, typeof v === 'number' && Number.isFinite(v) ? v : 0)
   }
 
-  /** Advances the monotonic clock floor, writing to disk at most once a minute unless forced. */
   private advanceLastSeen(force = false): void {
     const now = Date.now()
     if (now <= this.lastSeenMs()) return
@@ -223,7 +219,8 @@ export class LicenseService {
             trialDaysLeft: ev.trialDaysLeft,
             trialExpiresAt: ev.trialExpiresAt,
             trialUsed: trialUsed || ev.source === 'trial',
-            updatesUntil: ev.updatesUntil
+            updatesUntil: ev.updatesUntil,
+            aiChatsDailyLimit: PRO_MAX_AI_CHATS_PER_DAY
           }
         } else if (ev.reason === 'trial_expired') {
           status = { ...base, trialUsed: true }
@@ -234,7 +231,6 @@ export class LicenseService {
     return status
   }
 
-  /** Arms (or clears) the timer that flips an active trial to Free while the app stays open. */
   private armExpiryTimer(): void {
     if (this.expiryTimer) {
       clearTimeout(this.expiryTimer)
@@ -249,7 +245,7 @@ export class LicenseService {
       this.advanceLastSeen(true)
       const next = this.getStatus()
       if (next.trialActive) {
-        this.armExpiryTimer() // delay was clamped; keep waiting
+        this.armExpiryTimer()
         return
       }
       this.broadcast(next)
@@ -257,11 +253,19 @@ export class LicenseService {
     this.expiryTimer.unref?.()
   }
 
+  onDowngrade(listener: () => void): void {
+    this.downgradeListeners.push(listener)
+  }
+
   private broadcast(status: LicenseStatus): void {
+    const wasPro = this.lastBroadcastPro
+    this.lastBroadcastPro = status.isPro
+    if (wasPro && !status.isPro) {
+      for (const listener of this.downgradeListeners) listener()
+    }
     try {
       host().broadcast(EVENT_CHANNELS.licenseStatusChanged, status)
     } catch {
-      // Host is not initialised in isolated unit tests.
     }
   }
 
@@ -273,13 +277,17 @@ export class LicenseService {
     return status
   }
 
-  /** Verifies signature + machine + validity BEFORE saving; shared by trial, activation and offline import. */
   private verifyAndPersistToken(
     token: string,
-    meta: { maskedKey?: string; activationId?: string; markTrialUsed?: boolean }
+    meta: { maskedKey?: string; activationId?: string; markTrialUsed?: boolean; lastValidatedAtMs?: number }
   ): LicenseStatus {
     const payload = this.verifyToken(token)
-    if (!payload) throw licenseError('The license token is not valid for this build of Ferry.')
+    if (!payload) {
+      if (!this.publicKey) {
+        logAppEvent('warn', 'license.public_key_missing', {})
+      }
+      throw licenseError('The license token is not valid for this build of Ferry.')
+    }
     const ev = evaluateLicensePayload(payload, {
       machineHash: getMachineHash(),
       nowMs: Date.now(),
@@ -297,6 +305,8 @@ export class LicenseService {
     else this.store.delete('maskedKey')
     if (meta.activationId !== undefined) this.store.set('activationId', meta.activationId)
     else this.store.delete('activationId')
+    if (meta.lastValidatedAtMs !== undefined) this.store.set('lastValidatedAtMs', meta.lastValidatedAtMs)
+    else this.store.delete('lastValidatedAtMs')
     if (meta.markTrialUsed || payload.type === 'trial') this.store.set('trialUsed', true)
     return this.publish()
   }
@@ -311,7 +321,6 @@ export class LicenseService {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       })
     } catch (e) {
-      // Offline, corporate proxy or timeout: never touch an existing valid token.
       logAppEvent('warn', 'license.request_failed', { path, message: e instanceof Error ? e.message : String(e) })
       throw licenseError('Could not reach the Ferry license server. Check your connection, or paste an offline activation token.')
     }
@@ -335,13 +344,30 @@ export class LicenseService {
       throw new SshError('VALIDATION', 'Enter a valid email address to start the trial.')
     }
     const { status, json } = await this.post('/trial/start', { email: trimmed, machineHash: getMachineHash() })
+    if (status === 429) {
+      logAppEvent('warn', 'license.trial_failed', { status, error: json.error })
+      throw licenseError('Too many trial attempts from this network. Please wait a few minutes and try again.')
+    }
     if (status === 409) {
       this.store.set('trialUsed', true)
       this.broadcast(this.getStatus())
-      throw licenseError('Trial already claimed on this device or email. Buy Ferry Pro or enter a license key.')
+      throw licenseError('A free trial was already claimed on this device or email. Buy Ferry Pro or enter a license key.')
+    }
+    if (status === 400) {
+      logAppEvent('warn', 'license.trial_failed', { status, error: json.error })
+      throw licenseError('Please check your email address and try again.')
+    }
+    if (status === 404) {
+      logAppEvent('warn', 'license.trial_failed', { status, error: json.error })
+      throw licenseError('The trial service could not be reached. Please update Ferry or try again later.')
     }
     if (status !== 200 || typeof json.token !== 'string') {
-      throw licenseError(typeof json.message === 'string' ? json.message : 'Could not start the trial.')
+      logAppEvent('warn', 'license.trial_failed', { status, error: json.error })
+      throw licenseError(
+        typeof json.message === 'string'
+          ? json.message
+          : 'Could not start the trial right now. Please try again in a moment, or contact support@ferryssh.com.'
+      )
     }
     return this.verifyAndPersistToken(json.token, { markTrialUsed: true })
   }
@@ -358,22 +384,29 @@ export class LicenseService {
       deviceLabel: os.hostname().slice(0, 64)
     })
     if (status === 429) {
-      throw licenseError('Too many attempts. Try again in a few minutes.')
+      logAppEvent('warn', 'license.activate_failed', { status, error: json.error })
+      throw licenseError('Too many attempts. Please wait a few minutes and try again.')
     }
     if (status === 403 && json.error === 'REVOKED') {
+      logAppEvent('warn', 'license.activate_failed', { status, error: json.error })
       throw licenseError('This license key has been revoked (refund or chargeback).')
     }
     if (status === 403 && json.error === 'DEVICE_LIMIT') {
+      logAppEvent('warn', 'license.activate_failed', { status, error: json.error })
       throw licenseError('Device limit reached. Deactivate Ferry on another device first, or contact support.')
     }
     if (status !== 200 || typeof json.token !== 'string') {
-      throw licenseError('That license key is not valid.')
+      logAppEvent('warn', 'license.activate_failed', { status, error: json.error })
+      throw licenseError('That license key is not valid. Double-check the key from your purchase email.')
     }
     const res = json as unknown as ActivationResponse
-    return this.verifyAndPersistToken(res.token, { maskedKey: res.maskedKey, activationId: res.activationId })
+    return this.verifyAndPersistToken(res.token, {
+      maskedKey: res.maskedKey,
+      activationId: res.activationId,
+      lastValidatedAtMs: Date.now()
+    })
   }
 
-  /** Corporate-proxy fallback: paste a token minted by support (`mint-offline-token.mjs`). */
   importOfflineToken(token: string): LicenseStatus {
     rejectInStoreBuild()
     if (typeof token !== 'string' || !parseSignedToken(token)) {
@@ -386,29 +419,70 @@ export class LicenseService {
     })
   }
 
-  /** Releases this device's slot (best effort, authenticated by the signed token) and returns to Free. */
   async deactivate(): Promise<LicenseDeactivateResult> {
     rejectInStoreBuild()
     const token = this.store.get('signedToken')
     const payload = token ? this.verifyToken(token) : null
     let deactivateConfirmed = true
-    if (token && payload?.type === 'pro') {
+    if (token && payload?.type === 'pro' && payload.licenseId && payload.activationId) {
       try {
         deactivateConfirmed = (await this.post('/license/deactivate', { token })).status < 300
       } catch {
         deactivateConfirmed = false
-        // Worker unreachable: the slot stays used until support resets it; local state still clears.
       }
     }
     this.store.delete('signedToken')
     this.store.delete('maskedKey')
     this.store.delete('activationId')
+    this.store.delete('lastValidatedAtMs')
     return { ...this.publish(), deactivateConfirmed }
   }
 
-  /** Arms the live trial-expiry timer for a trial token persisted by a previous run. */
+  async revalidate(force = false): Promise<void> {
+    if (isMacAppStoreBuild()) return
+    const token = this.store.get('signedToken')
+    const payload = token ? this.verifyToken(token) : null
+    if (!token || payload?.type !== 'pro' || !payload.licenseId || !payload.activationId) return
+    const now = Date.now()
+    const lastValidated = this.store.get('lastValidatedAtMs')
+    if (
+      !force &&
+      typeof lastValidated === 'number' &&
+      Number.isFinite(lastValidated) &&
+      now >= lastValidated &&
+      now - lastValidated < REVALIDATE_INTERVAL_MS
+    ) {
+      return
+    }
+    let res: { status: number; json: Record<string, unknown> }
+    try {
+      res = await this.post('/license/validate', { token })
+    } catch {
+      return
+    }
+    if (res.status >= 200 && res.status < 300) {
+      if (this.store.get('signedToken') === token) {
+        this.store.set('lastValidatedAtMs', Date.now())
+      }
+      return
+    }
+    if (res.status !== 403 || (res.json.error !== 'REVOKED' && res.json.error !== 'DEACTIVATED')) return
+    if (this.store.get('signedToken') !== token) return
+    logAppEvent('warn', 'license.revalidate_rejected', { reason: res.json.error })
+    this.store.delete('signedToken')
+    this.store.delete('maskedKey')
+    this.store.delete('activationId')
+    this.store.delete('lastValidatedAtMs')
+    this.publish()
+  }
+
   start(): void {
+    this.lastBroadcastPro = this.getStatus().isPro
     this.armExpiryTimer()
+    void this.revalidate()
+    if (this.revalidateTimer) clearInterval(this.revalidateTimer)
+    this.revalidateTimer = setInterval(() => void this.revalidate(), REVALIDATE_CHECK_MS)
+    this.revalidateTimer.unref?.()
   }
 
   isPro(): boolean {
@@ -421,16 +495,17 @@ export class LicenseService {
     return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0
   }
 
-  /**
-   * Synchronously reserves one Free daily AI chat before any async work.
-   * Returns the reserved local day (`YYYY-MM-DD`) on Free, or `null` on Pro/Trial (unmetered); throws `PRO_REQUIRED` at the cap.
-   */
   reserveFreeAiChat(): string | null {
-    if (this.isPro()) return null
+    if (isMacAppStoreBuild()) return null
+    const isPro = this.isPro()
+    const limit = isPro ? PRO_MAX_AI_CHATS_PER_DAY : FREE_MAX_AI_CHATS_PER_DAY
     const today = localDayString()
     const used = this.getAiChatsUsedToday(today)
-    if (used >= FREE_MAX_AI_CHATS_PER_DAY) {
-      this.requirePro('companion_ai')
+    if (used >= limit) {
+      if (!isPro) {
+        this.requirePro('companion_ai')
+      }
+      throw new SshError('PERMISSION_DENIED', `Daily built-in AI limit (${limit}/day) reached. Use your own Gemini key or try again tomorrow.`)
     }
     this.store.set('aiChatDay', today)
     this.store.set('aiChatCount', used + 1)
@@ -438,7 +513,6 @@ export class LicenseService {
     return today
   }
 
-  /** Refunds one previously reserved Free daily AI chat when a request fails or is cancelled. */
   refundFreeAiChat(reservedDay?: string): void {
     const today = localDayString()
     if (reservedDay && reservedDay !== today) return
@@ -449,7 +523,6 @@ export class LicenseService {
     this.broadcast(this.getStatus())
   }
 
-  /** Throws `PRO_REQUIRED` (carrying the feature id) unless a valid trial/Pro license is active. */
   requirePro(feature: ProFeatureId): void {
     if (!this.isPro()) {
       throw new SshError('PRO_REQUIRED', `${PRO_FEATURE_META[feature].title} requires Ferry Pro.`, false, undefined, feature)
@@ -461,10 +534,13 @@ export class LicenseService {
       clearTimeout(this.expiryTimer)
       this.expiryTimer = null
     }
+    if (this.revalidateTimer) {
+      clearInterval(this.revalidateTimer)
+      this.revalidateTimer = null
+    }
   }
 }
 
-/** Convenience wrapper used by IPC gates. */
 export function requirePro(feature: ProFeatureId): void {
   LicenseService.getInstance().requirePro(feature)
 }
