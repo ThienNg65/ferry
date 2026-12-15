@@ -5,7 +5,14 @@ import { readFile, readdir } from 'node:fs/promises'
 const read = async (url) => (await readFile(url, 'utf8')).replace(/\r\n/g, '\n')
 const release = await read(new URL('../workflows/release.yml', import.meta.url))
 
-const publishJob = release.slice(release.indexOf('\n  publish-assets:'))
+const macosDirect = await read(new URL('../workflows/macos-direct.yml', import.meta.url))
+
+const publishStart = release.indexOf('\n  publish-assets:')
+const publishEnd = release.indexOf('\n  publish-linux-x64:', publishStart)
+const publishJob = release.slice(publishStart, publishEnd === -1 ? undefined : publishEnd)
+const linuxStart = release.indexOf('\n  publish-linux-x64:')
+const linuxEnd = release.indexOf('\n  publish-macos-direct:', linuxStart)
+const linuxJob = release.slice(linuxStart, linuxEnd === -1 ? undefined : linuxEnd)
 const steps = publishJob
   .split(/\n      - (?=name:|uses:)/)
   .slice(1)
@@ -62,6 +69,7 @@ test('published assets are downloaded and verified instead of rebuilt', () => {
 
 test('no step replaces an asset that is already published', () => {
   assert.ok(!release.includes('--clobber'), 'release.yml must not use --clobber')
+  assert.ok(!macosDirect.includes('--clobber'), 'macos-direct.yml must not use --clobber')
 })
 
 test('the public release is only uploaded to when it is not already published', () => {
@@ -99,4 +107,36 @@ test('every third-party action in every workflow is pinned to a full commit SHA'
     }
   }
   assert.deepEqual(unpinned, [])
+})
+
+test('publish-linux-x64 checks linux-x64 assets before building and skips when published', () => {
+  assert.match(linuxJob, /published-assets\.mjs --channel linux-x64 --github-output "\$GITHUB_OUTPUT"/)
+  const linuxSteps = linuxJob
+    .split(/\n      - (?=name:|uses:)/)
+    .slice(1)
+    .map((block) => ({ name: block.match(/^name: (.+)$/m)?.[1] ?? block.match(/^uses: (.+)$/m)?.[1], block }))
+  for (const name of [
+    'Install Linux build and packaging dependencies',
+    'Run Rust clippy and unit tests for Linux shell',
+    'Build and package Linux x64 release artifacts',
+    'Run Linux release smoke test',
+    'Verify .deb and .rpm in clean Ubuntu 24.04 and Fedora containers',
+    'Generate and verify Linux update manifest',
+    'Sign Linux update manifest',
+    'Upload Linux x64 assets to public GitHub Release'
+  ]) {
+    const found = linuxSteps.find((s) => s.name === name)
+    assert.ok(found, `missing publish-linux-x64 step "${name}"`)
+    assert.ok(found.block.includes(SKIP_WHEN_PUBLISHED), `"${name}" must skip when linux-x64 assets are published`)
+  }
+})
+
+test('macos-direct checks out requested tag, gates on Apple secrets, and uploads DMG before Homebrew Cask PR', () => {
+  assert.match(macosDirect, /workflow_call:/)
+  assert.match(macosDirect, /ref: \$\{\{ needs\.preflight\.outputs\.tag \}\}/)
+  assert.match(macosDirect, /published-assets\.mjs --channel macos-direct --github-output "\$GITHUB_OUTPUT"/)
+  assert.match(macosDirect, /Skipping signed macOS Direct publish/)
+  const uploadPos = macosDirect.indexOf('Upload macOS Direct assets to public GitHub Release')
+  const caskPrPos = macosDirect.indexOf('Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured')
+  assert.ok(uploadPos !== -1 && caskPrPos !== -1 && uploadPos < caskPrPos)
 })

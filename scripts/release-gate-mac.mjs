@@ -191,6 +191,11 @@ const hasLicenseKey = hasEmbeddedLicensePublicKey(sidecarEntry)
 if (requireLicenseKey) {
   check('bundles Ed25519 license verification public key', hasLicenseKey)
 }
+const expectedUpdateKey = process.env.FERRY_UPDATE_PUBLIC_KEY || ''
+const hasUpdateKey = hasEmbeddedLicensePublicKey(sidecarEntry, expectedUpdateKey)
+if (requireNotarized || expectedUpdateKey) {
+  check('bundles Ed25519 update verification public key', hasUpdateKey)
+}
 
 const verify = sh('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath])
 check('codesign deep strict verification', verify.ok, verify.output.trim().split('\n').pop() ?? '')
@@ -246,6 +251,7 @@ const receipt = {
   signed: !isAdHoc,
   notarized: notarizedVerified,
   license_key_embedded: hasLicenseKey,
+  update_key_embedded: hasUpdateKey,
   checks_passed: checksPassed,
   timestamp: new Date().toISOString()
 }

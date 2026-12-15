@@ -75,12 +75,15 @@ test('validatePublicReadme accepts the checked-in template and rejects private r
   assert.throws(() => validatePublicReadme('API: https://api.github.com/repos/ThienNg65/ferry/releases', 'ThienNg65/ferry'), /private source link/)
 })
 
-test('formatPublicReleaseBody lists Microsoft Store, NSIS installer, and portable ZIP', () => {
+test('formatPublicReleaseBody lists Microsoft Store, Windows, and Linux x64 packages', () => {
   const notes = '## 1.3.2 (2026-11-21)\n\n### Features\n\n* Added automated sync'
   const body = formatPublicReleaseBody(notes, '1.3.2')
   assert.match(body, /https:\/\/apps\.microsoft\.com\/detail\/9PJPWK568P53/)
   assert.match(body, /`Ferry-Setup-1\.3\.2\.exe`/)
   assert.match(body, /`Ferry-Portable-1\.3\.2-win-x64\.zip`/)
+  assert.match(body, /`ferry_1\.3\.2_amd64\.deb`/)
+  assert.match(body, /`ferry-1\.3\.2-1\.x86_64\.rpm`/)
+  assert.match(body, /`Ferry-1\.3\.2-linux-x64\.tar\.gz`/)
 })
 
 test('buildPublicFileAdditions includes modified text and binary assets and skips unchanged files', () => {

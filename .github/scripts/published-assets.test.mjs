@@ -42,13 +42,13 @@ test('only the installer present is partial', () => {
   assert.equal(result.missing.length, 3)
 })
 
-function runCli(input) {
+function runCli(input, extraArgs = []) {
   const dir = mkdtempSync(join(tmpdir(), 'published-assets-'))
   const out = join(dir, 'github-output')
   writeFileSync(out, '')
   const result = spawnSync(
     process.execPath,
-    [new URL('./published-assets.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), '--github-output', out],
+    [new URL('./published-assets.mjs', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), '--github-output', out, ...extraArgs],
     { input: JSON.stringify(input), encoding: 'utf8' }
   )
   return { status: result.status, stdout: result.stdout, output: readFileSync(out, 'utf8') }
@@ -72,4 +72,49 @@ test('cli fails closed on a partial release instead of guessing', () => {
   assert.match(stdout, /::error::/)
   assert.match(stdout, /latest\.yml\.sig/)
   assert.equal(output, '')
+})
+
+const LINUX_FULL = [
+  'Ferry-1.13.0-linux-x64.tar.gz',
+  'ferry_1.13.0_amd64.deb',
+  'ferry-1.13.0-1.x86_64.rpm',
+  'SHA256SUMS-linux-x64.txt',
+  'latest-linux-x64.yml',
+  'latest-linux-x64.yml.sig'
+]
+
+const MACOS_DIRECT_FULL = [
+  'Ferry-1.13.0-arm64.dmg',
+  'Ferry-1.13.0-x86_64.dmg',
+  'SHA256SUMS-macos.txt',
+  'latest-mac-arm64.yml',
+  'latest-mac-arm64.yml.sig',
+  'latest-mac-x86_64.yml',
+  'latest-mac-x86_64.yml.sig'
+]
+
+test('linux-x64 channel classifies none, complete, and partial releases', () => {
+  assert.equal(classifyPublishedAssets([], 'linux-x64').state, 'none')
+  assert.deepEqual(classifyPublishedAssets(LINUX_FULL, 'linux-x64'), { state: 'complete', missing: [] })
+  const partial = classifyPublishedAssets(LINUX_FULL.filter((name) => name !== 'latest-linux-x64.yml.sig'), 'linux-x64')
+  assert.equal(partial.state, 'partial')
+  assert.deepEqual(partial.missing, ['latest-linux-x64.yml.sig'])
+  const cli = runCli({ assets: LINUX_FULL.map((name) => ({ name })) }, ['--channel', 'linux-x64'])
+  assert.equal(cli.status, 0)
+  assert.equal(cli.output.trim(), 'published=true')
+})
+
+test('macos-direct channel classifies none, complete, and partial releases', () => {
+  assert.equal(classifyPublishedAssets([], 'macos-direct').state, 'none')
+  assert.deepEqual(classifyPublishedAssets(MACOS_DIRECT_FULL, 'macos-direct'), { state: 'complete', missing: [] })
+  const partial = classifyPublishedAssets(MACOS_DIRECT_FULL.filter((name) => name !== 'latest-mac-x86_64.yml.sig'), 'macos-direct')
+  assert.equal(partial.state, 'partial')
+  assert.deepEqual(partial.missing, ['latest-mac-x86_64.yml.sig'])
+  const cli = runCli({ assets: MACOS_DIRECT_FULL.map((name) => ({ name })) }, ['--channel', 'macos-direct'])
+  assert.equal(cli.status, 0)
+  assert.equal(cli.output.trim(), 'published=true')
+})
+
+test('unknown release channel throws', () => {
+  assert.throws(() => classifyPublishedAssets([], 'plan9'), /Unknown release asset channel/)
 })
