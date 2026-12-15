@@ -42,6 +42,16 @@ test('every Node pin is the same supported Node 24 LTS release', async () => {
   assert.ok(packNeutralino.includes(`const SIDECAR_NODE_MAJOR = ${parsed[0]}`), 'pack-neutralino.mjs guard must match')
   assert.ok(packNeutralino.includes(`const SIDECAR_NODE_MIN = '${pinnedVersion}'`), 'pack-neutralino.mjs minimum must match')
   assert.ok((await read('../../CLAUDE.md')).includes(`Node v${pinnedVersion}`), `CLAUDE.md must document Node v${pinnedVersion}`)
+  const engineMin = parseSemver(pkg.engines.node.replace(/^>=/, ''))
+  assert.ok(isAtLeast(parsed, engineMin), `Pinned Node ${pinnedVersion} must satisfy package.json engines.node (${pkg.engines.node})`)
+  const projectMap = await read('../../.claude/PROJECT_MAP.md')
+  assert.ok(projectMap.includes(`Node v${pinnedVersion}`), `.claude/PROJECT_MAP.md must document Node v${pinnedVersion}`)
+  for (const m of projectMap.matchAll(/\bNode(?:\.js)?\s+v?(\d+\.\d+\.\d+)\b/g)) {
+    assert.ok(
+      isAtLeast(parseSemver(m[1]), engineMin),
+      `.claude/PROJECT_MAP.md Node version ${m[1]} must satisfy package.json engines.node (${pkg.engines.node})`
+    )
+  }
 })
 
 test('macOS deployment target meets the Node 24 binary floor (13.5)', async () => {
