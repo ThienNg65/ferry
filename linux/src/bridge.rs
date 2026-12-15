@@ -4,6 +4,7 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -222,7 +223,12 @@ impl Bridge {
                 self.reply(id, Value::Null, None);
             }
             "window.isMinimized" => {
-                self.reply(id, json!(!self.window.is_visible()), None);
+                let minimized = self
+                    .window
+                    .surface()
+                    .and_then(|surface| surface.downcast::<gdk::Toplevel>().ok())
+                    .map_or(false, |toplevel| is_minimized_state(toplevel.state()));
+                self.reply(id, json!(minimized), None);
             }
             "window.maximize" => {
                 self.window.maximize();
@@ -484,6 +490,10 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
     }
 }
 
+pub fn is_minimized_state(state: gdk::ToplevelState) -> bool {
+    state.contains(gdk::ToplevelState::MINIMIZED)
+}
+
 pub fn is_current_generation(current: u64, captured: u64) -> bool {
     current == captured
 }
@@ -555,5 +565,15 @@ mod tests {
     fn guards_stale_document_generation() {
         assert!(is_current_generation(1, 1));
         assert!(!is_current_generation(2, 1));
+    }
+
+    #[test]
+    fn detects_minimized_toplevel_state() {
+        assert!(is_minimized_state(gdk::ToplevelState::MINIMIZED));
+        assert!(is_minimized_state(
+            gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::FOCUSED
+        ));
+        assert!(!is_minimized_state(gdk::ToplevelState::FOCUSED));
+        assert!(!is_minimized_state(gdk::ToplevelState::empty()));
     }
 }
