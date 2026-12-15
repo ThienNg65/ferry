@@ -1,13 +1,24 @@
 import Foundation
+import Darwin
 
 /// Runs the Node sidecar over stdio. Replies and pushed events are delivered line by line.
 final class Sidecar {
   private let process = Process()
   private let stdin = Pipe()
   private let stdout = Pipe()
-  private var buffer = Data()
   private let queue = DispatchQueue(label: "js.ferry.sidecar")
-  private(set) var isRunning = false
+  private let termination = DispatchSemaphore(value: 0)
+  private let stateLock = NSLock()
+  private var buffer = Data()
+  private var didTerminate = false
+  private var _isRunning = false
+  var isRunning: Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return _isRunning && !didTerminate
+  }
+  /// Called on the main queue when the child process exits.
+  var onTermination: ((Int32) -> Void)?
   /// Called on the main queue with each decoded JSON line.
   var onMessage: (([String: Any], Data) -> Void)?
 
@@ -28,14 +39,29 @@ final class Sidecar {
       }
     }
     process.environment = env
+    process.terminationHandler = { [weak self] child in
+      guard let self else { return }
+      self.stateLock.lock()
+      self._isRunning = false
+      self.didTerminate = true
+      self.stateLock.unlock()
+      self.termination.signal()
+      let status = child.terminationStatus
+      DispatchQueue.main.async { [weak self] in self?.onTermination?(status) }
+    }
     stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
       let chunk = handle.availableData
-      guard let self, !chunk.isEmpty else { return }
-      self.queue.async { self.consume(chunk) }
+      guard !chunk.isEmpty else {
+        handle.readabilityHandler = nil
+        try? handle.close()
+        return
+      }
+      self?.queue.async { [weak self] in self?.consume(chunk) }
     }
-    process.terminationHandler = { [weak self] _ in self?.isRunning = false }
     try process.run()
-    isRunning = true
+    stateLock.lock()
+    if !didTerminate { _isRunning = true }
+    stateLock.unlock()
     send(["type": "init", "key": key.base64EncodedString(), "dataDir": dataDir])
   }
 
@@ -46,8 +72,40 @@ final class Sidecar {
     }
   }
 
-  func shutdown() {
-    send(["type": "shutdown"])
+  /// Requests a graceful exit, then escalates within a bounded time.
+  func shutdown(gracePeriod: TimeInterval = 2.5) {
+    stateLock.lock()
+    let running = _isRunning && !didTerminate
+    stateLock.unlock()
+    guard running else {
+      closeOutput()
+      return
+    }
+
+    let data = try? JSONSerialization.data(withJSONObject: ["type": "shutdown"])
+    queue.sync {
+      if let data {
+        try? stdin.fileHandleForWriting.write(contentsOf: data + Data([10]))
+      }
+      try? stdin.fileHandleForWriting.close()
+    }
+
+    if termination.wait(timeout: .now() + gracePeriod) == .timedOut {
+      process.terminate()
+      if termination.wait(timeout: .now() + 1) == .timedOut {
+        let pid = process.processIdentifier
+        if pid > 0 {
+          _ = kill(pid, SIGKILL)
+          _ = termination.wait(timeout: .now() + 1)
+        }
+      }
+    }
+    closeOutput()
+  }
+
+  private func closeOutput() {
+    stdout.fileHandleForReading.readabilityHandler = nil
+    try? stdout.fileHandleForReading.close()
   }
 
   private func consume(_ chunk: Data) {

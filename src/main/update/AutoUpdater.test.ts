@@ -417,6 +417,7 @@ describe('AutoUpdater', () => {
 
       realUpdaterOverride = new SidecarUpdater({
         feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
         downloadDir: tmpDir,
         fetchImpl: fetchMock,
         spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
@@ -488,6 +489,7 @@ describe('SidecarUpdater', () => {
     const exitMock = vi.fn()
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fakeFetchFor(yaml, payload),
       spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
@@ -529,6 +531,7 @@ describe('SidecarUpdater', () => {
     const exitMock = vi.fn()
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fakeFetchFor(yaml, payload),
       spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
@@ -565,6 +568,7 @@ describe('SidecarUpdater', () => {
     const exitMock = vi.fn()
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fakeFetchFor(yaml, payload),
       spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
@@ -587,6 +591,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fakeFetchFor(yaml, payload)
     })
@@ -605,6 +610,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock
     })
@@ -625,6 +631,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fakeFetchFor(yaml, payload)
     })
@@ -663,6 +670,7 @@ describe('SidecarUpdater', () => {
 
     const okUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: trustedFetch
     })
@@ -675,6 +683,7 @@ describe('SidecarUpdater', () => {
     ) as unknown as typeof fetch
     const downgradeUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: downgradeFetch
     })
@@ -686,6 +695,7 @@ describe('SidecarUpdater', () => {
     ) as unknown as typeof fetch
     const evilUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: evilFetch
     })
@@ -697,6 +707,7 @@ describe('SidecarUpdater', () => {
     ) as unknown as typeof fetch
     const loopUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: loopFetch
     })
@@ -708,6 +719,7 @@ describe('SidecarUpdater', () => {
     ) as unknown as typeof fetch
     const otherRepoUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: otherRepoFetch
     })
@@ -716,6 +728,7 @@ describe('SidecarUpdater', () => {
     // 6. Userinfo or non-default port blocked
     const userinfoUpdater = new SidecarUpdater({
       feedUrl: 'https://user:pass@github.com/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: trustedFetch
     })
@@ -723,6 +736,7 @@ describe('SidecarUpdater', () => {
 
     const portUpdater = new SidecarUpdater({
       feedUrl: 'https://github.com:8443/ThienNg65/ferry-release/releases/latest/download',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: trustedFetch
     })
@@ -740,6 +754,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: fileAsDir,
       fetchImpl: fakeFetchFor(yaml, payload)
     })
@@ -759,6 +774,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock
     })
@@ -792,7 +808,7 @@ describe('SidecarUpdater', () => {
       "releaseDate: '2026-11-18T00:00:00.000Z'"
     ].join('\n')
 
-    expect(parseUpdateManifest(multiEntryYaml)).toEqual({
+    expect(parseUpdateManifest(multiEntryYaml, 'win32')).toEqual({
       version: '0.25.0',
       path: 'Ferry-Setup-0.25.0.exe',
       sha512: validSha,
@@ -800,7 +816,7 @@ describe('SidecarUpdater', () => {
     })
 
     expect(
-      parseUpdateManifest('version: 0.25.0\npath: Ferry-Setup-0.25.0.exe\nsha512: invalid-digest\n')
+      parseUpdateManifest('version: 0.25.0\npath: Ferry-Setup-0.25.0.exe\nsha512: invalid-digest\n', 'win32')
     ).toBeNull()
   })
 
@@ -833,6 +849,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock,
       manifestTimeoutMs: 25
@@ -861,6 +878,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock,
       downloadIdleTimeoutMs: 25
@@ -895,6 +913,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock,
       downloadIdleTimeoutMs: 25
@@ -913,6 +932,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock
     })
@@ -939,6 +959,7 @@ describe('SidecarUpdater', () => {
     // 1. HTTP 503 on latest.yml -> rejects checkForUpdates without emitting 'error'
     const manifest503Updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: vi.fn(async () => new Response('Service Unavailable', { status: 503, statusText: 'Service Unavailable' })) as unknown as typeof fetch
     })
@@ -956,6 +977,7 @@ describe('SidecarUpdater', () => {
     }) as unknown as typeof fetch
     const download403Updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: download403Fetch
     })
@@ -992,6 +1014,7 @@ describe('SidecarUpdater', () => {
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fetchMock
     })
@@ -1077,6 +1100,7 @@ describe('SidecarUpdater', () => {
       const yaml = `version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`
       const updater = new SidecarUpdater({
         feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
         fetchImpl: fakeFetchFor(yaml, payload)
       })
       const res = await updater.checkForUpdates()
@@ -1098,6 +1122,7 @@ describe('SidecarUpdater', () => {
     })
     const oversizedUpdater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: vi.fn(async () => new Response(oversizedStream, { status: 200 })) as unknown as typeof fetch
     })
@@ -1108,6 +1133,7 @@ describe('SidecarUpdater', () => {
     })
     const nonOkUpdater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: vi.fn(async () => new Response(nonOkStream, { status: 500, statusText: 'Err' })) as unknown as typeof fetch
     })
@@ -1130,7 +1156,7 @@ describe('SidecarUpdater', () => {
       '    size: 1234'
     ].join('\n')
 
-    expect(parseUpdateManifest(yaml)).toEqual({
+    expect(parseUpdateManifest(yaml, 'win32')).toEqual({
       version: '0.25.0',
       path: 'Ferry-Setup-0.25.0.exe',
       sha512: validSha,
@@ -1150,6 +1176,7 @@ describe('SidecarUpdater', () => {
       const { spawnMock } = makeSpawnMock('spawn')
       const updater = new SidecarUpdater({
         feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
         downloadDir: tmpDir,
         fetchImpl: fakeFetchFor(yaml, payload),
         spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
@@ -1177,6 +1204,7 @@ describe('SidecarUpdater', () => {
 
     new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir
     })
 
@@ -1192,6 +1220,7 @@ describe('SidecarUpdater', () => {
     const { Writable } = await import('stream')
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       downloadDir: tmpDir,
       fetchImpl: fakeFetchFor(yaml, payload),
       downloadIdleTimeoutMs: 25,

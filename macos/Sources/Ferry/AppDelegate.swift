@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
   private var window: NSWindow!
   private var webView: DropWebView!
   private let sidecar = Sidecar()
@@ -25,7 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     config.setURLSchemeHandler(AppSchemeHandler(root: res.rendererDir), forURLScheme: "ferry")
     webView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
     webView.bookmarks = bookmarks
+    webView.navigationDelegate = self
+    webView.uiDelegate = self
+    #if FERRY_ENABLE_DEV_HOOKS
     if #available(macOS 13.3, *) { webView.isInspectable = ProcessInfo.processInfo.environment["FERRY_OUT"] != nil }
+    #endif
     window = NSWindow(contentRect: webView.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                       backing: .buffered, defer: false)
     window.title = "Ferry"
@@ -42,25 +46,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     webView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    #if FERRY_ENABLE_DEV_HOOKS
     if ProcessInfo.processInfo.environment["FERRY_SELFTEST"] != nil {
-      let dir = ProcessInfo.processInfo.environment["FERRY_SELFTEST_LIST"] ?? "/tmp"
+      let env = ProcessInfo.processInfo.environment
+      let dir = env["FERRY_SELFTEST_LIST"] ?? support.path
       let f = dir + "/file1.txt"
       var msg = "PARENT restored=\(restored)"
       do { let d = try Data(contentsOf: URL(fileURLWithPath: f)); msg += " read=\(d.count)" } catch { msg += " readError=\(error)" }
       msg += " ls=\((try? FileManager.default.contentsOfDirectory(atPath: dir).count) ?? -1)"
       FileHandle.standardError.write(Data((msg + "\n").utf8))
-      runSelfTest()
+      let openPathURL: URL? = env["FERRY_SELFTEST_OPEN_PATH"] == nil
+        ? nil
+        : FileManager.default.temporaryDirectory
+          .appendingPathComponent("ferry-open-path-smoke-\(ProcessInfo.processInfo.processIdentifier).txt")
+      if let openPathURL = openPathURL {
+        FileHandle.standardError.write(Data("SELFTEST openPathTarget=\(openPathURL.path)\n".utf8))
+      }
+      var openPathError: String?
+      if let openPathURL = openPathURL {
+        do {
+          try Data("Ferry external-editor smoke test\n".utf8).write(to: openPathURL, options: .atomic)
+        } catch {
+          openPathError = error.localizedDescription
+        }
+      }
+      runSelfTest(defaultListPath: support.path, openPath: openPathURL?.path, openPathError: openPathError)
     }
+    #endif
   }
 
-  /// Development aid: report what the page rendered and whether sidecar RPC answers.
-  private func runSelfTest() {
+  #if FERRY_ENABLE_DEV_HOOKS
+  private func runSelfTest(defaultListPath: String, openPath: String?, openPathError: String?) {
     FileHandle.standardError.write(Data("SELFTEST armed\n".utf8))
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [self] in
       FileHandle.standardError.write(Data("SELFTEST fire\n".utf8))
       let env = ProcessInfo.processInfo.environment
       let pick = env["FERRY_SELFTEST_PICK"] != nil
-      let list = env["FERRY_SELFTEST_LIST"] ?? "/tmp"
+      let list = env["FERRY_SELFTEST_LIST"] ?? defaultListPath
+      let openPathTest = openPath.map { path in
+        "try { r.openPath = await window.api.invoke('edit:openLocal', \(String(reflecting: path))) } catch (e) { r.openPathError = String(e) }"
+      } ?? openPathError.map { error in
+        "r.openPathError = \(String(reflecting: error))"
+      } ?? ""
       let js = """
       return (async () => {
         const r = { api: typeof window.api, text: document.body.innerText.slice(0, 120) }
@@ -72,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         try { r.list = JSON.stringify(await window.api.invoke('fs:local:list', path)).slice(0, 200) } catch (e) { r.listError = String(e) }
         try { r.update = JSON.stringify(await window.api.invoke('update:getStatus')).slice(0, 200) } catch (e) { r.updateError = String(e) }
+        \(openPathTest)
         return JSON.stringify(r)
       })()
       """
@@ -80,6 +108,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FileHandle.standardError.write(Data("SELFTEST \(result)\n".utf8))
       }
     }
+  }
+  #endif
+
+  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let url = navigationAction.request.url, url.scheme == "ferry", url.host == "app" else {
+      decisionHandler(.cancel)
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    return nil
   }
 
   private func fail(_ message: String) {

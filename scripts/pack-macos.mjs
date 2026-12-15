@@ -38,6 +38,9 @@ const defaultOut = isDirect ? `dist/macos-direct-${targetArch}` : 'dist/macos'
 const outDir = resolve(root, argValue('--out', defaultOut))
 const skipBuild = args.includes('--skip-build')
 const skipNotarize = args.includes('--skip-notarize')
+const devHooksRequested = args.includes('--dev-hooks')
+const noDevHooks = args.includes('--no-dev-hooks')
+const enableDevHooks = devHooksRequested && adHoc && !profilePath && !noDevHooks
 
 const NODE_VERSION = '24.22.3'
 const NODE_CACHE = join(root, '.cache', 'node', `v${NODE_VERSION}`)
@@ -78,6 +81,44 @@ async function nodeBinary(arch) {
   if (actual !== line.split(/\s+/)[0]) throw new Error(`Checksum mismatch for ${name}.tar.gz`)
   run('tar', ['-xzf', tarball, '-C', NODE_CACHE])
   return bin
+}
+
+
+function verifyDevHookPolicy(binary, expectedEnabled) {
+  const markers = [
+    'FERRY_SELFTEST',
+    'FERRY_SELFTEST_JS',
+    'FERRY_SELFTEST_LIST',
+    'FERRY_SELFTEST_PICK',
+    'FERRY_OUT',
+    'FERRY_NODE',
+    'FERRY_KEYCHAIN_SERVICE'
+  ]
+  const checkedMarkers = expectedEnabled
+    ? ['FERRY_SELFTEST_JS', 'FERRY_SELFTEST_LIST', 'FERRY_SELFTEST_PICK', 'FERRY_KEYCHAIN_SERVICE']
+    : markers
+  const archs = out('lipo', ['-archs', binary]).split(/\s+/).filter(Boolean)
+  const scratch = mkdtempSync(join(tmpdir(), 'ferry-hook-check-'))
+  try {
+    for (const arch of archs) {
+      const slice = join(scratch, `Ferry-${arch}`)
+      if (archs.length > 1) {
+        run('lipo', ['-thin', arch, binary, '-output', slice], { stdio: 'ignore' })
+      } else {
+        copyFileSync(binary, slice)
+      }
+      // A failed strings invocation must abort packaging rather than silently pass inspection.
+      const content = execFileSync('strings', ['-a', slice], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+      for (const marker of checkedMarkers) {
+        const present = content.includes(marker)
+        if (present !== expectedEnabled) {
+          throw new Error(`${arch} binary has unexpected development-hook marker policy: ${marker}`)
+        }
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 }
 
 function buildIcns(dest) {
@@ -158,6 +199,9 @@ if (!isDirect && profilePath && !existsSync(profilePath)) throw new Error(`FERRY
 if (!isDirect && profilePath && adHoc) {
   throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
 }
+if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks is forbidden for signed release builds')
+// A reused Swift build has no trustworthy record of the compiler flags used to produce it.
+if (skipBuild) throw new Error('--skip-build is forbidden because the cached Swift binaries have no verifiable development-hook provenance')
 
 const buildTriples = isDirect ? [SWIFT_TRIPLES[targetArch]] : ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']
 
@@ -169,9 +213,12 @@ if (!skipBuild) {
   } else {
     buildEnv.FERRY_MAS_BUILD = '1'
   }
+  run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
   run('npm', ['run', 'build'], { env: buildEnv })
+  // One build per architecture (works with just the Command Line Tools), merged with lipo when packaging universal MAS builds.
   for (const triple of buildTriples) {
-    run('swift', ['build', '-c', 'release', '--triple', triple], { cwd: join(root, 'macos') })
+    const swiftFlags = enableDevHooks ? ['-Xswiftc', '-DFERRY_ENABLE_DEV_HOOKS'] : []
+    run('swift', ['build', '-c', 'release', '--triple', triple, ...swiftFlags], { cwd: join(root, 'macos') })
   }
 }
 
@@ -187,18 +234,20 @@ if (isDirect) {
   const swiftArchDir = targetArch === 'arm64' ? 'arm64-apple-macosx' : 'x86_64-apple-macosx'
   cpSync(join(root, 'macos', '.build', swiftArchDir, 'release', 'Ferry'), join(macos, 'Ferry'))
 } else {
-  const shellBin = join(outDir, 'Ferry-universal')
+  const universalBin = join(outDir, 'Ferry-universal')
   run('lipo', [
     '-create',
     join(root, 'macos', '.build', 'arm64-apple-macosx', 'release', 'Ferry'),
     join(root, 'macos', '.build', 'x86_64-apple-macosx', 'release', 'Ferry'),
     '-output',
-    shellBin
+    universalBin
   ])
-  cpSync(shellBin, join(macos, 'Ferry'))
-  rmSync(shellBin)
+  cpSync(universalBin, join(macos, 'Ferry'))
+  rmSync(universalBin)
 }
-chmodSync(join(macos, 'Ferry'), 0o755)
+const shellBin = join(macos, 'Ferry')
+verifyDevHookPolicy(shellBin, enableDevHooks)
+chmodSync(shellBin, 0o755)
 
 cpSync(join(root, 'out', 'renderer'), join(resources, 'renderer'), { recursive: true })
 cpSync(join(root, 'out', 'sidecar', 'index.cjs'), join(resources, 'sidecar.cjs'))
