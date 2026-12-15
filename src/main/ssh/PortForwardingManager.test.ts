@@ -98,7 +98,11 @@ function getUnusedPort(): Promise<number> {
 const managers: PortForwardingManager[] = []
 const serversToClose: net.Server[] = []
 
-function createManager(options?: { unforwardTimeoutMs?: number; remoteConnectTimeoutMs?: number }): PortForwardingManager {
+function createManager(options?: {
+  unforwardTimeoutMs?: number
+  remoteConnectTimeoutMs?: number
+  createConnection?: typeof net.createConnection
+}): PortForwardingManager {
   const manager = new PortForwardingManager(options)
   managers.push(manager)
   return manager
@@ -642,7 +646,10 @@ describe('PortForwardingManager remote (-R) tunnels', () => {
   })
 
   it('destroys socket and SSH channel on remote target connect timeout without dropping connected streams', async () => {
-    const manager = createManager({ remoteConnectTimeoutMs: 30 })
+    const stalledSocket = new PassThrough() as unknown as net.Socket
+    const socketDestroySpy = vi.spyOn(stalledSocket, 'destroy')
+    const createConnStub = vi.fn(() => stalledSocket) as unknown as typeof net.createConnection
+    const manager = createManager({ remoteConnectTimeoutMs: 30, createConnection: createConnStub })
     const client = createMockSshClient()
     const events: TunnelStatusEvent[] = []
     manager.onChange((event) => events.push(event))
@@ -656,31 +663,24 @@ describe('PortForwardingManager remote (-R) tunnels', () => {
     })
     expect(started.ok).toBe(true)
 
-    const stalledSocket = new PassThrough() as unknown as net.Socket
-    const socketDestroySpy = vi.spyOn(stalledSocket, 'destroy')
+    const stalledChannel = new PassThrough() as unknown as SshForwardChannel
+    const channelDestroySpy = vi.spyOn(stalledChannel, 'destroy')
+    client.emit(
+      'tcp connection',
+      { destIP: '127.0.0.1', destPort: 9099, srcIP: '10.0.0.2', srcPort: 41000 },
+      () => stalledChannel,
+      vi.fn()
+    )
 
-    const createConnSpy = vi.spyOn(net, 'createConnection').mockReturnValueOnce(stalledSocket)
-    try {
-      const stalledChannel = new PassThrough() as unknown as SshForwardChannel
-      const channelDestroySpy = vi.spyOn(stalledChannel, 'destroy')
-      client.emit(
-        'tcp connection',
-        { destIP: '127.0.0.1', destPort: 9099, srcIP: '10.0.0.2', srcPort: 41000 },
-        () => stalledChannel,
-        vi.fn()
-      )
-
-      await vi.waitFor(() => {
-        expect(channelDestroySpy).toHaveBeenCalledTimes(1)
-        expect(socketDestroySpy).toHaveBeenCalledTimes(1)
-      })
-      const timeoutTunnel = manager.getActiveTunnels('sess-r-timeout')[0]
-      expect(timeoutTunnel.activeConnections).toBe(0)
-      expect(timeoutTunnel.lastError).toContain('timed out after 30ms')
-      expect(events.some((e) => e.tunnel?.lastError?.includes('timed out after 30ms'))).toBe(true)
-    } finally {
-      createConnSpy.mockRestore()
-    }
+    await vi.waitFor(() => {
+      expect(channelDestroySpy).toHaveBeenCalledTimes(1)
+      expect(socketDestroySpy).toHaveBeenCalledTimes(1)
+    })
+    expect(createConnStub).toHaveBeenCalledTimes(1)
+    const timeoutTunnel = manager.getActiveTunnels('sess-r-timeout')[0]
+    expect(timeoutTunnel.activeConnections).toBe(0)
+    expect(timeoutTunnel.lastError).toContain('timed out after 30ms')
+    expect(events.some((e) => e.tunnel?.lastError?.includes('timed out after 30ms'))).toBe(true)
 
     const { server, port } = await startLocalEchoServer('ok:')
     serversToClose.push(server)

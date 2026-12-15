@@ -132,6 +132,7 @@ export interface StopSessionOptions {
 export interface PortForwardingManagerOptions {
   unforwardTimeoutMs?: number
   remoteConnectTimeoutMs?: number
+  createConnection?: typeof net.createConnection
 }
 
 const DEFAULT_BIND_HOST = '127.0.0.1'
@@ -436,10 +437,12 @@ export class PortForwardingManager {
   private readonly listeners = new Set<(event: TunnelStatusEvent) => void>()
   private readonly unforwardTimeoutMs: number
   private readonly remoteConnectTimeoutMs: number
+  private readonly createConnection: typeof net.createConnection
 
   constructor(options: PortForwardingManagerOptions = {}) {
     this.unforwardTimeoutMs = options.unforwardTimeoutMs ?? DEFAULT_UNFORWARD_TIMEOUT_MS
     this.remoteConnectTimeoutMs = options.remoteConnectTimeoutMs ?? DEFAULT_REMOTE_CONNECT_TIMEOUT_MS
+    this.createConnection = options.createConnection ?? net.createConnection
   }
 
   static getInstance(): PortForwardingManager {
@@ -986,7 +989,7 @@ export class PortForwardingManager {
     channel.pause()
     matched.activeChannels.add(channel)
 
-    const localSocket = net.createConnection({
+    const localSocket = this.createConnection({
       host: matched.rule.targetHost,
       port: matched.rule.targetPort
     })
