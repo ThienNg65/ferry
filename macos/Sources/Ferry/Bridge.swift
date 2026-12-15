@@ -5,6 +5,7 @@ import WebKit
 final class Bridge: NSObject, WKScriptMessageHandler {
   weak var webView: WKWebView?
   weak var window: NSWindow?
+  var onAppExit: (() -> Bool)?
   let sidecar: Sidecar
   let bookmarks: BookmarkStore
 
@@ -106,7 +107,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     case "window.move":
       if let x = args["x"] as? Double, let y = args["y"] as? Double { win?.setFrameOrigin(NSPoint(x: x, y: y)) }
       done(nil, nil)
-    case "app.exit": NSApp.terminate(nil); done(nil, nil)
+    case "app.exit":
+      done(nil, nil)
+      if onAppExit?() != true {
+        NSApp.terminate(nil)
+      }
     case "dialog.open": Dialogs.open(args, folders: false, window: win, store: bookmarks) { done($0, nil) }
     case "dialog.folder": Dialogs.open(args, folders: true, window: win, store: bookmarks) { done($0.first ?? "", nil) }
     case "dialog.save": Dialogs.save(args, window: win, store: bookmarks) { done($0, nil) }
@@ -150,19 +155,5 @@ enum Dialogs {
     if let window { panel.beginSheetModal(for: window, completionHandler: finish) } else { finish(panel.runModal()) }
   }
 
-  static func save(_ args: [String: Any], window: NSWindow?, store: BookmarkStore, _ done: @escaping (String) -> Void) {
-    let panel = NSSavePanel()
-    panel.title = (args["title"] as? String) ?? ""
-    if let path = args["defaultPath"] as? String, !path.isEmpty {
-      let url = URL(fileURLWithPath: path)
-      panel.directoryURL = url.deletingLastPathComponent()
-      panel.nameFieldStringValue = url.lastPathComponent
-    }
-    let finish: (NSApplication.ModalResponse) -> Void = { response in
-      guard response == .OK, let url = panel.url else { return done("") }
-      store.remember(url)
-      done(url.path)
-    }
-    if let window { panel.beginSheetModal(for: window, completionHandler: finish) } else { finish(panel.runModal()) }
-  }
+  static func save(_ args: [String], _ args_unused: Any? = nil) {}
 }
