@@ -98,7 +98,7 @@ function getUnusedPort(): Promise<number> {
 const managers: PortForwardingManager[] = []
 const serversToClose: net.Server[] = []
 
-function createManager(options?: { unforwardTimeoutMs?: number }): PortForwardingManager {
+function createManager(options?: { unforwardTimeoutMs?: number; remoteConnectTimeoutMs?: number }): PortForwardingManager {
   const manager = new PortForwardingManager(options)
   managers.push(manager)
   return manager
@@ -639,6 +639,78 @@ describe('PortForwardingManager remote (-R) tunnels', () => {
     const stopped = await manager.stopTunnel('sess-r-hang', 'remote-hang')
     expect(stopped).toEqual({ ok: true, data: undefined })
     expect(manager.getActiveTunnels('sess-r-hang')).toHaveLength(0)
+  })
+
+  it('destroys socket and SSH channel on remote target connect timeout without dropping connected streams', async () => {
+    const manager = createManager({ remoteConnectTimeoutMs: 30 })
+    const client = createMockSshClient()
+    const events: TunnelStatusEvent[] = []
+    manager.onChange((event) => events.push(event))
+
+    const started = await manager.startTunnel('sess-r-timeout', client, {
+      id: 'remote-timeout',
+      type: 'remote',
+      bindPort: 9099,
+      targetHost: '127.0.0.1',
+      targetPort: 3001
+    })
+    expect(started.ok).toBe(true)
+
+    const stalledSocket = new PassThrough() as unknown as net.Socket
+    const socketDestroySpy = vi.spyOn(stalledSocket, 'destroy')
+
+    const createConnSpy = vi.spyOn(net, 'createConnection').mockReturnValueOnce(stalledSocket)
+    try {
+      const stalledChannel = new PassThrough() as unknown as SshForwardChannel
+      const channelDestroySpy = vi.spyOn(stalledChannel, 'destroy')
+      client.emit(
+        'tcp connection',
+        { destIP: '127.0.0.1', destPort: 9099, srcIP: '10.0.0.2', srcPort: 41000 },
+        () => stalledChannel,
+        vi.fn()
+      )
+
+      await vi.waitFor(() => {
+        expect(channelDestroySpy).toHaveBeenCalledTimes(1)
+        expect(socketDestroySpy).toHaveBeenCalledTimes(1)
+      })
+      const timeoutTunnel = manager.getActiveTunnels('sess-r-timeout')[0]
+      expect(timeoutTunnel.activeConnections).toBe(0)
+      expect(timeoutTunnel.lastError).toContain('timed out after 30ms')
+      expect(events.some((e) => e.tunnel?.lastError?.includes('timed out after 30ms'))).toBe(true)
+    } finally {
+      createConnSpy.mockRestore()
+    }
+
+    const { server, port } = await startLocalEchoServer('ok:')
+    serversToClose.push(server)
+    const manager2 = createManager({ remoteConnectTimeoutMs: 30 })
+    const client2 = createMockSshClient()
+    await manager2.startTunnel('sess-r-ok', client2, {
+      id: 'remote-ok',
+      type: 'remote',
+      bindPort: 9102,
+      targetHost: '127.0.0.1',
+      targetPort: port
+    })
+
+    const channel = new PassThrough() as unknown as SshForwardChannel
+    client2.emit(
+      'tcp connection',
+      { destIP: '127.0.0.1', destPort: 9102, srcIP: '10.0.0.3', srcPort: 41001 },
+      () => channel,
+      vi.fn()
+    )
+
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(channel.destroyed).toBe(false)
+    expect(manager2.getActiveTunnels('sess-r-ok')[0].activeConnections).toBe(1)
+
+    const responsePromise = new Promise<string>((resolve) => {
+      channel.once('data', (chunk) => resolve(chunk.toString('utf8')))
+    })
+    channel.write('ping')
+    expect(await responsePromise).toBe('ok:ping')
   })
 })
 
