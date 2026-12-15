@@ -9,6 +9,7 @@ import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { useLicenseStore } from '../../stores/license.store'
 import { formatSpeed } from '../../utils/format'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import FeatureTooltip from './FeatureTooltip.vue'
 import HelpTooltip from './HelpTooltip.vue'
 import NotificationBell from './NotificationBell.vue'
@@ -23,6 +24,9 @@ const layoutPicker = useLayoutPickerDialog()
 const license = useLicenseStore()
 
 const popoverOpen = ref(false)
+const animatedTransferCount = useAnimatedNumber(() => transfers.activeCount)
+const animatedOpsCount = useAnimatedNumber(() => operations.runningCount)
+const animatedEditsCount = useAnimatedNumber(() => editSessions.activeCount)
 const isConnected = computed(() => sessions.status === 'connected')
 
 const totalSpeedBytesPerSec = computed(() => {
@@ -116,7 +120,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Transfers"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('transfers')"
-          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('transfers')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -129,7 +133,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <UIcon name="i-lucide-arrow-up-down" class="size-3.5" aria-hidden="true" />
           <span>Transfers</span>
           <span v-if="transfers.activeCount > 0" class="inline-flex items-center gap-1.5 font-mono tabular-nums">
-            <span>{{ transfers.activeCount }}</span>
+            <span>{{ animatedTransferCount }}</span>
             <span v-if="totalSpeedBytesPerSec > 0">{{ formatSpeed(totalSpeedBytesPerSec) }}</span>
           </span>
         </button>
@@ -141,7 +145,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Activity"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('activity')"
-          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('activity')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -153,7 +157,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <span>Activity</span>
           <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
             <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-            {{ operations.runningCount }}
+            {{ animatedOpsCount }}
           </span>
         </button>
       </FeatureTooltip>
@@ -164,7 +168,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Edits"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('edits')"
-          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('edits')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -175,7 +179,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <UIcon name="i-lucide-file-pen" class="size-3.5" aria-hidden="true" />
           <span>Edits</span>
           <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
-            {{ editSessions.activeCount }}
+            {{ animatedEditsCount }}
           </span>
         </button>
       </FeatureTooltip>

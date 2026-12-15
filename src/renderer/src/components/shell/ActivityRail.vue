@@ -8,6 +8,7 @@ import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import CompanionTrigger from '../companion/CompanionTrigger.vue'
 import FeatureTooltip from './FeatureTooltip.vue'
 import ProBadge from './ProBadge.vue'
@@ -21,6 +22,8 @@ const historyDialog = useHistoryDialog()
 const settingsDialog = useSettingsDialog()
 
 const isConnected = computed(() => sessions.status === 'connected')
+const animatedTailCount = useAnimatedNumber(() => tailStreams.tabs.length)
+const animatedTunnelCount = useAnimatedNumber(() => tunnels.activeCount)
 
 const sitesActive = computed(() =>
   ui.sitesSidebarEnabled ? (isConnected.value ? ui.sitesSidebarOpen : true) : !isConnected.value
@@ -110,7 +113,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           type="button"
           aria-label="Sites"
           :aria-pressed="sitesActive"
-          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+          class="ferry-pressable relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary"
           :class="sitesActive ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickSites"
         >
@@ -125,7 +128,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           aria-label="Files"
           :disabled="!isConnected"
           :aria-pressed="filesActive"
-          class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="ferry-pressable relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="filesActive ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
           @click="onClickFiles"
         >
@@ -141,7 +144,7 @@ function onRailKeydown(event: KeyboardEvent): void {
             aria-label="Terminal"
             :disabled="!isConnected"
             :aria-pressed="isToolActive('terminal')"
-            class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+            class="ferry-pressable relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('terminal') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
             @click="onClickTool('terminal')"
           >
@@ -155,7 +158,7 @@ function onRailKeydown(event: KeyboardEvent): void {
             aria-label="Log Tail"
             :disabled="!isConnected"
             :aria-pressed="isToolActive('tail')"
-            class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+            class="ferry-pressable relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('tail') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
             @click="onClickTool('tail')"
           >
@@ -164,7 +167,7 @@ function onRailKeydown(event: KeyboardEvent): void {
               v-if="tailStreams.tabs.length > 0"
               class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs font-semibold tabular-nums text-inverted"
             >
-              {{ tailStreams.tabs.length }}
+              {{ Math.round(animatedTailCount) }}
             </span>
           </button>
         </FeatureTooltip>
@@ -175,7 +178,7 @@ function onRailKeydown(event: KeyboardEvent): void {
             aria-label="Monitor"
             :disabled="!isConnected"
             :aria-pressed="isToolActive('monitor')"
-            class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+            class="ferry-pressable relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('monitor') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
             @click="onClickTool('monitor')"
           >
@@ -190,7 +193,7 @@ function onRailKeydown(event: KeyboardEvent): void {
             aria-label="Tunnels"
             :disabled="!isConnected"
             :aria-pressed="isToolActive('tunnels')"
-            class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+            class="ferry-pressable relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('tunnels') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
             @click="onClickTool('tunnels')"
           >
@@ -200,7 +203,7 @@ function onRailKeydown(event: KeyboardEvent): void {
               v-if="tunnels.activeCount > 0"
               class="absolute -top-0.5 -right-0.5 flex min-w-4 items-center justify-center rounded-full bg-success px-1 text-3xs font-semibold tabular-nums text-inverted"
             >
-              {{ tunnels.activeCount }}
+              {{ Math.round(animatedTunnelCount) }}
             </span>
           </button>
         </FeatureTooltip>
@@ -221,7 +224,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         <button
           type="button"
           aria-label="History"
-          class="flex size-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="ferry-pressable flex size-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           @click="historyDialog.open()"
         >
           <UIcon name="i-lucide-history" class="size-4.5" aria-hidden="true" />
@@ -232,7 +235,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         <button
           type="button"
           aria-label="Settings"
-          class="flex size-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="ferry-pressable flex size-9 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           @click="settingsDialog.open()"
         >
           <UIcon name="i-lucide-settings" class="size-4.5" aria-hidden="true" />

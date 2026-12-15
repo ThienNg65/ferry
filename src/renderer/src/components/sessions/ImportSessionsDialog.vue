@@ -10,6 +10,7 @@ import { useUpdateStore } from '../../stores/update.store'
 // of relying on <UCheckbox> (see ChmodDialog.vue/FileRow.vue for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
@@ -51,6 +52,8 @@ const rows = computed(() =>
 
 const selectableRows = computed(() => rows.value.filter((r) => !r.alreadySaved))
 const selectableCount = computed(() => selectableRows.value.length)
+const animatedSelectedCount = useAnimatedNumber(() => selected.size)
+const animatedSelectableCount = useAnimatedNumber(() => selectableCount.value)
 const allSelected = computed(() => selectableCount.value > 0 && selectableRows.value.every((r) => selected.has(r.index)))
 
 function toggleSelectAll(): void {
@@ -192,13 +195,14 @@ async function importSelected(): Promise<void> {
             size="xs"
             color="neutral"
             variant="subtle"
+            class="ferry-pressable"
             @click="chooseSshConfig"
           />
         </div>
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
             <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
-              <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
+              <span class="tabular-nums">{{ animatedSelectedCount }} of {{ animatedSelectableCount }} ready to import</span>
               <HelpTooltip tooltip-id="importSessionsInfo" />
             </span>
             <UButton
@@ -206,6 +210,7 @@ async function importSelected(): Promise<void> {
               size="xs"
               color="neutral"
               variant="ghost"
+              class="ferry-pressable"
               @click="toggleSelectAll"
             />
           </div>
@@ -241,9 +246,9 @@ async function importSelected(): Promise<void> {
     </template>
 
     <template #footer>
-      <UButton color="neutral" variant="outline" :disabled="importing" @click="close">Cancel</UButton>
-      <UButton :loading="importing" :disabled="selected.size === 0 || selectableCount === 0" @click="importSelected">
-        Import {{ selected.size }} selected
+      <UButton color="neutral" variant="outline" class="ferry-pressable" :disabled="importing" @click="close">Cancel</UButton>
+      <UButton class="ferry-pressable" :loading="importing" :disabled="selected.size === 0 || selectableCount === 0" @click="importSelected">
+        Import {{ animatedSelectedCount }} selected
       </UButton>
     </template>
   </UModal>

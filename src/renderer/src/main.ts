@@ -8,6 +8,7 @@ if (typeof window !== 'undefined') {
 }
 
 import './assets/main.css'
+import './assets/micro-interactions.css'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { addCollection, setCustomIconLoader, type IconifyJSON } from '@iconify/vue'

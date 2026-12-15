@@ -2,6 +2,9 @@
 import { computed, onUnmounted, ref } from 'vue'
 import type { Site } from '@shared/contract'
 import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL } from '../../utils/environment'
+import { useMagneticHover } from '../../composables/useMagneticHover'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+import MorphIcon from '../shell/MorphIcon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -37,6 +40,8 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const connectMagnetic = useMagneticHover()
+const spotlight = usePointerSpotlight()
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -107,7 +112,7 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <UCard :ui="equalHeight ? { root: 'h-full flex flex-col', body: 'flex-1' } : undefined">
+  <UCard class="ferry-spotlight" v-bind="spotlight.handlers" :ui="equalHeight ? { root: 'h-full flex flex-col', body: 'flex-1' } : undefined">
     <template #header>
       <div class="flex items-start gap-3">
         <div class="min-w-0 flex-1">
@@ -129,14 +134,15 @@ const rows = computed(() => {
             <p class="truncate font-mono text-xs tabular-nums text-muted">{{ site.username }}@{{ site.host }}:{{ site.port }}</p>
             <UTooltip :text="copied ? 'Copied!' : 'Copy user@host'">
               <UButton
-                :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
                 size="xs"
                 color="neutral"
                 variant="ghost"
-                class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+                class="ferry-pressable max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
                 :aria-label="copied ? 'Copied user@host' : 'Copy user@host'"
                 @click="copyAddress"
-              />
+              >
+                <MorphIcon :active="copied" from-icon="i-lucide-copy" to-icon="i-lucide-check" to-icon-class="text-success" icon-class="size-3.5" />
+              </UButton>
             </UTooltip>
           </div>
         </div>
@@ -146,7 +152,7 @@ const rows = computed(() => {
             size="sm"
             color="neutral"
             variant="ghost"
-            class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+            class="ferry-pressable max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
             :aria-label="closeLabel"
             @click="emit('close')"
           />
@@ -179,7 +185,7 @@ const rows = computed(() => {
       <div class="flex flex-wrap items-center gap-2 [flex-wrap:balance]">
         <UButton
           icon="i-lucide-play"
-          class="min-w-fit flex-1 justify-center whitespace-nowrap max-md:min-h-11"
+          class="ferry-pressable ferry-magnetic min-w-fit flex-1 justify-center whitespace-nowrap max-md:min-h-11" v-bind="connectMagnetic.handlers"
           :loading="connecting"
           :disabled="busy"
           @click="emit('connect')"
@@ -191,7 +197,7 @@ const rows = computed(() => {
           color="neutral"
           variant="outline"
           icon="i-lucide-plus-square"
-          class="shrink-0 whitespace-nowrap max-md:min-h-11"
+          class="ferry-pressable shrink-0 whitespace-nowrap max-md:min-h-11"
           :disabled="busy"
           @click="emit('connectNewTab')"
         >
@@ -202,13 +208,13 @@ const rows = computed(() => {
           color="neutral"
           variant="outline"
           icon="i-lucide-unplug"
-          class="shrink-0 whitespace-nowrap max-md:min-h-11"
+          class="ferry-pressable shrink-0 whitespace-nowrap max-md:min-h-11"
           @click="emit('disconnect')"
         >
           Disconnect
         </UButton>
         <div class="ml-auto flex shrink-0 items-center gap-1.5">
-          <UButton color="neutral" variant="outline" icon="i-lucide-pencil" class="whitespace-nowrap max-md:min-h-11" @click="emit('edit')">
+          <UButton color="neutral" variant="outline" icon="i-lucide-pencil" class="ferry-pressable whitespace-nowrap max-md:min-h-11" @click="emit('edit')">
             Edit
           </UButton>
           <UTooltip text="Duplicate site">
@@ -217,7 +223,7 @@ const rows = computed(() => {
               variant="ghost"
               size="sm"
               icon="i-lucide-copy"
-              class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+              class="ferry-pressable max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
               aria-label="Duplicate site"
               :loading="duplicating"
               @click="emit('duplicate')"
@@ -229,7 +235,7 @@ const rows = computed(() => {
               variant="ghost"
               size="sm"
               icon="i-lucide-trash-2"
-              class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+              class="ferry-pressable max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
               aria-label="Delete site"
               @click="emit('delete')"
             />

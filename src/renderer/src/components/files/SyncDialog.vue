@@ -15,6 +15,7 @@ import { formatBytes } from '../../utils/format'
 import FileDiffModal from './FileDiffModal.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
+import { useMagneticHover } from '../../composables/useMagneticHover'
 
 const props = defineProps<{
   open: boolean
@@ -40,6 +41,7 @@ const error = ref<string | null>(null)
 const approval = shallowRef<{ options: SyncOptions; plan: SyncPlan } | null>(null)
 const previewDisk = shallowRef<MonitorDiskUsage | null>(null)
 const plan = computed(() => approval.value?.plan)
+const runMagnetic = useMagneticHover()
 const preFlight = computed(() =>
   plan.value && approval.value
     ? evaluateSyncPreFlight(plan.value, approval.value.options, previewDisk.value ?? monitor.latest?.disk)
@@ -305,7 +307,7 @@ function close(): void {
         <UFormField label="Local folder">
           <div class="flex gap-2">
             <UInput v-model="localPath" class="w-full flex-1" :disabled="Boolean(run)" />
-            <UButton color="neutral" variant="outline" :disabled="Boolean(run)" @click="browseLocal">Browse</UButton>
+            <UButton color="neutral" variant="outline" class="ferry-pressable" :disabled="Boolean(run)" @click="browseLocal">Browse</UButton>
           </div>
         </UFormField>
         <UFormField label="Remote folder">
@@ -337,7 +339,7 @@ function close(): void {
             variant="outline"
             :loading="previewing"
             :disabled="!canPreview || Boolean(run)"
-            class="self-start"
+            class="ferry-pressable self-start"
             @click="preview"
           >
             Preview
@@ -350,7 +352,7 @@ function close(): void {
         </div>
 
         <div v-if="plan" class="rounded-md border border-default p-3 text-sm">
-          <div>{{ plan.toTransfer.length }} file(s) to transfer ({{ formatBytes(plan.totalBytes) }})</div>
+          <div class="tabular-nums">{{ plan.toTransfer.length }} file(s) to transfer ({{ formatBytes(plan.totalBytes) }})</div>
           <ul v-if="plan.toTransfer.length" class="mt-2 max-h-40 space-y-1 overflow-y-auto rounded bg-muted p-2">
             <li v-for="entry in plan.toTransfer.slice(0, 200)" :key="entry.relPath" class="flex items-center justify-between gap-2 text-xs">
               <span class="min-w-0 truncate font-mono">{{ entry.relPath }}</span>
@@ -360,6 +362,7 @@ function close(): void {
                   size="xs"
                   color="neutral"
                   variant="ghost"
+                  class="ferry-pressable"
                   icon="i-lucide-file-diff"
                   @click="openEntryDiff(entry.relPath)"
                 >
@@ -377,7 +380,7 @@ function close(): void {
               …and {{ plan.toTransfer.length - 200 }} more file(s)
             </li>
           </ul>
-          <div v-if="deleteExtras" class="mt-2" :class="plan.toDelete.length > 0 ? 'text-error' : ''">
+          <div v-if="deleteExtras" class="mt-2 tabular-nums" :class="plan.toDelete.length > 0 ? 'text-error' : ''">
             {{ plan.toDelete.length }} item(s) will be deleted from destination-only top-level items
           </div>
           <div v-if="plan.toDelete.length && deletionBase" class="mt-2 truncate font-mono text-xs text-muted" :title="deletionBase">
@@ -413,7 +416,7 @@ function close(): void {
               <UIcon name="i-lucide-shield-alert" class="size-4 shrink-0" />
               <span>Companion pre-flight safety check</span>
             </div>
-            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-sparkles" :ui="{ leadingIcon: 'text-primary' }" @click="askCompanionAboutSync">
+            <UButton size="xs" color="neutral" variant="ghost" class="ferry-pressable" icon="i-lucide-sparkles" :ui="{ leadingIcon: 'text-primary' }" @click="askCompanionAboutSync">
               Ask Companion
             </UButton>
           </div>
@@ -426,12 +429,12 @@ function close(): void {
 
     <template #footer>
       <template v-if="run">
-        <UButton color="neutral" variant="outline" @click="close">Continue in background</UButton>
-        <UButton color="warning" variant="outline" :disabled="run.cancelling" @click="cancelSync">Cancel sync</UButton>
+        <UButton color="neutral" variant="outline" class="ferry-pressable" @click="close">Continue in background</UButton>
+        <UButton color="warning" variant="outline" class="ferry-pressable" :disabled="run.cancelling" @click="cancelSync">Cancel sync</UButton>
       </template>
       <template v-else>
-        <UButton color="neutral" variant="outline" @click="close">Close</UButton>
-        <UButton :color="plan?.toDelete.length ? 'error' : 'primary'" :disabled="!plan || previewing" @click="runSync">
+        <UButton color="neutral" variant="outline" class="ferry-pressable" @click="close">Close</UButton>
+        <UButton :color="plan?.toDelete.length ? 'error' : 'primary'" :class="['ferry-pressable', !plan?.toDelete.length && 'ferry-magnetic']" v-bind="plan?.toDelete.length ? {} : runMagnetic.handlers" :disabled="!plan || previewing" @click="runSync">
           {{ plan?.toDelete.length ? 'Approve deletions and run' : 'Run sync' }}
         </UButton>
       </template>

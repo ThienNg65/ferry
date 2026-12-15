@@ -6,6 +6,8 @@ import { useLicenseStore } from '../../stores/license.store'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
+import { useMagneticHover } from '../../composables/useMagneticHover'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 
 const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
@@ -24,6 +26,8 @@ const dialog = useUpgradeDialog()
 const license = useLicenseStore()
 const notify = useNotify()
 
+const ctaMagnetic = useMagneticHover()
+const cardSpotlight = usePointerSpotlight()
 const email = ref('')
 const key = ref('')
 const busy = ref<'trial' | 'key' | null>(null)
@@ -80,7 +84,7 @@ async function activateKey(): Promise<void> {
           Pro from $4.99/mo, $29.99/yr, or $39 Lifetime (all future updates included). 7-day refund.
         </p>
 
-        <div class="overflow-hidden rounded-lg border border-default">
+        <div class="ferry-spotlight overflow-hidden rounded-lg border border-default" v-bind="cardSpotlight.handlers">
           <table class="w-full text-left text-xs" data-pro-comparison-table>
             <thead class="bg-muted/60 text-2xs font-semibold uppercase tracking-wide text-muted">
               <tr>
@@ -128,7 +132,7 @@ async function activateKey(): Promise<void> {
         </UButton>
         <div class="flex items-center gap-2">
           <UButton color="neutral" variant="ghost" @click="dialog.close()">Not now</UButton>
-          <UButton icon="i-lucide-crown" @click="openExternal(PRICING_URL)">Unlock Pro ($39 once or $4.99/mo)</UButton>
+          <UButton icon="i-lucide-crown" class="ferry-pressable ferry-magnetic" v-bind="ctaMagnetic.handlers" @click="openExternal(PRICING_URL)">Unlock Pro ($39 once or $4.99/mo)</UButton>
         </div>
       </div>
     </template>

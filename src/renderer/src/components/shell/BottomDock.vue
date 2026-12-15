@@ -484,7 +484,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
       :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
     >
       <UTooltip text="Expand dock" :content="{ side: 'left' }">
-        <UButton
+        <UButton class="ferry-pressable"
           icon="i-lucide-panel-right-open"
           color="neutral"
           variant="ghost"
@@ -494,7 +494,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
         />
       </UTooltip>
       <UTooltip text="Dock to bottom" :content="{ side: 'left' }">
-        <UButton
+        <UButton class="ferry-pressable"
           icon="i-lucide-panel-bottom"
           color="neutral"
           variant="ghost"
@@ -524,7 +524,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               :aria-label="panel.label"
               :tabindex="(!collapsed && tab === panel.id) || (collapsed && idx === 0) ? 0 : -1"
               square
-              class="relative"
+              class="ferry-pressable relative"
               @click="onTabClick(panel.id)"
             >
               <ProBadge v-if="(panel.id === 'tunnels' || panel.id === 'monitor') && panel.badge === 0" class="absolute -top-1 -right-1" />
@@ -673,7 +673,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
           <FeatureTooltip v-for="(panel, idx) in dockTabs" :key="panel.id" :tooltip-id="panel.tooltipId">
             <button
               type="button"
-              class="ferry-dock-tab inline-flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+              class="ferry-pressable ferry-dock-tab inline-flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md text-xs transition-colors focus-visible:outline-2 focus-visible:outline-primary"
               :class="[
                 !compactRightTabs
                   ? 'px-2.5 py-1'
@@ -841,7 +841,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               role="tab"
               :aria-selected="tailStreams.activeTailId === openTail.tailId"
               :tabindex="tailStreams.activeTailId === openTail.tailId ? 0 : -1"
-              class="flex min-w-0 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1 text-xs focus-visible:outline-2 focus-visible:outline-primary rounded-l-md"
+              class="ferry-pressable flex min-w-0 cursor-pointer items-center gap-1.5 py-1 pl-2.5 pr-1 text-xs focus-visible:outline-2 focus-visible:outline-primary rounded-l-md"
               @click="tailStreams.activeTailId = openTail.tailId"
               @keydown.enter="tailStreams.activeTailId = openTail.tailId"
               @keydown.space.prevent="tailStreams.activeTailId = openTail.tailId"
@@ -894,7 +894,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               <button
                 type="button"
                 :aria-label="`Close ${basename(openTail.remotePath)}`"
-                class="mr-1 rounded p-0.5 text-muted opacity-60 hover:opacity-100 hover:bg-muted transition-opacity cursor-pointer"
+                class="ferry-pressable mr-1 rounded p-0.5 text-muted opacity-60 hover:opacity-100 hover:bg-muted transition-opacity cursor-pointer"
                 @click="tailStreams.close(openTail.tailId)"
               >
                 <UIcon name="i-lucide-x" class="size-3" />
@@ -915,7 +915,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
 
           <template v-if="tailStreams.tabs.length > 1">
             <UTooltip text="Close other tabs">
-              <UButton
+              <UButton class="ferry-pressable"
                 aria-label="Close other tabs"
                 icon="i-lucide-list-x"
                 color="neutral"
@@ -925,7 +925,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               />
             </UTooltip>
             <UTooltip text="Close all tail tabs">
-              <UButton
+              <UButton class="ferry-pressable"
                 aria-label="Close all tail tabs"
                 icon="i-lucide-x-circle"
                 color="neutral"

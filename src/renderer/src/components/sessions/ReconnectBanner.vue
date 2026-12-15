@@ -4,6 +4,8 @@ import type { Site } from '@shared/contract'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
 import { useUiStore } from '../../stores/ui.store'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
+import { useMagneticHover } from '../../composables/useMagneticHover'
 
 const emit = defineEmits<{
   connectSite: [site: Site]
@@ -13,6 +15,8 @@ const emit = defineEmits<{
 const sessions = useSessionsStore()
 const sites = useSitesStore()
 const ui = useUiStore()
+const spotlight = usePointerSpotlight()
+const reconnectMagnetic = useMagneticHover()
 
 const activeTabSite = computed<Site | null>(() => {
   const siteId = sessions.activeTab?.siteId
@@ -36,7 +40,6 @@ async function onReconnectQuickConnect(): Promise<void> {
   try {
     await sessions.reconnectTab(sessions.activeTabId)
   } catch {
-    // Surfaced via sessions.status/statusMessage.
   }
 }
 </script>
@@ -44,7 +47,9 @@ async function onReconnectQuickConnect(): Promise<void> {
 <template>
   <UCard
     v-if="activeTabSite || showQuickConnectBanner"
+    v-bind="spotlight.handlers"
     :class="[
+      'ferry-spotlight',
       ui.glassUiEnabled ? 'ferry-glass-card' : '',
       sessions.status === 'error'
         ? ui.glassUiEnabled ? 'border-error/45' : 'border-error/40 bg-error/5'
@@ -91,7 +96,7 @@ async function onReconnectQuickConnect(): Promise<void> {
             size="sm"
             color="neutral"
             variant="outline"
-            class="max-md:min-h-11"
+            class="ferry-pressable max-md:min-h-11"
             :disabled="sessions.connecting"
             @click="sessions.reconnectAll()"
           >
@@ -100,7 +105,8 @@ async function onReconnectQuickConnect(): Promise<void> {
           <UButton
             icon="i-lucide-play"
             size="sm"
-            class="max-md:min-h-11"
+            class="ferry-pressable ferry-magnetic max-md:min-h-11"
+            v-bind="reconnectMagnetic.handlers"
             :loading="sessions.connecting"
             :aria-busy="sessions.connecting || undefined"
             @click="emit('connectSite', activeTabSite)"
@@ -114,7 +120,7 @@ async function onReconnectQuickConnect(): Promise<void> {
             size="sm"
             color="neutral"
             variant="outline"
-            class="max-md:min-h-11"
+            class="ferry-pressable max-md:min-h-11"
             :disabled="sessions.connecting"
             @click="emit('editQuickConnect')"
           >
@@ -123,7 +129,8 @@ async function onReconnectQuickConnect(): Promise<void> {
           <UButton
             icon="i-lucide-play"
             size="sm"
-            class="max-md:min-h-11"
+            class="ferry-pressable ferry-magnetic max-md:min-h-11"
+            v-bind="reconnectMagnetic.handlers"
             :loading="sessions.connecting"
             :aria-busy="sessions.connecting || undefined"
             @click="onReconnectQuickConnect"

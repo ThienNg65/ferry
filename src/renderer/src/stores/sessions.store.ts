@@ -471,6 +471,22 @@ export const useSessionsStore = defineStore('sessions', {
       })
     },
 
+    reorderTab(fromIndex: number, toIndex: number): void {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= this.tabs.length ||
+        toIndex >= this.tabs.length
+      ) {
+        return
+      }
+      const [moved] = this.tabs.splice(fromIndex, 1)
+      if (!moved) return
+      this.tabs.splice(toIndex, 0, moved)
+      this.persistOpenTabs()
+    },
+
     /** Opens a new picker tab (site not chosen yet) and activates it. */
     openNewTab(): void {
       const tab = freshTab()

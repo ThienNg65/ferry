@@ -133,8 +133,8 @@ function submit(): void {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" @click="emit('update:open', false)">Cancel</UButton>
-      <UButton @click="submit">Apply</UButton>
+      <UButton color="neutral" variant="outline" class="ferry-pressable" @click="emit('update:open', false)">Cancel</UButton>
+      <UButton class="ferry-pressable" @click="submit">Apply</UButton>
     </template>
   </UModal>
 </template>

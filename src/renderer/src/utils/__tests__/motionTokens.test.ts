@@ -1,6 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FERRY_MOTION_TOKENS, getDirectoryDepth, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../motionTokens'
+import {
+  FERRY_INTERACTION_LIMITS,
+  FERRY_MOTION_TOKENS,
+  animateInterruptible,
+  cancelActiveAnimation,
+  getDirectionalSlideX,
+  getDirectoryDepth,
+  getDirectoryTransitionOffsetY,
+  prefersReducedMotion
+} from '../motionTokens'
 
 function mockReducedMotion(matches: boolean): void {
   vi.stubGlobal(
@@ -65,5 +74,47 @@ describe('motionTokens', () => {
     expect(getDirectoryTransitionOffsetY('/var/log', '/var/tmp')).toBe(6)
     expect(getDirectoryTransitionOffsetY('C:\\Users\\ferry', 'C:\\Users')).toBe(-6)
     expect(getDirectoryTransitionOffsetY('C:\\', 'C:\\Users')).toBe(6)
+  })
+
+  it('exposes interaction safety limits and directional horizontal slide offsets', () => {
+    expect(FERRY_INTERACTION_LIMITS.maxFlipListItems).toBe(60)
+    expect(FERRY_INTERACTION_LIMITS.magneticMaxPx).toBe(3)
+    expect(FERRY_INTERACTION_LIMITS.undoWindowMs).toBe(5000)
+    expect(FERRY_INTERACTION_LIMITS.dragThresholdPx).toBe(4)
+    expect(getDirectionalSlideX('forward')).toBe(12)
+    expect(getDirectionalSlideX('back')).toBe(-12)
+    expect(getDirectionalSlideX('back', 8)).toBe(-8)
+  })
+
+  it('cancels prior animation immediately when animateInterruptible is called mid-flight', () => {
+    mockReducedMotion(false)
+    const el = document.createElement('div')
+    const cancelFirst = vi.fn()
+    const cancelSecond = vi.fn()
+    const animateMock = vi
+      .fn()
+      .mockReturnValueOnce({ cancel: cancelFirst, onfinish: null, oncancel: null } as unknown as Animation)
+      .mockReturnValueOnce({ cancel: cancelSecond, onfinish: null, oncancel: null } as unknown as Animation)
+    el.animate = animateMock
+
+    animateInterruptible(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 170 })
+    animateInterruptible(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 140 })
+
+    expect(cancelFirst).toHaveBeenCalledTimes(1)
+    expect(cancelSecond).not.toHaveBeenCalled()
+
+    cancelActiveAnimation(el)
+    expect(cancelSecond).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips WAAPI animation under prefers-reduced-motion', () => {
+    mockReducedMotion(true)
+    const el = document.createElement('div')
+    const animateMock = vi.fn()
+    el.animate = animateMock
+
+    const anim = animateInterruptible(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 170 })
+    expect(anim).toBeNull()
+    expect(animateMock).not.toHaveBeenCalled()
   })
 })

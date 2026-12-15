@@ -78,7 +78,7 @@ async function copyDeviceId(): Promise<void> {
       label="Move to another device"
       description="Frees this device's slot so you can activate the same key elsewhere."
     >
-      <UButton color="neutral" variant="outline" :loading="busy === 'deactivate'" @click="deactivate">
+      <UButton color="neutral" variant="outline" class="ferry-pressable" :loading="busy === 'deactivate'" @click="deactivate">
         Deactivate this device
       </UButton>
     </SettingsRow>
@@ -92,19 +92,19 @@ async function copyDeviceId(): Promise<void> {
       >
         <form class="flex gap-2" @submit.prevent="startTrial">
           <UInput v-model="email" type="email" placeholder="you@example.com" aria-label="Email for the trial" class="flex-1" />
-          <UButton type="submit" :disabled="!email.includes('@')" :loading="busy === 'trial'">Start trial</UButton>
+          <UButton type="submit" class="ferry-pressable" :disabled="!email.includes('@')" :loading="busy === 'trial'">Start trial</UButton>
         </form>
       </SettingsRow>
 
       <SettingsRow label="License key" description="Paste the key from your purchase email." stacked>
         <form class="flex gap-2" @submit.prevent="activate">
           <UInput v-model="key" placeholder="FERRY-XXXX-XXXX-XXXX-XXXX" aria-label="License key" class="flex-1 font-mono" />
-          <UButton type="submit" :disabled="key.trim().length < 10" :loading="busy === 'key'">Activate</UButton>
+          <UButton type="submit" class="ferry-pressable" :disabled="key.trim().length < 10" :loading="busy === 'key'">Activate</UButton>
         </form>
       </SettingsRow>
 
       <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund.">
-        <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
+        <UButton color="neutral" variant="outline" class="ferry-pressable" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>
       </SettingsRow>
@@ -114,7 +114,7 @@ async function copyDeviceId(): Promise<void> {
         <p class="mt-2 text-xs text-muted">For networks that block the license server. Support sends you a token for your Device ID.</p>
         <form class="mt-2 flex gap-2" @submit.prevent="importToken">
           <UInput v-model="token" placeholder="ferry1.…" aria-label="Offline activation token" class="flex-1 font-mono" />
-          <UButton type="submit" :disabled="!token.startsWith('ferry1.')" :loading="busy === 'token'">Apply</UButton>
+          <UButton type="submit" class="ferry-pressable" :disabled="!token.startsWith('ferry1.')" :loading="busy === 'token'">Apply</UButton>
         </form>
       </details>
     </template>
@@ -123,7 +123,7 @@ async function copyDeviceId(): Promise<void> {
       <div class="flex items-center gap-2">
         <code class="max-w-48 truncate font-mono text-xs text-toned" :title="license.status.machineHash">{{ license.status.machineHash }}</code>
         <UTooltip text="Copy Device ID">
-          <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
+          <UButton size="xs" color="neutral" variant="ghost" class="ferry-pressable" aria-label="Copy Device ID" @click="copyDeviceId">
             <template #leading>
               <CopyIcon copy-key="device-id" icon-class="size-4" />
             </template>

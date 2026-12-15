@@ -3,12 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useOperationsStore } from '../../stores/operations.store'
 import ActivityItem from './ActivityItem.vue'
-
-const operations = useOperationsStore()
-const companion = useCompanionStore()
+import { FERRY_INTERACTION_LIMITS } from '../../utils/motionTokens'
 
 // One shared 1s ticker for every row's elapsed-time display, running only
 // while at least one operation is in flight.
+const operations = useOperationsStore()
+const companion = useCompanionStore()
+
 const now = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | null = null
 
@@ -46,6 +47,7 @@ const hasFinished = computed(() => operations.list.some((op) => op.state !== 'st
         color="neutral"
         variant="ghost"
         size="xs"
+        class="ferry-pressable"
         @click="operations.clearFinished()"
       />
     </div>
@@ -57,29 +59,35 @@ const hasFinished = computed(() => operations.list.some((op) => op.state !== 'st
         <p class="text-xs font-medium text-default">No active operations</p>
         <p class="max-w-sm text-2xs text-muted">Long-running operations (extract, compress, delete) appear here.</p>
       </div>
-      <ActivityItem
-        v-for="op in operations.list"
-        :key="op.operationId"
-        :kind="op.kind"
-        :state="op.state"
-        :label="op.label"
-        :started-at="op.startedAt"
-        :cancellable="op.cancellable"
-        :progress-current="op.progressCurrent"
-        :progress-total="op.progressTotal"
-        :progress-unit="op.progressUnit"
-        :error="op.error"
-        :summary="op.summary"
-        :now="now"
-        @cancel="operations.cancel(op.operationId)"
-        @troubleshoot="companion.troubleshootWorkspaceError({
-          scopeKey: op.sessionId,
-          category: 'operation',
-          operationKind: op.kind,
-          label: op.label,
-          error: op.error || 'Operation failed'
-        })"
-      />
+      <TransitionGroup
+        v-else
+        :name="operations.list.length <= FERRY_INTERACTION_LIMITS.maxFlipListItems ? 'ferry-list' : undefined"
+        tag="div"
+      >
+        <ActivityItem
+          v-for="op in operations.list"
+          :key="op.operationId"
+          :kind="op.kind"
+          :state="op.state"
+          :label="op.label"
+          :started-at="op.startedAt"
+          :cancellable="op.cancellable"
+          :progress-current="op.progressCurrent"
+          :progress-total="op.progressTotal"
+          :progress-unit="op.progressUnit"
+          :error="op.error"
+          :summary="op.summary"
+          :now="now"
+          @cancel="operations.cancel(op.operationId)"
+          @troubleshoot="companion.troubleshootWorkspaceError({
+            scopeKey: op.sessionId,
+            category: 'operation',
+            operationKind: op.kind,
+            label: op.label,
+            error: op.error || 'Operation failed'
+          })"
+        />
+      </TransitionGroup>
     </div>
   </div>
 </template>

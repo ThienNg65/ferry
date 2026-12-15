@@ -4,9 +4,10 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import type { FileEntry } from '@shared/contract'
 import type { SortColumn, SortDirection } from '../../utils/fileSort'
-import { FERRY_MOTION_TOKENS, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
+import { FERRY_MOTION_TOKENS, animateInterruptible, cancelActiveAnimation, getDirectionalSlideX, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
 import { useUiStore } from '../../stores/ui.store'
 import FileRow from './FileRow.vue'
+import MorphIcon from '../shell/MorphIcon.vue'
 
 const props = defineProps<{
   entries: FileEntry[]
@@ -26,6 +27,7 @@ const props = defineProps<{
   sortColumn: SortColumn
   sortDirection: SortDirection
   canPaste?: boolean
+  navigationDirection?: 'forward' | 'back' | 'depth'
 }>()
 
 const ui = useUiStore()
@@ -52,7 +54,6 @@ const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
 // virtualized row. Cached directories are instantaneous; slow remote navigation
 // waits for loading to finish, avoiding a misleading animation of the old list.
 let lastRenderedDirectory = ''
-let directoryAnimation: Animation | null = null
 watch(
   () => [props.directoryPath, props.loading] as const,
   ([path, loading]) => {
@@ -64,17 +65,20 @@ watch(
     if (!viewport) return
 
     viewport.scrollTop = 0
-    directoryAnimation?.cancel()
-    directoryAnimation = null
+    cancelActiveAnimation(viewport)
 
     if (!previousDirectory || prefersReducedMotion()) {
       return
     }
 
-    const offsetY = getDirectoryTransitionOffsetY(previousDirectory, path)
-    directoryAnimation = viewport.animate(
+    const fromTransform =
+      props.navigationDirection === 'forward' || props.navigationDirection === 'back'
+        ? `translate3d(${getDirectionalSlideX(props.navigationDirection)}px, 0, 0)`
+        : `translate3d(0, ${getDirectoryTransitionOffsetY(previousDirectory, path)}px, 0)`
+    animateInterruptible(
+      viewport,
       [
-        { opacity: 0.65, transform: `translate3d(0, ${offsetY}px, 0)` },
+        { opacity: 0.65, transform: fromTransform },
         { opacity: 1, transform: 'translate3d(0, 0, 0)' }
       ],
       { duration: FERRY_MOTION_TOKENS.duration.standard, easing: FERRY_MOTION_TOKENS.ease.out }
@@ -82,7 +86,7 @@ watch(
   },
   { flush: 'post', immediate: true }
 )
-onBeforeUnmount(() => directoryAnimation?.cancel())
+onBeforeUnmount(() => cancelActiveAnimation(scrollEl.value))
 
 /** Function ref for each row wrapper — feeds real heights back to the virtualizer. */
 function measureRow(el: Element | ComponentPublicInstance | null): void {
@@ -282,14 +286,16 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         >
           <button
             type="button"
-            class="-my-1 block w-full truncate py-1 text-left hover:text-highlighted focus-visible:-outline-offset-2"
+            class="ferry-pressable -my-1 block w-full truncate py-1 text-left hover:text-highlighted focus-visible:-outline-offset-2"
             @click="emit('sort', 'name')"
           >
             Name
-            <UIcon
+            <MorphIcon
               v-if="sortColumn === 'name'"
-              :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3.5 align-text-bottom text-primary"
+              :active="sortDirection === 'asc'"
+              mode="svg"
+              glyph="chevron"
+              icon-class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -303,14 +309,16 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           <span class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('size', $event)" />
           <button
             type="button"
-            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted focus-visible:-outline-offset-2"
+            class="ferry-pressable -my-1 block w-full truncate py-1 text-right hover:text-highlighted focus-visible:-outline-offset-2"
             @click="emit('sort', 'size')"
           >
             Size
-            <UIcon
+            <MorphIcon
               v-if="sortColumn === 'size'"
-              :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3.5 align-text-bottom text-primary"
+              :active="sortDirection === 'asc'"
+              mode="svg"
+              glyph="chevron"
+              icon-class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -324,14 +332,16 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           <span class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('modified', $event)" />
           <button
             type="button"
-            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted focus-visible:-outline-offset-2"
+            class="ferry-pressable -my-1 block w-full truncate py-1 text-right hover:text-highlighted focus-visible:-outline-offset-2"
             @click="emit('sort', 'modified')"
           >
             Modified
-            <UIcon
+            <MorphIcon
               v-if="sortColumn === 'modified'"
-              :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3.5 align-text-bottom text-primary"
+              :active="sortDirection === 'asc'"
+              mode="svg"
+              glyph="chevron"
+              icon-class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -347,7 +357,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         <span role="columnheader" aria-label="Actions" class="flex w-14 shrink-0 justify-end">
           <UDropdownMenu :items="columnMenuItems">
             <UTooltip text="Choose columns">
-              <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" size="xs" aria-label="Choose columns" />
+              <UButton class="ferry-pressable" icon="i-lucide-columns-3" color="neutral" variant="ghost" size="xs" aria-label="Choose columns" />
             </UTooltip>
           </UDropdownMenu>
         </span>
@@ -446,10 +456,10 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           Directories stay visible; adjust or clear your include/exclude patterns.
         </p>
         <div class="flex flex-wrap items-center justify-center gap-1.5">
-          <UButton v-if="visibilityFiltered" size="xs" color="neutral" variant="soft" @click="emit('clear-visibility-filter')">
+          <UButton class="ferry-pressable" v-if="visibilityFiltered" size="xs" color="neutral" variant="soft" @click="emit('clear-visibility-filter')">
             Clear filters
           </UButton>
-          <UButton v-if="searchFiltered || (!visibilityFiltered && filtered)" size="xs" color="neutral" variant="soft" @click="emit('clear-filter')">
+          <UButton class="ferry-pressable" v-if="searchFiltered || (!visibilityFiltered && filtered)" size="xs" color="neutral" variant="soft" @click="emit('clear-filter')">
             Clear search
           </UButton>
         </div>

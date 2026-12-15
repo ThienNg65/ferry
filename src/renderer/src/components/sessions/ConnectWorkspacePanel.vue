@@ -10,6 +10,8 @@ import { useUiStore } from '../../stores/ui.store'
 import { useNotify } from '../../composables/useNotify'
 import PasswordInput from '../shell/PasswordInput.vue'
 import SiteDetailsPanel from './SiteDetailsPanel.vue'
+import { useMagneticHover } from '../../composables/useMagneticHover'
+import { usePointerSpotlight } from '../../composables/usePointerSpotlight'
 import ReconnectBanner from './ReconnectBanner.vue'
 import HelpTooltip from '../shell/HelpTooltip.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
@@ -33,6 +35,9 @@ const props = withDefaults(
     headingTag: 'h2'
   }
 )
+
+const connectMagnetic = useMagneticHover()
+const spotlight = usePointerSpotlight()
 
 const emit = defineEmits<{
   closeDetails: []
@@ -314,7 +319,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
         size="sm"
         color="neutral"
         variant="ghost"
-        class="min-h-11"
+        class="ferry-pressable min-h-11"
         @click="emit('backToSites')"
       />
     </div>
@@ -351,7 +356,8 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
         </section>
         <section v-else key="quick-connect" aria-labelledby="connect-panel-heading" :class="equalHeight ? 'flex-1' : ''">
           <UCard
-            :class="['ferry-panel', 'ferry-panel-soft', equalHeight ? 'h-full' : '']"
+            v-bind="spotlight.handlers"
+            :class="['ferry-panel', 'ferry-panel-soft', 'ferry-spotlight', equalHeight ? 'h-full' : '']"
             :ui="equalHeight ? { root: 'h-full flex flex-col', body: 'flex-1' } : undefined"
           >
             <template #header>
@@ -372,7 +378,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
                     size="sm"
                     color="neutral"
                     variant="ghost"
-                    class="max-md:min-h-11"
+                    class="ferry-pressable max-md:min-h-11"
                   />
                 </UDropdownMenu>
               </div>
@@ -471,7 +477,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
                     class="w-full flex-1"
                     @blur="quickTouched.privateKeyPath = true"
                   />
-                  <UButton color="neutral" variant="outline" aria-label="Browse private key file" @click="browseQuickKey">
+                  <UButton class="ferry-pressable" color="neutral" variant="outline" aria-label="Browse private key file" @click="browseQuickKey">
                     Browse
                   </UButton>
                 </div>
@@ -508,7 +514,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
               <UButton
                 type="submit"
                 form="ferry-quick-connect-form"
-                class="flex-1 justify-center max-md:min-h-11"
+                class="ferry-pressable ferry-magnetic flex-1 justify-center max-md:min-h-11" v-bind="connectMagnetic.handlers"
                 :disabled="sessions.connecting"
                 :loading="sessions.connecting"
                 :aria-busy="sessions.connecting || undefined"
@@ -519,7 +525,7 @@ defineExpose({ focusHostInput, editQuickConnectFromBanner })
                 color="neutral"
                 variant="outline"
                 icon="i-lucide-save"
-                class="max-md:min-h-11"
+                class="ferry-pressable max-md:min-h-11"
                 :loading="savingQuickSite"
                 :disabled="savingQuickSite"
                 :aria-busy="savingQuickSite || undefined"

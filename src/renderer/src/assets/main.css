@@ -346,6 +346,7 @@ body,
     transform var(--ferry-motion-standard) var(--ferry-motion-ease-emphasized);
 }
 .slide-down-leave-active {
+  pointer-events: none;
   transition:
     opacity var(--ferry-motion-exit) var(--ferry-motion-ease-exit),
     transform var(--ferry-motion-exit) var(--ferry-motion-ease-exit);
@@ -484,15 +485,6 @@ html.ferry-glass .ferry-dock-tab[aria-selected='true'] {
   background-color: color-mix(in oklab, var(--ui-bg) 72%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ferry-glass-chrome-border) 85%, transparent);
 }
-.ferry-dock-tab,
-.ferry-pressable {
-  transition: transform var(--ferry-motion-instant) var(--ferry-motion-ease-out);
-}
-.ferry-dock-tab:active:not(:disabled):not([aria-disabled='true']):not([aria-haspopup]):not([data-state='open']):not([aria-expanded='true']),
-.ferry-pressable:active:not(:disabled):not([aria-disabled='true']):not([aria-haspopup]):not([data-state='open']):not([aria-expanded='true']) {
-  transform: scale(0.975);
-}
-
 .ferry-legal-doc {
   line-height: 1.55;
 }

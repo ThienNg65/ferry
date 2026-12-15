@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { tailControls } from '../../composables/useTailControls'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 
 const status = computed(() => {
   const c = tailControls.value
@@ -13,6 +14,7 @@ const status = computed(() => {
 const isConnecting = computed(() => status.value === 'connecting')
 const isTerminal = computed(() => status.value === 'ended' || status.value === 'error')
 const isStreaming = computed(() => status.value === 'streaming')
+const animatedNewLines = useAnimatedNumber(() => tailControls.value?.newLinesCount ?? 0)
 
 const statusTooltip = computed(() => {
   if (!tailControls.value) return undefined
@@ -30,7 +32,7 @@ const statusLabel = computed(() => {
   if (status.value === 'error') return 'Error'
   if (status.value === 'ended') return 'Ended'
   if (c.autoScroll) return 'Live'
-  return c.newLinesCount > 0 ? `Paused (+${c.newLinesCount})` : 'Paused'
+  return c.newLinesCount > 0 ? `Paused (+${Math.round(animatedNewLines.value)})` : 'Paused'
 })
 </script>
 
@@ -42,7 +44,7 @@ const statusLabel = computed(() => {
         :disabled="isTerminal || isConnecting"
         :aria-pressed="isStreaming ? tailControls.autoScroll : undefined"
         :aria-label="statusTooltip || statusLabel"
-        class="flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs font-semibold transition-colors select-none"
+        class="ferry-pressable flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs font-semibold transition-colors select-none"
         :class="[
           isStreaming ? 'cursor-pointer' : 'cursor-default',
           isConnecting
@@ -73,13 +75,14 @@ const statusLabel = computed(() => {
       size="xs"
       color="primary"
       variant="soft"
+      class="ferry-pressable"
       :loading="tailControls.restarting"
       @click="tailControls.restart()"
     />
 
     <UDropdownMenu :items="tailControls.menuItems as never" :content="{ align: 'end' }">
       <UTooltip text="More log actions">
-        <UButton aria-label="More log actions" icon="i-lucide-ellipsis" size="xs" color="neutral" variant="ghost" />
+        <UButton aria-label="More log actions" icon="i-lucide-ellipsis" size="xs" color="neutral" variant="ghost" class="ferry-pressable" />
       </UTooltip>
     </UDropdownMenu>
   </div>

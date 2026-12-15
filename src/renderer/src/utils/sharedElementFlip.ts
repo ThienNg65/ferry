@@ -178,3 +178,33 @@ export function consumeSharedElementFlip(
     easing: options.easing
   })
 }
+
+export function captureCardFlip(key: string, source: HTMLElement | null): FlipRect | null {
+  if (!source) return null
+  const rect = source.getBoundingClientRect()
+  const flipRect: FlipRect = {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height
+  }
+  if (!isValidRect(flipRect)) return null
+  pendingFlip = {
+    key: `card:${key}`,
+    rect: flipRect,
+    capturedAt: nowMs()
+  }
+  return flipRect
+}
+
+export function playCardFlip(
+  key: string,
+  target: HTMLElement | null,
+  options: SharedElementFlipOptions = {}
+): Animation | null {
+  return consumeSharedElementFlip(`card:${key}`, target, {
+    duration: options.duration ?? FERRY_MOTION_TOKENS.duration.panel,
+    easing: options.easing ?? FERRY_MOTION_TOKENS.ease.emphasized,
+    maxAgeMs: options.maxAgeMs
+  })
+}

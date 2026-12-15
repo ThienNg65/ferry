@@ -225,7 +225,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 aria-label="Dismiss companion notice"
-                class="rounded p-0.5 text-muted transition-colors hover:bg-elevated hover:text-default focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
+                class="ferry-pressable rounded p-0.5 text-muted transition-colors hover:bg-elevated hover:text-default focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
                 @click="companion.dismissNotice()"
               >
                 <UIcon name="i-lucide-x" class="size-3.5" />
@@ -240,6 +240,7 @@ onBeforeUnmount(() => {
               size="xs"
               color="neutral"
               variant="ghost"
+              class="ferry-pressable"
               @click="companion.dismissNotice()"
             >
               Dismiss
@@ -248,6 +249,7 @@ onBeforeUnmount(() => {
               size="xs"
               color="primary"
               variant="solid"
+              class="ferry-pressable"
               @click="companion.openNoticeAction()"
             >
               {{ companion.notice.ctaLabel }}

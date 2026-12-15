@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import MorphIcon from './MorphIcon.vue'
 
 defineOptions({ inheritAttrs: false })
 
@@ -44,11 +45,13 @@ defineExpose({
           color="neutral"
           variant="ghost"
           size="xs"
-          :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+          class="ferry-pressable"
           :aria-label="visible ? `Hide ${label}` : `Show ${label}`"
           :aria-pressed="visible"
           @click="visible = !visible"
-        />
+        >
+          <MorphIcon :active="visible" mode="svg" glyph="eye" icon-class="size-3.5" />
+        </UButton>
       </UTooltip>
     </template>
   </UInput>

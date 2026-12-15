@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useNotify } from '../../composables/useNotify'
+import { useAnimatedNumber } from '../../composables/useAnimatedNumber'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useSettingsStore } from '../../stores/settings.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
@@ -12,6 +13,8 @@ const store = useTransferQueueStore()
 const companion = useCompanionStore()
 const settings = useSettingsStore()
 const notify = useNotify()
+const animatedDone = useAnimatedNumber(() => store.summary.filesDone)
+const animatedTotal = useAnimatedNumber(() => store.summary.filesTotal)
 
 onMounted(() => {
   store.ensureSubscription()
@@ -81,12 +84,12 @@ const bandwidthMenuItems = computed(() => {
     <div class="flex shrink-0 items-center justify-between gap-2 border-b border-muted px-2 py-1">
       <span class="truncate text-xs text-muted">
         <template v-if="store.list.length > 0">
-          {{ store.summary.filesDone }} of {{ store.summary.filesTotal }} · {{ store.summary.percent }}%
+          {{ animatedDone }} of {{ animatedTotal }} · {{ store.summary.percent }}%
         </template>
       </span>
       <div class="flex shrink-0 items-center gap-1">
         <UDropdownMenu :items="bandwidthMenuItems" :content="{ align: 'end' }">
-          <UButton
+          <UButton class="ferry-pressable"
             icon="i-lucide-gauge"
             :label="`Speed: ${bandwidthLabel}`"
             :color="isBandwidthCapped ? 'primary' : 'neutral'"
@@ -95,7 +98,7 @@ const bandwidthMenuItems = computed(() => {
             :aria-label="`Transfer speed limit: ${bandwidthLabel}`"
           />
         </UDropdownMenu>
-        <UButton
+        <UButton class="ferry-pressable"
           v-if="hasFinished"
           label="Clear finished"
           color="neutral"
