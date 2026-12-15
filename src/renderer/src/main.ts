@@ -10,7 +10,7 @@ if (typeof window !== 'undefined') {
 import './assets/main.css'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { addCollection, setCustomIconLoader } from '@iconify/vue'
+import { addCollection, setCustomIconLoader, type IconifyJSON } from '@iconify/vue'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import { installNeutralinoApi } from './bridge/neutralinoApi'
@@ -31,9 +31,15 @@ addCollection(startupIcons)
 let lucideLoad: Promise<void> | null = null
 function ensureLucideLoaded(): Promise<void> {
   if (!lucideLoad) {
-    lucideLoad = import('@iconify-json/lucide/icons.json').then((mod) => {
-      addCollection(mod.default)
-    })
+    lucideLoad = import('@iconify-json/lucide/icons.json?url')
+      .then((mod) => fetch(mod.default))
+      .then((res) => {
+        if (!res.ok) throw new Error(`Failed to load Lucide icons (${res.status})`)
+        return res.json() as Promise<IconifyJSON>
+      })
+      .then((data) => {
+        addCollection(data)
+      })
   }
   return lucideLoad
 }

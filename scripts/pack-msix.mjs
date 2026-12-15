@@ -79,7 +79,7 @@ if (!existsSync(exePath)) {
   throw new Error(`Missing packaged Neutralino build at ${protoDir}. Run "npm run package" first.`)
 }
 
-const outMsix = join(distDir, `FerryFileClient-${msixVersion}-x64.msix`)
+const outMsix = join(distDir, `Ferry-${msixVersion}-x64.msix`)
 rmSync(msixStageDir, { recursive: true, force: true })
 cpSync(protoDir, msixStageDir, { recursive: true })
 cpSync(join(msixTemplateDir, 'assets'), join(msixStageDir, 'assets'), { recursive: true })
@@ -126,7 +126,7 @@ if (!makeAppx) {
 // Keep a previous valid package if preparation, MakeAppx, or replacement fails.
 const outputDir = mkdtempSync(join(distDir, '.ferry-msix-pack-'))
 try {
-  const stagedMsix = join(outputDir, `FerryFileClient-${msixVersion}-x64.msix`)
+  const stagedMsix = join(outputDir, `Ferry-${msixVersion}-x64.msix`)
   execFileSync(makeAppx, ['pack', '/o', '/d', msixStageDir, '/p', stagedMsix], { stdio: 'inherit' })
   if (statSync(stagedMsix).size === 0) throw new Error('MakeAppx produced an empty MSIX package')
   renameSync(stagedMsix, outMsix)

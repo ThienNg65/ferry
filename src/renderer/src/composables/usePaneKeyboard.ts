@@ -18,6 +18,8 @@ export interface PaneKeyboardContext {
   onCopySelected?: () => void
   onPaste?: () => Promise<void>
   canPaste?: () => boolean
+  isSearchOpen?: () => boolean
+  onClearSearch?: () => void
 }
 
 export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent) => Promise<void> {
@@ -33,10 +35,14 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
       (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) ||
       (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) ||
       (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) ||
+      (typeof HTMLButtonElement !== 'undefined' && target instanceof HTMLButtonElement) ||
+      (typeof HTMLAnchorElement !== 'undefined' && target instanceof HTMLAnchorElement) ||
       (typeof HTMLElement !== 'undefined' &&
         target instanceof HTMLElement &&
         (target.isContentEditable ||
-          Boolean(target.closest?.('.xterm, [role="dialog"], [role="menu"], [role="listbox"]'))))
+          Boolean(
+            target.closest?.('.xterm, [role="dialog"], [role="menu"], [role="listbox"], [role="toolbar"], button, a[href], [role="button"]')
+          )))
     ) {
       return
     }
@@ -120,9 +126,13 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
       return
     }
     if (event.key === 'Escape') {
-      if (ctx.filterText.value) {
+      if (ctx.filterText.value || ctx.isSearchOpen?.()) {
         event.preventDefault()
-        ctx.filterText.value = ''
+        if (ctx.onClearSearch) {
+          ctx.onClearSearch()
+        } else {
+          ctx.filterText.value = ''
+        }
       } else if (ctx.store.selected.size > 0) {
         event.preventDefault()
         focusPath = null

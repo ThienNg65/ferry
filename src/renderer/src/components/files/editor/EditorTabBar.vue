@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { useScrollFade } from '../../../composables/useScrollFade'
+import { useTravelingIndicator } from '../../../composables/useTravelingIndicator'
 import { colorForFile, iconForFile } from '../../../utils/fileTypes'
 
 export interface EditorTabBarItem {
@@ -24,6 +26,15 @@ const emit = defineEmits<{
 }>()
 
 const tablistRef = ref<HTMLElement | null>(null)
+useScrollFade(tablistRef, [() => props.tabs.length, () => props.activeKey])
+const tabIndicator = useTravelingIndicator({
+  containerRef: tablistRef,
+  activeSelector: '[data-editor-tab][data-active="true"]',
+  watchSource: [() => props.activeKey, () => props.tabs.length],
+  axis: 'x',
+  mode: 'bar',
+  inset: 8
+})
 
 watch(
   () => props.activeKey,
@@ -51,11 +62,14 @@ function tabIconColor(item: EditorTabBarItem): string {
       ref="tablistRef"
       role="tablist"
       aria-label="Open editor files"
-      class="ferry-scroll-fade-x scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+      class="ferry-scroll-fade-x scrollbar-none relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+      @keydown="tabIndicator.onKeydown($event)"
     >
       <div
         v-for="tab in tabs"
         :key="tab.key"
+        data-editor-tab
+        :data-active="tab.key === activeKey ? 'true' : 'false'"
         class="group flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors"
         :class="
           tab.key === activeKey
@@ -90,15 +104,23 @@ function tabIconColor(item: EditorTabBarItem): string {
             class="size-1.5 shrink-0 rounded-full bg-muted"
           />
         </button>
-        <button
-          type="button"
-          :aria-label="`Close ${tab.title}`"
-          class="flex size-4 shrink-0 items-center justify-center rounded-xs text-muted opacity-70 hover:bg-muted hover:text-default hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
-          @click.stop="emit('close', tab.key)"
-        >
-          <UIcon name="i-lucide-x" class="size-3" />
-        </button>
+        <UTooltip :text="`Close ${tab.title}`">
+          <button
+            type="button"
+            :aria-label="`Close ${tab.title}`"
+            class="flex size-4 shrink-0 items-center justify-center rounded-xs text-muted opacity-70 hover:bg-muted hover:text-default hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+            @click.stop="emit('close', tab.key)"
+          >
+            <UIcon name="i-lucide-x" class="size-3" />
+          </button>
+        </UTooltip>
       </div>
+      <span
+        aria-hidden="true"
+        data-editor-tab-indicator
+        class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+        :style="tabIndicator.indicatorStyle.value"
+      />
     </div>
 
     <UTooltip text="Quick Open (Ctrl+P)">

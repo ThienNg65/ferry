@@ -13,14 +13,19 @@ describe('renderLegalMarkdown', () => {
 
     expect(html).toContain('<h1>Privacy Policy for Ferry</h1>')
     expect(html).toContain('<h2>1. Data We Do Not Collect</h2>')
-    expect(html).toContain('<strong>Effective Date:</strong> 2026-11-28<br /><strong>Policy Version:</strong> 1.2<br />')
+    expect(html).toContain('<strong>Effective Date:</strong> 2026-12-04<br /><strong>Policy Version:</strong> 1.3<br />')
     expect(html).toContain('<p>Ferry does <strong>not</strong>:</p>\n<ul><li>Collect, transmit, or sell personal data')
     expect(html).toContain('<table><thead><tr><th scope="col">Data</th><th scope="col">Storage Location</th>')
     expect(html).toContain('<tbody><tr><td>Saved Sites, Proxy &amp; Companion AI Settings</td>')
     expect(html).toContain('<ol><li><strong>Your SSH / SFTP / Proxy Connections:</strong>')
     expect(html).toContain('<code>https://github.com/ThienNg65/ferry-release</code>')
     expect(html).toContain(
-      '<a href="https://github.com/ThienNg65/ferry/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>'
+      '<a href="https://github.com/ThienNg65/ferry-release/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>'
+    )
+    expect(html).toContain('<h2>5. Ferry Pro Plans, Trials &amp; Licensing</h2>')
+    expect(html).toContain('<h2>6. Changes to This Policy</h2>')
+    expect(html.indexOf('<h2>5. Ferry Pro Plans, Trials &amp; Licensing</h2>')).toBeLessThan(
+      html.indexOf('<h2>6. Changes to This Policy</h2>')
     )
   })
 
@@ -28,11 +33,11 @@ describe('renderLegalMarkdown', () => {
     const html = renderLegalMarkdown(termsMd)
 
     expect(html).toContain('<h1>Terms of Service for Ferry</h1>')
-    expect(html).toContain(
-      `<a href="${LEGAL_RELATIVE_LINKS.LICENSE.href}" target="_blank" rel="noopener noreferrer">MIT License</a>`
+    expect(html).not.toContain(
+      '<a href="https://github.com/ThienNg65/ferry/blob/main/LICENSE"'
     )
     expect(html).toContain(
-      `<a href="${LEGAL_RELATIVE_LINKS['THIRD_PARTY_LICENSES.txt'].href}" target="_blank" rel="noopener noreferrer" data-legal-doc="licenses">THIRD_PARTY_LICENSES.txt</a>`
+      `<a href="${LEGAL_RELATIVE_LINKS['THIRD_PARTY_LICENSES.txt'].href}" data-legal-doc="licenses">THIRD_PARTY_LICENSES.txt</a>`
     )
     expect(html).toContain('<p>You are solely responsible for how you use Ferry and for all data you transfer or modify using it. You agree to:</p>\n<ul>')
   })

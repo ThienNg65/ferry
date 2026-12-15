@@ -15,6 +15,12 @@ import {
 } from 'fs'
 import * as path from 'path'
 
+function resolveWindowsPowerShellPath(env: NodeJS.ProcessEnv = process.env): string {
+  const rawRoot = env.SystemRoot?.trim() || env.SYSTEMROOT?.trim() || 'C:\\Windows'
+  const normalizedRoot = rawRoot.replace(/[\\/]+$/, '')
+  return path.win32.join(normalizedRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
+
 const DPAPI_PREFIX = Buffer.from('DPAPI')
 const DPAPI_TIMEOUT_MS = 15_000
 const keyCache = new Map<string, Buffer>()
@@ -26,7 +32,7 @@ interface StoredMasterKey {
 
 function dpapiProtect(raw: Buffer): Buffer {
   const out = execFileSync(
-    'powershell.exe',
+    resolveWindowsPowerShellPath(),
     [
       '-NoProfile',
       '-NonInteractive',
@@ -40,7 +46,7 @@ function dpapiProtect(raw: Buffer): Buffer {
 
 function dpapiUnprotect(blob: Buffer): Buffer {
   const out = execFileSync(
-    'powershell.exe',
+    resolveWindowsPowerShellPath(),
     [
       '-NoProfile',
       '-NonInteractive',

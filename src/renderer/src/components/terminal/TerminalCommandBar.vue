@@ -190,7 +190,7 @@ function onInputKeydown(e: KeyboardEvent): void {
 
 function riskClass(risk: CompanionCommandRisk): string {
   if (risk === 'destructive') return 'bg-error/15 text-error ring-1 ring-error/30'
-  if (risk === 'mutating') return 'bg-warning/15 text-warning ring-1 ring-warning/30'
+  if (risk === 'mutating') return 'bg-warning/15 text-default ring-1 ring-warning/30'
   return 'bg-success/15 text-success ring-1 ring-success/30'
 }
 </script>
@@ -221,7 +221,7 @@ function riskClass(risk: CompanionCommandRisk): string {
         type="text"
         placeholder="Describe a command or search snippets… (Enter to generate, Esc to close)"
         aria-label="Quick terminal command prompt"
-        class="min-w-0 flex-1 rounded bg-muted/40 px-2 py-1 text-xs text-default outline-none focus:ring-1 focus:ring-primary"
+        class="min-w-0 flex-1 rounded bg-muted/40 px-2 py-1 text-xs text-default focus-visible:outline-2 focus-visible:outline-primary"
         @keydown="onInputKeydown"
       />
       <UButton
@@ -234,14 +234,16 @@ function riskClass(risk: CompanionCommandRisk): string {
       >
         Generate
       </UButton>
-      <UButton
-        icon="i-lucide-x"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        aria-label="Close quick command bar"
-        @click="emit('close')"
-      />
+      <UTooltip text="Close quick command bar">
+        <UButton
+          icon="i-lucide-x"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="Close quick command bar"
+          @click="emit('close')"
+        />
+      </UTooltip>
     </div>
 
     <!-- Parameterized snippet prompt -->
@@ -253,7 +255,7 @@ function riskClass(risk: CompanionCommandRisk): string {
           <input
             v-model="activeTemplate.values[param]"
             type="text"
-            class="rounded border border-default bg-default px-1.5 py-1 font-mono text-2xs text-default outline-none focus:border-primary"
+            class="rounded border border-default bg-default px-1.5 py-1 font-mono text-2xs text-default focus:border-primary focus-visible:outline-2 focus-visible:outline-primary"
           />
         </label>
       </div>

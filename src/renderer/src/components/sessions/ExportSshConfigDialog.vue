@@ -5,6 +5,7 @@ import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
 import { useNotify } from '../../composables/useNotify'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -135,7 +136,8 @@ async function onCopy(): Promise<void> {
     }, 2000)
     notify.success(
       'OpenSSH config copied',
-      `${exportResult.value?.exportedCount ?? 0} site${exportResult.value?.exportedCount === 1 ? '' : 's'} copied to clipboard`
+      `${exportResult.value?.exportedCount ?? 0} site${exportResult.value?.exportedCount === 1 ? '' : 's'} copied to clipboard`,
+      { log: false, copyKey: 'ssh-config' }
     )
   } catch (e) {
     notify.error('Could not copy config', e instanceof Error ? e.message : String(e))
@@ -200,7 +202,10 @@ async function onSave(): Promise<void> {
 
         <template v-else>
           <div class="flex items-center justify-between text-xs text-muted">
-            <span role="status" aria-live="polite">{{ selected.size }} of {{ allSites.length }} sites selected</span>
+            <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
+              <span>{{ selected.size }} of {{ allSites.length }} sites selected</span>
+              <HelpTooltip tooltip-id="exportSshConfigInfo" />
+            </span>
             <UButton
               :label="allSelected ? 'Deselect all' : 'Select all'"
               size="xs"

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { shellOctalEscape } from '../ssh/shellEscape'
 import { buildChmodCommand, buildChownCommand } from './permissionCommands'
 
 describe('buildChmodCommand', () => {
-  it('builds a plain and a recursive command with the path escaped', () => {
-    expect(buildChmodCommand('/srv/a b', '755', false)).toBe("chmod 755 -- '/srv/a b'")
-    expect(buildChmodCommand('/srv/x', '0644', true)).toBe("chmod -R 0644 -- '/srv/x'")
+  it('builds a plain and a recursive command with the path escaped safely for POSIX and fish login shells', () => {
+    const plain = buildChmodCommand('/srv/a b', '755', false)
+    const rec = buildChmodCommand('/srv/x', '0644', true)
+    expect(plain).toContain(shellOctalEscape('/srv/a b'))
+    expect(plain).toContain('chmod 755 -- "$target"')
+    expect(rec).toContain(shellOctalEscape('/srv/x'))
+    expect(rec).toContain('chmod -R 0644 -- "$target"')
   })
 
   it('rejects modes that are not 3-4 octal digits', () => {
@@ -16,10 +21,10 @@ describe('buildChmodCommand', () => {
 
 describe('buildChownCommand', () => {
   it('accepts owner, group, or both', () => {
-    expect(buildChownCommand('/x', 'deploy', 'www-data', false)).toBe("chown deploy:www-data -- '/x'")
-    expect(buildChownCommand('/x', '', 'staff', true)).toBe("chown -R :staff -- '/x'")
-    expect(buildChownCommand('/x', 'bob', '', false)).toBe("chown bob -- '/x'")
-    expect(buildChownCommand('/x', '1000', '1000', false)).toBe("chown 1000:1000 -- '/x'")
+    expect(buildChownCommand('/x', 'deploy', 'www-data', false)).toContain('chown deploy:www-data -- "$target"')
+    expect(buildChownCommand('/x', '', 'staff', true)).toContain('chown -R :staff -- "$target"')
+    expect(buildChownCommand('/x', 'bob', '', false)).toContain('chown bob -- "$target"')
+    expect(buildChownCommand('/x', '1000', '1000', false)).toContain('chown 1000:1000 -- "$target"')
   })
 
   it('rejects empty and unsafe names', () => {

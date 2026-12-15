@@ -3,6 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import Popover from '@nuxt/ui/components/Popover.vue'
 import { OPEN_FILE_FILTERS_EVENT } from '../../stores/companion.store'
 import { useUiStore } from '../../stores/ui.store'
+import { useLicenseStore } from '../../stores/license.store'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 import {
   appendUniquePattern,
   formatPatternLines,
@@ -64,21 +68,36 @@ watch(
   { deep: true }
 )
 
+const license = useLicenseStore()
+
+function canEditFilters(): boolean {
+  return license.guard('file_filters')
+}
+
 function emitUpdated(include: string[], exclude: string[]): void {
   emit('update:modelValue', { include, exclude })
 }
 
 function onIncludeInput(value: string): void {
+  if (!canEditFilters()) {
+    includeDraft.value = formatPatternLines(props.modelValue.include)
+    return
+  }
   includeDraft.value = value
   emitUpdated(parsePatternLines(value), [...props.modelValue.exclude])
 }
 
 function onExcludeInput(value: string): void {
+  if (!canEditFilters()) {
+    excludeDraft.value = formatPatternLines(props.modelValue.exclude)
+    return
+  }
   excludeDraft.value = value
   emitUpdated([...props.modelValue.include], parsePatternLines(value))
 }
 
 function addSuggestedPattern(mode: 'include' | 'exclude', pattern: string): void {
+  if (!canEditFilters()) return
   if (mode === 'include') {
     const next = appendUniquePattern(props.modelValue.include, pattern)
     includeDraft.value = formatPatternLines(next)
@@ -117,7 +136,7 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
 <template>
   <span ref="triggerHostRef" class="inline-flex">
   <Popover v-model:open="open">
-    <UTooltip :text="triggerTooltip">
+    <FeatureTooltip tooltip-id="fileVisibilityFilter" :description="triggerTooltip">
       <UButton
         icon="i-lucide-filter"
         :color="isActive ? 'primary' : 'neutral'"
@@ -129,8 +148,9 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         :aria-expanded="open"
       >
         <span v-if="isActive" class="text-2xs font-semibold tabular-nums">{{ activeRuleCount }}</span>
+        <ProBadge v-else-if="!license.isPro && !license.storeBuild" />
       </UButton>
-    </UTooltip>
+    </FeatureTooltip>
     <template #content>
       <div class="flex w-88 max-w-[90vw] flex-col gap-3 p-3">
         <div class="flex items-center justify-between gap-2">
@@ -154,9 +174,12 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         </p>
 
         <div class="flex flex-col gap-1.5 rounded-md border border-muted bg-muted/25 p-2">
-          <label :for="helperId" class="text-2xs font-medium text-default">
-            Pattern helper (paste a filename)
-          </label>
+          <div class="flex items-center gap-1">
+            <label :for="helperId" class="text-2xs font-medium text-default">
+              Pattern helper (paste a filename)
+            </label>
+            <HelpTooltip tooltip-id="fileFilterPatternHelper" />
+          </div>
           <UInput
             :id="helperId"
             v-model="sampleFilename"
@@ -203,9 +226,12 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         </div>
 
         <div class="flex flex-col gap-1">
-          <label :for="includeId" class="text-2xs font-medium text-default">
-            Show only matching (include)
-          </label>
+          <div class="flex items-center gap-1">
+            <label :for="includeId" class="text-2xs font-medium text-default">
+              Show only matching (include)
+            </label>
+            <HelpTooltip tooltip-id="fileFilterInclude" />
+          </div>
           <UTextarea
             :id="includeId"
             :model-value="includeDraft"
@@ -222,9 +248,12 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         </div>
 
         <div class="flex flex-col gap-1">
-          <label :for="excludeId" class="text-2xs font-medium text-default">
-            Hide matching (exclude)
-          </label>
+          <div class="flex items-center gap-1">
+            <label :for="excludeId" class="text-2xs font-medium text-default">
+              Hide matching (exclude)
+            </label>
+            <HelpTooltip tooltip-id="fileFilterExclude" />
+          </div>
           <UTextarea
             :id="excludeId"
             :model-value="excludeDraft"

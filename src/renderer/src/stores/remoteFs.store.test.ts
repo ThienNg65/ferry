@@ -380,5 +380,84 @@ describe('remoteFs.store with SWR cache', () => {
     expect(store.entries).toEqual([])
     expect(store.bySession['sess-1'].dirCache.has('/var/log')).toBe(false)
   })
+  describe('listing requests that started before an in-place mutation', () => {
+    const file = (name: string): FileEntry => ({
+      name,
+      path: `/d/${name}`,
+      isDir: false,
+      isSymlink: false,
+      size: 1,
+      modifiedAt: null,
+      permissions: '0644'
+    })
+    const a = file('a.txt')
+    const b = file('b.txt')
+    const flush = () => new Promise((r) => setTimeout(r, 0))
 
+    async function openCachedDirectory() {
+      const store = useRemoteFsStore()
+      vi.mocked(api.invoke).mockResolvedValueOnce({ path: '/d', entries: [a, b] } as never)
+      await store.loadForSession('sess-1', '/d')
+      let resolveRevalidation!: (result: FileListResult) => void
+      vi.mocked(api.invoke).mockReturnValueOnce(
+        new Promise<FileListResult>((resolve) => {
+          resolveRevalidation = resolve
+        }) as never
+      )
+      await store.loadForSession('sess-1', '/d')
+      return { store, resolveRevalidation }
+    }
+
+    it('remove: an earlier background revalidation cannot bring the deleted file back', async () => {
+      const { store, resolveRevalidation } = await openCachedDirectory()
+      vi.mocked(api.invoke).mockResolvedValueOnce(undefined as never)
+      await store.remove(a, 'sess-1')
+
+      resolveRevalidation({ path: '/d', entries: [a, b] })
+      await flush
+
+      expect(store.entries.map((e) => e.name)).toEqual(['b.txt'])
+    })
+
+    it('removeMany: an earlier background revalidation cannot bring deleted files back', async () => {
+      const { store, resolveRevalidation } = await openCachedDirectory()
+      vi.mocked(api.invoke).mockResolvedValueOnce({ deletedPaths: [a.path], failures: [] } as never)
+      await store.removeMany([a], 'sess-1')
+
+      resolveRevalidation({ path: '/d', entries: [a, b] })
+      await flush
+
+      expect(store.entries.map((e) => e.name)).toEqual(['b.txt'])
+    })
+
+    it('rename: an earlier background revalidation cannot bring the old name back', async () => {
+      const { store, resolveRevalidation } = await openCachedDirectory()
+      vi.mocked(api.invoke).mockResolvedValueOnce(undefined as never)
+      await store.rename(a, 'c.txt', false, 'sess-1')
+
+      resolveRevalidation({ path: '/d', entries: [a, b] })
+      await flush
+
+      expect(store.entries.map((e) => e.name).sort()).toEqual(['b.txt', 'c.txt'])
+    })
+
+    it('remove during a foreground load: the stale result is followed by a refresh and loading ends', async () => {
+      const store = useRemoteFsStore()
+      vi.mocked(api.invoke).mockResolvedValueOnce({ path: '/d', entries: [a, b] } as never)
+      await store.loadForSession('sess-1', '/d')
+      let resolveLoad!: (result: FileListResult) => void
+      vi.mocked(api.invoke)
+        .mockReturnValueOnce(new Promise<FileListResult>((resolve) => { resolveLoad = resolve }) as never)
+        .mockResolvedValueOnce(undefined as never)
+        .mockResolvedValueOnce({ path: '/d', entries: [b] } as never)
+      const loading = store.loadForSession('sess-1', '/d', { forceRefresh: true })
+      await store.remove(a, 'sess-1')
+
+      resolveLoad({ path: '/d', entries: [a, b] })
+      await loading
+
+      expect(store.entries.map((e) => e.name)).toEqual(['b.txt'])
+      expect(store.bySession['sess-1'].loading).toBe(false)
+    })
+  })
 })

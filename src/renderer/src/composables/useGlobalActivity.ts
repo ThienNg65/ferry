@@ -5,6 +5,7 @@ import { useRemoteFsStore } from '../stores/remoteFs.store'
 import { useLocalFsStore } from '../stores/localFs.store'
 import { useIpcActivityStore } from '../stores/ipcActivity.store'
 import { useOperationsStore } from '../stores/operations.store'
+import { formatBytes } from '../utils/format'
 
 const BUSY_TRANSFER_STATES = new Set(['queued', 'started', 'progress'])
 
@@ -30,11 +31,14 @@ export function useGlobalActivity() {
     () => transfers.list.filter((t) => BUSY_TRANSFER_STATES.has(t.state)).length
   )
   const isBusy = computed(
-    () => ipcActivity.isBusy || isConnecting.value || activeTransferCount.value > 0 || operations.runningCount > 0
+    () => ipcActivity.isBusy || ipcActivity.stagingDropBytes !== null || isConnecting.value || activeTransferCount.value > 0 || operations.runningCount > 0
   )
   const label = computed(() => {
     if (!isBusy.value) {
       return ''
+    }
+    if (ipcActivity.stagingDropBytes !== null) {
+      return `Preparing dropped files… (${formatBytes(ipcActivity.stagingDropBytes)})`
     }
     if (isConnecting.value) {
       return 'Connecting…'

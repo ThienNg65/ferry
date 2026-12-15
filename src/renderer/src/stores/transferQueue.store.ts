@@ -3,11 +3,19 @@ import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { TransferEnqueueResult, TransferEvent, TransferKind, TransferState } from '@shared/contract'
 import { invoke, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
+import { useDockState } from '../composables/useDockState'
 import { useLocalFsStore } from './localFs.store'
 import { useRemoteFsStore } from './remoteFs.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 
 const REFRESH_DEBOUNCE_MS = 100
+export const TRANSFER_BATCH_SETTLE_MS = 1000
 const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const batches = new Map<string, Map<string, TransferItemState>>()
+const batchTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const IN_FLIGHT_STATES: TransferState[] = ['queued', 'started', 'progress', 'paused']
+const SETTLE_BLOCKING_STATES: TransferState[] = ['queued', 'started', 'progress']
+const summaryExcludedIds = new Set<string>()
 
 function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path
@@ -38,6 +46,101 @@ function scheduleDestinationRefresh(key: string, fn: () => Promise<void>): void 
       refreshTimers.delete(key)
       void fn()
     }, REFRESH_DEBOUNCE_MS)
+  )
+}
+
+function destinationDir(item: TransferItemState): string {
+  return item.kind === 'upload' ? parentPosixDir(item.remotePath) : parentLocalDir(item.localPath)
+}
+
+function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<typeof useNotify>): void {
+  const outcomes = allOutcomes.filter((i) => i.state === 'error' || !summaryExcludedIds.has(i.transferId))
+  for (const item of allOutcomes) summaryExcludedIds.delete(item.transferId)
+  const failed = outcomes.filter((i) => i.state === 'error')
+  const done = outcomes.filter((i) => i.state === 'done')
+  const total = outcomes.length
+  if (failed.length > 0) {
+    try {
+      useReviewPromptStore().recordTechnicalError()
+    } catch {
+    }
+    const action = { label: 'Show', onClick: () => useDockState().openDock('transfers') }
+    if (total === 1) {
+      const only = failed[0]
+      notify.error(
+        only.kind === 'download' ? 'Download failed' : 'Upload failed',
+        only.error ?? basename(only.remotePath || only.localPath),
+        { action }
+      )
+    } else {
+      notify.error(`${failed.length} of ${total} transfers failed`, failed[0].error, { action })
+    }
+  }
+  if (done.length === 0) return
+  if (failed.length === 0) {
+    try {
+      useReviewPromptStore().recordTransferBatchSuccess(done.length)
+    } catch {
+    }
+  }
+  if (done.length === 1) {
+    const only = done[0]
+    notify.success(
+      only.kind === 'download' ? 'Download complete' : 'Upload complete',
+      basename(only.remotePath || only.localPath),
+      { unread: true }
+    )
+    return
+  }
+  const kind = done[0].kind
+  if (done.some((i) => i.kind !== kind)) {
+    notify.success(`${done.length} transfers complete`, undefined, { unread: true })
+    return
+  }
+  const noun = done.some((i) => i.isDir) ? 'items' : 'files'
+  const verb = kind === 'upload' ? 'uploaded' : 'downloaded'
+  const dirs = new Set(done.map(destinationDir))
+  const dir = dirs.size === 1 ? [...dirs][0] : ''
+  notify.success(`${done.length} ${noun} ${verb}`, dir ? `to ${dir}` : undefined, { unread: true })
+}
+
+function recordBatchOutcome(
+  item: TransferItemState,
+  items: Map<string, TransferItemState>,
+  notify: ReturnType<typeof useNotify>
+): void {
+  const sessionId = item.sessionId
+  let batch = batches.get(sessionId)
+  if (item.state === 'cancelled') {
+    batch?.delete(item.transferId)
+  } else {
+    if (!batch) {
+      batch = new Map()
+      batches.set(sessionId, batch)
+    }
+    batch.set(item.transferId, item)
+  }
+  scheduleBatchSettle(sessionId, items, notify)
+}
+
+function scheduleBatchSettle(
+  sessionId: string,
+  items: Map<string, TransferItemState>,
+  notify: ReturnType<typeof useNotify>
+): void {
+  const prev = batchTimers.get(sessionId)
+  if (prev) clearTimeout(prev)
+  batchTimers.set(
+    sessionId,
+    setTimeout(() => {
+      batchTimers.delete(sessionId)
+      for (const other of items.values()) {
+        if (other.sessionId === sessionId && SETTLE_BLOCKING_STATES.includes(other.state)) return
+      }
+      const outcomes = batches.get(sessionId)
+      batches.delete(sessionId)
+      if (outcomes && outcomes.size > 0) emitBatchSummary([...outcomes.values()], notify)
+    }, TRANSFER_BATCH_SETTLE_MS)
   )
 }
 
@@ -103,20 +206,17 @@ export const useTransferQueueStore = defineStore('transferQueue', {
 
   actions: {
     ensureSubscription(): void {
+      const notify = useNotify()
       if (!this.unsubscribeSidecarDisconnected) {
         this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
           for (const item of this.items.values()) {
-            if (
-              item.state === 'queued' ||
-              item.state === 'started' ||
-              item.state === 'progress' ||
-              item.state === 'paused'
-            ) {
+            if (IN_FLIGHT_STATES.includes(item.state)) {
               item.state = 'error'
               item.bytesPerSec = 0
               item.etaMs = 0
               item.error = 'Background service disconnected'
               item.reconnectRequired = true
+              recordBatchOutcome({ ...item }, this.items, notify)
             }
           }
         })
@@ -124,7 +224,10 @@ export const useTransferQueueStore = defineStore('transferQueue', {
       if (this.unsubscribe) {
         return
       }
-      const notify = useNotify()
+      for (const timer of batchTimers.values()) clearTimeout(timer)
+      batchTimers.clear()
+      batches.clear()
+      summaryExcludedIds.clear()
       this.unsubscribe = onEvent<TransferEvent>(EVENT_CHANNELS.transferEvent, (evt) => {
         const existing = this.items.get(evt.transferId)
         const item: TransferItemState = {
@@ -146,9 +249,12 @@ export const useTransferQueueStore = defineStore('transferQueue', {
           restartRequired: evt.restartRequired
         }
         this.items.set(evt.transferId, item)
-        const name = basename(item.remotePath || item.localPath || '')
+        if (evt.state === 'done' || evt.state === 'error' || evt.state === 'cancelled') {
+          recordBatchOutcome({ ...item }, this.items, notify)
+        } else if (evt.state === 'paused' && batches.has(item.sessionId)) {
+          scheduleBatchSettle(item.sessionId, this.items, notify)
+        }
         if (evt.state === 'done') {
-          notify.success(evt.kind === 'download' ? 'Download complete' : 'Upload complete', name)
           if (item.kind === 'upload' && item.sessionId && item.remotePath) {
             const targetDir = parentPosixDir(item.remotePath)
             if (targetDir) {
@@ -164,10 +270,12 @@ export const useTransferQueueStore = defineStore('transferQueue', {
               scheduleDestinationRefresh(`local:${targetDir}`, () => localFs.refreshIfViewing(targetDir))
             }
           }
-        } else if (evt.state === 'error' && existing?.state !== 'error') {
-          notify.error(evt.kind === 'download' ? 'Download failed' : 'Upload failed', evt.error ?? name)
         }
       })
+    },
+
+    excludeFromSummary(transferIds: string[]): void {
+      for (const id of transferIds) summaryExcludedIds.add(id)
     },
 
     async enqueue(

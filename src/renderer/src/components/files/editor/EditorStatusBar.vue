@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { EDITOR_LANGUAGES, getEditorLanguage } from '../../../utils/editorLanguages'
 import { formatBytes } from '../../../utils/format'
+import FeatureTooltip from '../../shell/FeatureTooltip.vue'
 
 export type EditorSyncStatus =
   | 'local'
@@ -76,49 +77,57 @@ const statusPill = computed(() => {
         <span v-if="viaSudo" class="text-warning">(sudo)</span>
       </span>
 
-      <button
-        type="button"
-        class="flex items-center gap-1.5 rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        :class="errorCount > 0 ? 'text-error' : warningCount > 0 ? 'text-warning' : 'text-muted'"
-        title="Jump to next diagnostic"
-        @click="emit('nextDiagnostic')"
-      >
-        <UIcon
-          :name="errorCount > 0 ? 'i-lucide-circle-x' : warningCount > 0 ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
-          class="size-3"
-        />
-        <span>{{ errorCount }}E · {{ warningCount }}W</span>
-      </button>
+      <FeatureTooltip tooltip-id="editorDiagnostics">
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          :class="errorCount > 0 ? 'text-error' : warningCount > 0 ? 'text-warning' : 'text-muted'"
+          aria-label="Jump to next diagnostic"
+          @click="emit('nextDiagnostic')"
+        >
+          <UIcon
+            :name="errorCount > 0 ? 'i-lucide-circle-x' : warningCount > 0 ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
+            class="size-3"
+          />
+          <span>{{ errorCount }}E · {{ warningCount }}W</span>
+        </button>
+      </FeatureTooltip>
     </div>
 
     <div class="flex shrink-0 items-center gap-2.5">
-      <button
-        type="button"
-        class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        title="Go to Line (Ctrl+G)"
-        @click="emit('goToLine')"
-      >
-        Ln {{ line }}, Col {{ col }}
-        <span v-if="selectionLength > 0" class="text-primary">({{ selectionLength }} sel)</span>
-      </button>
+      <FeatureTooltip tooltip-id="editorGoToLine">
+        <button
+          type="button"
+          class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Go to Line (Ctrl+G)"
+          @click="emit('goToLine')"
+        >
+          Ln {{ line }}, Col {{ col }}
+          <span v-if="selectionLength > 0" class="text-primary">({{ selectionLength }} sel)</span>
+        </button>
+      </FeatureTooltip>
 
-      <button
-        type="button"
-        class="rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        title="Toggle Spaces / Tabs"
-        @click="emit('toggleIndentMode')"
-      >
-        {{ indentMode === 'spaces' ? `Spaces: ${tabSize}` : `Tabs: ${tabSize}` }}
-      </button>
+      <FeatureTooltip tooltip-id="editorIndentMode">
+        <button
+          type="button"
+          class="rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Toggle Spaces or Tabs"
+          @click="emit('toggleIndentMode')"
+        >
+          {{ indentMode === 'spaces' ? `Spaces: ${tabSize}` : `Tabs: ${tabSize}` }}
+        </button>
+      </FeatureTooltip>
 
-      <button
-        type="button"
-        class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        title="Convert line endings (LF / CRLF)"
-        @click="emit('toggleLineEnding')"
-      >
-        {{ lineEnding }}
-      </button>
+      <FeatureTooltip tooltip-id="editorLineEnding">
+        <button
+          type="button"
+          class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Convert line endings (LF or CRLF)"
+          @click="emit('toggleLineEnding')"
+        >
+          {{ lineEnding }}
+        </button>
+      </FeatureTooltip>
 
       <span class="hidden sm:inline">UTF-8</span>
 
