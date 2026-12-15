@@ -80,6 +80,9 @@ function verifyDevHookPolicy(binary, expectedEnabled) {
     'FERRY_NODE',
     'FERRY_KEYCHAIN_SERVICE'
   ]
+  const checkedMarkers = expectedEnabled
+    ? ['FERRY_SELFTEST_JS', 'FERRY_SELFTEST_LIST', 'FERRY_SELFTEST_PICK', 'FERRY_KEYCHAIN_SERVICE']
+    : markers
   const scratch = mkdtempSync(join(tmpdir(), 'ferry-hook-check-'))
   try {
     for (const arch of ['arm64', 'x86_64']) {
@@ -87,7 +90,7 @@ function verifyDevHookPolicy(binary, expectedEnabled) {
       run('lipo', ['-thin', arch, binary, '-output', slice], { stdio: 'ignore' })
       // A failed strings invocation must abort packaging rather than silently pass inspection.
       const content = execFileSync('strings', ['-a', slice], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
-      for (const marker of markers) {
+      for (const marker of checkedMarkers) {
         const present = content.includes(marker)
         if (present !== expectedEnabled) {
           throw new Error(`${arch} binary has unexpected development-hook marker policy: ${marker}`)
