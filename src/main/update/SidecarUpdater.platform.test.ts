@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync, sign } from 'crypto'
 import { EventEmitter } from 'events'
+import { spawnSync } from 'child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -172,5 +173,65 @@ describe('SidecarUpdater cross-platform direct updates', () => {
     await fallbackUpdater.quitAndInstall()
     expect(existsSync(tarPath!)).toBe(true)
     expect(fallbackSpawn.spawnMock).toHaveBeenCalledWith('xdg-open', [tmpDir], { detached: true, stdio: 'ignore' })
+  })
+
+  it('bounds Linux swapScript wait loop and cleans up stagingDir on failure', async () => {
+    const payload = Buffer.from('TARGZ-linux-portable')
+    const sha512 = createHash('sha512').update(payload).digest('base64')
+    const manifest = `version: 1.13.0\npath: Ferry-1.13.0-linux-x64.tar.gz\nsha512: ${sha512}\n`
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('/latest-linux-x64.yml')) return new Response(manifest, { status: 200 })
+      if (url.endsWith('/Ferry-1.13.0-linux-x64.tar.gz')) return new Response(new Uint8Array(payload), { status: 200 })
+      return new Response('not found', { status: 404 })
+    }) as unknown as typeof fetch
+
+    const portableRoot = path.join(tmpDir, 'ferry-1.12.0-linux-x64')
+    const execPath = path.join(portableRoot, 'lib', 'ferry', 'bin', 'node')
+    mkdirSync(path.dirname(execPath), { recursive: true })
+    writeFileSync(path.join(portableRoot, 'ferry'), '#!/bin/sh\n')
+    writeFileSync(execPath, '')
+
+    const { spawnMock } = makeSpawnMock()
+    const execFileSyncMock = vi.fn((_cmd: string, args: readonly string[]) => {
+      const stageDir = args[args.indexOf('-C') + 1]
+      mkdirSync(path.join(stageDir, 'lib', 'ferry', 'bin'), { recursive: true })
+      writeFileSync(path.join(stageDir, 'ferry'), '#!/bin/sh\n')
+      writeFileSync(path.join(stageDir, 'lib', 'ferry', 'bin', 'node'), '')
+      return Buffer.alloc(0)
+    })
+
+    const updater = new SidecarUpdater({
+      feedUrl: 'https://example.invalid/releases',
+      downloadDir: tmpDir,
+      platform: 'linux',
+      arch: 'x64',
+      execPath,
+      fetchImpl: fetchMock,
+      execFileSyncImpl: execFileSyncMock as unknown as typeof import('child_process').execFileSync,
+      spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
+      exitImpl: vi.fn(),
+      exitDelayMs: 0
+    })
+
+    const res = await updater.checkForUpdates()
+    await res.downloadPromise
+    await updater.quitAndInstall()
+
+    const shArgs = spawnMock.mock.calls[0]?.[1] as string[]
+    const script = shArgs[1]
+    const stagingDir = shArgs[5]
+    const backupDir = shArgs[6]
+
+    expect(script).toContain("trap 'rm -rf \"$3\"' EXIT")
+    expect(script).toContain('-ge 300')
+    expect(script).toContain('exit 1')
+
+    if (process.platform !== 'win32') {
+      const missingRoot = path.join(tmpDir, 'missing-portable-root')
+      const result = spawnSync('/bin/sh', ['-c', script, 'ferry-updater', '2147483647', missingRoot, stagingDir, backupDir])
+      expect(result.status).not.toBe(0)
+      expect(existsSync(stagingDir)).toBe(false)
+    }
   })
 })
