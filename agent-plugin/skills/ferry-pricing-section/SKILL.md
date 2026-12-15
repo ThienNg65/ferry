@@ -9,7 +9,7 @@ The full spec is §5.3 of `docs/superpowers/specs/2026-12-05-paddle-sandbox-pric
 
 ## Where it goes
 
-- `ferry-website/app/components/PricingSection.vue`, root element `id="pricing"` (Ferry's Upgrade dialog links to `https://ferryssh.com/#pricing`).
+- `ferry-website/app/components/PricingSection.vue`, root element `id="pricing"` (Ferry's Upgrade dialog links to `https://www.ferryssh.com/pricing`).
 - Placed in `ferry-website/app/pages/index.vue` after `CompareTable`, before `DownloadPanel`.
 - Work on branch `pricing-sandbox` cut from ferry-website `main`, not from `feat/redesign-tasteskill`.
 - Styling: `main`'s Nuxt UI plus `app/assets/css/main.css`, per `DESIGN.md`, `docs/STYLING_GUIDE.md` and `docs/COMPONENT_GUIDE.md`, in Ferry's own colours. `main` has no `public/assets/` design-system CSS. Light and dark. Read `DESIGN.md` before writing markup.
@@ -30,7 +30,7 @@ If any one is missing, render nothing: no section, no nav link to it, and Paddle
 - **Checkout:** Personal `Paddle.Checkout.open({ items: [{ priceId, quantity: 1 }] })`; Commercial with the stepper quantity.
 - **After `checkout.completed`:** inline message "Payment received. Your license key is on its way to <email>. Open Ferry → Settings → License to activate."
 - **Sandbox banner:** when `PADDLE_ENV=sandbox`, a clear "Test mode, use a Paddle test card" banner.
-- **Resend my key:** email form, `POST ${LICENSE_API_URL}/license/resend` with `{ email }`. Always show "If that address has a purchase, the key is on its way." On 429 show "Too many requests. Try again in an hour." Any other failure: "Something went wrong. Try again later." The Worker accepts only one origin (`RESEND_ORIGIN_ALLOW`), the stable Vercel branch alias for sandbox.
+- **Resend my key:** email form, `POST ${LICENSE_API_URL}/license/resend` with `{ email }`. Always show "If that address has a purchase, the key is on its way." On 429 show "Too many requests. Try again in an hour." Any other failure: "Something went wrong. Try again later." The endpoint accepts its own origin plus any listed in `RESEND_ORIGIN_ALLOW`.
 - **Compare every feature** link under the cards expands the matrix table, collapsed by default.
 - **Accessibility:** keyboard-usable buttons, stepper and form, visible labels.
 
@@ -43,7 +43,7 @@ If any one is missing, render nothing: no section, no nav link to it, and Paddle
 
 ## Never
 
-- Never put a client token, price id or Worker URL in source as a default: they come only from env.
+- Never put a client token, price id or license API URL in source as a default: they come only from env.
 - Never load Paddle.js or render the section when the flag is off.
 - Never set Vercel Production env vars; the owner turns production on.
 - Never enter real card data; sandbox uses Paddle's published test cards.

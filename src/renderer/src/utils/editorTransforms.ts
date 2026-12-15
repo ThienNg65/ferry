@@ -157,71 +157,48 @@ export interface MacroRunResult {
   replaceAll?: string
 }
 
-/**
- * Executes a user-defined JS macro inside an isolated Web Worker with a 1000ms
- * timeout and zero access to `window.api`, DOM, or network primitives.
- */
+export interface MacroWorkerLike {
+  onmessage: ((event: { data: unknown }) => void) | null
+  onerror: ((event: { message?: string }) => void) | null
+  postMessage(data: unknown): void
+  terminate(): void
+}
+
+export interface MacroRunOptions {
+  createWorker?: () => MacroWorkerLike
+  backstopGraceMs?: number
+}
+
+export const MACRO_BACKSTOP_GRACE_MS = 2000
+
+function createMacroWorker(): MacroWorkerLike {
+  return new Worker(new URL('../workers/macroWorker.ts', import.meta.url), { type: 'module' }) as unknown as MacroWorkerLike
+}
+
 export function runUserMacroInWorker(
   macrosScript: string,
   macroName: string,
   ctx: MacroRunContext,
-  timeoutMs = 1000
+  timeoutMs = 1000,
+  options: MacroRunOptions = {}
 ): Promise<MacroRunResult> {
   return new Promise((resolve, reject) => {
-    if (typeof Worker === 'undefined') {
+    const createWorker = options.createWorker ?? (typeof Worker === 'undefined' ? undefined : createMacroWorker)
+    if (!createWorker) {
       reject(new Error('Web Workers are unavailable in this environment.'))
       return
     }
-    const workerCode = `
-      'use strict';
-      globalThis.fetch = undefined;
-      globalThis.XMLHttpRequest = undefined;
-      globalThis.WebSocket = undefined;
-      globalThis.importScripts = undefined;
-      self.onmessage = function(e) {
-        try {
-          const { script, name, ctx } = e.data;
-          globalThis.macros = {};
-          const fn = new Function('fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', script);
-          fn(undefined, undefined, undefined, undefined);
-          const target = globalThis.macros && globalThis.macros[name];
-          if (typeof target !== 'function') {
-            self.postMessage({ ok: false, error: 'Macro "' + name + '" not found on globalThis.macros.' });
-            return;
-          }
-          const out = target(ctx);
-          if (typeof out === 'string') {
-            self.postMessage({ ok: true, result: ctx.selection ? { replaceSelection: out } : { replaceAll: out } });
-          } else if (out && typeof out === 'object') {
-            self.postMessage({
-              ok: true,
-              result: {
-                replaceSelection: typeof out.replaceSelection === 'string' ? out.replaceSelection : undefined,
-                replaceAll: typeof out.replaceAll === 'string' ? out.replaceAll : undefined
-              }
-            });
-          } else {
-            self.postMessage({ ok: false, error: 'Macro must return a string or { replaceSelection, replaceAll }.' });
-          }
-        } catch (err) {
-          self.postMessage({ ok: false, error: err && err.message ? err.message : String(err) });
-        }
-      };
-    `
-    const blob = new Blob([workerCode], { type: 'application/javascript' })
-    const url = URL.createObjectURL(blob)
-    const worker = new Worker(url)
+    const worker = createWorker()
 
     const cleanup = () => {
       clearTimeout(timer)
       worker.terminate()
-      URL.revokeObjectURL(url)
     }
 
     const timer = setTimeout(() => {
       cleanup()
       reject(new Error(`Macro "${macroName}" timed out after ${timeoutMs}ms.`))
-    }, timeoutMs)
+    }, timeoutMs + (options.backstopGraceMs ?? MACRO_BACKSTOP_GRACE_MS))
 
     worker.onmessage = (event) => {
       cleanup()
@@ -238,6 +215,6 @@ export function runUserMacroInWorker(
       reject(new Error(err.message || 'Macro worker error.'))
     }
 
-    worker.postMessage({ script: macrosScript, name: macroName, ctx })
+    worker.postMessage({ script: macrosScript, name: macroName, ctx, timeoutMs })
   })
 }

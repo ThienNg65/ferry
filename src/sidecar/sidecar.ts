@@ -13,6 +13,7 @@ import { TransferQueue } from '../main/transfer/TransferQueue'
 import { KnownHostsStore } from '../main/ssh/KnownHostsStore'
 import { SessionManager } from '../main/ssh/SessionManager'
 import { SiteStore } from '../main/sites/SiteStore'
+import { LicenseService } from '../main/license/LicenseService'
 import { initAutoUpdater } from '../main/update/AutoUpdater'
 import { registerUpdaterExitHandler } from '../main/update/SidecarUpdater'
 import { cleanupAllStagedDrops } from '../main/fs/LocalFsService'
@@ -55,6 +56,7 @@ export function initSidecarServices(): void {
   }
   void cleanupAllStagedDrops().catch(() => undefined)
   void EditSessionManager.getInstance().reapOrphanTempDirs().catch(() => undefined)
+  LicenseService.getInstance().start()
   if (host().isPackaged && settings && settings.termsAcceptance !== null) {
     setTimeout(() => void initAutoUpdater(), 5000).unref?.()
   }

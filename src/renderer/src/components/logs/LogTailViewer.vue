@@ -32,6 +32,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { MAX_TAIL_LINES, useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
@@ -566,10 +567,10 @@ async function onRestart(): Promise<void> {
   }
 }
 
-async function copyText(text: string, title: string, description?: string): Promise<void> {
+async function copyText(text: string, title: string, description?: string, copyKey?: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    notify.success(title, description)
+    notify.success(title, description, { log: false, copyKey })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
@@ -590,7 +591,7 @@ function explainLogEntry(originalIndex: number, lineText: string): void {
 async function onCopyAll(): Promise<void> {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to copy', 'Log view is empty')
+    notify.error('Nothing to copy', 'Log view is empty', { transient: true })
     return
   }
   await copyText(text, 'Copied to clipboard', `${filteredLines.value.length.toLocaleString()} lines copied`)
@@ -605,7 +606,7 @@ async function onCopyPath(): Promise<void> {
 function onExport(): void {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to export', 'Log view is empty')
+    notify.error('Nothing to export', 'Log view is empty', { transient: true })
     return
   }
   const filename = currentTab.value ? currentTab.value.remotePath.split(/[\\/]/).pop() || 'log' : 'tail'
@@ -833,7 +834,7 @@ watchEffect(() => {
           <span
             aria-hidden="true"
             data-log-level-indicator
-            class="pointer-events-none absolute bg-default"
+            class="pointer-events-none absolute border border-default bg-default shadow-xs ring-1 ring-primary/40"
             :style="levelFilterIndicator.indicatorStyle.value"
           />
           <button
@@ -844,7 +845,7 @@ watchEffect(() => {
             class="relative z-10 flex cursor-pointer items-center gap-1 rounded border border-transparent px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
-                ? 'font-semibold text-default'
+                ? 'font-semibold text-highlighted'
                 : 'text-muted hover:bg-muted/40 hover:text-default'
             "
             @click="levelFilter = opt.id"
@@ -1076,9 +1077,9 @@ watchEffect(() => {
                   type="button"
                   aria-label="Copy line"
                   class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
-                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied')"
+                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${tailId}-${filteredLines[virtualRow.index].sequence}`)"
                 >
-                  <UIcon name="i-lucide-copy" class="size-3.5" />
+                  <CopyIcon :copy-key="`line-${tailId}-${filteredLines[virtualRow.index].sequence}`" />
                 </button>
               </UTooltip>
             </div>
@@ -1184,9 +1185,9 @@ watchEffect(() => {
         <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
           <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
             <div
-              class="h-full rounded-full transition-[width,background-color] duration-300"
+              class="h-full w-full origin-left transition-[transform,background-color] duration-[var(--ferry-motion-standard)]"
               :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-              :style="{ width: `${bufferPct}%` }"
+              :style="{ transform: `scaleX(${bufferPct / 100})` }"
             />
           </div>
         </UTooltip>
@@ -1207,12 +1208,15 @@ watchEffect(() => {
         <UTooltip text="Copy error">
           <UButton
             aria-label="Copy error"
-            icon="i-lucide-copy"
             size="xs"
             color="error"
             variant="ghost"
-            @click="copyText(error, 'Error copied')"
-          />
+            @click="copyText(error, 'Error copied', undefined, 'tail-error')"
+          >
+            <template #leading>
+              <CopyIcon copy-key="tail-error" icon-class="size-4" />
+            </template>
+          </UButton>
         </UTooltip>
         <UButton
           label="Restart stream"

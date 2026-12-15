@@ -2,9 +2,10 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mkdtemp, readFile, readFile as readLocalFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PassThrough, Writable } from 'node:stream'
+import { PassThrough, Readable, Writable } from 'node:stream'
 import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiff, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
+import { DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS } from '../ssh/sftpReadStream'
 import { SessionManager } from '../ssh/SessionManager'
 
 vi.mock('../ssh/SessionManager', () => ({
@@ -493,6 +494,131 @@ describe('RemoteFsService.uploadForEdit stream completion', () => {
       await expect(uploadForEdit('sess-1', localFile, '/srv/edit.txt')).rejects.toThrow('channel lost')
       expect(sftp.ext_openssh_rename).not.toHaveBeenCalled()
       expect(shell.unlink).toHaveBeenCalledTimes(1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('RemoteFsService edit upload liveness', () => {
+  async function bigLocalFile(bytes: number) {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-upload-liveness-'))
+    const localFile = join(dir, 'edit.bin')
+    await writeFile(localFile, Buffer.alloc(bytes, 7))
+    return { dir, localFile }
+  }
+
+  function setupSftp(writeStream: Writable) {
+    const sftp = {
+      realpath: vi.fn((_path: string, cb: (error: Error | null, path: string) => void) => cb(null, '/srv/edit.bin')),
+      createWriteStream: vi.fn(() => writeStream),
+      ext_openssh_rename: vi.fn((_from: string, _to: string, cb: (error: Error | null) => void) => cb(null))
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => ({ mode: 0o100644, mtime: 0, size: 1 })),
+      chmod: vi.fn(async () => undefined),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+    return { sftp, shell }
+  }
+
+  it('rejects and cleans staging when the remote stops acknowledging writes', async () => {
+    const { dir, localFile } = await bigLocalFile(512 * 1024)
+    const stream = new Writable({
+      highWaterMark: 16 * 1024,
+      write() {
+        // never acknowledges
+      }
+    })
+    const { sftp, shell } = setupSftp(stream)
+    try {
+      await expect(
+        uploadForEdit('sess-1', localFile, '/srv/edit.bin', { idleTimeoutMs: 80, timeoutMs: 5_000 })
+      ).rejects.toMatchObject({ code: 'SSH_TIMEOUT', message: expect.stringMatching(/stalled/i) })
+      expect(stream.destroyed).toBe(true)
+      expect(sftp.ext_openssh_rename).not.toHaveBeenCalled()
+      expect(shell.unlink).toHaveBeenCalledWith(expect.stringContaining('/srv/edit.bin.ferry-tmp-'))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a slow upload alive while writes are still acknowledged', async () => {
+    const { dir, localFile } = await bigLocalFile(400 * 1024)
+    const received: number[] = []
+    const stream = new Writable({
+      highWaterMark: 16 * 1024,
+      autoDestroy: false,
+      write(chunk, _encoding, callback) {
+        received.push(chunk.length)
+        setTimeout(callback, 25)
+      }
+    })
+    const { sftp } = setupSftp(stream)
+    try {
+      await uploadForEdit('sess-1', localFile, '/srv/edit.bin', { idleTimeoutMs: 120, timeoutMs: 10_000 })
+      expect(received.reduce((a, b) => a + b, 0)).toBe(400 * 1024)
+      expect(sftp.ext_openssh_rename).toHaveBeenCalledTimes(1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces the overall deadline even while writes keep trickling through', async () => {
+    const { dir, localFile } = await bigLocalFile(2 * 1024 * 1024)
+    const stream = new Writable({
+      highWaterMark: 16 * 1024,
+      write(_chunk, _encoding, callback) {
+        setTimeout(callback, 20)
+      }
+    })
+    const { sftp } = setupSftp(stream)
+    try {
+      await expect(
+        uploadForEdit('sess-1', localFile, '/srv/edit.bin', { idleTimeoutMs: 1_000, timeoutMs: 150 })
+      ).rejects.toMatchObject({ code: 'SSH_TIMEOUT', message: expect.stringMatching(/exceeded/i) })
+      expect(sftp.ext_openssh_rename).not.toHaveBeenCalled()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('gives the sudo upload the long edit deadline instead of the 2 minute execStream default', async () => {
+    const { dir, localFile } = await bigLocalFile(1024)
+    const shell = {
+      execStream: vi.fn(async (_cmd: string, opts: { stdinStream: Readable }) => {
+        opts.stdinStream.resume()
+        return { code: 0, stderr: '' }
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+    try {
+      await uploadForEditSudo('sess-1', localFile, '/etc/app.conf')
+      expect(shell.execStream).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ timeoutMs: DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS }))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('stops a sudo upload whose stdin stalls', async () => {
+    const { dir, localFile } = await bigLocalFile(512 * 1024)
+    const shell = {
+      execStream: vi.fn(async (_cmd: string, opts: { stdinStream: Readable; timeoutMs?: number }) => {
+        await new Promise<void>((resolve, reject) => {
+          opts.stdinStream.on('error', reject)
+          opts.stdinStream.on('close', () => resolve())
+          opts.stdinStream.once('data', () => opts.stdinStream.pause())
+        })
+        return { code: 0, stderr: '' }
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+    try {
+      await expect(
+        uploadForEditSudo('sess-1', localFile, '/etc/app.conf', { idleTimeoutMs: 80, timeoutMs: 5_000 })
+      ).rejects.toMatchObject({ message: expect.stringMatching(/stalled/i) })
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

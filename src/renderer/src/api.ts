@@ -19,7 +19,6 @@ export class IpcError extends Error {
   readonly code: IpcErrorCode
   /** Set only for `HOST_KEY_MISMATCH` — the specific hop/target host:port that mismatched. */
   readonly hostKey?: { host: string; port: number }
-  /** Set only for PRO_REQUIRED — the gated feature, for the contextual upgrade dialog. */
   readonly proFeature?: ProFeatureId
   constructor(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }, proFeature?: ProFeatureId) {
     super(message)
@@ -122,8 +121,15 @@ function recordIpcPerf(sample: IpcPerfSample): void {
  * @param channel - a contract invoke channel string
  * @param args    - handler arguments (normalised to cloneable plain objects)
  */
-export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
-  const tracked = !QUIET_CHANNELS.has(channel)
+export function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return run<T>(channel, !QUIET_CHANNELS.has(channel), args)
+}
+
+export function invokeQuiet<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return run<T>(channel, false, args)
+}
+
+async function run<T>(channel: string, tracked: boolean, args: unknown[]): Promise<T> {
   const activity = tracked ? useIpcActivityStore() : null
   activity?.increment()
   const start = performance.now()
@@ -131,7 +137,6 @@ export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T>
   try {
     const res = (await window.api.invoke(channel, ...args.map(toCloneable))) as IpcResult<T>
     if (!res.ok) {
-      // The sidecar is authoritative: route PRO_REQUIRED to the matching dialog (Companion handles its own quota inline).
       if (res.code === 'PRO_REQUIRED') {
         if (res.proFeature === 'log_tail') {
           useTailLimitDialog().open(undefined, res.message)

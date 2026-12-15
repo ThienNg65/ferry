@@ -1,33 +1,130 @@
-const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
-const lin=c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;
-const L=([r,g,b])=>0.2126*lin(r)+0.7152*lin(g)+0.0722*lin(b);
-const cr=(a,b)=>{const x=L(a),y=L(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)};
-const over=(fg,a,bg)=>fg.map((c,i)=>c*a+bg[i]*(1-a)); // sRGB-space compositing, as browsers do
-function oklch(l,c,h){const hr=h*Math.PI/180,a=c*Math.cos(hr),b=c*Math.sin(hr);
- const l_=l+0.3963377774*a+0.2158037573*b,m_=l-0.1055613458*a-0.0638541728*b,s_=l-0.0894841844*a-1.2914855480*b;
- const [L3,M3,S3]=[l_**3,m_**3,s_**3];
- const r=4.0767416621*L3-3.3077115913*M3+0.2309699292*S3,g=-1.2684380046*L3+2.6097574011*M3-0.3413193965*S3,bb=-0.0041960771*L3-0.7034186147*M3+1.7076147010*S3;
- const enc=x=>{x=Math.min(1,Math.max(0,x));return x<=0.0031308?12.92*x:1.055*x**(1/2.4)-0.055};return [enc(r),enc(g),enc(bb)]}
-const blue400=hex('#5cb2fa'), blue300=hex('#92cffd'), blue500=hex('#0a84ff');
-const out=[];
-// LIGHT glass: canvas #f4f6fb; lobes at peak
-const lc=hex('#f4f6fb');
-const lightBgs={ 'primary-400 lobe 40%':over(blue400,.40,lc), 'accent lobe (primary-500 22%)':over(blue500,.22,lc), 'canvas':lc};
-const surfacesL={well:[[1,1,1],.88],chrome:[hex('#f8fafc'),.80],card:[[1,1,1],.78]};
-const textsL={muted:'#475569',default:'#334155'};
-for(const [bn,bg] of Object.entries(lightBgs))for(const [sn,[c,a]] of Object.entries(surfacesL)){const s=over(c,a,bg);for(const [tn,t] of Object.entries(textsL))out.push(['light',bn,sn,tn,cr(hex(t),s).toFixed(2)])}
-// DARK glass
-const dc=hex('#090d16');
-const darkBgs={'primary-400 lobe 34%':over(blue400,.34,dc),'accent lobe (primary-600 34%)':over(hex('#0968d6'),.34,dc),'canvas':dc};
-const surfacesD={well:[hex('#0b0f19'),.78],chrome:[hex('#0d121e'),.62],card:[hex('#0f172a'),.60]};
-const textsD={muted:'#a5b2c4',default:'#e2e8f0',primary400:'#5cb2fa'};
-for(const [bn,bg] of Object.entries(darkBgs))for(const [sn,[c,a]] of Object.entries(surfacesD)){const s=over(c,a,bg);for(const [tn,t] of Object.entries(textsD))out.push(['dark',bn,sn,tn,cr(hex(t),s).toFixed(2)])}
-// Light primary text on chrome (active tab label, links)
-out.push(['light','primary-400 lobe','chrome','primary-600 #0968d6',cr(hex('#0968d6'),over(hex('#f8fafc'),.8,lightBgs['primary-400 lobe 40%'])).toFixed(2)]);
-// Light selection row: primary/14 over well — text default
-const wellL=over([1,1,1],.88,lightBgs['primary-400 lobe 40%']);
-console.log('light selected row bg vs well (3:1 needed for UI):',cr(over(hex('#0968d6'),.14,wellL),wellL).toFixed(2));
-const wellD=over(hex('#0b0f19'),.78,darkBgs['primary-400 lobe 34%']);
-console.log('dark  selected row bg vs well:',cr(over(hex('#5cb2fa'),.14,wellD),wellD).toFixed(2));
-console.log('classic light selected primary/25 vs white:',cr(over(hex('#0968d6'),.25,[1,1,1]),[1,1,1]).toFixed(2));
-for(const r of out.sort((a,b)=>a[4]-b[4]).filter(r=>r[2]==='well'||r[4]<7).slice(0,14))console.log(r.join(' | '));
+const PRESETS = [
+  ['Blue', '#0a84ff', false],
+  ['Purple', '#8b5cf6', false],
+  ['Green', '#22c55e', false],
+  ['Orange', '#f97316', true],
+  ['Red', '#ef4444', true],
+  ['Teal', '#14b8a6', false],
+  ['Yellow(custom)', '#facc15', true],
+  ['Pink(custom)', '#ec4899', true],
+  ['Gray(custom)', '#64748b', false]
+]
+
+const SHADE_LUM = { 300: 0.52, 400: 0.34, 500: 0.175, 600: 0.125 }
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+const L = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+const cr = (a, b) => {
+  const x = L(a)
+  const y = L(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+const over = (fg, a, bg) => fg.map((c, i) => c * a + bg[i] * (1 - a))
+
+const rgbToHS = (r, g, b) => {
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return { h: 0, s: 0 }
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  let h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return { h: h * 60, s }
+}
+
+const hslToRgb = (h, s, l) => {
+  if (s === 0) return [l, l, l]
+  const f = (p, q, t) => {
+    if (t < 0) t += 1
+    if (t > 1) t -= 1
+    if (t < 1 / 6) return p + (q - p) * 6 * t
+    if (t < 1 / 2) return q
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
+    return p
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const hk = h / 360
+  return [f(p, q, hk + 1 / 3), f(p, q, hk), f(p, q, hk - 1 / 3)]
+}
+
+const ramp = (hStr) => {
+  const { h, s } = rgbToHS(...hex(hStr))
+  const out = {}
+  for (const [k, tl] of Object.entries(SHADE_LUM)) {
+    let lo = 0
+    let hi = 1
+    for (let i = 0; i < 24; i++) {
+      const m = (lo + hi) / 2
+      if (L(hslToRgb(h, s, m)) < tl) lo = m
+      else hi = m
+    }
+    out[k] = hslToRgb(h, s, (lo + hi) / 2)
+  }
+  return out
+}
+
+const lc = hex('#eceef2')
+const dc = hex('#090a0d')
+const panelDark = hex('#121419')
+const lMuted = hex('#334155')
+const lHigh = hex('#0f172a')
+const dMuted = hex('#a5b2c4')
+const dHigh = hex('#f8fafc')
+
+let failed = false
+const check = (label, ratio, min) => {
+  if (ratio < min) {
+    console.error(`FAIL ${label}: ${ratio.toFixed(2)} < ${min}`)
+    failed = true
+  }
+  return ratio.toFixed(2)
+}
+
+console.log('=== LIGHT MODE PRISM GLASS (Tray / 1A 0.76 / 1B 0.82 / Recessed / Selected) ===')
+for (const [name, hStr, warm] of PRESETS) {
+  const r = ramp(hStr)
+  const k = warm ? 0.68 : 1
+  const bg = over(r[500], 0.15 * k, over(r[400], 0.22 * k, lc))
+  const p1a = over(r[400], 0.045 * k, over([1, 1, 1], 0.76, bg))
+  const p1b = over(r[400], 0.045 * k, over([1, 1, 1], 0.82, bg))
+  const rec = over(lc, 0.65, p1b)
+  const sel = over(r[600], 0.18, p1b)
+  const row = [
+    name.padEnd(14),
+    `1A-mut:${check(`${name} L 1A mut`, cr(lMuted, p1a), 7)}`,
+    `1B-mut:${check(`${name} L 1B mut`, cr(lMuted, p1b), 7)}`,
+    `1A-pri:${check(`${name} L 1A pri`, cr(r[600], p1a), 4.5)}`,
+    `Tray-mut:${check(`${name} L Tray mut`, cr(lMuted, bg), 4.5)}`,
+    `Rec-mut:${check(`${name} L Rec mut`, cr(lMuted, rec), 7)}`,
+    `Sel-hi:${check(`${name} L Sel hi`, cr(lHigh, sel), 7)}`
+  ]
+  console.log(row.join(' | '))
+}
+
+console.log('\n=== DARK MODE PRISM GLASS (Tray / 1A 0.74 / 1B 0.80 / Recessed / Selected) ===')
+for (const [name, hStr, warm] of PRESETS) {
+  const r = ramp(hStr)
+  const k = warm ? 0.68 : 1
+  const bg = over(r[600], 0.15 * k, over(r[500], 0.22 * k, dc))
+  const p1a = over(r[500], 0.045 * k, over(panelDark, 0.74, bg))
+  const p1b = over(r[500], 0.045 * k, over(panelDark, 0.80, bg))
+  const rec = over(hex('#0a0b0f'), 0.58, p1b)
+  const sel = over(r[400], 0.2, p1b)
+  const row = [
+    name.padEnd(14),
+    `1A-mut:${check(`${name} D 1A mut`, cr(dMuted, p1a), 7)}`,
+    `1B-mut:${check(`${name} D 1B mut`, cr(dMuted, p1b), 7)}`,
+    `1A-pri:${check(`${name} D 1A pri`, cr(r[400], p1a), 4.5)}`,
+    `Tray-mut:${check(`${name} D Tray mut`, cr(dMuted, bg), 4.5)}`,
+    `Tray-pri:${check(`${name} D Tray pri`, cr(r[400], bg), 4.5)}`,
+    `Rec-mut:${check(`${name} D Rec mut`, cr(dMuted, rec), 7)}`,
+    `Sel-hi:${check(`${name} D Sel hi`, cr(dHigh, sel), 7)}`
+  ]
+  console.log(row.join(' | '))
+}
+
+if (failed) {
+  process.exit(1)
+}
+console.log('\nAll 9 accent presets pass WCAG AA/AAA targets.')

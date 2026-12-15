@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ColorPicker from '@nuxt/ui/components/ColorPicker.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import {
+  DEFAULT_BUILTIN_GEMINI_MODEL,
   DEFAULT_GEMINI_ENDPOINT,
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_OPTIONS,
@@ -20,6 +21,8 @@ import SettingsRow from './SettingsRow.vue'
 import LicensePanel from './LicensePanel.vue'
 import ProBadge from './ProBadge.vue'
 import { useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import { FREE_MAX_ACCENT_PRESETS } from '@shared/license'
 import HelpTooltip from './HelpTooltip.vue'
 import PasswordInput from './PasswordInput.vue'
 import TerminalAppearanceSettings from './TerminalAppearanceSettings.vue'
@@ -29,6 +32,7 @@ import { useBookmarksStore } from '../../stores/bookmarks.store'
 import { useHistoryStore } from '../../stores/history.store'
 import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
+import { useReviewPromptStore } from '../../stores/reviewPrompt.store'
 import { useNotify } from '../../composables/useNotify'
 import { useConfirm } from '../../composables/useConfirm'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
@@ -66,6 +70,7 @@ const bookmarks = useBookmarksStore()
 const historyStore = useHistoryStore()
 const update = useUpdateStore()
 const companion = useCompanionStore()
+const reviewPrompt = useReviewPromptStore()
 const notify = useNotify()
 const settingsDialog = useSettingsDialog()
 const confirm = useConfirm()
@@ -73,6 +78,7 @@ const ui = useUiStore()
 const editorPrefs = useEditorPrefsStore()
 const editorDialog = useEditorDialog()
 const licenseStore = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
 
 const allTabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
@@ -112,7 +118,7 @@ const downloadDetailText = computed(() => {
   }
   const speed = formatSpeed(prog.bytesPerSecond || 0)
   if (prog.total > 0) {
-    return `${downloadPercent.value}% · ${formatBytes(prog.transferred)} / ${formatBytes(prog.total)} (${speed})`
+    return `${downloadPercent.value}% - ${formatBytes(prog.transferred)} / ${formatBytes(prog.total)} (${speed})`
   }
   return `${downloadPercent.value}% (${speed})`
 })
@@ -153,8 +159,19 @@ function onLayoutPresetChange(preset: string): void {
   if (preset === 'workbench' || preset === 'classic') {
     ui.applyLayoutPreset(preset)
   } else if (preset === 'custom') {
+    if (!licenseStore.status.isPro) {
+      upgradeDialog.open('custom_layout')
+      return
+    }
     ui.setShowActivityRail(ui.showActivityRail, true)
   }
+}
+function onCustomLayoutToggle(fn: () => void): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_layout')
+    return
+  }
+  fn()
 }
 function openVisualLayoutPicker(): void {
   emit('update:open', false)
@@ -167,12 +184,12 @@ const proxyTypeOptions: { label: string; value: ProxyType }[] = [
 const aiProviderOptions = computed<{ label: string; value: CompanionAiProvider }[]>(() => {
   const opts: { label: string; value: CompanionAiProvider }[] = [
     { label: 'Off (Local engine)', value: 'none' },
-    { label: 'Google Gemini (BYO Key · 10/day Free)', value: 'gemini' }
+    { label: 'Ferry AI (Built-in)', value: 'ferry-builtin' },
+    { label: 'Google Gemini (BYO Key, Unlimited)', value: 'gemini' }
   ]
   if (companion.aiConfig.provider === 'ferry-pro' || aiProvider.value === 'ferry-pro') {
     opts.push({ label: 'Ferry Pro Managed AI (legacy)', value: 'ferry-pro' })
   }
-  // Only the providers this build offers (the Mac App Store build has no Ferry Pro); see the store getter.
   return opts.filter((o) => companion.availableAiProviders.includes(o.value))
 })
 const aiProvider = ref<CompanionAiProvider>('none')
@@ -203,23 +220,59 @@ const hasSavedKeyForSelectedProvider = computed(() => {
   return cfg.provider === aiProvider.value && cfg.hasApiKey
 })
 
-watch(aiProvider, (next) => {
+let geminiEndpointDraft = DEFAULT_GEMINI_ENDPOINT
+let geminiModelDraft = DEFAULT_GEMINI_MODEL
+
+const aiDirty = computed(() => {
+  if (!companion.aiConfigLoaded) return false
+  if (aiApiKey.value.trim().length > 0) return true
+  if (aiProvider.value !== companion.aiConfig.provider) return true
+  if (aiProvider.value === 'gemini') {
+    const savedEndpoint = companion.aiConfig.endpoint || DEFAULT_GEMINI_ENDPOINT
+    const savedModel = companion.aiConfig.model || DEFAULT_GEMINI_MODEL
+    return aiEndpoint.value.trim() !== savedEndpoint || aiModel.value.trim() !== savedModel
+  }
+  return false
+})
+
+watch(aiProvider, (next, prev) => {
   aiError.value = null
   aiTestStatus.value = null
+  if (prev && prev !== next) {
+    if (prev === 'gemini') {
+      geminiEndpointDraft = aiEndpoint.value.trim() || DEFAULT_GEMINI_ENDPOINT
+      geminiModelDraft = aiModel.value.trim() || DEFAULT_GEMINI_MODEL
+    }
+    aiApiKey.value = ''
+  }
   if (next === 'gemini') {
-    if (!aiEndpoint.value.trim()) aiEndpoint.value = DEFAULT_GEMINI_ENDPOINT
-    if (!aiModel.value.trim()) aiModel.value = DEFAULT_GEMINI_MODEL
+    aiEndpoint.value = geminiEndpointDraft || DEFAULT_GEMINI_ENDPOINT
+    aiModel.value = geminiModelDraft || DEFAULT_GEMINI_MODEL
+  } else if (next === 'ferry-builtin') {
+    aiEndpoint.value = DEFAULT_GEMINI_ENDPOINT
+    aiModel.value = DEFAULT_BUILTIN_GEMINI_MODEL
   } else if (next === 'ferry-pro') {
     if (aiEndpoint.value.trim() === DEFAULT_GEMINI_ENDPOINT) aiEndpoint.value = ''
-    if (!aiModel.value.trim()) aiModel.value = DEFAULT_GEMINI_MODEL
+    if (!aiModel.value.trim() || aiModel.value === DEFAULT_BUILTIN_GEMINI_MODEL) aiModel.value = DEFAULT_GEMINI_MODEL
   }
 })
 
 async function syncCompanionAiForm(): Promise<void> {
   const cfg = await companion.loadAiConfig()
+  if (!props.open) return
+  if (cfg.provider === 'gemini') {
+    geminiEndpointDraft = cfg.endpoint || DEFAULT_GEMINI_ENDPOINT
+    geminiModelDraft = cfg.model || DEFAULT_GEMINI_MODEL
+  }
   aiProvider.value = cfg.provider
-  aiEndpoint.value = cfg.endpoint || (cfg.provider === 'gemini' ? DEFAULT_GEMINI_ENDPOINT : '')
-  aiModel.value = cfg.model || (cfg.provider !== 'none' ? DEFAULT_GEMINI_MODEL : '')
+  aiEndpoint.value = cfg.endpoint || (cfg.provider === 'gemini' || cfg.provider === 'ferry-builtin' ? DEFAULT_GEMINI_ENDPOINT : '')
+  aiModel.value =
+    cfg.model ||
+    (cfg.provider === 'ferry-builtin'
+      ? DEFAULT_BUILTIN_GEMINI_MODEL
+      : cfg.provider !== 'none'
+        ? DEFAULT_GEMINI_MODEL
+        : '')
   aiApiKey.value = ''
   aiError.value = null
   aiTestStatus.value = null
@@ -230,6 +283,17 @@ async function saveCompanionAi(clearKey = false, silent = false): Promise<void> 
   aiError.value = null
   aiTestStatus.value = null
   try {
+    if (
+      !clearKey &&
+      (aiProvider.value === 'gemini' || aiProvider.value === 'ferry-pro') &&
+      !aiApiKey.value.trim() &&
+      !hasSavedKeyForSelectedProvider.value
+    ) {
+      aiError.value = aiProvider.value === 'ferry-pro'
+        ? 'Please enter a Ferry Pro License Token before saving.'
+        : 'Please enter a Gemini API key before saving.'
+      return
+    }
     const endpoint =
       aiProvider.value === 'gemini' && !aiEndpoint.value.trim()
         ? DEFAULT_GEMINI_ENDPOINT
@@ -237,13 +301,19 @@ async function saveCompanionAi(clearKey = false, silent = false): Promise<void> 
     const model =
       aiProvider.value === 'none'
         ? ''
-        : aiModel.value.trim() || DEFAULT_GEMINI_MODEL
+        : aiProvider.value === 'ferry-builtin'
+          ? DEFAULT_BUILTIN_GEMINI_MODEL
+          : aiModel.value.trim() || DEFAULT_GEMINI_MODEL
     await companion.saveAiConfig({
       provider: aiProvider.value,
       endpoint: aiProvider.value === 'none' ? '' : endpoint,
       model,
       apiKey: clearKey ? '' : (aiApiKey.value ? aiApiKey.value : undefined)
     })
+    if (aiProvider.value === 'gemini') {
+      geminiEndpointDraft = endpoint
+      geminiModelDraft = model
+    }
     aiApiKey.value = ''
     if (!silent) {
       notify.success(clearKey ? 'Saved API key cleared' : 'Companion AI settings saved')
@@ -262,15 +332,18 @@ async function testCompanionAi(): Promise<void> {
   try {
     if (aiProvider.value === 'none') return
     const endpoint =
-      aiProvider.value === 'gemini' && !aiEndpoint.value.trim()
+      (aiProvider.value === 'gemini' || aiProvider.value === 'ferry-builtin') && !aiEndpoint.value.trim()
         ? DEFAULT_GEMINI_ENDPOINT
         : aiEndpoint.value.trim()
-    const model = aiModel.value.trim() || DEFAULT_GEMINI_MODEL
+    const model =
+      aiProvider.value === 'ferry-builtin'
+        ? DEFAULT_BUILTIN_GEMINI_MODEL
+        : aiModel.value.trim() || DEFAULT_GEMINI_MODEL
     const res = await companion.testAiConnection({
       provider: aiProvider.value,
       endpoint,
       model,
-      apiKey: aiApiKey.value ? aiApiKey.value : undefined
+      apiKey: aiProvider.value === 'ferry-builtin' ? undefined : aiApiKey.value ? aiApiKey.value : undefined
     })
     if (res.ok) {
       aiTestStatus.value = `Connected (${res.provider ?? aiProvider.value}).`
@@ -334,6 +407,7 @@ async function submitVaultAction(): Promise<void> {
       const res = await invoke<{
         imported: number
         skipped: number
+        skippedPro: number
         customSnippets: Array<{ label: string; command: string; description: string }>
       } | null>(INVOKE_CHANNELS.sitesImportVault, {
         passphrase: vaultPassphrase.value
@@ -341,9 +415,10 @@ async function submitVaultAction(): Promise<void> {
       if (res) {
         const snippetsAdded = companion.mergeImportedSnippets(res.customSnippets)
         await useSitesStore().fetchSites()
+        const proNote = res.skippedPro > 0 ? `, ${res.skippedPro} skipped: jump host/proxy needs Pro` : ''
         notify.success(
           'Encrypted vault imported',
-          `Imported ${res.imported} site(s) (${res.skipped} duplicate skipped) and ${snippetsAdded} snippet(s).`
+          `Imported ${res.imported} site(s) (${res.skipped} duplicate skipped${proNote}) and ${snippetsAdded} snippet(s).`
         )
         vaultMode.value = null
       }
@@ -363,7 +438,8 @@ watch(
     if (isOpen) {
       void syncCompanionAiForm()
     }
-  }
+  },
+  { immediate: true }
 )
 
 const ACCENT_PRESETS: { label: string; hex: string }[] = [
@@ -403,6 +479,10 @@ function normalizeHex(raw: string, allowShort = false): string | null {
 }
 
 function onCustomHexInput(val: string): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
   customHexInput.value = val
   const normalized = normalizeHex(val, false)
   if (normalized) {
@@ -411,13 +491,29 @@ function onCustomHexInput(val: string): void {
   }
 }
 
-function selectAccentPreset(hex: string): void {
+function selectAccentPreset(hex: string, index: number): void {
+  if (index >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
   ui.setAccentColor(hex)
   customHexInput.value = hex
   hexInputInvalid.value = false
 }
 
+function toggleCustomPicker(): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
+  showCustomPicker.value = !showCustomPicker.value
+}
+
 function commitCustomHex(): void {
+  if (!licenseStore.status.isPro) {
+    upgradeDialog.open('custom_accent')
+    return
+  }
   const normalized = normalizeHex(customHexInput.value, true)
   if (normalized) {
     hexInputInvalid.value = false
@@ -676,7 +772,7 @@ async function handleCheckUpdate(): Promise<void> {
       update.currentVersion ? `Ferry v${update.currentVersion} is the latest version` : 'You are running the latest version'
     )
   } else if (res.status === 'disabled') {
-    notify.error('Updates unavailable', 'Auto-update is disabled in development mode')
+    notify.error('Updates unavailable', 'Auto-update is disabled in development mode', { transient: true })
   } else if (res.status === 'error' && res.error) {
     notify.error('Update check failed', res.error)
   }
@@ -804,10 +900,12 @@ async function onDeleteAllData(): Promise<void> {
 }
 
 async function close(): Promise<void> {
-  if (dirty.value) {
+  if (dirty.value || aiDirty.value) {
     const discard = await confirm({
-      title: 'Discard network changes?',
-      body: 'You have unsaved bandwidth or proxy changes.',
+      title: dirty.value ? 'Discard network changes?' : 'Discard AI settings?',
+      body: dirty.value
+        ? 'You have unsaved bandwidth or proxy changes.'
+        : 'You have unsaved Companion AI provider changes.',
       confirmLabel: 'Discard',
       confirmColor: 'warning'
     })
@@ -857,7 +955,7 @@ async function saveNetwork(): Promise<void> {
     :open="open"
     title="Settings"
     :content="{ onKeydown: (e: KeyboardEvent) => { if (e.key === 'Tab') onDialogTabKeydown(e) } }"
-    :ui="{ overlay: ui.glassUiEnabled ? 'bg-black/25 dark:bg-black/45' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
+    :ui="{ overlay: ui.glassUiEnabled ? '' : 'bg-black/45 dark:bg-black/60', content: 'max-w-3xl h-[35rem] max-h-[85vh]', body: 'min-h-0 p-0 sm:p-0 overflow-hidden' }"
     @update:open="(v: boolean) => { if (!v) close() }"
   >
     <template #body>
@@ -942,13 +1040,17 @@ async function saveNetwork(): Promise<void> {
                     </UButton>
                   </div>
                   <div class="divide-y divide-muted/60 rounded-xl border border-muted/80 bg-muted/20 px-3.5 text-xs">
+                    <div v-if="!licenseStore.status.isPro" class="flex items-center justify-between gap-2 py-2 text-2xs text-muted">
+                      <span>Custom layout controls require Ferry Pro.</span>
+                      <ProBadge />
+                    </div>
                     <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
                       <span class="text-default">Activity rail</span>
                       <USwitch
                         :model-value="ui.showActivityRail"
                         aria-label="Activity rail"
                         size="xs"
-                        @update:model-value="(v: boolean) => ui.setShowActivityRail(v, true)"
+                        @update:model-value="(v: boolean) => onCustomLayoutToggle(() => ui.setShowActivityRail(v, true))"
                       />
                     </label>
                     <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5">
@@ -957,7 +1059,7 @@ async function saveNetwork(): Promise<void> {
                         :model-value="ui.showLocalPane"
                         aria-label="Dual-pane files"
                         size="xs"
-                        @update:model-value="(v: boolean) => ui.setShowLocalPane(v, true)"
+                        @update:model-value="(v: boolean) => onCustomLayoutToggle(() => ui.setShowLocalPane(v, true))"
                       />
                     </label>
                     <div class="flex items-center justify-between gap-3 py-2.5">
@@ -968,7 +1070,7 @@ async function saveNetwork(): Promise<void> {
                         orientation="horizontal"
                         size="xs"
                         :ui="{ fieldset: 'flex-wrap gap-y-1' }"
-                        @update:model-value="(v: string) => ui.setSitesSidebarMode(v as SitesSidebarMode, true)"
+                        @update:model-value="(v: string) => onCustomLayoutToggle(() => ui.setSitesSidebarMode(v as SitesSidebarMode, true))"
                       />
                     </div>
                     <div class="flex items-center justify-between gap-3 py-2.5">
@@ -979,7 +1081,7 @@ async function saveNetwork(): Promise<void> {
                         orientation="horizontal"
                         size="xs"
                         :ui="{ fieldset: 'flex-wrap gap-y-1' }"
-                        @update:model-value="(v: string) => ui.setToolPlacement(v as ToolPlacement, true)"
+                        @update:model-value="(v: string) => onCustomLayoutToggle(() => ui.setToolPlacement(v as ToolPlacement, true))"
                       />
                     </div>
                   </div>
@@ -987,7 +1089,7 @@ async function saveNetwork(): Promise<void> {
               </SettingsRow>
               <SettingsRow
                 label="Reduce transparency"
-                description="Opaque surfaces with the same Noto font, colours, and layout."
+                description="Use solid opaque panel and overlay surfaces."
               >
                 <USwitch
                   :model-value="!ui.glassUiEnabled"
@@ -1008,15 +1110,18 @@ async function saveNetwork(): Promise<void> {
                 <div class="flex flex-wrap items-start justify-between gap-4">
                   <div class="flex flex-col gap-2.5">
                     <div class="flex flex-wrap items-center gap-2">
-                      <UTooltip v-for="preset in ACCENT_PRESETS" :key="preset.hex" :text="preset.label">
+                      <UTooltip v-for="(preset, idx) in ACCENT_PRESETS" :key="preset.hex" :text="idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? `${preset.label} (Pro)` : preset.label">
                         <button
                           type="button"
-                          class="flex size-6 shrink-0 items-center justify-center rounded-full ring-2 ring-offset-2 ring-offset-default focus-visible:outline-2 focus-visible:outline-primary"
-                          :class="ui.accentColor === preset.hex ? 'ring-primary' : 'ring-transparent'"
+                          class="relative flex size-6 shrink-0 items-center justify-center rounded-full ring-2 ring-offset-2 ring-offset-default focus-visible:outline-2 focus-visible:outline-primary"
+                          :class="[
+                            ui.accentColor === preset.hex ? 'ring-primary' : 'ring-transparent',
+                            idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? 'opacity-75' : ''
+                          ]"
                           :style="{ backgroundColor: preset.hex }"
-                          :aria-label="preset.label"
+                          :aria-label="idx >= FREE_MAX_ACCENT_PRESETS && !licenseStore.status.isPro ? `${preset.label} (Pro)` : preset.label"
                           :aria-pressed="ui.accentColor === preset.hex"
-                          @click="selectAccentPreset(preset.hex)"
+                          @click="selectAccentPreset(preset.hex, idx)"
                         >
                           <UIcon v-if="ui.accentColor === preset.hex" name="i-lucide-check" class="size-3.5 text-white" />
                         </button>
@@ -1025,10 +1130,11 @@ async function saveNetwork(): Promise<void> {
                         type="button"
                         class="flex h-6 items-center gap-1 rounded-full border border-default px-2 text-2xs text-muted transition-colors hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
                         :aria-expanded="showCustomPicker"
-                        @click="showCustomPicker = !showCustomPicker"
+                        @click="toggleCustomPicker"
                       >
                         <UIcon name="i-lucide-pipette" class="size-3" />
-                        Custom…
+                        <span>Custom</span>
+                        <ProBadge />
                       </button>
                     </div>
                     <div class="flex items-center gap-2">
@@ -1170,8 +1276,8 @@ async function saveNetwork(): Promise<void> {
                   <p class="text-xs font-semibold text-highlighted">AI provider</p>
                   <HelpTooltip tooltip-id="settingsAiProvider" />
                 </div>
-                  <p class="mt-1 text-2xs text-muted">
-                    Bring your own Google AI Studio Gemini key (10 AI chats/day Free, unlimited on Pro). Prompts are redacted locally before transit.
+                  <p class="mt-1 text-xs text-muted">
+                    Ferry AI works out of the box (5/day Free, 75/day Pro), or use your own Google AI Studio Gemini key without daily limits. Prompts are redacted locally before transit.
                   </p>
                 <div class="mt-2.5 flex flex-col gap-2">
                   <URadioGroup
@@ -1180,7 +1286,10 @@ async function saveNetwork(): Promise<void> {
                     orientation="horizontal"
                     :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
                   />
-                  <template v-if="aiProvider !== 'none'">
+                  <p v-if="aiProvider === 'ferry-builtin'" class="text-xs text-muted">
+                    Uses built-in Gemini Flash-Lite with zero setup. {{ licenseStore.status.isPro ? 'Pro includes 75 chats/day.' : 'Free includes 5 chats/day.' }}
+                  </p>
+                  <template v-if="aiProvider === 'gemini' || aiProvider === 'ferry-pro'">
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <label class="flex flex-col gap-1 text-xs">
                         <span class="text-muted">
@@ -1228,11 +1337,11 @@ async function saveNetwork(): Promise<void> {
                       />
                     </div>
                   </template>
-                  <p v-if="aiError" class="text-2xs text-error">{{ aiError }}</p>
-                  <p v-else-if="aiTestStatus" class="text-2xs text-success">{{ aiTestStatus }}</p>
+                  <p v-if="aiError" role="alert" class="text-xs text-error">{{ aiError }}</p>
+                  <p v-else-if="aiTestStatus" role="status" aria-live="polite" class="text-xs text-success">{{ aiTestStatus }}</p>
                   <div class="flex flex-wrap items-center justify-end gap-1.5">
                     <UButton
-                      v-if="aiProvider !== 'none' && hasSavedKeyForSelectedProvider"
+                      v-if="(aiProvider === 'gemini' || aiProvider === 'ferry-pro') && hasSavedKeyForSelectedProvider"
                       size="xs"
                       color="neutral"
                       variant="ghost"
@@ -1372,7 +1481,7 @@ async function saveNetwork(): Promise<void> {
               <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Privacy &amp; Legal</h2>
               <SettingsRow
                 label="Maintainer & Contact"
-                description="ThienNg65 · ferryssh.com · Zero telemetry, cookies, or AI training."
+                description="The Ferry Team, support@ferryssh.com, ferryssh.com. Zero telemetry, cookies, or AI training."
               >
                 <span class="text-xs text-muted">
                   {{
@@ -1514,7 +1623,7 @@ async function saveNetwork(): Promise<void> {
               aria-labelledby="settings-tab-updates"
             >
               <h2 class="mb-2 border-b border-muted/60 pb-2.5 text-base font-semibold text-highlighted">Updates & About</h2>
-              <SettingsRow label="Ferry" description="Lightweight SFTP client.">
+              <SettingsRow label="Ferry" description="SSH, SFTP, terminal, live log tailing, and server monitor.">
                 <span class="text-sm text-toned">{{ update.currentVersion ? `v${update.currentVersion}` : '' }}</span>
               </SettingsRow>
               <SettingsRow v-if="!update.managedBy" label="Automatically check for updates">
@@ -1550,8 +1659,8 @@ async function saveNetwork(): Promise<void> {
                   class="h-1.5 w-full overflow-hidden rounded bg-muted"
                 >
                   <div
-                    class="h-full bg-primary transition-[width] duration-300"
-                    :style="{ width: `${downloadPercent}%` }"
+                    class="h-full w-full origin-left bg-primary transition-transform duration-[var(--ferry-motion-standard)]"
+                    :style="{ transform: `scaleX(${downloadPercent / 100})` }"
                   />
                 </div>
               </div>
@@ -1614,6 +1723,34 @@ async function saveNetwork(): Promise<void> {
                 </span>
                 <span v-if="update.status === 'not-available'" class="text-xs text-muted">Latest version installed</span>
                 <span v-else-if="update.status === 'disabled'" class="text-xs text-muted">Dev mode</span>
+              </div>
+
+              <div v-if="reviewPrompt.isWindows" class="mt-4 border-t border-muted/60 pt-3">
+                <SettingsRow
+                  label="Feedback & Rating"
+                  description="Rate Ferry on the Microsoft Store or send a bug report."
+                >
+                  <div class="flex flex-wrap gap-2">
+                    <UButton
+                      size="xs"
+                      variant="outline"
+                      color="neutral"
+                      icon="i-lucide-star"
+                      @click="void reviewPrompt.acceptRate()"
+                    >
+                      Rate on Microsoft Store
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      variant="outline"
+                      color="neutral"
+                      icon="i-lucide-message-square-warning"
+                      @click="() => { emit('update:open', false); void reviewPrompt.reportIssue() }"
+                    >
+                      Report an issue
+                    </UButton>
+                  </div>
+                </SettingsRow>
               </div>
             </div>
           </div>

@@ -88,7 +88,6 @@ export function registerSettingsHandlers(): void {
   handle<void>(INVOKE_CHANNELS.settingsSetDefaultProxy, (proxy) => {
     const validated = proxy === null || proxy === undefined ? null : validateProxyConfig(proxy, INVOKE_CHANNELS.settingsSetDefaultProxy)
     if (validated) {
-      // Clearing is always free; setting or changing the default proxy needs Pro.
       const current = AppSettingsStore.getInstance().get().defaultProxy
       const changed =
         !current ||

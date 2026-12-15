@@ -4,6 +4,7 @@ import { SCROLLBACK_OPTIONS, useUiStore } from '../../stores/ui.store'
 import { useTerminalStreamsStore } from '../../stores/terminalStreams.store'
 import {
   CUSTOM_FONT_ID,
+  DEFAULT_SCHEME_ID,
   FONT_PRESETS,
   MAX_FONT_SIZE,
   MAX_LINE_HEIGHT,
@@ -14,12 +15,46 @@ import {
   isBundledFont,
   resolveTheme
 } from '../../utils/terminalAppearance'
+import { FREE_MAX_SCROLLBACK } from '@shared/license'
 import { isFontInstalled } from '../../utils/fontInstalled'
+import { useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import ProBadge from './ProBadge.vue'
 import SettingsRow from './SettingsRow.vue'
 import HelpTooltip from './HelpTooltip.vue'
 
 const ui = useUiStore()
 const terminalStreams = useTerminalStreamsStore()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
+
+function onSelectScheme(schemeId: string, event?: Event): void {
+  if (schemeId !== DEFAULT_SCHEME_ID && !license.status.isPro) {
+    if (event?.target instanceof HTMLInputElement) {
+      event.target.checked = ui.terminalScheme === schemeId
+    }
+    upgradeDialog.open('terminal_customization')
+    return
+  }
+  ui.setTerminalScheme(schemeId)
+}
+
+function onSelectFont(fontId: string): void {
+  if (fontId === CUSTOM_FONT_ID && !license.status.isPro) {
+    upgradeDialog.open('terminal_customization')
+    return
+  }
+  ui.setTerminalFont(fontId)
+}
+
+function onSelectScrollback(lines: number): void {
+  if (lines > FREE_MAX_SCROLLBACK && !license.status.isPro) {
+    upgradeDialog.open('terminal_customization')
+    return
+  }
+  ui.setTerminalScrollback(lines)
+  terminalStreams.applyAppearance()
+}
 
 const fontItems = [
   ...FONT_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })),
@@ -110,10 +145,13 @@ function onLineHeight(value: number | null | undefined): void {
           class="sr-only"
           :value="card.id"
           :checked="ui.terminalScheme === card.id"
-          @change="ui.setTerminalScheme(card.id)"
+          @change="onSelectScheme(card.id, $event)"
         />
         <span class="flex items-center justify-between gap-2 text-xs font-medium text-highlighted">
-          {{ card.name }}
+          <span class="inline-flex items-center gap-1">
+            <span>{{ card.name }}</span>
+            <ProBadge v-if="card.id !== DEFAULT_SCHEME_ID" />
+          </span>
           <UIcon v-if="ui.terminalScheme === card.id" name="i-lucide-check" class="size-3.5 shrink-0 text-primary" />
         </span>
         <span class="flex h-4 overflow-hidden rounded-sm" :style="{ background: card.theme.background }">
@@ -130,7 +168,7 @@ function onLineHeight(value: number | null | undefined): void {
             :model-value="ui.terminalFont"
             :items="fontItems"
             class="w-full"
-            @update:model-value="(v: string) => ui.setTerminalFont(v)"
+            @update:model-value="(v: string) => onSelectFont(v)"
           />
           <UInput
             v-if="ui.terminalFont === CUSTOM_FONT_ID"
@@ -183,7 +221,7 @@ function onLineHeight(value: number | null | undefined): void {
           :model-value="ui.terminalScrollback"
           :items="SCROLLBACK_OPTIONS"
           class="w-32"
-          @update:model-value="(v: number) => { ui.setTerminalScrollback(v); terminalStreams.applyAppearance() }"
+          @update:model-value="(v: number) => onSelectScrollback(v)"
         />
       </SettingsRow>
       <SettingsRow

@@ -2,24 +2,23 @@
 
 **Effective Date:** 2026-12-04  
 **Terms Version:** 1.3  
-**Maintainer:** ThienNg65  
-**Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
+**Maintainer:** The Ferry Team  
+**Contact:** [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
 
 By downloading, installing, or using **Ferry**, you agree to these Terms of Service.
 
 ## 1. License Grant & Tiers
 
-Ferry is proprietary software owned by **ThienNg65**. Subject to your compliance with these Terms, ThienNg65 grants you a personal, non-exclusive, non-transferable, revocable license to install and use Ferry under the **Free**, **Pro Personal**, or **Pro Commercial** tier (Commercial licenses may reassign seats between staff within the purchasing organization). You may not redistribute, resell, rent, sublicense, or remove or bypass license checks or technical limitations in Ferry. Releases of Ferry up to and including v1.9.1 were published under the MIT License; that license remains in effect for those versions only.
+Ferry is proprietary software owned by **The Ferry Team**. Subject to your compliance with these Terms, The Ferry Team grants you a personal, non-exclusive, non-transferable, revocable license to install and use Ferry under the **Free**, **Pro** (Monthly or Yearly subscription), or **Pro Lifetime** (One-Time Purchase) plan. You may not redistribute, resell, rent, sublicense, or remove or bypass license checks or technical limitations in Ferry. Releases of Ferry up to and including v1.9.1 were published under the MIT License; that license remains in effect for those versions only.
 
-All local SSH/SFTP features, local Companion snippets, offline diagnostics, and Bring-Your-Own-Key (BYO) Google Gemini API integration (up to 10 AI chats/day on Free, unlimited on Pro) work locally without creating an account. If a legacy Ferry Pro Managed AI proxy setting was previously configured, prompts redacted locally are sent only to that configured endpoint. When you configure a third-party AI provider (such as Google AI Studio / Gemini API) with your own API key, your use of that API is governed by the respective provider's terms. Third-party open-source components bundled with Ferry remain subject to their respective licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+All local SSH/SFTP features, local Companion snippets, offline diagnostics, and Bring-Your-Own-Key (BYO) Google Gemini API integration (up to 3 AI chats/day on Free, unlimited on Pro) work locally without creating an account. If a legacy Ferry Pro Managed AI proxy setting was previously configured, prompts redacted locally are sent only to that configured endpoint. When you configure a third-party AI provider (such as Google AI Studio / Gemini API) with your own API key, your use of that API is governed by the respective provider's terms. Third-party open-source components bundled with Ferry remain subject to their respective licenses, listed in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 
 ### Ferry Pro licensing, plans & ownership
 
-- **Free ($0):** may be used anywhere, including at work, with up to 3 saved sites, 2 simultaneous session tabs, 3 concurrent live logs, and 10 Companion AI chats per day. Saved tunnel rules remain viewable and editable, and full SFTP and the SSH Terminal are included. Proxy profiles, jump hosts, port forwarding, folder sync, file visibility filters, live Resource Monitor refresh (1s-10s) and process details, and more than 3 concurrent live logs, saved sites, session tabs or daily Companion AI chats require Pro. The Mac App Store build includes all features and has no licensing.
-- **Ferry Pro Personal:** bought and owned by an individual. The license stays with that person and may be used anywhere, including at work, on up to 3 of their devices (the same ownership model as JetBrains and Sublime individual licenses).
-- **Ferry Pro Commercial:** bought and owned by a company, priced per seat, with a VAT invoice. Each seat may be reassigned between staff and includes 3 device activations.
-- **Updates:** a Pro license includes one year of updates and keeps working on every version you have installed. A discounted renewal may be offered later.
-- **Trials, refunds and revocation:** the 14-day trial is available once per person and device. Purchases can be refunded within 14 days through Paddle; a fully refunded or charged-back key is revoked for new activations. Tokens already activated on a device keep working offline.
+- **Free ($0):** may be used anywhere, including at work, with up to 4 saved sites, 2 simultaneous session tabs, 1 active live log, and 3 Companion AI chats per day. Saved tunnel rules remain viewable and editable, and full SFTP, the SSH Terminal, Modern Glass UI, Light/Dark mode, and the first 3 accent presets are included. Proxy profiles, jump hosts, port forwarding, folder sync, file visibility filters, live Resource Monitor refresh (1s-10s) and process details, Pro customization (custom accent colors beyond the first 3 presets, custom workspace layout, Pro terminal/editor themes, custom fonts, >5k scrollback, and power editor code customization), and more than 1 active live log, 4 saved sites, 2 session tabs, or 3 daily Companion AI chats require Pro. The Mac App Store build includes all features and has no licensing.
+- **Ferry Pro (Monthly or Yearly subscription):** includes a 7-day free trial (cancel anytime before day 7 via https://www.ferryssh.com/account and pay nothing), all updates while subscribed, and activation on up to 3 devices.
+- **Ferry Pro Lifetime (One-Time Purchase):** single payment, all future app updates included, works 100% offline after activation, and activation on up to 3 devices.
+- **Trials, refunds and revocation:** the 7-day trial is available once per person and device. Purchases can be refunded within 7 calendar days through Paddle; where applicable consumer law or Paddle's Buyer Terms provide additional statutory rights, Paddle handles those requests accordingly; a fully refunded or charged-back key is revoked for new activations, and an activated device returns to Free the next time Ferry starts with a connection to the license service. Offline devices keep working until then.
 - **Your data stays yours:** if a trial ends or Pro lapses, you keep access to everything you saved. You can still view, connect to, edit, delete and export your sites.
 - **Payments:** handled by Paddle as merchant of record; Paddle's terms apply to the purchase.
 
@@ -42,4 +41,4 @@ To the maximum extent permitted by applicable law:
 
 ## 5. Copyright & Contact
 
-If you have copyright, licensing, or legal questions regarding Ferry, please contact the maintainer via [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new).
+If you have copyright, licensing, or legal questions regarding Ferry, please contact The Ferry Team at [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), or [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new).

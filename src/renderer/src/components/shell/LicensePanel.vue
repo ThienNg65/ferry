@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useLicenseStore } from '../../stores/license.store'
+import CopyIcon from './CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import SettingsRow from './SettingsRow.vue'
 
-const PRICING_URL = 'https://ferryssh.com/#pricing'
+const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
 const license = useLicenseStore()
 const notify = useNotify()
@@ -28,7 +29,7 @@ async function run(kind: NonNullable<typeof busy.value>, fn: () => Promise<void 
 }
 
 const startTrial = (): Promise<void> =>
-  run('trial', async () => { await license.startTrial(email.value); email.value = '' }, 'Your 14-day Pro trial has started.')
+  run('trial', async () => { await license.startTrial(email.value); email.value = '' }, 'Your 7-day Pro trial has started.')
 const activate = (): Promise<void> =>
   run('key', async () => { await license.activate(key.value); key.value = '' }, 'Ferry Pro is activated on this device.')
 const importToken = (): Promise<void> =>
@@ -45,7 +46,7 @@ const deactivate = (): Promise<void> =>
 async function copyDeviceId(): Promise<void> {
   try {
     await navigator.clipboard.writeText(license.status.machineHash)
-    notify.success('Device ID copied')
+    notify.success('Device ID copied', undefined, { log: false, copyKey: 'device-id' })
   } catch {
     notify.error('Could not copy', 'Select the Device ID and copy it manually.')
   }
@@ -54,7 +55,7 @@ async function copyDeviceId(): Promise<void> {
 
 <template>
   <div>
-    <SettingsRow label="Plan" description="Free includes 3 saved sites, 2 tabs, SFTP and the SSH Terminal. It is allowed at work.">
+    <SettingsRow label="Plan" description="Free includes 4 saved sites, 2 tabs, 1 live log, 5 AI chats/day, SFTP, and the SSH Terminal. Allowed at work.">
       <span class="rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary" data-testid="license-tier">
         {{ license.tierLabel }}
       </span>
@@ -85,8 +86,8 @@ async function copyDeviceId(): Promise<void> {
     <template v-else>
       <SettingsRow
         v-if="!license.status.trialUsed"
-        label="Start a 14-day Pro trial"
-        description="We email you once, around day 12, before the trial ends. Reply unsubscribe to stop it. No card needed."
+        label="Start a 7-day Pro trial"
+        description="We email you once, around day 5, before the trial ends. Reply unsubscribe to stop it. No card needed."
         stacked
       >
         <form class="flex gap-2" @submit.prevent="startTrial">
@@ -102,7 +103,7 @@ async function copyDeviceId(): Promise<void> {
         </form>
       </SettingsRow>
 
-      <SettingsRow label="Buy Ferry Pro" description="Personal $29 (lower in many regions) or Commercial $59 per seat. 14-day refund.">
+      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund.">
         <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>
@@ -121,7 +122,13 @@ async function copyDeviceId(): Promise<void> {
     <SettingsRow label="Device ID" description="Share this with support if you need an offline token or a device reset.">
       <div class="flex items-center gap-2">
         <code class="max-w-48 truncate font-mono text-xs text-toned" :title="license.status.machineHash">{{ license.status.machineHash }}</code>
-        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-copy" aria-label="Copy Device ID" @click="copyDeviceId" />
+        <UTooltip text="Copy Device ID">
+          <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
+            <template #leading>
+              <CopyIcon copy-key="device-id" icon-class="size-4" />
+            </template>
+          </UButton>
+        </UTooltip>
       </div>
     </SettingsRow>
   </div>

@@ -85,21 +85,21 @@ function submit(): void {
           <tbody>
             <tr>
               <td class="py-1 text-xs text-muted">Owner</td>
-              <td class="text-center"><UCheckbox v-model="owner.read" /></td>
-              <td class="text-center"><UCheckbox v-model="owner.write" /></td>
-              <td class="text-center"><UCheckbox v-model="owner.execute" /></td>
+              <td class="text-center"><UCheckbox v-model="owner.read" aria-label="Owner read" /></td>
+              <td class="text-center"><UCheckbox v-model="owner.write" aria-label="Owner write" /></td>
+              <td class="text-center"><UCheckbox v-model="owner.execute" aria-label="Owner execute" /></td>
             </tr>
             <tr>
               <td class="py-1 text-xs text-muted">Group</td>
-              <td class="text-center"><UCheckbox v-model="group.read" /></td>
-              <td class="text-center"><UCheckbox v-model="group.write" /></td>
-              <td class="text-center"><UCheckbox v-model="group.execute" /></td>
+              <td class="text-center"><UCheckbox v-model="group.read" aria-label="Group read" /></td>
+              <td class="text-center"><UCheckbox v-model="group.write" aria-label="Group write" /></td>
+              <td class="text-center"><UCheckbox v-model="group.execute" aria-label="Group execute" /></td>
             </tr>
             <tr>
               <td class="py-1 text-xs text-muted">Other</td>
-              <td class="text-center"><UCheckbox v-model="other.read" /></td>
-              <td class="text-center"><UCheckbox v-model="other.write" /></td>
-              <td class="text-center"><UCheckbox v-model="other.execute" /></td>
+              <td class="text-center"><UCheckbox v-model="other.read" aria-label="Other read" /></td>
+              <td class="text-center"><UCheckbox v-model="other.write" aria-label="Other write" /></td>
+              <td class="text-center"><UCheckbox v-model="other.execute" aria-label="Other execute" /></td>
             </tr>
           </tbody>
         </table>

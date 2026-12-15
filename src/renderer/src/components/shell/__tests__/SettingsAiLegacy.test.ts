@@ -70,7 +70,7 @@ describe('SettingsDialog AI provider options', () => {
     vi.resetAllMocks()
   })
 
-  it('hides ferry-pro when not saved and shows Gemini 10/day Free label', async () => {
+  it('hides ferry-pro when not saved and shows built-in and unlimited Gemini labels', async () => {
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.companionAiGetConfig) {
         return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
@@ -84,7 +84,7 @@ describe('SettingsDialog AI provider options', () => {
     const w = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
     await flushPromises()
     const options = w.find('#settings-panel-companion [data-ai-provider-options]')
-    expect(options.find('[data-provider-option="gemini"]').text()).toBe('Google Gemini (BYO Key · 10/day Free)')
+    expect(options.find('[data-provider-option="gemini"]').text()).toBe('Google Gemini (BYO Key, Unlimited)')
     expect(options.find('[data-provider-option="ferry-pro"]').exists()).toBe(false)
     w.unmount()
   })

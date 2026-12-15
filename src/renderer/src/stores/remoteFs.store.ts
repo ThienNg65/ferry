@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { DeleteManyResult, FileEntry, FileListResult } from '@shared/contract'
-import { invoke } from '../api'
+import { invoke, invokeQuiet } from '../api'
 import { useSessionsStore } from './sessions.store'
 import { compareEntries, type SortColumn, type SortDirection } from '../utils/fileSort'
 import { selectAll, selectOnly, selectRange, toggleSelect } from '../utils/fileSelection'
@@ -340,7 +340,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       inFlightPrefetches.add(prefetchKey)
 
       try {
-        const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, true)
+        const result = await invokeQuiet<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, true)
         if (this.bySession[sessionId] === entry && result?.path) {
           setCache(entry, result.path, result.entries, dirPath)
         }
@@ -415,11 +415,21 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       }
     },
 
+    /** After a mutation patched the listing in place, keeps a listing request that started earlier from overwriting it: a background revalidation is superseded, a foreground load is followed by a refresh. */
+    supersedeInFlightListing(sessionId: string, bucket: PerSessionFs): void {
+      if (bucket.loading) {
+        bucket.pendingRefreshPath = normalizeDirPath(bucket.currentPath)
+        return
+      }
+      this.requestSeq[sessionId] = (this.requestSeq[sessionId] ?? 0) + 1
+    },
+
     /** Deletes `entry` and drops it from the in-memory listing directly — no full directory reload. */
     async remove(entry: FileEntry, confirmedSessionId?: string): Promise<void> {
       const sessionId = confirmedSessionId ?? this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
       await invoke<void>(INVOKE_CHANNELS.fsRemoteDelete, sessionId, entry.path)
+      this.supersedeInFlightListing(sessionId, bucket)
       bucket.entries = bucket.entries.filter((e) => e.path !== entry.path)
       bucket.selected.delete(entry.path)
       bucket.dirCache.clear()
@@ -437,6 +447,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
         sessionId,
         paths: entries.map((e) => e.path)
       })
+      this.supersedeInFlightListing(sessionId, bucket)
       const removedPaths = new Set(result.deletedPaths)
       bucket.entries = bucket.entries.filter((e) => !removedPaths.has(e.path))
       for (const path of removedPaths) {
@@ -457,6 +468,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       const parent = entry.path.slice(0, entry.path.length - entry.name.length)
       const newPath = `${parent}${newName}`
       await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, entry.path, newPath, replace)
+      this.supersedeInFlightListing(sessionId, bucket)
       bucket.dirCache.clear()
       const target = bucket.entries.find((e) => e.path === entry.path)
       if (target) {

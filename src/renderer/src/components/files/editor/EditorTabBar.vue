@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { useScrollFade } from '../../../composables/useScrollFade'
 import { useTravelingIndicator } from '../../../composables/useTravelingIndicator'
 import { colorForFile, iconForFile } from '../../../utils/fileTypes'
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const tablistRef = ref<HTMLElement | null>(null)
+useScrollFade(tablistRef, [() => props.tabs.length, () => props.activeKey])
 const tabIndicator = useTravelingIndicator({
   containerRef: tablistRef,
   activeSelector: '[data-editor-tab][data-active="true"]',
@@ -102,14 +104,16 @@ function tabIconColor(item: EditorTabBarItem): string {
             class="size-1.5 shrink-0 rounded-full bg-muted"
           />
         </button>
-        <button
-          type="button"
-          :aria-label="`Close ${tab.title}`"
-          class="flex size-4 shrink-0 items-center justify-center rounded-xs text-muted opacity-70 hover:bg-muted hover:text-default hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
-          @click.stop="emit('close', tab.key)"
-        >
-          <UIcon name="i-lucide-x" class="size-3" />
-        </button>
+        <UTooltip :text="`Close ${tab.title}`">
+          <button
+            type="button"
+            :aria-label="`Close ${tab.title}`"
+            class="flex size-4 shrink-0 items-center justify-center rounded-xs text-muted opacity-70 hover:bg-muted hover:text-default hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+            @click.stop="emit('close', tab.key)"
+          >
+            <UIcon name="i-lucide-x" class="size-3" />
+          </button>
+        </UTooltip>
       </div>
       <span
         aria-hidden="true"

@@ -94,17 +94,19 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     const wrapper = mount(UpgradeProDialog, { global: { stubs } })
     const tableText = wrapper.find('[data-pro-comparison-table]').text()
     expect(tableText).toContain('Saved Sites')
-    expect(tableText).toContain('Up to 3 logs')
-    expect(tableText).toContain('10 / day')
-    expect(tableText).toContain('SSH Tunnels')
+    expect(tableText).toContain('Up to 4')
+    expect(tableText).toContain('1 active log')
+    expect(tableText).toContain('5 / day')
+    expect(tableText).toContain('75 / day')
+    expect(tableText).toContain('Customization')
 
-    const joinBtn = wrapper.findAll('button').find((b) => b.text().includes('Join the Pros now'))!
+    const joinBtn = wrapper.findAll('button').find((b) => b.text().includes('Unlock Pro'))!
     await joinBtn.trigger('click')
-    expect(openExternal).toHaveBeenCalledWith('https://ferryssh.com/#pricing')
+    expect(openExternal).toHaveBeenCalledWith('https://www.ferryssh.com/pricing')
 
     const seeMoreBtn = wrapper.findAll('button').find((b) => b.text().includes('See full feature comparison'))!
     await seeMoreBtn.trigger('click')
-    expect(openExternal).toHaveBeenLastCalledWith('https://ferryssh.com/#pricing')
+    expect(openExternal).toHaveBeenLastCalledWith('https://www.ferryssh.com/pricing')
 
     // Activating a key while already on Trial (isPro stays true -> true) must still close the dialog.
     await wrapper.find('#upgrade-license-key').setValue('FERRY-1111-2222-3333-4444')

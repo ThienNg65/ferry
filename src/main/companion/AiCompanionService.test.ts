@@ -978,4 +978,36 @@ describe('AiCompanionService', () => {
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
     }
   })
+
+  it('testConnection uses built-in key for ferry-builtin even when saved provider is none and keeps find -exec ls read_only', async () => {
+    const prevKey = process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+    process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = 'AIza-test-builtin'
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ outputs: [{ text: JSON.stringify({ summary: 'OK' }) }] })
+    })
+    try {
+      const svc = new AiCompanionService({
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        getConfig: () => ({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+      })
+      const res = await svc.testConnection({
+        provider: 'ferry-builtin',
+        endpoint: 'https://generativelanguage.googleapis.com',
+        model: 'gemini-3.5-flash-lite',
+        apiKey: 'AIza-unrelated-byok-key'
+      })
+      expect(res.ok).toBe(true)
+      expect(fetchImpl).toHaveBeenCalledOnce()
+      expect(fetchImpl.mock.calls[0][1].headers['x-goog-api-key']).toBe('AIza-test-builtin')
+      expect(classifyCommandRisk('find /var/log -type f -exec ls -lh {} +')).toBe('read_only')
+      expect(classifyCommandRisk('find /var/log -type f -exec rm -rf {} +')).toBe('destructive')
+    } finally {
+      if (prevKey === undefined) delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+      else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = prevKey
+    }
+  })
 })
