@@ -23,6 +23,70 @@ function readFallbackPackageVersion(): string {
 
 export const BUNDLED_APP_VERSION = readFallbackPackageVersion()
 
+export function createPlatformOpenPath(
+  platform: NodeJS.Platform = process.platform,
+  spawnProcess: typeof spawn = spawn
+): Host['openPath'] {
+  return async (p) => {
+    const targetPath = path.resolve(p)
+    if (!existsSync(targetPath)) {
+      return `Could not open ${targetPath}: not found`
+    }
+
+    const command = platform === 'darwin'
+      ? 'open'
+      : platform === 'linux'
+        ? 'xdg-open'
+        : platform === 'win32'
+          ? 'explorer.exe'
+          : null
+
+    if (!command) {
+      return `Could not open ${targetPath}: unsupported platform ${platform}`
+    }
+
+    return new Promise<string>((resolve) => {
+      let settled = false
+      const finish = (result: string) => {
+        if (settled) return
+        settled = true
+        resolve(result)
+      }
+
+      try {
+        const child = spawnProcess(command, [targetPath], { detached: true, stdio: 'ignore' })
+        child.once('error', (error) => finish(`Could not open ${targetPath}: ${error.message}`))
+
+        if (platform === 'win32') {
+          // Explorer delegates to the existing shell, so its process lifetime is not a reliable launch result.
+          child.once('spawn', () => {
+            child.unref()
+            finish('')
+          })
+          return
+        }
+
+        child.once('close', (code, signal) => {
+          if (code === 0) {
+            finish('')
+            return
+          }
+
+          const reason = code !== null
+            ? `exit code ${code}`
+            : signal
+              ? `signal ${signal}`
+              : 'unknown exit status'
+          finish(`Could not open ${targetPath}: opener exited with ${reason}`)
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        finish(`Could not open ${targetPath}: ${message}`)
+      }
+    })
+  }
+}
+
 export function createNodeHost(
   key: Buffer,
   dataDir: string,
@@ -39,33 +103,7 @@ export function createNodeHost(
     dataDir,
     isPackaged: process.argv.includes('--nl-mode') || process.env['FERRY_PACKAGED'] === '1',
     appVersion: process.env['FERRY_APP_VERSION'] || BUNDLED_APP_VERSION,
-    openPath: async (p) => {
-      const resolved = path.resolve(p)
-      if (!existsSync(resolved)) {
-        return `Could not open ${p}: not found`
-      }
-      const [cmd, args] =
-        process.platform === 'win32'
-          ? ['explorer.exe', [resolved]]
-          : process.platform === 'darwin'
-            ? ['open', ['--', resolved]]
-            : ['xdg-open', [resolved]]
-      return new Promise<string>((resolve) => {
-        const child = spawn(cmd, args, { detached: true, stdio: 'ignore' })
-        let settled = false
-        child.once('error', (err) => {
-          if (settled) return
-          settled = true
-          resolve(`Could not open ${p}: ${err.message}`)
-        })
-        child.once('spawn', () => {
-          if (settled) return
-          settled = true
-          child.unref()
-          resolve('')
-        })
-      })
-    },
+    openPath: createPlatformOpenPath(),
     pickOpenFile
   }
 }

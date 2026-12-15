@@ -5,7 +5,7 @@
 // --skip-launch (also implied when Contents/embedded.provisionprofile exists) runs only the static
 // checks: a Mac App Store-signed build cannot be launched directly outside the App Store/TestFlight.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { shouldSkipLaunch } from './lib/macos-smoke-options.mjs'
@@ -89,7 +89,12 @@ if (skipLaunch) {
   const cmdArgs = arch ? [`-${arch}`, exe] : []
   const result = await new Promise((resolveRun) => {
     const child = spawn(cmd, cmdArgs, {
-      env: { ...process.env, FERRY_SELFTEST: '1', FERRY_KEYCHAIN_SERVICE: keychainService },
+      env: {
+        ...process.env,
+        FERRY_SELFTEST: '1',
+        FERRY_KEYCHAIN_SERVICE: keychainService,
+        FERRY_SELFTEST_OPEN_PATH: '1'
+      },
       stdio: ['ignore', 'pipe', 'pipe']
     })
     let log = ''
@@ -111,17 +116,38 @@ if (skipLaunch) {
   sh('security', ['delete-generic-password', '-s', keychainService])
   sh('pkill', ['-f', join(app, 'Contents/Resources/node')])
 
+  const fixturePath = result.log.match(/^SELFTEST openPathTarget=(.+)$/m)?.[1]?.trim()
+  if (fixturePath) {
+    await new Promise((resolveCleanup) => setTimeout(resolveCleanup, 1000))
+    try {
+      rmSync(fixturePath, { force: true })
+      check('removes packaged opener smoke fixture', !existsSync(fixturePath))
+    } catch (error) {
+      check('removes packaged opener smoke fixture', false, String(error))
+    }
+  } else if (result.ok) {
+    check('reports packaged opener smoke fixture path', false)
+  }
+
   check(`launches${arch ? ` as ${arch}` : ''} and runs the self-test`, result.ok, result.ok ? '' : result.log.slice(-200))
   if (result.ok) {
-    const payload = result.payload
-    const hasApi = payload.includes('"api":"object"')
-    const hasUi = /Sites|New Tab/.test(payload)
-    const hasRpc = payload.includes('\\"ok\\":true')
-    const hasStore = payload.includes('the Mac App Store')
-    check('renderer exposes window.api', hasApi, hasApi ? '' : payload.slice(0, 400))
-    check('UI rendered', hasUi, hasUi ? '' : payload.slice(0, 400))
-    check('sidecar RPC answered (fs:local:list)', hasRpc, hasRpc ? '' : payload.slice(0, 400))
-    check('updates reported as store-managed', hasStore, hasStore ? '' : payload.slice(0, 400))
+    let payload = null
+    try {
+      const decoded = JSON.parse(result.payload)
+      payload = typeof decoded === 'string' ? JSON.parse(decoded) : decoded
+    } catch (error) {
+      check('self-test payload is valid JSON', false, String(error))
+    }
+    const hasApi = payload?.api === 'object'
+    const hasUi = /Sites|New Tab/.test(payload?.text ?? '')
+    const hasRpc = typeof payload?.list === 'string' && payload.list.includes('"ok":true')
+    const hasStore = typeof payload?.update === 'string' && payload.update.includes('the Mac App Store')
+    const hasOpenPath = payload?.openPath?.ok === true
+    check('renderer exposes window.api', hasApi, hasApi ? '' : result.payload.slice(0, 400))
+    check('UI rendered', hasUi, hasUi ? '' : result.payload.slice(0, 400))
+    check('sidecar RPC answered (fs:local:list)', hasRpc, hasRpc ? '' : String(payload?.list ?? payload?.listError ?? result.payload.slice(0, 400)))
+    check('updates reported as store-managed', hasStore, hasStore ? '' : String(payload?.update ?? payload?.updateError ?? result.payload.slice(0, 400)))
+    check('packaged sidecar opened a local file in the default app', hasOpenPath, hasOpenPath ? '' : JSON.stringify(payload?.openPath ?? payload?.openPathError))
   }
 }
 

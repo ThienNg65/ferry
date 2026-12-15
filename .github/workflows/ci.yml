@@ -37,6 +37,10 @@ jobs:
               - 'src/renderer/src/main.ts'
               - 'scripts/pack-macos.mjs'
               - 'scripts/smoke-macos-external-url.mjs'
+              - 'src/sidecar/nodeHost.ts'
+              - 'src/sidecar/nodeHost.test.ts'
+              - 'scripts/smoke-macos-package.mjs'
+              - '.github/workflows/ci.yml'
             windows:
               - 'src/main/host/**'
               - 'src/main/fs/**'
@@ -63,6 +67,9 @@ jobs:
         with:
           path: .cache/node
           key: macos-node-24.22.3
+
+      - name: Verify platform opener and macOS Launch Services
+        run: npm test -- src/sidecar/nodeHost.test.ts
 
       - name: Build isolated ad-hoc macOS app with development hooks
         run: node scripts/pack-macos.mjs --dev-hooks
