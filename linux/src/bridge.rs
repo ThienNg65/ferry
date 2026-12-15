@@ -227,7 +227,7 @@ impl Bridge {
                     .window
                     .surface()
                     .and_then(|surface| surface.downcast::<gdk::Toplevel>().ok())
-                    .map_or(false, |toplevel| is_minimized_state(toplevel.state()));
+                    .is_some_and(|toplevel| is_minimized_state(toplevel.state()));
                 self.reply(id, json!(minimized), None);
             }
             "window.maximize" => {
