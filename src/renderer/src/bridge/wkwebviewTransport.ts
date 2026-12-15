@@ -1,24 +1,9 @@
 import type { NeutralinoTransport } from './neutralinoApi'
 
-/**
- * Transport for the native macOS shell (WKWebView). Everything crosses one
- * `ferry` script message handler; the shell answers calls through
- * `window.__ferryNative.reply` and pushes events through `window.__ferryNative.emit`.
- * The sidecar runs over stdio, so no sockets are involved and there is no direct
- * streaming endpoint.
- */
-
 declare const __FERRY_APP_VERSION__: string | undefined
 
 interface NativeBridge {
   postMessage: (message: unknown) => void
-}
-
-interface NativeHook {
-  emit: (event: string, detail: unknown) => void
-  reply: (id: number, result: unknown, error?: string) => void
-  /** Called by the shell when files are dragged over the window, before the drop event fires. */
-  setDropFiles: (files: DropFile[]) => void
 }
 
 interface DropFile {
@@ -29,6 +14,12 @@ interface DropFile {
   isDir: boolean
 }
 
+interface NativeHook {
+  emit: (event: string, detail: unknown) => void
+  reply: (id: number, result: unknown, error?: string) => void
+  setDropFiles: (files: DropFile[]) => void
+}
+
 declare global {
   interface Window {
     webkit?: { messageHandlers?: { ferry?: NativeBridge } }
@@ -36,19 +27,20 @@ declare global {
   }
 }
 
-export function isWKWebViewHost(): boolean {
+export function isNativeWebKitHost(): boolean {
   return typeof window !== 'undefined' && !!window.webkit?.messageHandlers?.ferry
 }
 
-export function createWKWebViewTransport(bridge?: NativeBridge): NeutralinoTransport {
+export const isWKWebViewHost = isNativeWebKitHost
+
+export function createNativeWebKitTransport(bridge?: NativeBridge): NeutralinoTransport {
   const native = bridge ?? window.webkit?.messageHandlers?.ferry
   if (!native) {
-    throw new Error('Native bridge is unavailable')
+    throw new Error('Native WebKit bridge is unavailable')
   }
   const listeners = new Map<string, Set<(detail: unknown) => void>>()
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   let nextId = 1
-
   let dropFiles: DropFile[] = []
 
   const hook: NativeHook = {
@@ -136,3 +128,5 @@ export function createWKWebViewTransport(bridge?: NativeBridge): NeutralinoTrans
     getAppVersion: () => (typeof __FERRY_APP_VERSION__ === 'string' && __FERRY_APP_VERSION__ ? __FERRY_APP_VERSION__ : '0.0.0')
   }
 }
+
+export const createWKWebViewTransport = createNativeWebKitTransport

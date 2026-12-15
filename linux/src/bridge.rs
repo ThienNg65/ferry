@@ -1,0 +1,559 @@
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::prelude::*;
+use serde_json::{json, Value};
+use webkit6::prelude::*;
+use webkit6::{UserContentManager, WebView};
+
+use crate::sidecar::Sidecar;
+use crate::watchdog;
+
+pub struct Bridge {
+    webview: WebView,
+    window: gtk4::ApplicationWindow,
+    sidecar: Arc<Sidecar>,
+    in_flight_rpcs: RefCell<HashSet<String>>,
+    doc_generation: Cell<u64>,
+}
+
+impl Bridge {
+    pub fn attach(
+        webview: WebView,
+        window: gtk4::ApplicationWindow,
+        sidecar: Arc<Sidecar>,
+        content_manager: &UserContentManager,
+    ) -> Rc<Self> {
+        let bridge = Rc::new(Self {
+            webview,
+            window,
+            sidecar,
+            in_flight_rpcs: RefCell::new(HashSet::new()),
+            doc_generation: Cell::new(0),
+        });
+
+        let bridge_for_msg = Rc::clone(&bridge);
+        content_manager.register_script_message_handler("ferry", None);
+        content_manager.connect_script_message_received(Some("ferry"), move |_, js_value| {
+            let uri = bridge_for_msg
+                .webview
+                .uri()
+                .map(|u| u.to_string())
+                .unwrap_or_default();
+            if !is_trusted_app_origin(&uri) {
+                return;
+            }
+            let Some(json_str) = js_value.to_json(0).map(|s| s.to_string()) else {
+                return;
+            };
+            let Ok(body) = serde_json::from_str::<Value>(&json_str) else {
+                return;
+            };
+            let Some(id) = body.get("id").and_then(Value::as_i64) else {
+                return;
+            };
+            let Some(op) = body.get("op").and_then(Value::as_str) else {
+                return;
+            };
+            let args = body
+                .get("args")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Default::default()));
+            bridge_for_msg.handle_op(id, op, args);
+        });
+
+        bridge
+    }
+
+    pub fn forward_sidecar_message(&self, object: Value, raw_line: String) {
+        if let Some(id) = object.get("id") {
+            if object.get("result").is_some() {
+                if let Some(id_str) = id.as_str() {
+                    if !self.in_flight_rpcs.borrow_mut().remove(id_str) {
+                        return;
+                    }
+                }
+                self.emit_raw("rpc_reply", &raw_line);
+                return;
+            }
+        }
+        if let Some(channel) = object.get("event").and_then(Value::as_str) {
+            let detail = json!({
+                "channel": channel,
+                "payload": object.get("payload").cloned().unwrap_or(Value::Null),
+            });
+            if let Ok(serialized) = serde_json::to_string(&detail) {
+                self.emit_raw("rpc_event", &serialized);
+            }
+        }
+    }
+
+    pub fn handle_sidecar_exit(&self) {
+        let pending: Vec<String> = self.in_flight_rpcs.borrow_mut().drain().collect();
+        for id in pending {
+            let failure = json!({
+                "id": id,
+                "result": {
+                    "ok": false,
+                    "code": "SIDECAR_EXITED",
+                    "message": "The Ferry background process exited unexpectedly."
+                }
+            });
+            if let Ok(serialized) = serde_json::to_string(&failure) {
+                self.emit_raw("rpc_reply", &serialized);
+            }
+        }
+        self.emit_raw("sidecar:exit", "{}");
+    }
+
+    pub fn emit_raw(&self, event: &str, json_body: &str) {
+        let Ok(event_literal) = serde_json::to_string(event) else {
+            return;
+        };
+        let script = format!(
+            "window.__ferryNative&&window.__ferryNative.emit({},{})",
+            event_literal, json_body
+        );
+        self.webview
+            .evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| {});
+    }
+
+    fn reply(&self, id: i64, result: Value, error: Option<&str>) {
+        let value_json = serde_json::to_string(&result).unwrap_or_else(|_| "null".to_string());
+        let err_json = match error {
+            Some(msg) => serde_json::to_string(msg).unwrap_or_else(|_| "\"error\"".to_string()),
+            None => "undefined".to_string(),
+        };
+        let script = format!(
+            "window.__ferryNative&&window.__ferryNative.reply({},{},{})",
+            id, value_json, err_json
+        );
+        self.webview
+            .evaluate_javascript(&script, None, None, gio::Cancellable::NONE, |_| {});
+    }
+
+    fn reply_for_generation(&self, generation: u64, id: i64, result: Value, error: Option<&str>) {
+        if !is_current_generation(self.doc_generation.get(), generation) {
+            return;
+        }
+        self.reply(id, result, error);
+    }
+
+    fn handle_op(self: &Rc<Self>, id: i64, op: &str, args: Value) {
+        match op {
+            "init" => {
+                watchdog::mark_renderer_ready();
+                self.doc_generation
+                    .set(self.doc_generation.get().wrapping_add(1));
+                self.in_flight_rpcs.borrow_mut().clear();
+                self.reply(id, Value::Null, None);
+                if self.sidecar.is_running() {
+                    let weak = Rc::downgrade(self);
+                    glib::idle_add_local_once(move || {
+                        if let Some(b) = weak.upgrade() {
+                            if b.sidecar.is_running() {
+                                b.emit_raw("sidecar:ready", "{}");
+                            }
+                        }
+                    });
+                }
+            }
+            "stats" => {
+                let connected = if self.sidecar.is_running() {
+                    vec!["js.ferry.sidecar"]
+                } else {
+                    vec![]
+                };
+                self.reply(
+                    id,
+                    json!({ "loaded": ["js.ferry.sidecar"], "connected": connected }),
+                    None,
+                );
+            }
+            "sidecar" => {
+                let Some(event) = args.get("event").and_then(Value::as_str) else {
+                    self.reply(id, Value::Null, Some("bad event"));
+                    return;
+                };
+                if !self.sidecar.is_running() {
+                    self.reply(id, Value::Null, Some("The Ferry background process is not running."));
+                    return;
+                }
+                let data = args.get("data").cloned().unwrap_or(Value::Null);
+                if event == "rpc_invoke" {
+                    if let Some(rid) = data.get("id") {
+                        let rid_str = rid.as_str().map(str::to_string);
+                        if let Some(ref key) = rid_str {
+                            self.in_flight_rpcs.borrow_mut().insert(key.clone());
+                        }
+                        let sent = self.sidecar.send(&json!({
+                            "id": rid,
+                            "channel": data.get("channel").cloned().unwrap_or_else(|| json!("")),
+                            "args": data.get("args").cloned().unwrap_or_else(|| json!([])),
+                        }));
+                        if !sent {
+                            if let Some(ref key) = rid_str {
+                                self.in_flight_rpcs.borrow_mut().remove(key);
+                            }
+                            self.reply(id, Value::Null, Some("Failed to send request to Ferry background process."));
+                            return;
+                        }
+                    }
+                } else if event == "rpc_send" {
+                    let sent = self.sidecar.send(&json!({
+                        "type": "send",
+                        "channel": data.get("channel").cloned().unwrap_or_else(|| json!("")),
+                        "payload": data.get("payload").cloned().unwrap_or(Value::Null),
+                    }));
+                    if !sent {
+                        self.reply(id, Value::Null, Some("Failed to send message to Ferry background process."));
+                        return;
+                    }
+                }
+                self.reply(id, Value::Null, None);
+            }
+            "window.minimize" => {
+                self.window.minimize();
+                self.reply(id, Value::Null, None);
+            }
+            "window.isMinimized" => {
+                self.reply(id, json!(!self.window.is_visible()), None);
+            }
+            "window.maximize" => {
+                self.window.maximize();
+                self.reply(id, Value::Null, None);
+            }
+            "window.unmaximize" => {
+                self.window.unmaximize();
+                self.reply(id, Value::Null, None);
+            }
+            "window.isMaximized" => {
+                self.reply(id, json!(self.window.is_maximized()), None);
+            }
+            "window.setFullScreen" => {
+                self.window.fullscreen();
+                self.reply(id, Value::Null, None);
+            }
+            "window.exitFullScreen" => {
+                self.window.unfullscreen();
+                self.reply(id, Value::Null, None);
+            }
+            "window.isFullScreen" => {
+                self.reply(id, json!(self.window.is_fullscreen()), None);
+            }
+            "window.show" => {
+                self.window.present();
+                self.reply(id, Value::Null, None);
+            }
+            "window.setTitle" => {
+                let title = args
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Ferry");
+                self.window.set_title(Some(title));
+                self.reply(id, Value::Null, None);
+            }
+            "window.getPosition" => {
+                self.reply(id, json!({ "x": 0, "y": 0 }), None);
+            }
+            "window.getSize" => {
+                let (w, h) = self.window.default_size();
+                self.reply(id, json!({ "width": w.max(0), "height": h.max(0) }), None);
+            }
+            "window.setSize" => {
+                let (cur_w, cur_h) = self.window.default_size();
+                let w = args
+                    .get("width")
+                    .and_then(Value::as_f64)
+                    .map(|v| v as i32)
+                    .unwrap_or(cur_w);
+                let h = args
+                    .get("height")
+                    .and_then(Value::as_f64)
+                    .map(|v| v as i32)
+                    .unwrap_or(cur_h);
+                self.window.set_default_size(w, h);
+                self.reply(id, Value::Null, None);
+            }
+            "window.move" => {
+                self.reply(id, Value::Null, None);
+            }
+            "app.exit" => {
+                self.sidecar.shutdown();
+                self.window.close();
+                self.reply(id, Value::Null, None);
+            }
+            "openExternal" => {
+                let Some(url) = args.get("url").and_then(Value::as_str) else {
+                    self.reply(id, Value::Null, Some("Only absolute HTTPS URLs can be opened"));
+                    return;
+                };
+                if !validate_external_https_url(url) {
+                    self.reply(id, Value::Null, Some("Only absolute HTTPS URLs can be opened"));
+                    return;
+                }
+                let bridge = Rc::clone(self);
+                let generation = self.doc_generation.get();
+                let url_owned = url.to_string();
+                glib::MainContext::default().spawn_local(async move {
+                    let result = gio::spawn_blocking(move || open_external_https_checked(&url_owned))
+                        .await
+                        .unwrap_or(Err("Could not open the external URL"));
+                    match result {
+                        Ok(()) => bridge.reply_for_generation(generation, id, Value::Null, None),
+                        Err(msg) => bridge.reply_for_generation(generation, id, Value::Null, Some(msg)),
+                    }
+                });
+            }
+            "dialog.open" => {
+                self.open_file_dialog(id, &args, false);
+            }
+            "dialog.folder" => {
+                self.open_file_dialog(id, &args, true);
+            }
+            "dialog.save" => {
+                self.save_file_dialog(id, &args);
+            }
+            "clipboard.readText" => {
+                let bridge = Rc::clone(self);
+                let generation = self.doc_generation.get();
+                let clipboard = self.window.clipboard();
+                clipboard.read_text_async(gio::Cancellable::NONE, move |res| {
+                    let text = res.ok().flatten().map(|s| s.to_string()).unwrap_or_default();
+                    bridge.reply_for_generation(generation, id, json!(text), None);
+                });
+            }
+            "path.get" => {
+                let dir = glib::user_special_dir(glib::UserDirectory::Downloads)
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                self.reply(id, json!(dir), None);
+            }
+            "log" => {
+                self.reply(id, Value::Null, None);
+            }
+            _ => {
+                self.reply(id, Value::Null, Some(&format!("Unknown native op: {}", op)));
+            }
+        }
+    }
+
+    fn open_file_dialog(self: &Rc<Self>, id: i64, args: &Value, folder: bool) {
+        let dialog = gtk4::FileDialog::new();
+        if let Some(title) = args.get("title").and_then(Value::as_str) {
+            if !title.is_empty() {
+                dialog.set_title(title);
+            }
+        }
+        if let Some(default_path) = args.get("defaultPath").and_then(Value::as_str) {
+            if !default_path.is_empty() {
+                dialog.set_initial_folder(Some(&gio::File::for_path(default_path)));
+            }
+        }
+
+        let bridge = Rc::clone(self);
+        let generation = self.doc_generation.get();
+        if folder {
+            dialog.select_folder(Some(&self.window), gio::Cancellable::NONE, move |res| {
+                let path = res
+                    .ok()
+                    .and_then(|f| f.path())
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                bridge.reply_for_generation(generation, id, json!(path), None);
+            });
+            return;
+        }
+
+        apply_file_filters(&dialog, args);
+
+        let multi = args
+            .get("multiSelections")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if multi {
+            dialog.open_multiple(Some(&self.window), gio::Cancellable::NONE, move |res| {
+                let mut paths = Vec::new();
+                if let Ok(model) = res {
+                    for i in 0..model.n_items() {
+                        if let Some(obj) = model.item(i) {
+                            if let Ok(file) = obj.downcast::<gio::File>() {
+                                if let Some(p) = file.path() {
+                                    paths.push(p.to_string_lossy().to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                bridge.reply_for_generation(generation, id, json!(paths), None);
+            });
+        } else {
+            dialog.open(Some(&self.window), gio::Cancellable::NONE, move |res| {
+                let paths: Vec<String> = res
+                    .ok()
+                    .and_then(|f| f.path())
+                    .map(|p| vec![p.to_string_lossy().to_string()])
+                    .unwrap_or_default();
+                bridge.reply_for_generation(generation, id, json!(paths), None);
+            });
+        }
+    }
+
+    fn save_file_dialog(self: &Rc<Self>, id: i64, args: &Value) {
+        let dialog = gtk4::FileDialog::new();
+        if let Some(title) = args.get("title").and_then(Value::as_str) {
+            if !title.is_empty() {
+                dialog.set_title(title);
+            }
+        }
+        if let Some(default_path) = args.get("defaultPath").and_then(Value::as_str) {
+            if !default_path.is_empty() {
+                let path = std::path::Path::new(default_path);
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        dialog.set_initial_folder(Some(&gio::File::for_path(parent)));
+                    }
+                }
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    dialog.set_initial_name(Some(name));
+                }
+            }
+        }
+        apply_file_filters(&dialog, args);
+        let bridge = Rc::clone(self);
+        let generation = self.doc_generation.get();
+        dialog.save(Some(&self.window), gio::Cancellable::NONE, move |res| {
+            let path = res
+                .ok()
+                .and_then(|f| f.path())
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            bridge.reply_for_generation(generation, id, json!(path), None);
+        });
+    }
+}
+
+fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
+    let Some(filters_arr) = args.get("filters").and_then(Value::as_array) else {
+        return;
+    };
+    if filters_arr.is_empty() {
+        return;
+    }
+    let store = gio::ListStore::new::<gtk4::FileFilter>();
+    let mut first_filter: Option<gtk4::FileFilter> = None;
+
+    for item in filters_arr {
+        let filter = gtk4::FileFilter::new();
+        if let Some(name) = item.get("name").and_then(Value::as_str) {
+            if !name.is_empty() {
+                filter.set_name(Some(name));
+            }
+        }
+        let mut added = false;
+        if let Some(exts) = item.get("extensions").and_then(Value::as_array) {
+            for ext in exts.iter().filter_map(Value::as_str) {
+                let clean = ext.trim().trim_start_matches('.');
+                if clean == "*" {
+                    filter.add_pattern("*");
+                    added = true;
+                } else if !clean.is_empty() {
+                    filter.add_suffix(clean);
+                    added = true;
+                }
+            }
+        }
+        if added {
+            if first_filter.is_none() {
+                first_filter = Some(filter.clone());
+            }
+            store.append(&filter);
+        }
+    }
+
+    if store.n_items() > 0 {
+        dialog.set_filters(Some(&store));
+        if let Some(default_filter) = first_filter {
+            dialog.set_default_filter(Some(&default_filter));
+        }
+    }
+}
+
+pub fn is_current_generation(current: u64, captured: u64) -> bool {
+    current == captured
+}
+
+pub fn is_trusted_app_origin(uri: &str) -> bool {
+    uri == "ferry://app" || uri.starts_with("ferry://app/")
+}
+
+pub fn validate_external_https_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.contains(char::is_whitespace) {
+        return false;
+    }
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    !host.is_empty() && !host.starts_with('.')
+}
+
+pub fn open_external_https(url: &str) -> Result<(), &'static str> {
+    if !validate_external_https_url(url) {
+        return Err("Only absolute HTTPS URLs can be opened");
+    }
+    let mut cmd = Command::new("xdg-open");
+    cmd.arg(url);
+    watchdog::restore_user_env(&mut cmd);
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|_| "Could not open the external URL")
+}
+
+fn open_external_https_checked(url: &str) -> Result<(), &'static str> {
+    if !validate_external_https_url(url) {
+        return Err("Only absolute HTTPS URLs can be opened");
+    }
+    let mut cmd = Command::new("xdg-open");
+    cmd.arg(url);
+    watchdog::restore_user_env(&mut cmd);
+    match cmd.status() {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err("Could not open the external URL"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_app_origin() {
+        assert!(is_trusted_app_origin("ferry://app"));
+        assert!(is_trusted_app_origin("ferry://app/index.html"));
+        assert!(!is_trusted_app_origin("ferry://evil/index.html"));
+        assert!(!is_trusted_app_origin("https://ferryssh.com"));
+        assert!(!is_trusted_app_origin("file:///tmp/index.html"));
+    }
+
+    #[test]
+    fn validates_external_https_urls() {
+        assert!(validate_external_https_url("https://ferryssh.com/pricing"));
+        assert!(!validate_external_https_url("http://ferryssh.com"));
+        assert!(!validate_external_https_url("javascript:alert(1)"));
+        assert!(!validate_external_https_url("file:///etc/passwd"));
+        assert!(!validate_external_https_url("https://"));
+    }
+
+    #[test]
+    fn guards_stale_document_generation() {
+        assert!(is_current_generation(1, 1));
+        assert!(!is_current_generation(2, 1));
+    }
+}

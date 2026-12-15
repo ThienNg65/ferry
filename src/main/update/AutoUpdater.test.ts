@@ -1061,6 +1061,36 @@ describe('SidecarUpdater', () => {
     }
   })
 
+  it('disables update checks and install when package-managed (e.g. Flathub) and surfaces channel name', async () => {
+    const { checkForUpdates, getUpdateState, installUpdateNow, resetAutoUpdaterForTests } = await import('./AutoUpdater')
+    const prevPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
+    const prevFlatpak = process.env['FLATPAK_ID']
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    process.env['FLATPAK_ID'] = 'com.ferryssh.Ferry'
+    hostState.isPackaged = true
+    resetAutoUpdaterForTests()
+    try {
+      const res = await checkForUpdates(true)
+      expect(res.status).toBe('disabled')
+      expect(res.error).toBe('Updates are managed by Flathub')
+      expect(getUpdateState().status).toBe('disabled')
+      expect(getUpdateState().managedBy).toBe('Flathub')
+
+      await installUpdateNow()
+      expect(autoUpdaterMock.quitAndInstall).not.toHaveBeenCalled()
+    } finally {
+      if (prevPlatform) {
+        Object.defineProperty(process, 'platform', prevPlatform)
+      }
+      if (prevFlatpak === undefined) {
+        delete process.env['FLATPAK_ID']
+      } else {
+        process.env['FLATPAK_ID'] = prevFlatpak
+      }
+      resetAutoUpdaterForTests()
+    }
+  })
+
   it('stages downloads under dataDir/updater when no downloadDir is provided', async () => {
     const dataDir = mkdtempSync(path.join(os.tmpdir(), 'ferry-updater-datadir-'))
     try {

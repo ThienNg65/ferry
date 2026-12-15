@@ -1,0 +1,192 @@
+name: macOS Direct Distribution
+
+on:
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'build/macos-direct/**'
+      - 'scripts/pack-macos.mjs'
+      - 'scripts/release-gate-mac.mjs'
+      - 'scripts/generate-homebrew-cask.mjs'
+      - '.github/workflows/macos-direct.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. ferry-v1.13.0) to publish and update Homebrew Cask'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-direct-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-direct:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Cache standalone Node binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/node
+          key: macos-direct-node-24.22.3-${{ matrix.arch }}
+
+      - name: Prepare Developer ID keychain and notarization key
+        env:
+          APPLE_DEVELOPER_ID_CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          MACOS_DIRECT_APP_IDENTITY: ${{ secrets.MACOS_DIRECT_APP_IDENTITY }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "${APPLE_DEVELOPER_ID_CERT_P12:-}" ] && [ -n "${APPLE_DEVELOPER_ID_CERT_PASSWORD:-}" ]; then
+            KEYCHAIN="$RUNNER_TEMP/ferry-direct.keychain-db"
+            KEYCHAIN_PASS="$(openssl rand -hex 24)"
+            CERT_FILE="$RUNNER_TEMP/developer-id.p12"
+            printf '%s' "$APPLE_DEVELOPER_ID_CERT_P12" | base64 --decode > "$CERT_FILE"
+            chmod 600 "$CERT_FILE"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security import "$CERT_FILE" -k "$KEYCHAIN" -P "$APPLE_DEVELOPER_ID_CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+            security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+            rm -f "$CERT_FILE"
+            IDENTITY="${MACOS_DIRECT_APP_IDENTITY:-}"
+            if [ -z "$IDENTITY" ]; then
+              IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application:/ { print $2; exit }')"
+            fi
+            if [ -z "$IDENTITY" ]; then
+              echo "::error::Imported certificate contains no Developer ID Application signing identity"
+              exit 1
+            fi
+            echo "FERRY_DIRECT_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+            echo "FERRY_DIRECT_APP_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          elif [ -n "${MACOS_DIRECT_APP_IDENTITY:-}" ]; then
+            echo "FERRY_DIRECT_APP_IDENTITY=$MACOS_DIRECT_APP_IDENTITY" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${APPLE_NOTARY_KEY_P8:-}" ] && [ -n "${APPLE_NOTARY_KEY_ID:-}" ] && [ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]; then
+            KEY_FILE="$RUNNER_TEMP/notary-key.p8"
+            if printf '%s' "$APPLE_NOTARY_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then
+              printf '%s\n' "$APPLE_NOTARY_KEY_P8" > "$KEY_FILE"
+            else
+              printf '%s' "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$KEY_FILE"
+            fi
+            chmod 600 "$KEY_FILE"
+            echo "APPLE_NOTARY_KEY_PATH=$KEY_FILE" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Direct DMG (${{ matrix.arch }})
+        env:
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
+        run: node scripts/pack-macos.mjs --direct --arch ${{ matrix.arch }}
+
+      - name: Run macOS Direct Release Gate (${{ matrix.arch }})
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          GATE_ARGS=(--arch "${{ matrix.arch }}" --app "dist/macos-direct-${{ matrix.arch }}/Ferry.app" --dmg "dist/macos-direct-${{ matrix.arch }}/Ferry-${VERSION}-${{ matrix.arch }}.dmg")
+          if [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
+            GATE_ARGS+=(--require-notarized)
+          fi
+          node scripts/release-gate-mac.mjs "${GATE_ARGS[@]}"
+
+      - name: Clean up temporary signing credentials
+        if: always()
+        run: |
+          if [ -n "${FERRY_DIRECT_KEYCHAIN:-}" ]; then
+            security delete-keychain "$FERRY_DIRECT_KEYCHAIN" || true
+          fi
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary-key.p8"
+
+      - name: Upload Direct DMG and release gate receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferry-macos-direct-${{ matrix.arch }}
+          path: |
+            dist/macos-direct-${{ matrix.arch }}/Ferry-*-${{ matrix.arch }}.dmg
+            dist/macos-direct-${{ matrix.arch }}/SHA256SUMS-macos-${{ matrix.arch }}.txt
+            dist/macos-direct-${{ matrix.arch }}/release-gate-${{ matrix.arch }}.json
+
+  update-homebrew-cask:
+    needs: build-direct
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferry-macos-direct-arm64
+          path: dist/arm64
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ferry-macos-direct-x86_64
+          path: dist/x86_64
+
+      - name: Generate Casks/ferry.rb and SHA256SUMS-macos
+        id: cask
+        run: |
+          VERSION="${{ inputs.tag }}"
+          VERSION="${VERSION#ferry-v}"
+          SHA_ARM=$(awk '{print $1}' dist/arm64/SHA256SUMS-macos-arm64.txt)
+          SHA_INTEL=$(awk '{print $1}' dist/x86_64/SHA256SUMS-macos-x86_64.txt)
+          cat dist/arm64/SHA256SUMS-macos-arm64.txt dist/x86_64/SHA256SUMS-macos-x86_64.txt > dist/SHA256SUMS-macos.txt
+          node scripts/generate-homebrew-cask.mjs \
+            --version "$VERSION" \
+            --sha-arm64 "$SHA_ARM" \
+            --sha-x86_64 "$SHA_INTEL" \
+            --out dist/ferry.rb
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ThienNg65/homebrew-ferry
+        run: |
+          VERSION="${{ steps.cask.outputs.version }}"
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="cask/ferry-${VERSION}"
+          git checkout -B "$BRANCH"
+          mkdir -p Casks
+          cp ../dist/ferry.rb Casks/ferry.rb
+          git add Casks/ferry.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(cask): update ferry to ${VERSION}"
+            git push -u origin "$BRANCH"
+            GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr create \
+              --repo "$TAP_REPO" \
+              --title "chore(cask): update ferry to ${VERSION}" \
+              --body "Automated Homebrew Cask update for Ferry v${VERSION}." \
+              --head "$BRANCH" \
+              --base main
+          fi
