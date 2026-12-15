@@ -68,8 +68,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
   // Unlike rAF, timers continue draining pending events while the window is hidden.
   const buffers = new Map<string, string[]>()
-  const pendingAckLines = new Map<string, number>()
-  const pendingAckGeneration = new Map<string, number>()
   const flushHandles = new Map<string, ReturnType<typeof setTimeout>>()
   const openingPromises = new Map<string, Promise<void>>()
   const restartingPromises = new Map<string, Promise<void>>()
@@ -94,28 +92,32 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
-  function flushAck(tailId: string): void {
-    const lines = pendingAckLines.get(tailId) ?? 0
-    if (lines <= 0) return
-    const generation = pendingAckGeneration.get(tailId)
-    pendingAckLines.delete(tailId)
-    pendingAckGeneration.delete(tailId)
-    if (typeof window !== 'undefined' && typeof window.api?.send === 'function') {
-      const ack: TailAckEvent = generation !== undefined ? { tailId, lines, generation } : { tailId, lines }
+  const pendingAckBytes = new Map<string, number>()
+
+  function sendAck(tailId: string, bytes: number): void {
+    if (bytes > 0) {
+      const ack: TailAckEvent = { tailId, bytes }
       window.api.send(SEND_CHANNELS.tailAck, ack)
     }
+  }
+
+  function releasePendingAck(tailId: string): void {
+    const bytes = pendingAckBytes.get(tailId)
+    if (bytes === undefined) return
+    pendingAckBytes.delete(tailId)
+    sendAck(tailId, bytes)
   }
 
   function flushNow(tailId: string): void {
     clearFlushTimer(tailId)
     if (closedIds.has(tailId)) {
       buffers.delete(tailId)
-      pendingAckLines.delete(tailId)
-      pendingAckGeneration.delete(tailId)
+      releasePendingAck(tailId)
       return
     }
     const buffer = buffers.get(tailId)
     if (!buffer || buffer.length === 0) {
+      releasePendingAck(tailId)
       return
     }
     const addedCount = buffer.length
@@ -152,8 +154,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
         [tailId]: (unreadMap.value[tailId] || 0) + addedCount
       }
     }
-
-    flushAck(tailId)
+    releasePendingAck(tailId)
   }
 
   function scheduleFlush(tailId: string): void {
@@ -181,7 +182,11 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   })
 
   onEvent<TailLineEvent>(EVENT_CHANNELS.tailLine, (evt) => {
-    if (closedIds.has(evt.tailId)) return
+    const bytes = typeof evt.bytes === 'number' && evt.bytes > 0 ? evt.bytes : 0
+    if (closedIds.has(evt.tailId)) {
+      sendAck(evt.tailId, bytes)
+      return
+    }
     let buf = buffers.get(evt.tailId)
     if (!buf) {
       buf = []
@@ -189,14 +194,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
     const incoming = evt.lines && evt.lines.length > 0 ? evt.lines : [evt.line]
     buf.push(...incoming)
-    const generation = evt.generation ?? 1
-    const prevGeneration = pendingAckGeneration.get(evt.tailId)
-    if (prevGeneration !== undefined && prevGeneration !== generation) {
-      pendingAckLines.set(evt.tailId, incoming.length)
-    } else {
-      pendingAckLines.set(evt.tailId, (pendingAckLines.get(evt.tailId) ?? 0) + incoming.length)
+    if (bytes > 0) {
+      pendingAckBytes.set(evt.tailId, (pendingAckBytes.get(evt.tailId) ?? 0) + bytes)
     }
-    pendingAckGeneration.set(evt.tailId, generation)
     markStreaming(evt.tailId)
     scheduleFlush(evt.tailId)
   })
@@ -294,9 +294,8 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     receivedCountMap.value = newReceivedMap
 
     buffers.delete(tailId)
-    pendingAckLines.delete(tailId)
-    pendingAckGeneration.delete(tailId)
     clearFlushTimer(tailId)
+    releasePendingAck(tailId)
   }
 
   async function open(sessionId: string, remotePath: string): Promise<boolean> {
@@ -401,6 +400,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
       } catch (e) {
         buffers.delete(tailId)
         clearFlushTimer(tailId)
+        releasePendingAck(tailId)
         if (e instanceof IpcError && e.code === 'PRO_REQUIRED' && e.proFeature === 'log_tail') {
           if (tabs.value.some((t) => t.tailId === tailId)) {
             endedMap.value[tailId] = true
@@ -456,9 +456,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
 
   function clear(tailId: string): void {
     clearFlushTimer(tailId)
+    releasePendingAck(tailId)
     linesMap.value = { ...linesMap.value, [tailId]: [] }
     buffers.set(tailId, [])
-    flushAck(tailId)
     unreadMap.value = { ...unreadMap.value, [tailId]: 0 }
     pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
     droppedCountMap.value = { ...droppedCountMap.value, [tailId]: 0 }
@@ -478,7 +478,6 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     pinnedLinesMap.value = { ...pinnedLinesMap.value, [tailId]: [] }
   }
 
-  /** Stops a stream on the sidecar and marks its tab ended while preserving its lines. */
   async function stop(tailId: string): Promise<void> {
     if (!tabs.value.some((t) => t.tailId === tailId)) return
     flushNow(tailId)
@@ -487,11 +486,9 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     try {
       await invoke<void>(INVOKE_CHANNELS.tailStop, tailId)
     } catch {
-      // Stream may have already ended or session closed
     }
   }
 
-  /** Stops every live tail belonging to any session other than `keepSessionId`. */
   async function stopOtherSessions(keepSessionId: string): Promise<void> {
     const targets = liveTabs.value.filter((t) => t.sessionId !== keepSessionId)
     await Promise.all(targets.map((t) => stop(t.tailId)))

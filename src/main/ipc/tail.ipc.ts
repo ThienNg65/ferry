@@ -39,19 +39,10 @@ export function registerTailHandlers(): void {
   })
 
   onSend<TailAckEvent>(SEND_CHANNELS.tailAck, (_event, payload) => {
-    if (
-      typeof payload?.tailId !== 'string' ||
-      payload.tailId.trim().length === 0 ||
-      !Number.isFinite(payload.lines) ||
-      payload.lines <= 0
-    ) {
+    if (typeof payload?.tailId !== 'string' || !Number.isFinite(payload.bytes) || payload.bytes < 0) {
       return
     }
-    const generation =
-      payload.generation !== undefined && Number.isInteger(payload.generation) && payload.generation >= 1
-        ? payload.generation
-        : undefined
-    TailManager.getInstance().ack(payload.tailId, Math.trunc(payload.lines), generation)
+    TailManager.getInstance().ack(payload.tailId, payload.bytes)
   })
 
   handle<void>(INVOKE_CHANNELS.tailStop, (tailId) => {

@@ -3,6 +3,7 @@ import { BoundedLineBuffer } from '../ssh/BoundedLineBuffer'
 import { SessionManager } from '../ssh/SessionManager'
 import { isTransient } from '../ssh/errors'
 import { shellEscape } from '../ssh/shellEscape'
+import { FlowControl } from '../terminal/FlowControl'
 import {
   EVENT_CHANNELS,
   type TailEndEvent,
@@ -25,16 +26,8 @@ interface TailEntry {
   lineBatch: string[]
   /** Approximate UTF-8 byte size of `lineBatch`. */
   lineBatchBytes: number
-  /** Stream backpressure controls exposed by RemoteShell.execLines. */
-  streamControls: { pause: () => void; resume: () => void } | null
-  /** True while the SSH stream is paused due to downstream backpressure. */
-  streamPaused: boolean
-  /** Dispatched lines awaiting renderer acknowledgment. */
-  unackedLines: number
-  /** Approximate UTF-8 bytes of dispatched lines awaiting renderer acknowledgment. */
-  unackedBytes: number
-  /** Incremented on each follow() attempt so stale acks cannot resume a replacement stream. */
-  generation: number
+  /** Renderer-acknowledged flow control for the current SSH stream attempt; null between attempts. */
+  flow: FlowControl | null
   /** Last non-empty stderr line observed for this stream. */
   lastStderr: string | null
   /** Ensures `tail:end` is emitted at most once per entry. */
@@ -48,8 +41,6 @@ const MAX_RECONNECT_ATTEMPTS = 5
 const LINE_BATCH_WINDOW_MS = 16
 const LINE_BATCH_MAX_LINES = 200
 const LINE_BATCH_MAX_BYTES = 64 * 1024
-const BACKPRESSURE_LOW_LINES = 50
-const BACKPRESSURE_LOW_BYTES = 16 * 1024
 const KILL_REMOTE_TIMEOUT_MS = 750
 
 /**
@@ -94,7 +85,6 @@ export class TailManager {
     return TailManager.instance
   }
 
-  /** Number of live or reconnecting tail streams currently tracked by the sidecar. */
   activeCount(): number {
     return this.tails.size
   }
@@ -104,17 +94,16 @@ export class TailManager {
     host().broadcast(EVENT_CHANNELS.tailReady, payload)
   }
 
-  private broadcastLines(tailId: string, lines: string[], generation: number): void {
+  private broadcastLines(tailId: string, lines: string[], bytes: number): void {
     if (lines.length === 0) return
     const payload: TailLineEvent =
-      lines.length === 1
-        ? generation > 1
-          ? { tailId, line: lines[0], generation }
-          : { tailId, line: lines[0] }
-        : generation > 1
-          ? { tailId, line: lines[0], lines, generation }
-          : { tailId, line: lines[0], lines }
+      lines.length === 1 ? { tailId, line: lines[0], bytes } : { tailId, line: lines[0], lines, bytes }
     host().broadcast(EVENT_CHANNELS.tailLine, payload)
+  }
+
+  /** Credits bytes the renderer has finished with; resumes the SSH stream once enough are acknowledged. */
+  ack(tailId: string, bytes: number): void {
+    this.tails.get(tailId)?.flow?.ack(bytes)
   }
 
   private broadcastNotice(tailId: string, message: string): void {
@@ -140,22 +129,11 @@ export class TailManager {
       return
     }
     const batch = entry.lineBatch
-    const batchBytes = entry.lineBatchBytes
+    const bytes = entry.lineBatchBytes
     entry.lineBatch = []
     entry.lineBatchBytes = 0
-    entry.unackedLines += batch.length
-    entry.unackedBytes += batchBytes
-    if (
-      !entry.ended &&
-      !entry.controller.signal.aborted &&
-      !entry.streamPaused &&
-      entry.streamControls &&
-      (entry.unackedLines >= LINE_BATCH_MAX_LINES || entry.unackedBytes >= LINE_BATCH_MAX_BYTES)
-    ) {
-      entry.streamPaused = true
-      entry.streamControls.pause()
-    }
-    this.broadcastLines(tailId, batch, entry.generation)
+    this.broadcastLines(tailId, batch, bytes)
+    entry.flow?.sent(bytes)
   }
 
   private enqueueLine(tailId: string, entry: TailEntry, line: string): void {
@@ -170,36 +148,6 @@ export class TailManager {
         entry.batchTimer = null
         this.flushLineBatch(tailId, entry)
       }, LINE_BATCH_WINDOW_MS)
-    }
-  }
-
-  ack(tailId: string, lines: number, generation?: number): void {
-    if (!Number.isFinite(lines) || lines <= 0) {
-      return
-    }
-    const entry = this.tails.get(tailId)
-    if (!entry || entry.ended || entry.controller.signal.aborted) {
-      return
-    }
-    if (generation !== undefined && generation !== entry.generation) {
-      return
-    }
-    const acked = Math.trunc(lines)
-    if (acked <= 0) {
-      return
-    }
-    const prevLines = entry.unackedLines
-    const nextLines = Math.max(0, prevLines - acked)
-    entry.unackedLines = nextLines
-    entry.unackedBytes =
-      prevLines === 0 || nextLines === 0 ? 0 : Math.floor((entry.unackedBytes * nextLines) / prevLines)
-    if (
-      entry.streamPaused &&
-      entry.unackedLines <= BACKPRESSURE_LOW_LINES &&
-      entry.unackedBytes <= BACKPRESSURE_LOW_BYTES
-    ) {
-      entry.streamPaused = false
-      entry.streamControls?.resume()
     }
   }
 
@@ -236,11 +184,7 @@ export class TailManager {
       batchTimer: null,
       lineBatch: [],
       lineBatchBytes: 0,
-      streamControls: null,
-      streamPaused: false,
-      unackedLines: 0,
-      unackedBytes: 0,
-      generation: 0,
+      flow: null,
       lastStderr: null,
       ended: false
     })
@@ -253,7 +197,6 @@ export class TailManager {
     if (!entry || entry.ended || entry.controller.signal.aborted) {
       return
     }
-    entry.generation += 1
     let currentAttempt = attempt
     let readyEmitted = false
     let pidConsumed = false
@@ -282,7 +225,7 @@ export class TailManager {
         signal: entry.controller.signal,
         timeoutMs: null,
         onStream: (controls) => {
-          entry.streamControls = controls
+          entry.flow = new FlowControl(controls.pause, controls.resume)
         },
         onLine: (line) => {
           if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
@@ -310,10 +253,7 @@ export class TailManager {
           stderrLines.push(chunk, handleStderrLine)
         }
       })
-      entry.streamControls = null
-      entry.streamPaused = false
-      entry.unackedLines = 0
-      entry.unackedBytes = 0
+      entry.flow = null
       if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
         return
       }
@@ -327,10 +267,7 @@ export class TailManager {
       const nextAttempt = !sawLogLine && Date.now() - attemptStartMs < 5_000 ? attempt : currentAttempt
       await this.reconnect(tailId, historyLines, nextAttempt)
     } catch (e) {
-      entry.streamControls = null
-      entry.streamPaused = false
-      entry.unackedLines = 0
-      entry.unackedBytes = 0
+      entry.flow = null
       if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
         return
       }
