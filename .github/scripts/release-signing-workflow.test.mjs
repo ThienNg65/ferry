@@ -46,6 +46,17 @@ test('publish-linux-x64 verifies, signs, and uploads latest-linux-x64.yml with i
   assert.ok(linuxList.includes('latest-linux-x64.yml.sig"'))
 })
 
+test('publish-linux-arm64 verifies, signs, and uploads latest-linux-arm64.yml with its signature', () => {
+  const verify = release.indexOf('latest-linux-arm64.yml --version')
+  const sign = release.indexOf('--sign --dist-dir dist/linux --manifest latest-linux-arm64.yml')
+  const upload = release.indexOf('gh release upload "$TAG" "${linux_arm64_assets[@]}"')
+  assert.ok(verify !== -1 && sign !== -1 && upload !== -1)
+  assert.ok(verify < sign && sign < upload)
+  const linuxArm64List = release.match(/^\s*linux_arm64_assets=\(.*\)$/m)?.[0] ?? ''
+  assert.ok(linuxArm64List.includes('latest-linux-arm64.yml"'))
+  assert.ok(linuxArm64List.includes('latest-linux-arm64.yml.sig"'))
+})
+
 test('macos-direct verifies, signs, and uploads arch-specific manifests with signatures', () => {
   const verifyArm = macosDirect.indexOf('--verify --dist-dir dist --artifact "dist/arm64/Ferry-${VERSION}-arm64.dmg"')
   const verifyIntel = macosDirect.indexOf('--verify --dist-dir dist --artifact "dist/x86_64/Ferry-${VERSION}-x86_64.dmg"')
