@@ -302,7 +302,7 @@ export interface KeyGenerateResult {
  * after import, same as any other password field.
  */
 export interface ImportedSessionCandidate {
-  source: 'winscp' | 'putty' | 'sshconfig'
+  source: 'winscp' | 'putty' | 'sshconfig' | 'filezilla'
   name: string
   host: string
   port: number
@@ -310,6 +310,11 @@ export interface ImportedSessionCandidate {
   privateKeyPath?: string
   remoteInitialPath?: string
   jumpHosts?: JumpHostConfig[]
+}
+
+export interface FileZillaImportResult {
+  candidates: ImportedSessionCandidate[]
+  skippedNonSftp: number
 }
 
 export interface ExportSshConfigRequest {
@@ -1244,6 +1249,7 @@ export const INVOKE_CHANNELS = {
   sitesDelete: 'sites:delete',
   sitesDuplicate: 'sites:duplicate',
   sitesImportScan: 'sites:import-scan',
+  sitesImportFileZilla: 'sites:import-filezilla',
   sitesExport: 'sites:export',
   sitesExportSshConfig: 'sites:exportSshConfig',
   sitesImportJson: 'sites:import-json',
