@@ -2,6 +2,30 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
+## [1.13.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.12.0...ferry-v1.13.0) (2026-12-15)
+
+
+### Features
+
+* **distribution:** add Linux WebKitGTK shell, packaging, and macOS Direct DMG ([#438](https://github.com/ThienNg65/ferry/issues/438)) ([1de53ad](https://github.com/ThienNg65/ferry/commit/1de53ad51cc743e2f4dce5abf1bb6270d5de4019))
+* **release:** wire Linux x64 and gated macOS Direct publishing ([#461](https://github.com/ThienNg65/ferry/issues/461)) ([408c455](https://github.com/ThienNg65/ferry/commit/408c45541613a083c14836792b691c44448ad915))
+* **ui:** refine flat-edged prism glass panels, analogous ambient wash, and frosted overlays ([b54a48d](https://github.com/ThienNg65/ferry/commit/b54a48d7b29d1211809e830a77662493fcd2c8f8))
+* **updater:** support signed cross-platform direct updates for Linux and macOS ([#440](https://github.com/ThienNg65/ferry/issues/440)) ([78dfd03](https://github.com/ThienNg65/ferry/commit/78dfd036fa5cd313de808a65ed83123b20149d3a))
+
+
+### Bug Fixes
+
+* **license:** use stable OS machine identifiers ([#427](https://github.com/ThienNg65/ferry/issues/427)) ([44ddcb2](https://github.com/ThienNg65/ferry/commit/44ddcb20775145ec240387e5f2f2b5ef1906a9a6))
+* **macos:** bound sidecar shutdown and handle EOF ([#363](https://github.com/ThienNg65/ferry/issues/363)) ([2b2ad44](https://github.com/ThienNg65/ferry/commit/2b2ad4405f446cf9f6caa9a73270b5d412775f30))
+* **macos:** gate dev hooks from release builds and validate WKScriptMessage origin ([#333](https://github.com/ThienNg65/ferry/issues/333)) ([3014731](https://github.com/ThienNg65/ferry/commit/3014731029d0774cb054a3d627df5e1249935794))
+* **msix:** set Package/Properties/DisplayName to Ferry - SSH Client ([#421](https://github.com/ThienNg65/ferry/issues/421)) ([2cac337](https://github.com/ThienNg65/ferry/commit/2cac3371947c494860a046601bbf468c3dfea899))
+* **sidecar:** use platform opener for external files ([#285](https://github.com/ThienNg65/ferry/issues/285)) ([c7e2fa8](https://github.com/ThienNg65/ferry/commit/c7e2fa8873efc7ea9d321661f06dfce946c65eb3))
+
+
+### Documentation
+
+* **release:** replace legacy v0.18.1 bridge guidance in public README template ([#155](https://github.com/ThienNg65/ferry/issues/155)) ([#236](https://github.com/ThienNg65/ferry/issues/236)) ([f1a004b](https://github.com/ThienNg65/ferry/commit/f1a004b1e02fbb75ca08461d6b19c2999c209665))
+
 ## [1.12.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.11.0...ferry-v1.12.0) (2026-12-12)
 
 
