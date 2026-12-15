@@ -23,7 +23,12 @@ const keychainService = `js.ferry.app.smoke.${process.pid}`
 const failures = []
 const check = (label, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` (${detail})` : ''}`)
-  if (!ok) failures.push(label)
+  if (!ok) {
+    failures.push(label)
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::error::${label}${detail ? `: ${detail.replace(/\r?\n/g, ' ')}` : ''}`)
+    }
+  }
 }
 const sh = (cmd, cmdArgs) => {
   try {
@@ -112,10 +117,14 @@ if (skipLaunch) {
   check(`launches${arch ? ` as ${arch}` : ''} and runs the self-test`, result.ok, result.ok ? '' : result.log.slice(-200))
   if (result.ok) {
     const payload = result.payload
-    check('renderer exposes window.api', payload.includes('"api":"object"'))
-    check('UI rendered', /Sites|New Tab/.test(payload))
-    check('sidecar RPC answered (fs:local:list)', payload.includes('\\"ok\\":true'))
-    check('updates reported as store-managed', payload.includes('the Mac App Store'))
+    const hasApi = payload.includes('"api":"object"')
+    const hasUi = /Sites|New Tab/.test(payload)
+    const hasRpc = payload.includes('\\"ok\\":true')
+    const hasStore = payload.includes('the Mac App Store')
+    check('renderer exposes window.api', hasApi, hasApi ? '' : payload.slice(0, 400))
+    check('UI rendered', hasUi, hasUi ? '' : payload.slice(0, 400))
+    check('sidecar RPC answered (fs:local:list)', hasRpc, hasRpc ? '' : payload.slice(0, 400))
+    check('updates reported as store-managed', hasStore, hasStore ? '' : payload.slice(0, 400))
   }
 }
 
