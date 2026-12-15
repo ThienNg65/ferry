@@ -115,11 +115,21 @@ describe('SidecarUpdater manifest signature', () => {
     await expect(updaterFor(feed).checkForUpdates()).rejects.toThrow(/signature/i)
   })
 
-  it('skips verification when the build embeds no key', async () => {
+  it.each(['', '   '])('rejects a packaged build without an update public key (%j)', async (key) => {
+    const feed = makeFeed()
+
+    await expect(updaterFor(feed, key).checkForUpdates()).rejects.toThrow(/packaged builds require an Ed25519 update manifest public key/i)
+
+    expect(feed.requested).toEqual([])
+    expect(logSecurityEvent).toHaveBeenCalledWith('updater.manifest_signature_key_missing', { packaged: true })
+  })
+
+  it('skips verification without a key in an unpackaged development build', async () => {
+    setHost({ ...testHost, isPackaged: false, appVersion: '0.22.0' })
     const feed = makeFeed()
     const result = await updaterFor(feed, '').checkForUpdates()
 
     expect(result.updateInfo.version).toBe('0.24.0')
-    expect(feed.requested.some((u) => u.endsWith('.sig'))).toBe(false)
+    expect(feed.requested.some((url) => url.endsWith('.sig'))).toBe(false)
   })
 })
