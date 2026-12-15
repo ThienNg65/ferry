@@ -4,7 +4,7 @@
 //   node scripts/smoke-macos-package.mjs [--app <path>] [--arch arm64|x86_64] [--skip-launch]
 // --skip-launch (also implied when Contents/embedded.provisionprofile exists) runs only the static
 // checks: a Mac App Store-signed build cannot be launched directly outside the App Store/TestFlight.
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,11 +31,8 @@ const check = (label, ok, detail = '') => {
   }
 }
 const sh = (cmd, cmdArgs) => {
-  try {
-    return execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  } catch (e) {
-    return `${e.stdout ?? ''}${e.stderr ?? ''}`
-  }
+  const result = spawnSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  return `${result.stdout ?? ''}${result.stderr ?? ''}`
 }
 
 if (!existsSync(exe)) throw new Error(`Missing ${exe}; run scripts/pack-macos.mjs first`)
