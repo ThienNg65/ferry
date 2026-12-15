@@ -58,7 +58,12 @@ function teardownSession(
   useRemoteFsStore().clearSession(sessionId)
   useFileFiltersStore().clearEphemeralSession(sessionId)
   useMonitorStore().clearSession(sessionId)
-  void useTerminalStreamsStore().disposeForSession(sessionId).catch(() => {})
+  const terminals = useTerminalStreamsStore()
+  if (rebindTailsTo) {
+    terminals.rebindSession?.(sessionId, rebindTailsTo)
+  } else {
+    void terminals.disposeForSession(sessionId).catch(() => {})
+  }
   const tails = useTailStreamsStore()
   if (rebindTailsTo) {
     tails.rebindSession?.(sessionId, rebindTailsTo)
@@ -658,7 +663,6 @@ export const useSessionsStore = defineStore('sessions', {
         tab.connecting = false
         tab.preConnectSnapshot = null
         notify.success(`Connected to ${label}`)
-        void useTerminalStreamsStore().ensureTerminal(result.sessionId).catch(() => {})
         const siteLocalPath =
           result.localInitialPath ??
           ('quickConnect' in request

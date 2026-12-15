@@ -29,7 +29,7 @@ import { useNotify } from '../../composables/useNotify'
 import { useIpcActivityStore } from '../../stores/ipcActivity.store'
 import { useConfirm } from '../../composables/useConfirm'
 import { registerPaneActions } from '../../composables/usePaneActions'
-import { useDockState } from '../../composables/useDockState'
+import { useWorkspaceRouter } from '../../composables/useWorkspaceRouter'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { archiveBaseName, isArchive, isTextPreviewable } from '../../utils/fileTypes'
 import { formatBytes } from '../../utils/format'
@@ -646,10 +646,9 @@ async function onTail(entry: FileEntry): Promise<void> {
   if (!sessionId) {
     return
   }
-  const dock = useDockState()
-  dock.openDock('tail')
+  const router = useWorkspaceRouter()
   try {
-    await tailStreams.open(sessionId, entry.path)
+    await router.openLogStream(sessionId, entry.path)
   } catch (e) {
     notify.error('Could not open log tail', e instanceof Error ? e.message : String(e))
   }

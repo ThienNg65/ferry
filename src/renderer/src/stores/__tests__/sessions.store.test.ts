@@ -30,7 +30,8 @@ const mockRemoteFs = {
 }
 const mockTerminalStreams = {
   ensureTerminal: vi.fn().mockResolvedValue('term-1'),
-  disposeForSession: vi.fn().mockResolvedValue(undefined)
+  disposeForSession: vi.fn().mockResolvedValue(undefined),
+  rebindSession: vi.fn()
 }
 const mockTailStreams = {
   closeForSession: vi.fn().mockResolvedValue(undefined),
@@ -786,6 +787,7 @@ describe('sessions.store quick connect and promotion', () => {
     const secondSid = store.activeTab.sessionId!
     expect(secondSid).not.toBe(firstSid)
     expect(mockTailStreams.rebindSession).toHaveBeenCalledWith(firstSid, secondSid)
+    expect(mockTerminalStreams.rebindSession).toHaveBeenCalledWith(firstSid, secondSid)
 
     vi.mocked(api.invoke).mockRejectedValueOnce(new Error('close failed'))
     await expect(store.disconnectTab(store.activeTab.tabId)).rejects.toThrow('close failed')
@@ -1147,6 +1149,7 @@ describe('sessions.store quick connect and promotion', () => {
     expect(secondSid).not.toBe(firstSid)
     expect(store.activeTab.disconnectedSessionId).toBeNull()
     expect(mockTailStreams.rebindSession).toHaveBeenCalledWith(firstSid, secondSid)
+    expect(mockTerminalStreams.rebindSession).toHaveBeenCalledWith(firstSid, secondSid)
     expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.sessionClose, firstSid)
   })
 

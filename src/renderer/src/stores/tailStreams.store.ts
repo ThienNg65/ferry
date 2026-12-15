@@ -540,6 +540,50 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
   }
 
+  async function reconnectForSession(sessionId: string): Promise<void> {
+    const candidates = tabs.value.filter(
+      (t) => t.sessionId === sessionId && (endedMap.value[t.tailId] || statusMap.value[t.tailId] === 'error')
+    )
+    if (candidates.length === 0) return
+    const isPro = useLicenseStore().isPro
+    for (const tab of candidates) {
+      if (!isPro && activeSlotCount(tab.tailId) >= FREE_MAX_ACTIVE_TAILS) {
+        endedMap.value[tab.tailId] = true
+        statusMap.value[tab.tailId] = 'ended'
+        errorMap.value[tab.tailId] = 'Paused (Free limit)'
+        continue
+      }
+      statusMap.value[tab.tailId] = 'connecting'
+      endedMap.value[tab.tailId] = false
+      errorMap.value[tab.tailId] = undefined
+      try {
+        const result = await invoke<TailStartResult>(INVOKE_CHANNELS.tailStart, {
+          sessionId,
+          remotePath: tab.remotePath,
+          historyLines: 0,
+          reconnectedMarker: true
+        })
+        initTailState(result.tailId)
+        const idx = tabs.value.findIndex((t) => t.tailId === tab.tailId)
+        if (idx >= 0) {
+          const nextTabs = [...tabs.value]
+          nextTabs[idx] = { tailId: result.tailId, sessionId, remotePath: tab.remotePath }
+          tabs.value = nextTabs
+        }
+        if (activeTailId.value === tab.tailId) {
+          activeTailId.value = result.tailId
+          unreadMap.value = { ...unreadMap.value, [result.tailId]: 0 }
+        }
+        markClosed(tab.tailId)
+        cleanupTailState(tab.tailId)
+      } catch (e) {
+        endedMap.value[tab.tailId] = true
+        statusMap.value[tab.tailId] = 'error'
+        errorMap.value[tab.tailId] = e instanceof Error ? e.message : String(e)
+      }
+    }
+  }
+
   return {
     tabs,
     liveTabs,
@@ -568,6 +612,7 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     closeAll,
     closeOthers,
     closeForSession,
-    rebindSession
+    rebindSession,
+    reconnectForSession
   }
 })

@@ -3,7 +3,7 @@ import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { TransferEnqueueResult, TransferEvent, TransferKind, TransferState } from '@shared/contract'
 import { invoke, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
-import { useDockState } from '../composables/useDockState'
+import { useWorkspaceRouter } from '../composables/useWorkspaceRouter'
 import { useLocalFsStore } from './localFs.store'
 import { useRemoteFsStore } from './remoteFs.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
@@ -64,7 +64,7 @@ function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<t
       useReviewPromptStore().recordTechnicalError()
     } catch {
     }
-    const action = { label: 'Show', onClick: () => useDockState().openDock('transfers') }
+    const action = { label: 'Show', onClick: () => useWorkspaceRouter().openUtility('transfers') }
     if (total === 1) {
       const only = failed[0]
       notify.error(

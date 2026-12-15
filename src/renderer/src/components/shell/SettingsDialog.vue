@@ -159,18 +159,10 @@ function onLayoutPresetChange(preset: string): void {
   if (preset === 'workbench' || preset === 'classic') {
     ui.applyLayoutPreset(preset)
   } else if (preset === 'custom') {
-    if (!licenseStore.status.isPro) {
-      upgradeDialog.open('custom_layout')
-      return
-    }
     ui.setShowActivityRail(ui.showActivityRail, true)
   }
 }
 function onCustomLayoutToggle(fn: () => void): void {
-  if (!licenseStore.status.isPro) {
-    upgradeDialog.open('custom_layout')
-    return
-  }
   fn()
 }
 function openVisualLayoutPicker(): void {

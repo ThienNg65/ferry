@@ -44,7 +44,11 @@ export function registerTailHandlers(): void {
       )
     }
     const tailId = randomUUID()
-    tailManager.start(tailId, sessionId, remotePath, request.historyLines)
+    if (request.reconnectedMarker) {
+      tailManager.start(tailId, sessionId, remotePath, request.historyLines, { reconnectedMarker: true })
+    } else {
+      tailManager.start(tailId, sessionId, remotePath, request.historyLines)
+    }
     return { tailId }
   })
 

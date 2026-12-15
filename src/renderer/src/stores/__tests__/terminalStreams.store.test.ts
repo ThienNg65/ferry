@@ -846,4 +846,32 @@ describe('terminalStreams.store', () => {
       expect(vi.mocked(api.invoke)).not.toHaveBeenCalledWith(INVOKE_CHANNELS.terminalClose, 'term-ok')
     })
   })
+
+  it('supports multiple terminals per session and preserves instances across rebindSession', async () => {
+    let seq = 0
+    const api = await import('../../api')
+    vi.mocked(api.invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.terminalOpen) {
+        seq += 1
+        return { terminalId: `pty-${seq}` }
+      }
+      return undefined
+    })
+    const { useTerminalStreamsStore } = await import('../terminalStreams.store')
+    const store = useTerminalStreamsStore()
+
+    const t1 = await store.openTerminalForSession('s-old', { terminalItemId: 'item-1', cwd: '/srv/a' })
+    const t2 = await store.openTerminalForSession('s-old', { terminalItemId: 'item-2', cwd: '/srv/b' })
+    expect(t1.terminalId).not.toBe(t2.terminalId)
+    expect(store.listForSession('s-old')).toEqual(['item-1', 'item-2'])
+
+    store.rebindSession('s-old', 's-new')
+    expect(store.listForSession('s-old')).toEqual([])
+    expect(store.listForSession('s-new')).toEqual(['item-1', 'item-2'])
+    expect(store.exitedSessionIds).toContain('item-1')
+    expect(store.exitedSessionIds).toContain('item-2')
+
+    await store.disposeForSession('s-new')
+    expect(store.listForSession('s-new')).toEqual([])
+  })
 })

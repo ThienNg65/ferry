@@ -795,6 +795,7 @@ export interface TailStartRequest {
   sessionId: string
   remotePath: string
   historyLines?: number
+  reconnectedMarker?: boolean
 }
 
 /** Result of starting a tail — the caller uses `tailId` to route events and to stop. */
@@ -968,6 +969,7 @@ export interface TerminalOpenRequest {
   sessionId: string
   cols: number
   rows: number
+  cwd?: string
 }
 
 /** Result of opening an interactive SSH shell (PTY) for a session. */

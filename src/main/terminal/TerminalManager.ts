@@ -3,6 +3,7 @@ import type { ClientChannel } from 'ssh2'
 import { logAppEvent } from '../host/appLog'
 import { host } from '../host/host'
 import { SessionManager } from '../ssh/SessionManager'
+import { isChannelLimitError, SshError } from '../ssh/errors'
 import { shellEscape } from '../ssh/shellEscape'
 import { FlowControl } from './FlowControl'
 import { OutputBatcher } from './OutputBatcher'
@@ -126,7 +127,7 @@ export class TerminalManager {
   }
 
   /** Opens a PTY shell on `sessionId`'s connection. `terminalId` is caller-chosen. */
-  async open(terminalId: string, sessionId: string, cols: number, rows: number): Promise<void> {
+  async open(terminalId: string, sessionId: string, cols: number, rows: number, explicitCwd?: string): Promise<void> {
     if (this.terminals.has(terminalId)) {
       this.close(terminalId)
     }
@@ -134,12 +135,24 @@ export class TerminalManager {
     this.openingTerminals.set(terminalId, sessionId)
     try {
       const shell = SessionManager.getInstance().shell(sessionId)
-      const cwd = SessionManager.getInstance().cwd(sessionId)
+      const cwd = explicitCwd && explicitCwd !== '.' ? explicitCwd : SessionManager.getInstance().cwd(sessionId)
       const hasCwd = Boolean(cwd) && cwd !== '.'
       const openPlain = async (): Promise<void> => {
         this.openingTerminals.set(terminalId, sessionId)
         try {
-          const plain = await shell.openShell({ cols, rows })
+          let plain: ClientChannel
+          try {
+            plain = await shell.openShell({ cols, rows })
+          } catch (err) {
+            if (isChannelLimitError(err)) {
+              throw new SshError(
+                'SSH_EXEC',
+                'SSH server channel limit (MaxSessions) reached. Close an unused terminal or log stream on this host, or increase MaxSessions on the server.',
+                false
+              )
+            }
+            throw err
+          }
           if (this.cancelledOpens.has(terminalId)) {
             this.cancelledOpens.delete(terminalId)
             attachCancelledStreamErrorHandler(plain, terminalId)
@@ -161,7 +174,14 @@ export class TerminalManager {
       let stream: ClientChannel
       try {
         stream = await shell.openShellAt(cwd, { cols, rows })
-      } catch {
+      } catch (err) {
+        if (isChannelLimitError(err)) {
+          throw new SshError(
+            'SSH_EXEC',
+            'SSH server channel limit (MaxSessions) reached. Close an unused terminal or log stream on this host, or increase MaxSessions on the server.',
+            false
+          )
+        }
         if (this.cancelledOpens.has(terminalId)) {
           this.cancelledOpens.delete(terminalId)
           return

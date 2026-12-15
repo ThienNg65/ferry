@@ -28,7 +28,8 @@ import { companionAiCancel, invoke, onEvent } from '../api'
 import { openExternal } from '../bridge/neutralinoApi'
 import { useCommandPalette } from '../composables/useCommandPalette'
 import { useConfirm } from '../composables/useConfirm'
-import { useDockState } from '../composables/useDockState'
+import { useWorkspaceRouter } from '../composables/useWorkspaceRouter'
+import { FREE_MAX_ACTIVE_TAILS } from '@shared/license'
 import { useHistoryDialog } from '../composables/useHistoryDialog'
 import { useSettingsDialog } from '../composables/useSettingsDialog'
 import { useShortcutsDialog } from '../composables/useShortcutsDialog'
@@ -1733,7 +1734,7 @@ export const useCompanionStore = defineStore('companion', {
         }
       }
 
-      useDockState().openDock('terminal')
+      void useWorkspaceRouter().openTerminal(sessionId)
       const terminalStreams = useTerminalStreamsStore()
       let wrote = false
       if (typeof terminalStreams.write === 'function') {
@@ -1766,7 +1767,7 @@ export const useCompanionStore = defineStore('companion', {
       if (!command) {
         return 'Command is empty.'
       }
-      useDockState().openDock('terminal')
+      void useWorkspaceRouter().openTerminal(sessionId)
       const terminalStreams = useTerminalStreamsStore()
       let inserted = false
       if (typeof terminalStreams.insertText === 'function') {
@@ -1803,9 +1804,10 @@ export const useCompanionStore = defineStore('companion', {
           if (!isConnected || !sessionId) {
             return 'Connect to a server first to tail a remote log file.'
           }
-          useDockState().openDock('tail')
-          const opened = await useTailStreamsStore().open(sessionId, card.remotePath)
-          return opened ? `Tailing ${card.remotePath}.` : 'Free live log limit reached (3 concurrent logs).'
+          const opened = await useWorkspaceRouter().openLogStream(sessionId, card.remotePath)
+          return opened
+            ? `Tailing ${card.remotePath}.`
+            : `Free live log limit reached (${FREE_MAX_ACTIVE_TAILS} concurrent live ${FREE_MAX_ACTIVE_TAILS === 1 ? 'log' : 'logs'}).`
         }
         case 'apply-filter': {
           const key = isConnected ? resolveConnectionFilterKey(sessions.activeTab) : 'local'
@@ -1866,14 +1868,19 @@ export const useCompanionStore = defineStore('companion', {
           if (!isConnected) {
             return 'Connect to an SSH/SFTP site first to open dock panels.'
           }
-          const tabMap = {
-            'open-dock-transfers': 'transfers',
-            'open-dock-terminal': 'terminal',
-            'open-dock-tail': 'tail',
-            'open-dock-monitor': 'monitor',
-            'open-dock-activity': 'activity'
-          } as const
-          useDockState().openDock(tabMap[action.id])
+          const router = useWorkspaceRouter()
+          if (action.id === 'open-dock-terminal') {
+            void router.openTerminal(sessions.activeSessionId ?? undefined)
+          } else if (action.id === 'open-dock-tail') {
+            router.openLogsView()
+          } else {
+            const utilMap = {
+              'open-dock-transfers': 'transfers',
+              'open-dock-monitor': 'monitor',
+              'open-dock-activity': 'activity'
+            } as const
+            router.openUtility(utilMap[action.id])
+          }
           return `Opened ${action.label}.`
         }
         case 'open-external-releases': {

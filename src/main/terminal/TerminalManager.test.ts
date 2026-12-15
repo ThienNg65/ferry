@@ -392,4 +392,21 @@ describe('TerminalManager', () => {
     await manager.open('term-reuse', 'session-1', 80, 24)
     expect(stream2.end).toHaveBeenCalledOnce()
   })
+
+  it('prefers explicit cwd when provided and surfaces actionable MaxSessions error on channel limit', async () => {
+    const stream = new FakeStream()
+    let seenCwd: string | undefined
+    openShellAtImpl = async (cwd) => {
+      seenCwd = cwd
+      return stream
+    }
+    const manager = TerminalManager.getInstance()
+    await manager.open('term-cwd', 'session-1', 80, 24, '/srv/app')
+    expect(seenCwd).toBe('/srv/app')
+
+    openShellAtImpl = async () => {
+      throw Object.assign(new Error('(SSH) Channel open failure: open failed'), { reason: 2 })
+    }
+    await expect(manager.open('term-limit', 'session-1', 80, 24, '/srv/app')).rejects.toThrow(/MaxSessions/)
+  })
 })

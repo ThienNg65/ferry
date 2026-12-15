@@ -18,8 +18,13 @@ export function registerTerminalHandlers(): void {
     const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', INVOKE_CHANNELS.terminalOpen)
     const cols = Number.isInteger(request.cols) && request.cols >= 1 ? request.cols : 80
     const rows = Number.isInteger(request.rows) && request.rows >= 1 ? request.rows : 24
+    const cwd = typeof request.cwd === 'string' && request.cwd.trim().length > 0 ? request.cwd.trim() : undefined
     const terminalId = randomUUID()
-    await TerminalManager.getInstance().open(terminalId, sessionId, cols, rows)
+    if (cwd) {
+      await TerminalManager.getInstance().open(terminalId, sessionId, cols, rows, cwd)
+    } else {
+      await TerminalManager.getInstance().open(terminalId, sessionId, cols, rows)
+    }
     return { terminalId }
   })
 

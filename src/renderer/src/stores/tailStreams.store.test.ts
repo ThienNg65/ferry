@@ -445,4 +445,37 @@ describe('tailStreams.store', () => {
       expect(send).not.toHaveBeenCalled()
     })
   })
+
+  it('reconnectForSession restarts ended streams with historyLines 0 and marks excess Free streams paused inline', async () => {
+    let n = 0
+    vi.mocked(api.invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.tailStart) {
+        n += 1
+        return { tailId: `t-${n}` }
+      }
+      return undefined
+    })
+    const { useTailStreamsStore } = await import('./tailStreams.store')
+    const { useLicenseStore } = await import('./license.store')
+    const license = useLicenseStore()
+    license.status = { ...license.status, tier: 'personal', isPro: true }
+    const store = useTailStreamsStore()
+
+    await store.open('s1', '/var/log/a.log')
+    await store.open('s1', '/var/log/b.log')
+    emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 't-1' })
+    emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 't-2' })
+
+    license.status = { ...license.status, tier: 'free', isPro: false }
+    await store.reconnectForSession('s1')
+
+    expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.tailStart, {
+      sessionId: 's1',
+      remotePath: '/var/log/a.log',
+      historyLines: 0,
+      reconnectedMarker: true
+    })
+    expect(store.errorMap['t-2']).toBe('Paused (Free limit)')
+    expect(store.statusMap['t-2']).toBe('ended')
+  })
 })

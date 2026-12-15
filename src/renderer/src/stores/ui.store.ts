@@ -67,6 +67,21 @@ export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
 /** Below this pane width the file-pane header wraps to two rows; the narrower pane decides for both so the headers stay level. */
 export const COMPACT_HEADER_PX = 520
+const DEFAULT_CONNECT_VIEW_KEY = 'ferry:ui:defaultConnectView'
+
+export type DefaultConnectView = 'files' | 'terminal'
+
+function loadDefaultConnectView(): DefaultConnectView {
+  const stored = readStored(DEFAULT_CONNECT_VIEW_KEY)
+  if (stored === 'files' || stored === 'terminal') {
+    return stored
+  }
+  const hasExistingPrefs =
+    readStored('ferry:ui:layoutPreset') !== null ||
+    readStored('ferry:ui:showLocalPane') !== null ||
+    readStored('ferry:ui:sitesSidebarPinned') !== null
+  return hasExistingPrefs ? 'files' : 'terminal'
+}
 export const NARROW_TOOLBAR_PX = 360
 /** Width reported for a pane that is collapsed or not yet measured, so it never forces the compact layout. */
 export const UNMEASURED_PANE_WIDTH = 100_000
@@ -199,6 +214,7 @@ interface UiState {
   terminalFontSize: number
   terminalZoomDelta: number
   terminalLineHeight: number
+  defaultConnectView: DefaultConnectView
   layoutPreset: LayoutPreset
   showActivityRail: boolean
   sitesSidebarEnabled: boolean
@@ -406,6 +422,7 @@ export const useUiStore = defineStore('ui', {
     terminalFontSize: loadTerminalNumber(TERM_FONT_SIZE_KEY, DEFAULT_FONT_SIZE, clampFontSize),
     terminalZoomDelta: 0,
     terminalLineHeight: loadTerminalNumber(TERM_LINE_HEIGHT_KEY, DEFAULT_LINE_HEIGHT, clampLineHeight),
+    defaultConnectView: loadDefaultConnectView(),
     layoutPreset: loadLayoutPreset(),
     showActivityRail: readStored(SHOW_ACTIVITY_RAIL_KEY) !== 'false',
     sitesSidebarEnabled: readStored(SITES_SIDEBAR_ENABLED_KEY) !== 'false',
@@ -489,6 +506,11 @@ export const useUiStore = defineStore('ui', {
       this.setTerminalFontCustom('')
       this.setTerminalFontSize(DEFAULT_FONT_SIZE)
       this.setTerminalLineHeight(DEFAULT_LINE_HEIGHT)
+    },
+
+    setDefaultConnectView(view: DefaultConnectView): void {
+      this.defaultConnectView = view
+      writeStored(DEFAULT_CONNECT_VIEW_KEY, view)
     },
 
     toggleLocalPane(): void {

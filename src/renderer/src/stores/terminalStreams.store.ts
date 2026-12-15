@@ -13,6 +13,7 @@ import { useUiStore } from './ui.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
 
 interface TerminalInstance {
+  sessionId: string
   terminalId: string
   term: Terminal
   fit: FitAddon
@@ -438,7 +439,7 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
         opensInFlight++
         try {
           const { terminalId } = await invoke<TerminalOpenResult>(INVOKE_CHANNELS.terminalOpen, {
-            sessionId,
+            sessionId: inst.sessionId,
             cols: inst.term.cols,
             rows: inst.term.rows
           })
@@ -481,36 +482,81 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
       return instances.get(sessionId)
     },
 
-    /** Opens (or returns the existing/in-flight) terminal for `sessionId`, restarting an exited PTY automatically. */
-    async ensureTerminal(sessionId: string): Promise<string> {
-      const existing = instances.get(sessionId)
-      if (existing) {
-        if (this.exitedSessionIds.includes(sessionId)) {
-          await this.restart(sessionId)
+    listForSession(sessionId: string): string[] {
+      const keys: string[] = []
+      for (const [key, inst] of instances.entries()) {
+        if (inst.sessionId === sessionId) {
+          keys.push(key)
         }
-        const current = instances.get(sessionId)
+      }
+      return keys
+    },
+
+    rebindSession(oldSessionId: string, newSessionId: string): void {
+      if (!oldSessionId || oldSessionId === newSessionId) return
+      const entries = [...instances.entries()]
+      for (const [key, inst] of entries) {
+        if (inst.sessionId !== oldSessionId && key !== oldSessionId) continue
+        inst.sessionId = newSessionId
+        const nextKey = key === oldSessionId ? newSessionId : key
+        if (nextKey !== key) {
+          instances.delete(key)
+          instances.set(nextKey, inst)
+          this.knownSessionIds = this.knownSessionIds.map((id) => (id === key ? nextKey : id))
+          if (this.exitedSessionIds.includes(key)) {
+            this.exitedSessionIds = this.exitedSessionIds.map((id) => (id === key ? nextKey : id))
+          }
+          if (key in this.lastErrorBySession) {
+            const err = this.lastErrorBySession[key]
+            const next = { ...this.lastErrorBySession }
+            delete next[key]
+            next[nextKey] = err
+            this.lastErrorBySession = next
+          }
+        }
+        if (!this.exitedSessionIds.includes(nextKey)) {
+          this.exitedSessionIds = [...this.exitedSessionIds, nextKey]
+          inst.term.write('\r\n\x1b[90m[Connection lost]\x1b[0m\r\n')
+        }
+      }
+    },
+
+    async openTerminalForSession(
+      sessionId: string,
+      opts?: { terminalItemId?: string; cwd?: string }
+    ): Promise<{ terminalItemId: string; terminalId: string }> {
+      const terminalItemId = opts?.terminalItemId ?? `${sessionId}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`
+      const terminalId = await this.ensureTerminal(sessionId, { terminalItemId, cwd: opts?.cwd })
+      return { terminalItemId, terminalId }
+    },
+
+    async ensureTerminal(
+      sessionId: string,
+      opts?: { terminalItemId?: string; cwd?: string }
+    ): Promise<string> {
+      const key = opts?.terminalItemId ?? sessionId
+      const existing = instances.get(key)
+      if (existing) {
+        if (this.exitedSessionIds.includes(key)) {
+          await this.restart(key)
+        }
+        const current = instances.get(key)
         if (current) {
           return current.terminalId
         }
       }
-      const inFlight = pending.get(sessionId)
+      const inFlight = pending.get(key)
       if (inFlight) {
         return inFlight
       }
-      // Wait out an in-flight dispose instead of racing it — otherwise a new
-      // PTY could be opened for a session whose old one hasn't finished
-      // closing main-side yet. Re-check `pending`/`instances` afterwards: if
-      // another concurrent `ensureTerminal` call was also waiting on the same
-      // dispose, it may have already reserved (or finished) the open in the
-      // interim.
-      const inFlightDispose = disposing.get(sessionId)
+      const inFlightDispose = disposing.get(key)
       if (inFlightDispose) {
         await inFlightDispose
-        const existingAfterDispose = instances.get(sessionId)
+        const existingAfterDispose = instances.get(key)
         if (existingAfterDispose) {
           return existingAfterDispose.terminalId
         }
-        const pendingAfterDispose = pending.get(sessionId)
+        const pendingAfterDispose = pending.get(key)
         if (pendingAfterDispose) {
           return pendingAfterDispose
         }
@@ -525,7 +571,8 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           openP = invoke<TerminalOpenResult>(INVOKE_CHANNELS.terminalOpen, {
             sessionId,
             cols: 80,
-            rows: 24
+            rows: 24,
+            ...(opts?.cwd ? { cwd: opts.cwd } : {})
           })
           // Overlap xterm module loading with the SSH PTY open round-trip.
           const [{ terminalId }, { Terminal }, { FitAddon }, { SearchAddon }, webglMod] = await Promise.all([
@@ -541,6 +588,7 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           const search = new SearchAddon()
           term.loadAddon(search)
           const inst: TerminalInstance = {
+            sessionId,
             terminalId,
             term,
             fit,
@@ -560,8 +608,8 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             appliedAppearanceVersion: appearanceVersion
           }
           term.onData((data) => {
-            if (data.includes('\r') && sessionId in this.lastErrorBySession) {
-              this.dismissLastError(sessionId)
+            if (data.includes('\r') && key in this.lastErrorBySession) {
+              this.dismissLastError(key)
             }
             const input: TerminalInputEvent = { terminalId: inst.terminalId, data }
             window.api.send(SEND_CHANNELS.terminalInput, input)
@@ -573,12 +621,12 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
               return
             }
             const res = inst.predictor.onInput(data, snapshotBuffer(inst))
-            applyPredictionResult(sessionId, inst, res)
+            applyPredictionResult(key, inst, res)
           })
           // Track alternate-screen transitions (vim/htop/less) reactively via official xterm API.
           if (typeof term.buffer?.onBufferChange === 'function') {
             inst.bufferChangeSub = term.buffer.onBufferChange((buf) => {
-              this.setAlternateScreen(sessionId, buf.type === 'alternate')
+              this.setAlternateScreen(key, buf.type === 'alternate')
             })
           }
           // Capture OSC 133;D;<exitCode> shell integration markers for 1-click "Fix last command".
@@ -590,14 +638,14 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
                 if (Number.isInteger(code) && code > 0 && code !== 130) {
                   this.lastErrorBySession = {
                     ...this.lastErrorBySession,
-                    [sessionId]: {
+                    [key]: {
                       exitCode: code,
-                      snippet: this.getRecentOutput(sessionId, 12),
+                      snippet: this.getRecentOutput(key, 12),
                       detectedAt: Date.now()
                     }
                   }
                 } else if (code === 0) {
-                  this.dismissLastError(sessionId)
+                  this.dismissLastError(key)
                 }
               }
               return false
@@ -656,10 +704,10 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             }
             return true
           })
-          instances.set(sessionId, inst)
+          instances.set(key, inst)
           registered = true
-          drainEarlyOutput(sessionId, inst)
-          this.knownSessionIds.push(sessionId)
+          drainEarlyOutput(key, inst)
+          this.knownSessionIds.push(key)
           return terminalId
         } catch (error) {
           if (!registered && openP) {
@@ -674,11 +722,11 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           }
         }
       })()
-      pending.set(sessionId, openPromise)
+      pending.set(key, openPromise)
       try {
         return await openPromise
       } finally {
-        pending.delete(sessionId)
+        pending.delete(key)
       }
     },
 
@@ -835,47 +883,51 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
       window.api.send(SEND_CHANNELS.terminalResize, size)
     },
 
-    /** Tears down a session's terminal entirely — called when its tab closes/disconnects. */
-    async disposeForSession(sessionId: string): Promise<void> {
-      const inFlight = disposing.get(sessionId)
+    async disposeItem(key: string): Promise<void> {
+      const inFlight = disposing.get(key)
       if (inFlight) {
         return inFlight
       }
-      const inFlightOpen = pending.get(sessionId)
-      if (!inFlightOpen && !instances.has(sessionId)) {
+      const inFlightOpen = pending.get(key)
+      if (!inFlightOpen && !instances.has(key)) {
         return
       }
       const disposePromise = (async (): Promise<void> => {
         if (inFlightOpen) {
           await inFlightOpen.catch(() => undefined)
         }
-        const inst = instances.get(sessionId)
+        const inst = instances.get(key)
         if (!inst) {
           return
         }
-        instances.delete(sessionId)
+        instances.delete(key)
         clearUnderlineTimer(inst)
         inst.bufferChangeSub?.dispose()
         inst.osc133Sub?.dispose()
         inst.predictor.reset()
         resetScrollTracker(inst)
         inst.writeGeneration++
-        this.knownSessionIds = this.knownSessionIds.filter((id) => id !== sessionId)
-        this.exitedSessionIds = this.exitedSessionIds.filter((id) => id !== sessionId)
-        this.setAlternateScreen(sessionId, false)
-        this.dismissLastError(sessionId)
+        this.knownSessionIds = this.knownSessionIds.filter((id) => id !== key)
+        this.exitedSessionIds = this.exitedSessionIds.filter((id) => id !== key)
+        this.setAlternateScreen(key, false)
+        this.dismissLastError(key)
         try {
           await invoke<void>(INVOKE_CHANNELS.terminalClose, inst.terminalId)
         } finally {
           inst.term.dispose()
         }
       })()
-      disposing.set(sessionId, disposePromise)
+      disposing.set(key, disposePromise)
       try {
         await disposePromise
       } finally {
-        disposing.delete(sessionId)
+        disposing.delete(key)
       }
+    },
+
+    async disposeForSession(sessionId: string): Promise<void> {
+      const keys = new Set<string>([sessionId, ...this.listForSession(sessionId)])
+      await Promise.all([...keys].map((k) => this.disposeItem(k)))
     }
   }
 })

@@ -1,7 +1,7 @@
 import { host } from '../host/host'
 import { BoundedLineBuffer } from '../ssh/BoundedLineBuffer'
 import { SessionManager } from '../ssh/SessionManager'
-import { isTransient } from '../ssh/errors'
+import { isChannelLimitError, isTransient } from '../ssh/errors'
 import { shellEscape } from '../ssh/shellEscape'
 import { FlowControl } from '../terminal/FlowControl'
 import {
@@ -193,7 +193,7 @@ export class TailManager {
   }
 
   /** Starts following a remote file. `tailId` is caller-chosen (used to route lines and to stop). */
-  start(tailId: string, sessionId: string, remotePath: string, historyLines = 200): void {
+  start(tailId: string, sessionId: string, remotePath: string, historyLines = 200, opts?: { reconnectedMarker?: boolean }): void {
     // Validate the session synchronously before registering or returning so an
     // invalid/disconnected session rejects `tail:start` instead of emitting
     // `tail:end` before the IPC reply arrives.
@@ -213,6 +213,10 @@ export class TailManager {
       lastStderr: null,
       ended: false
     })
+    if (opts?.reconnectedMarker) {
+      const meta = this.store.append(tailId, ['--- Reconnected ---'], 'reconnected')
+      this.broadcastMeta(meta)
+    }
     void this.follow(tailId, sanitizeHistoryLines(historyLines), 0)
   }
 
@@ -301,6 +305,14 @@ export class TailManager {
       }
       this.flushLineBatch(tailId, entry)
       flushStderr()
+      if (isChannelLimitError(e)) {
+        this.finishEntry(
+          tailId,
+          entry,
+          'SSH server channel limit (MaxSessions) reached. Close an unused terminal or log stream on this host, or increase MaxSessions on the server.'
+        )
+        return
+      }
       if (!isTransient(e)) {
         const msg = e instanceof Error ? e.message : String(e)
         this.finishEntry(tailId, entry, msg)

@@ -46,10 +46,6 @@ watch(
 )
 
 function selectPreset(preset: LayoutPreset): void {
-  if (preset === 'custom' && !license.status.isPro) {
-    upgradeDialog.open('custom_layout')
-    return
-  }
   selectedChoice.value = preset
   if (preset === 'workbench' || preset === 'classic') {
     ui.applyLayoutPreset(preset)

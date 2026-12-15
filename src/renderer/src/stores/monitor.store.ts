@@ -7,7 +7,7 @@ import { useNotify } from '../composables/useNotify'
 import { useSessionsStore } from './sessions.store'
 import { useLicenseStore } from './license.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
-import { useDockState } from '../composables/useDockState'
+import { useWorkspaceRouter } from '../composables/useWorkspaceRouter'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 
 /** ~3 minutes of history at the default 2s tick. */
@@ -107,8 +107,7 @@ export const useMonitorStore = defineStore('monitor', {
           bucket.history.shift()
         }
         if (useSessionsStore().activeSessionId === sample.sessionId) {
-          const dock = useDockState()
-          const monitorVisible = !dock.collapsed.value && dock.tab.value === 'monitor'
+          const monitorVisible = useWorkspaceRouter().isUtilityOpen('monitor')
           try {
             useReviewPromptStore().recordMonitorSample(monitorVisible)
           } catch {
