@@ -11,8 +11,11 @@ const publishStart = release.indexOf('\n  publish-assets:')
 const publishEnd = release.indexOf('\n  publish-linux-x64:', publishStart)
 const publishJob = release.slice(publishStart, publishEnd === -1 ? undefined : publishEnd)
 const linuxStart = release.indexOf('\n  publish-linux-x64:')
-const linuxEnd = release.indexOf('\n  publish-macos-direct:', linuxStart)
+const linuxEnd = release.indexOf('\n  publish-linux-arm64:', linuxStart)
 const linuxJob = release.slice(linuxStart, linuxEnd === -1 ? undefined : linuxEnd)
+const linuxArm64Start = release.indexOf('\n  publish-linux-arm64:')
+const linuxArm64End = release.indexOf('\n  publish-macos-direct:', linuxArm64Start)
+const linuxArm64Job = release.slice(linuxArm64Start, linuxArm64End === -1 ? undefined : linuxArm64End)
 const steps = publishJob
   .split(/\n      - (?=name:|uses:)/)
   .slice(1)
@@ -128,6 +131,28 @@ test('publish-linux-x64 checks linux-x64 assets before building and skips when p
     const found = linuxSteps.find((s) => s.name === name)
     assert.ok(found, `missing publish-linux-x64 step "${name}"`)
     assert.ok(found.block.includes(SKIP_WHEN_PUBLISHED), `"${name}" must skip when linux-x64 assets are published`)
+  }
+})
+
+test('publish-linux-arm64 checks linux-arm64 assets before building and skips when published', () => {
+  assert.match(linuxArm64Job, /published-assets\.mjs --channel linux-arm64 --github-output "\$GITHUB_OUTPUT"/)
+  const linuxArm64Steps = linuxArm64Job
+    .split(/\n      - (?=name:|uses:)/)
+    .slice(1)
+    .map((block) => ({ name: block.match(/^name: (.+)$/m)?.[1] ?? block.match(/^uses: (.+)$/m)?.[1], block }))
+  for (const name of [
+    'Install Linux ARM64 build and packaging dependencies',
+    'Run Rust clippy and unit tests for Linux shell',
+    'Build and package Linux ARM64 release artifacts',
+    'Run Linux ARM64 release smoke test',
+    'Verify .deb and .rpm in clean Ubuntu 24.04 and Fedora containers',
+    'Generate and verify Linux ARM64 update manifest',
+    'Sign Linux ARM64 update manifest',
+    'Upload Linux ARM64 assets to public GitHub Release'
+  ]) {
+    const found = linuxArm64Steps.find((s) => s.name === name)
+    assert.ok(found, `missing publish-linux-arm64 step "${name}"`)
+    assert.ok(found.block.includes(SKIP_WHEN_PUBLISHED), `"${name}" must skip when linux-arm64 assets are published`)
   }
 })
 

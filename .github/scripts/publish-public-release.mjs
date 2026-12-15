@@ -108,6 +108,9 @@ export function formatPublicReleaseBody(notes, version) {
     `- **Linux (Debian / Ubuntu):** \`ferry_${version}_amd64.deb\` under **Assets** (x64)`,
     `- **Linux (Fedora / RHEL):** \`ferry-${version}-1.x86_64.rpm\` under **Assets** (x64)`,
     `- **Linux Portable Archive:** \`Ferry-${version}-linux-x64.tar.gz\` under **Assets** (x64, signed auto-updates)`,
+    `- **Linux ARM64 (Debian / Ubuntu):** \`ferry_${version}_arm64.deb\` under **Assets** (arm64)`,
+    `- **Linux ARM64 (Fedora / RHEL):** \`ferry-${version}-1.aarch64.rpm\` under **Assets** (arm64)`,
+    `- **Linux ARM64 Portable Archive:** \`Ferry-${version}-linux-arm64.tar.gz\` under **Assets** (arm64, signed auto-updates)`,
     ''
   ].join('\n')
 }

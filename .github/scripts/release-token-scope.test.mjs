@@ -67,7 +67,7 @@ function assertNoReleaseCredentials(envLines, context) {
 }
 
 test('release jobs do not expose publishing credentials at job scope', () => {
-  for (const name of ['release-please', 'sync-public-readme', 'publish-assets', 'publish-linux-x64']) {
+  for (const name of ['release-please', 'sync-public-readme', 'publish-assets', 'publish-linux-x64', 'publish-linux-arm64']) {
     const env = findBlock(job(name), 'env', 4)
     assertNoReleaseCredentials(env, `${name} job environment`)
   }
@@ -92,7 +92,7 @@ test('release PR VERSION sync receives token only in its dedicated step', () => 
 })
 
 test('public repository visibility checks use an unauthenticated read', () => {
-  for (const name of ['sync-public-readme', 'publish-assets', 'publish-linux-x64']) {
+  for (const name of ['sync-public-readme', 'publish-assets', 'publish-linux-x64', 'publish-linux-arm64']) {
     const verify = step(job(name), 'Verify public publishing access')
     assertNoReleaseCredentials(stepEnv(verify), `${name} visibility check`)
     assert.match(verify.join('\n'), /curl --fail --silent --show-error/)
@@ -204,5 +204,33 @@ test('publish-linux-x64 build steps receive no publishing credentials and upload
   const detect = step(linuxJob, 'Detect published Linux assets')
   assert.match(stepEnv(detect).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
   const upload = step(linuxJob, 'Upload Linux x64 assets to public GitHub Release')
+  assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+})
+
+test('publish-linux-arm64 build steps receive no publishing credentials and upload stays step-scoped', () => {
+  const linuxArm64Job = job('publish-linux-arm64')
+  const untrustedSteps = [
+    'Resolve release target',
+    'Verify checked-out release tag commit',
+    'Verify public publishing access',
+    'Verify package version matches release tag',
+    'Install Linux ARM64 build and packaging dependencies',
+    'Run Rust clippy and unit tests for Linux shell',
+    'Build and package Linux ARM64 release artifacts',
+    'Run Linux ARM64 release smoke test',
+    'Verify .deb and .rpm in clean Ubuntu 24.04 and Fedora containers',
+    'Generate and verify Linux ARM64 update manifest',
+    'Sign Linux ARM64 update manifest',
+    'Trigger website rebuild after Linux ARM64 publish'
+  ]
+  for (const name of untrustedSteps) {
+    assertNoReleaseCredentials(stepEnv(step(linuxArm64Job, name)), `publish-linux-arm64.${name}`)
+  }
+  assertNoReleaseCredentials(stepUsing(linuxArm64Job, 'actions/checkout'), 'publish-linux-arm64 checkout')
+  assertNoReleaseCredentials(stepUsing(linuxArm64Job, 'actions/setup-node'), 'publish-linux-arm64 setup-node')
+
+  const detect = step(linuxArm64Job, 'Detect published Linux ARM64 assets')
+  assert.match(stepEnv(detect).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+  const upload = step(linuxArm64Job, 'Upload Linux ARM64 assets to public GitHub Release')
   assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
 })
