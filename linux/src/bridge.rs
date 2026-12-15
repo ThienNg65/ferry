@@ -14,6 +14,8 @@ use webkit6::{UserContentManager, WebView};
 use crate::sidecar::Sidecar;
 use crate::watchdog;
 
+pub const SIDECAR_EXTENSION_ID: &str = "js.ferry.sidecar";
+
 pub struct Bridge {
     webview: WebView,
     window: gtk4::ApplicationWindow,
@@ -108,6 +110,7 @@ impl Bridge {
                 self.emit_raw("rpc_reply", &serialized);
             }
         }
+        self.emit_raw("extClientDisconnect", &sidecar_disconnect_payload());
         self.emit_raw("sidecar:exit", "{}");
     }
 
@@ -165,13 +168,13 @@ impl Bridge {
             }
             "stats" => {
                 let connected = if self.sidecar.is_running() {
-                    vec!["js.ferry.sidecar"]
+                    vec![SIDECAR_EXTENSION_ID]
                 } else {
                     vec![]
                 };
                 self.reply(
                     id,
-                    json!({ "loaded": ["js.ferry.sidecar"], "connected": connected }),
+                    json!({ "loaded": [SIDECAR_EXTENSION_ID], "connected": connected }),
                     None,
                 );
             }
@@ -484,6 +487,10 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
     }
 }
 
+pub fn sidecar_disconnect_payload() -> String {
+    serde_json::to_string(SIDECAR_EXTENSION_ID).unwrap_or_else(|_| "\"js.ferry.sidecar\"".to_string())
+}
+
 pub fn is_current_generation(current: u64, captured: u64) -> bool {
     current == captured
 }
@@ -555,5 +562,10 @@ mod tests {
     fn guards_stale_document_generation() {
         assert!(is_current_generation(1, 1));
         assert!(!is_current_generation(2, 1));
+    }
+
+    #[test]
+    fn formats_sidecar_disconnect_payload() {
+        assert_eq!(sidecar_disconnect_payload(), "\"js.ferry.sidecar\"");
     }
 }
