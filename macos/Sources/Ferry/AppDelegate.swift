@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
   private var window: NSWindow!
   private var webView: DropWebView!
   private let sidecar = Sidecar()
@@ -25,7 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     config.setURLSchemeHandler(AppSchemeHandler(root: res.rendererDir), forURLScheme: "ferry")
     webView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
     webView.bookmarks = bookmarks
+    webView.navigationDelegate = self
+    webView.uiDelegate = self
+    #if FERRY_ENABLE_DEV_HOOKS
     if #available(macOS 13.3, *) { webView.isInspectable = ProcessInfo.processInfo.environment["FERRY_OUT"] != nil }
+    #endif
     window = NSWindow(contentRect: webView.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                       backing: .buffered, defer: false)
     window.title = "Ferry"
@@ -42,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     webView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    #if FERRY_ENABLE_DEV_HOOKS
     if ProcessInfo.processInfo.environment["FERRY_SELFTEST"] != nil {
       let dir = ProcessInfo.processInfo.environment["FERRY_SELFTEST_LIST"] ?? "/tmp"
       let f = dir + "/file1.txt"
@@ -51,9 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       FileHandle.standardError.write(Data((msg + "\n").utf8))
       runSelfTest()
     }
+    #endif
   }
 
-  /// Development aid: report what the page rendered and whether sidecar RPC answers.
+  #if FERRY_ENABLE_DEV_HOOKS
   private func runSelfTest() {
     FileHandle.standardError.write(Data("SELFTEST armed\n".utf8))
     DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [self] in
@@ -80,6 +86,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FileHandle.standardError.write(Data("SELFTEST \(result)\n".utf8))
       }
     }
+  }
+  #endif
+
+  func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let url = navigationAction.request.url, url.scheme == "ferry", url.host == "app" else {
+      decisionHandler(.cancel)
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    return nil
   }
 
   private func fail(_ message: String) {

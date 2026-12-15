@@ -4,7 +4,7 @@
 //   node scripts/smoke-macos-package.mjs [--app <path>] [--arch arm64|x86_64] [--skip-launch]
 // --skip-launch (also implied when Contents/embedded.provisionprofile exists) runs only the static
 // checks: a Mac App Store-signed build cannot be launched directly outside the App Store/TestFlight.
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,14 +23,16 @@ const keychainService = `js.ferry.app.smoke.${process.pid}`
 const failures = []
 const check = (label, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` (${detail})` : ''}`)
-  if (!ok) failures.push(label)
+  if (!ok) {
+    failures.push(label)
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::error::${label}${detail ? `: ${detail.replace(/\r?\n/g, ' ')}` : ''}`)
+    }
+  }
 }
 const sh = (cmd, cmdArgs) => {
-  try {
-    return execFileSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  } catch (e) {
-    return `${e.stdout ?? ''}${e.stderr ?? ''}`
-  }
+  const result = spawnSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  return `${result.stdout ?? ''}${result.stderr ?? ''}`
 }
 
 if (!existsSync(exe)) throw new Error(`Missing ${exe}; run scripts/pack-macos.mjs first`)
@@ -59,13 +61,28 @@ const parentEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', app])
 for (const key of ['app-sandbox', 'network.client', 'files.user-selected.read-write', 'files.bookmarks.app-scope']) {
   check(`app entitlement ${key}`, parentEnt.includes(`com.apple.security.${key}`))
 }
+const signatureDetails = sh('codesign', ['-dv', '--verbose=4', app])
+const isAdHocSigned = /Signature=adhoc/.test(signatureDetails)
+if (!isAdHocSigned) {
+  // Do not use sh(): a failed inspection must fail closed, never look like an empty scan.
+  const binStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+  for (const marker of ['FERRY_SELFTEST', 'FERRY_SELFTEST_JS', 'FERRY_SELFTEST_LIST', 'FERRY_SELFTEST_PICK', 'FERRY_OUT', 'FERRY_NODE', 'FERRY_KEYCHAIN_SERVICE']) {
+    check(`release binary omits ${marker}`, !binStrings.includes(marker))
+  }
+}
 check('app has no network.server', !parentEnt.includes('network.server'))
 const childEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', nodeBin])
 check('node inherits the sandbox', childEnt.includes('app-sandbox') && childEnt.includes('inherit'))
 check('node has no extra entitlements', !childEnt.includes('network.client') && !childEnt.includes('files.'))
 
+const executableStrings = execFileSync('strings', ['-a', exe], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+const hasSelfTestHooks = executableStrings.includes('FERRY_SELFTEST_JS')
+const hasIsolatedKeychainHook = executableStrings.includes('FERRY_KEYCHAIN_SERVICE')
+
 if (skipLaunch) {
   console.log('SKIP  launch self-test (Mac App Store-signed build cannot be launched locally)')
+} else if (!hasSelfTestHooks || !hasIsolatedKeychainHook) {
+  console.log('SKIP  launch self-test (artifact has no explicitly enabled development hooks)')
 } else {
   // Launch for real: the shell reports what the page rendered and whether sidecar RPC answers.
   const cmd = arch ? '/usr/bin/arch' : exe
@@ -97,10 +114,14 @@ if (skipLaunch) {
   check(`launches${arch ? ` as ${arch}` : ''} and runs the self-test`, result.ok, result.ok ? '' : result.log.slice(-200))
   if (result.ok) {
     const payload = result.payload
-    check('renderer exposes window.api', payload.includes('"api":"object"'))
-    check('UI rendered', /Sites|New Tab/.test(payload))
-    check('sidecar RPC answered (fs:local:list)', payload.includes('\\"ok\\":true'))
-    check('updates reported as store-managed', payload.includes('the Mac App Store'))
+    const hasApi = payload.includes('"api":"object"')
+    const hasUi = /Sites|New Tab/.test(payload)
+    const hasRpc = payload.includes('\\"ok\\":true')
+    const hasStore = payload.includes('the Mac App Store')
+    check('renderer exposes window.api', hasApi, hasApi ? '' : payload.slice(0, 400))
+    check('UI rendered', hasUi, hasUi ? '' : payload.slice(0, 400))
+    check('sidecar RPC answered (fs:local:list)', hasRpc, hasRpc ? '' : payload.slice(0, 400))
+    check('updates reported as store-managed', hasStore, hasStore ? '' : payload.slice(0, 400))
   }
 }
 
