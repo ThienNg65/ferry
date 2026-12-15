@@ -11,7 +11,7 @@ import { isFerryInstallerName, resolveUpdateManifestFile, SidecarUpdater } from 
 
 function makeSpawnMock() {
   const unrefMock = vi.fn()
-  const spawnMock = vi.fn(() => {
+  const spawnMock = vi.fn((_command: string, _args?: readonly string[], _options?: unknown) => {
     const child = new EventEmitter() as EventEmitter & { unref: ReturnType<typeof vi.fn> }
     child.unref = unrefMock
     queueMicrotask(() => child.emit('spawn'))
@@ -218,7 +218,7 @@ describe('SidecarUpdater cross-platform direct updates', () => {
     await res.downloadPromise
     await updater.quitAndInstall()
 
-    const shArgs = spawnMock.mock.calls[0]?.[1] as string[]
+    const shArgs = spawnMock.mock.calls[0]?.[1] ?? []
     const script = shArgs[1]
     const stagingDir = shArgs[5]
     const backupDir = shArgs[6]

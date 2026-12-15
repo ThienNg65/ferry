@@ -1213,7 +1213,7 @@ export class SidecarUpdater extends EventEmitter {
         'else',
         '  exit 1',
         'fi'
-      ].join('; ')
+      ].join('\n')
       const child = this.deps.spawnImpl('/bin/sh', ['-c', swapScript, 'ferry-updater', String(process.pid), portableRoot, stagingDir, backupDir], {
         detached: true,
         stdio: 'ignore'
