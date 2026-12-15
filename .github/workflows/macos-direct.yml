@@ -15,17 +15,171 @@ on:
         description: 'Release tag (e.g. ferry-v1.13.0) to publish and update Homebrew Cask'
         required: false
         default: ''
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. ferry-v1.13.0) to publish and update Homebrew Cask'
+        required: true
+        type: string
+    secrets:
+      APPLE_DEVELOPER_ID_CERT_P12:
+        required: false
+      APPLE_DEVELOPER_ID_CERT_PASSWORD:
+        required: false
+      MACOS_DIRECT_APP_IDENTITY:
+        required: false
+      APPLE_NOTARY_KEY_ID:
+        required: false
+      APPLE_NOTARY_ISSUER_ID:
+        required: false
+      APPLE_NOTARY_KEY_P8:
+        required: false
+      FERRY_LICENSE_PUBLIC_KEY:
+        required: false
+      FERRY_UPDATE_PUBLIC_KEY:
+        required: false
+      FERRY_LICENSE_API_URL:
+        required: false
+      FERRY_BUILTIN_GEMINI_KEY:
+        required: false
+      UPDATE_SIGNING_PRIVATE_KEY:
+        required: false
+      PUBLIC_RELEASE_TOKEN:
+        required: false
+      HOMEBREW_TAP_TOKEN:
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-direct-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: macos-direct-${{ github.workflow }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-direct:
+  preflight:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      PUBLIC_REPO: ThienNg65/ferry-release
+    outputs:
+      should_build: ${{ steps.decision.outputs.should_build }}
+      can_publish: ${{ steps.decision.outputs.can_publish }}
+      tag: ${{ steps.target.outputs.tag }}
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - name: Check release target and signing credentials
+        id: target
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          APPLE_DEVELOPER_ID_CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12 }}
+          APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INPUT_TAG:-}" ]; then
+            echo "has_tag=false" >> "$GITHUB_OUTPUT"
+            echo "check_published=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$INPUT_TAG" =~ ^ferry-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid Ferry release tag: $INPUT_TAG"
+            exit 1
+          fi
+          missing=""
+          for v in APPLE_DEVELOPER_ID_CERT_P12 APPLE_DEVELOPER_ID_CERT_PASSWORD APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID APPLE_NOTARY_KEY_P8; do
+            [ -n "${!v:-}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Skipping signed macOS Direct publish for $INPUT_TAG: missing Apple secrets:$missing"
+            echo "has_tag=true" >> "$GITHUB_OUTPUT"
+            echo "check_published=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "has_tag=true" >> "$GITHUB_OUTPUT"
+          echo "check_published=true" >> "$GITHUB_OUTPUT"
+          echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${INPUT_TAG#ferry-v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.target.outputs.check_published == 'true'
+        with:
+          ref: ${{ steps.target.outputs.tag }}
+
+      - name: Verify public publishing access
+        if: steps.target.outputs.check_published == 'true'
+        run: |
+          if ! response=$(curl --fail --silent --show-error --retry 2 --retry-delay 2 --max-time 20 "https://api.github.com/repos/${PUBLIC_REPO}"); then
+            echo "::error::Unable to verify public repository access for ${PUBLIC_REPO}."
+            exit 1
+          fi
+          if ! printf '%s' "$response" | grep -Eq '"visibility"[[:space:]]*:[[:space:]]*"public"'; then
+            echo "::error::${PUBLIC_REPO} must be public."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.target.outputs.check_published == 'true'
+        with:
+          node-version: 24.22.3
+
+      - name: Detect published macOS Direct assets
+        id: published
+        if: steps.target.outputs.check_published == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::PUBLIC_RELEASE_TOKEN is required to inspect/publish macOS Direct release assets."
+            exit 1
+          fi
+          lookup_err="$RUNNER_TEMP/macos-release-lookup.err"
+          if json=$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json assets 2>"$lookup_err"); then
+            :
+          elif grep -qi "release not found" "$lookup_err"; then
+            json='{"assets":[]}'
+          else
+            cat "$lookup_err"
+            echo "::error::Unable to look up release $TAG in $PUBLIC_REPO."
+            exit 1
+          fi
+          printf '%s' "$json" | node .github/scripts/published-assets.mjs --channel macos-direct --github-output "$GITHUB_OUTPUT"
+
+      - name: Decide macOS Direct build and publish state
+        id: decision
+        env:
+          HAS_TAG: ${{ steps.target.outputs.has_tag }}
+          CHECK_PUBLISHED: ${{ steps.target.outputs.check_published }}
+          ALREADY_PUBLISHED: ${{ steps.published.outputs.published }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_TAG" != "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "can_publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$CHECK_PUBLISHED" != "true" ]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "can_publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "$ALREADY_PUBLISHED" = "true" ]; then
+            echo "::notice::macOS Direct assets are already published; skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "can_publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "can_publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-direct:
+    needs: preflight
+    if: needs.preflight.outputs.should_build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +192,22 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - name: Verify checked-out release tag commit
+        if: needs.preflight.outputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          tag_sha=$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")
+          checkout_sha=$(git rev-parse HEAD)
+          if [ -z "$tag_sha" ] || [ "$tag_sha" != "$checkout_sha" ]; then
+            echo "::error::Release tag $RELEASE_TAG resolves to $tag_sha, but checkout is $checkout_sha."
+            exit 1
+          fi
+          node -e 'const version = require("./package.json").version; if (version !== process.env.RELEASE_VERSION) throw new Error(`Package version ${version} does not match release tag version ${process.env.RELEASE_VERSION}`)'
 
       - uses: ./.github/actions/setup-node-deps
 
@@ -96,17 +266,25 @@ jobs:
 
       - name: Build Direct DMG (${{ matrix.arch }})
         env:
+          FERRY_RELEASE_BUILD: ${{ needs.preflight.outputs.can_publish == 'true' && '1' || '' }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
+          FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
+          FERRY_LICENSE_API_URL: ${{ secrets.FERRY_LICENSE_API_URL }}
+          FERRY_BUILTIN_GEMINI_KEY: ${{ secrets.FERRY_BUILTIN_GEMINI_KEY }}
         run: node scripts/pack-macos.mjs --direct --arch ${{ matrix.arch }}
 
       - name: Run macOS Direct Release Gate (${{ matrix.arch }})
+        env:
+          CAN_PUBLISH: ${{ needs.preflight.outputs.can_publish }}
+          FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
+          FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           GATE_ARGS=(--arch "${{ matrix.arch }}" --app "dist/macos-direct-${{ matrix.arch }}/Ferry.app" --dmg "dist/macos-direct-${{ matrix.arch }}/Ferry-${VERSION}-${{ matrix.arch }}.dmg")
-          if [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
-            GATE_ARGS+=(--require-notarized)
+          if [ "$CAN_PUBLISH" = "true" ] || [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
+            GATE_ARGS+=(--require-notarized --require-license-key)
           fi
           node scripts/release-gate-mac.mjs "${GATE_ARGS[@]}"
 
@@ -127,13 +305,30 @@ jobs:
             dist/macos-direct-${{ matrix.arch }}/SHA256SUMS-macos-${{ matrix.arch }}.txt
             dist/macos-direct-${{ matrix.arch }}/release-gate-${{ matrix.arch }}.json
 
-  update-homebrew-cask:
-    needs: build-direct
-    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+  publish-and-update-cask:
+    needs: [preflight, build-direct]
+    if: needs.preflight.outputs.can_publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 15
+    env:
+      PUBLIC_REPO: ThienNg65/ferry-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - name: Verify public publishing access
+        run: |
+          if ! response=$(curl --fail --silent --show-error --retry 2 --retry-delay 2 --max-time 20 "https://api.github.com/repos/${PUBLIC_REPO}"); then
+            echo "::error::Unable to verify public repository access for ${PUBLIC_REPO}."
+            exit 1
+          fi
+          if ! printf '%s' "$response" | grep -Eq '"visibility"[[:space:]]*:[[:space:]]*"public"'; then
+            echo "::error::${PUBLIC_REPO} must be public."
+            exit 1
+          fi
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -149,11 +344,37 @@ jobs:
           name: ferry-macos-direct-x86_64
           path: dist/x86_64
 
+      - name: Generate and verify macOS Direct update manifests
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          node ./.github/scripts/regenerate-update-yml.js --dist-dir dist --artifact "dist/arm64/Ferry-${VERSION}-arm64.dmg" --manifest latest-mac-arm64.yml --version "$VERSION"
+          node ./.github/scripts/regenerate-update-yml.js --verify --dist-dir dist --artifact "dist/arm64/Ferry-${VERSION}-arm64.dmg" --manifest latest-mac-arm64.yml --version "$VERSION"
+          node ./.github/scripts/regenerate-update-yml.js --dist-dir dist --artifact "dist/x86_64/Ferry-${VERSION}-x86_64.dmg" --manifest latest-mac-x86_64.yml --version "$VERSION"
+          node ./.github/scripts/regenerate-update-yml.js --verify --dist-dir dist --artifact "dist/x86_64/Ferry-${VERSION}-x86_64.dmg" --manifest latest-mac-x86_64.yml --version "$VERSION"
+
+      - name: Sign macOS Direct update manifests
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${UPDATE_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::UPDATE_SIGNING_PRIVATE_KEY is not configured; refusing to publish unsigned macOS update manifests."
+            exit 1
+          fi
+          node ./.github/scripts/regenerate-update-yml.js --sign --dist-dir dist --manifest latest-mac-arm64.yml
+          node ./.github/scripts/regenerate-update-yml.js --sign --dist-dir dist --manifest latest-mac-x86_64.yml
+          test -s dist/latest-mac-arm64.yml.sig
+          test -s dist/latest-mac-x86_64.yml.sig
+
       - name: Generate Casks/ferry.rb and SHA256SUMS-macos
         id: cask
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          VERSION="${{ inputs.tag }}"
-          VERSION="${VERSION#ferry-v}"
+          set -euo pipefail
           SHA_ARM=$(awk '{print $1}' dist/arm64/SHA256SUMS-macos-arm64.txt)
           SHA_INTEL=$(awk '{print $1}' dist/x86_64/SHA256SUMS-macos-x86_64.txt)
           cat dist/arm64/SHA256SUMS-macos-arm64.txt dist/x86_64/SHA256SUMS-macos-x86_64.txt > dist/SHA256SUMS-macos.txt
@@ -162,15 +383,35 @@ jobs:
             --sha-arm64 "$SHA_ARM" \
             --sha-x86_64 "$SHA_INTEL" \
             --out dist/ferry.rb
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload macOS Direct assets to public GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          set -euo pipefail
+          macos_assets=("dist/arm64/Ferry-${VERSION}-arm64.dmg" "dist/x86_64/Ferry-${VERSION}-x86_64.dmg" "dist/SHA256SUMS-macos.txt" "dist/latest-mac-arm64.yml" "dist/latest-mac-arm64.yml.sig" "dist/latest-mac-x86_64.yml" "dist/latest-mac-x86_64.yml.sig")
+          for asset in "${macos_assets[@]}"; do
+            test -s "$asset"
+          done
+          if ! gh release view "$TAG" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            echo "::error::Public release $TAG must exist in $PUBLIC_REPO before uploading macOS Direct assets."
+            exit 1
+          fi
+          gh release upload "$TAG" "${macos_assets[@]}" --repo "$PUBLIC_REPO"
 
       - name: Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured
-        if: env.HOMEBREW_TAP_TOKEN != ''
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAP_REPO: ThienNg65/homebrew-ferry
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
-          VERSION="${{ steps.cask.outputs.version }}"
+          set -euo pipefail
+          if [ -z "${HOMEBREW_TAP_TOKEN:-}" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not configured; skipping Homebrew Tap PR."
+            exit 0
+          fi
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
           cd tap
           git config user.name "github-actions[bot]"
@@ -183,10 +424,13 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore(cask): update ferry to ${VERSION}"
             git push -u origin "$BRANCH"
-            GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr create \
-              --repo "$TAP_REPO" \
-              --title "chore(cask): update ferry to ${VERSION}" \
-              --body "Automated Homebrew Cask update for Ferry v${VERSION}." \
-              --head "$BRANCH" \
-              --base main
+            existing_pr=$(GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr list --repo "$TAP_REPO" --head "$BRANCH" --state open --json url --jq '.[0].url')
+            if [ -z "$existing_pr" ]; then
+              GH_TOKEN="$HOMEBREW_TAP_TOKEN" gh pr create \
+                --repo "$TAP_REPO" \
+                --title "chore(cask): update ferry to ${VERSION}" \
+                --body "Automated Homebrew Cask update for Ferry v${VERSION}." \
+                --head "$BRANCH" \
+                --base main
+            fi
           fi
