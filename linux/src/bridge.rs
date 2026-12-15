@@ -20,6 +20,7 @@ pub struct Bridge {
     sidecar: Arc<Sidecar>,
     in_flight_rpcs: RefCell<HashSet<String>>,
     doc_generation: Cell<u64>,
+    closing: Cell<bool>,
 }
 
 impl Bridge {
@@ -35,6 +36,7 @@ impl Bridge {
             sidecar,
             in_flight_rpcs: RefCell::new(HashSet::new()),
             doc_generation: Cell::new(0),
+            closing: Cell::new(false),
         });
 
         let bridge_for_msg = Rc::clone(&bridge);
@@ -68,6 +70,14 @@ impl Bridge {
         });
 
         bridge
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing.get()
+    }
+
+    pub fn mark_closing(&self) {
+        self.closing.set(true);
     }
 
     pub fn forward_sidecar_message(&self, object: Value, raw_line: String) {
@@ -284,6 +294,7 @@ impl Bridge {
                 self.reply(id, Value::Null, None);
             }
             "app.exit" => {
+                self.mark_closing();
                 self.sidecar.shutdown();
                 self.window.close();
                 self.reply(id, Value::Null, None);
