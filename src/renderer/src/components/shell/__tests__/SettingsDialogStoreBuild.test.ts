@@ -49,6 +49,12 @@ describe('SettingsDialog Mac App Store licensing visibility', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    useSettingsDialog().close()
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.settingsGet) {
         return { openTabSiteIds: [], bandwidthLimitKBps: null, defaultProxy: null, autoCheckUpdates: true, historyRetentionDays: 90 }

@@ -49,7 +49,8 @@ const stubs = {
   UDropdownMenu: { template: '<div><slot /></div>' },
   ContextMenu: { template: '<div><slot /></div>' },
   FerryLogo: { template: '<span />' },
-  CompanionTrigger: { template: '<span />' }
+  CompanionTrigger: { template: '<span />' },
+  NotificationBell: { template: '<span />' }
 }
 
 describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
@@ -59,6 +60,7 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     useUpgradeDialog().close()
     useSettingsDialog().close()
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 })
+    window.dispatchEvent(new Event('resize'))
   })
 
   it('renders comparison table and bare-domain CTAs, and closes after Trial -> Key activation', async () => {
