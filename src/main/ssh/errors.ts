@@ -64,3 +64,35 @@ export function isTransient(e: unknown): boolean {
   const message = e instanceof Error ? e.message : String(e)
   return TRANSIENT_MARKERS.some((marker) => message.includes(marker))
 }
+
+const CHANNEL_LIMIT_REASONS = new Set<unknown>([
+  1,
+  4,
+  'ADMINISTRATIVELY_PROHIBITED',
+  'RESOURCE_SHORTAGE'
+])
+
+const CHANNEL_LIMIT_MESSAGES = [
+  'channel open failure: open failed',
+  'channel open failure: administratively prohibited',
+  'channel open failure: resource shortage',
+  'maxsessions',
+  'no more sessions',
+  'too many open sessions'
+]
+
+export function isChannelLimitError(e: unknown): boolean {
+  if (e === null || e === undefined) {
+    return false
+  }
+  const message = (e instanceof Error ? e.message : typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e)).toLowerCase()
+  const reason = typeof e === 'object' && 'reason' in e ? (e as { reason: unknown }).reason : undefined
+
+  if (CHANNEL_LIMIT_REASONS.has(reason)) {
+    return message.includes('channel open failure') || message.includes('open failed') || reason === 4 || reason === 'RESOURCE_SHORTAGE'
+  }
+  if (reason === 2 && message.includes('channel open failure') && message.includes('open failed')) {
+    return true
+  }
+  return CHANNEL_LIMIT_MESSAGES.some((marker) => message.includes(marker))
+}
