@@ -694,7 +694,16 @@ describe('PortForwardingManager remote (-R) tunnels', () => {
       targetPort: port
     })
 
-    const channel = new PassThrough() as unknown as SshForwardChannel
+    const outbound = new PassThrough()
+    const channel = new Duplex({
+      read() {
+        // Driven by manual push below.
+      },
+      write(chunk: Buffer, _enc: BufferEncoding, cb: () => void) {
+        outbound.write(chunk)
+        cb()
+      }
+    }) as unknown as SshForwardChannel
     client2.emit(
       'tcp connection',
       { destIP: '127.0.0.1', destPort: 9102, srcIP: '10.0.0.3', srcPort: 41001 },
@@ -707,9 +716,12 @@ describe('PortForwardingManager remote (-R) tunnels', () => {
     expect(manager2.getActiveTunnels('sess-r-ok')[0].activeConnections).toBe(1)
 
     const responsePromise = new Promise<string>((resolve) => {
-      channel.once('data', (chunk) => resolve(chunk.toString('utf8')))
+      outbound.once('data', (chunk: Buffer) => {
+        channel.destroy()
+        resolve(chunk.toString('utf8'))
+      })
     })
-    channel.write('ping')
+    channel.push('ping')
     expect(await responsePromise).toBe('ok:ping')
   })
 })
