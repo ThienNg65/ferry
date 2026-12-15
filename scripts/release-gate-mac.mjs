@@ -27,7 +27,12 @@ const checksPassed = []
 function check(label, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? ` (${detail})` : ''}`)
   if (ok) checksPassed.push(label)
-  else failures.push(detail ? `${label}: ${detail}` : label)
+  else {
+    failures.push(detail ? `${label}: ${detail}` : label)
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::error::${label}${detail ? `: ${detail.replace(/\r?\n/g, ' ')}` : ''}`)
+    }
+  }
 }
 
 function sh(cmd, cmdArgs) {
@@ -187,14 +192,15 @@ if (requireDevHookFree) {
   check('no Swift dev-hook markers in release binary', devHooks.length === 0, devHooks.join(', '))
 }
 
+const sidecarText = readFileSync(sidecarEntry, 'utf8')
 const hasLicenseKey = hasEmbeddedLicensePublicKey(sidecarEntry)
 if (requireLicenseKey) {
-  check('bundles Ed25519 license verification public key', hasLicenseKey)
+  check('bundles Ed25519 license verification public key', hasLicenseKey, hasLicenseKey ? '' : `blocks=${(sidecarText.match(/BEGIN PUBLIC KEY/g) || []).length}`)
 }
 const expectedUpdateKey = process.env.FERRY_UPDATE_PUBLIC_KEY || ''
 const hasUpdateKey = hasEmbeddedLicensePublicKey(sidecarEntry, expectedUpdateKey)
 if (requireNotarized || expectedUpdateKey) {
-  check('bundles Ed25519 update verification public key', hasUpdateKey)
+  check('bundles Ed25519 update verification public key', hasUpdateKey, hasUpdateKey ? '' : `blocks=${(sidecarText.match(/BEGIN PUBLIC KEY/g) || []).length}`)
 }
 
 const verify = sh('codesign', ['--verify', '--deep', '--strict', '--verbose=2', appPath])
