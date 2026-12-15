@@ -76,6 +76,7 @@ const TREE_ITEM_CONCURRENCY = 4
 /** Minimum gap between progress broadcasts for a single transfer. */
 const PROGRESS_THROTTLE_MS = 200
 const MAX_RETRYABLE = 200
+const MAX_PENDING_REMOTE_CLEANUP = 500
 const PAUSE_REASON = 'pause'
 
 class TransferRestartRequired extends SshError {
@@ -195,6 +196,7 @@ export class TransferQueue {
   private readonly cleanupTasks = new Set<Promise<void>>()
   private readonly retryable = new Map<string, TransferJob>()
   private readonly paused = new Set<string>()
+  private readonly pendingRemoteCleanup = new Map<string, { sessionId: string; identity?: string; paths: Set<string> }>()
   private readonly rateLimiter = new RateLimiter()
   private stopping = false
   /** Additive side-channel for terminal (done/error/cancelled) events — currently just HistoryRecorder. Never allowed to affect a transfer's own outcome (see `notifyTerminal`). */
@@ -228,6 +230,7 @@ export class TransferQueue {
     const queue = TransferQueue.instance
     if (!queue) return
     const sessions = SessionManager.getInstance()
+    queue.drainRemoteCleanup()
     for (const job of queue.retryable.values()) {
       const reconnectRequired = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity) === null
       if (job.reconnectRequired === reconnectRequired) continue
@@ -394,15 +397,18 @@ export class TransferQueue {
             ? sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
             : null
         const remoteShell = teardownShell ?? (sessionId ? sessions.shell(sessionId) : null)
+        if (job.kind === 'upload' && !remoteShell) {
+          this.deferRemoteCleanup(job, part.path)
+          continue
+        }
         const op = job.kind === 'upload'
-          ? remoteShell && remoteShell.unlink(part.path)
+          ? remoteShell!.unlink(part.path)
           : job.localDownloadRoot
             ? assertSafeLocalDownloadPath(job.localDownloadRoot, part.path).then(() => unlink(part.path))
             : unlink(part.path)
-        if (!op) continue
         cleanups.push(Promise.resolve(op).catch(() => undefined))
       } catch {
-        // The session may already be closed.
+        this.deferRemoteCleanup(job, part.path)
       }
     }
     job.staging?.clear()
@@ -424,6 +430,31 @@ export class TransferQueue {
     this.broadcast(evt)
     this.notifyTerminal(job, evt)
     return cleanup
+  }
+
+  private deferRemoteCleanup(job: TransferJob, partPath: string): void {
+    if (job.kind !== 'upload') return
+    const key = job.connectionIdentity ?? `session:${job.sessionId}`
+    const entry = this.pendingRemoteCleanup.get(key) ?? { sessionId: job.sessionId, identity: job.connectionIdentity, paths: new Set<string>() }
+    if (entry.paths.size < MAX_PENDING_REMOTE_CLEANUP) entry.paths.add(partPath)
+    this.pendingRemoteCleanup.set(key, entry)
+  }
+
+  private drainRemoteCleanup(): void {
+    if (this.pendingRemoteCleanup.size === 0) return
+    const sessions = SessionManager.getInstance()
+    for (const [key, entry] of [...this.pendingRemoteCleanup]) {
+      const sessionId = sessions.connectedTransferSession(entry.sessionId, entry.identity)
+      if (!sessionId) continue
+      let shell: RemoteShell
+      try {
+        shell = sessions.shell(sessionId)
+      } catch {
+        continue
+      }
+      this.pendingRemoteCleanup.delete(key)
+      for (const partPath of entry.paths) void shell.unlink(partPath).catch(() => undefined)
+    }
   }
 
   /** Cancels a transfer, whether still queued or actively streaming. */
@@ -503,9 +534,15 @@ export class TransferQueue {
       job.cancelRequested = true
       job.controller.abort()
       const runPromise = this.activeRuns.get(transferId)
-      if (runPromise) {
-        cleanups.push(runPromise)
-      }
+      const activeCleanup = (runPromise ?? Promise.resolve()).finally(async () => {
+        if (this.retryable.get(transferId) === job) {
+          this.retryable.delete(transferId)
+        }
+        if (job.kind === 'upload') {
+          await Promise.resolve(cleanupStagedDropPath(job.localPath)).catch(() => undefined)
+        }
+      })
+      cleanups.push(activeCleanup)
     }
     if (cleanups.length === 0) {
       return undefined

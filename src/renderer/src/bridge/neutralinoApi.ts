@@ -18,7 +18,7 @@ import {
   type InvokeChannel,
   type IpcResult
 } from '../../../shared/contract'
-import { createWKWebViewTransport, isWKWebViewHost } from './wkwebviewTransport'
+import { createNativeWebKitTransport, isNativeWebKitHost } from './wkwebviewTransport'
 
 declare const __FERRY_APP_VERSION__: string | undefined
 
@@ -302,7 +302,7 @@ function createDefaultTransport(): NeutralinoTransport {
     exitFullScreen: () => nlWindow.exitFullScreen(),
     isWindowFullScreen: () => nlWindow.isFullScreen(),
     showWindow: () => nlWindow.show(),
-    setWindowTitle: (title) => nlWindow.setTitle(title),
+    setWindowTitle: (title: string) => nlWindow.setTitle(title),
     getWindowPosition: async () => {
       const pos = await nlWindow.getPosition()
       return { x: pos.x ?? 0, y: pos.y ?? 0 }
@@ -901,6 +901,9 @@ export function isNeutralinoRuntime(): boolean {
   return typeof window !== 'undefined' && typeof (window as unknown as { NL_PORT?: unknown }).NL_PORT === 'number'
 }
 
+export const MICROSOFT_STORE_REVIEW_URI = 'ms-windows-store://review/?ProductId=9PJPWK568P53'
+export const MICROSOFT_STORE_WEB_URL = 'https://apps.microsoft.com/detail/9PJPWK568P53'
+
 /** Opens an external `https://` URL in the user's default browser. */
 export async function openExternal(url: string): Promise<void> {
   let parsed: URL
@@ -921,7 +924,7 @@ export async function openExternal(url: string): Promise<void> {
       // Fall through to window.open if host does not support os.open
     }
   }
-  if (typeof window !== 'undefined' && isWKWebViewHost() && window.api?.openExternal) {
+  if (typeof window !== 'undefined' && isNativeWebKitHost() && window.api?.openExternal) {
     await window.api.openExternal(safeUrl)
     return
   }
@@ -930,12 +933,23 @@ export async function openExternal(url: string): Promise<void> {
   }
 }
 
+export async function openMicrosoftStoreReview(): Promise<void> {
+  if (isNeutralinoRuntime()) {
+    try {
+      await nlOs.open(MICROSOFT_STORE_REVIEW_URI)
+      return
+    } catch {
+    }
+  }
+  await openExternal(MICROSOFT_STORE_WEB_URL)
+}
+
 /** Installs the Neutralino-backed `window.api` bridge when not already present. */
 export function installNeutralinoApi(): void {
   if (typeof window === 'undefined' || window.api) {
     return
   }
-  const transport = isWKWebViewHost() ? createWKWebViewTransport() : createDefaultTransport()
+  const transport = isNativeWebKitHost() ? createNativeWebKitTransport() : createDefaultTransport()
   window.api = createNeutralinoApi(transport)
   transport.init()
 }
