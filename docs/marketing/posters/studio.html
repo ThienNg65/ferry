@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ferry Poster Studio</title>
+  <style>
+    @font-face {
+      font-family: 'Noto Sans Variable';
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: block;
+      src: url('/fonts/NotoSans-Variable.woff2') format('woff2-variations');
+    }
+
+    :root {
+      --bg-obsidian: #070b14;
+      --text-primary: #f8fafc;
+      --rim-outer: rgba(255, 255, 255, 0.14);
+      --rim-top: rgba(255, 255, 255, 0.24);
+      --font-sans: 'Noto Sans Variable', 'Noto Sans', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg-obsidian);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: geometricPrecision;
+      overflow: hidden;
+    }
+
+    body.mode-book {
+      overflow: visible;
+      height: auto;
+    }
+
+    @page {
+      size: 13.333in 7.5in;
+      margin: 0;
+    }
+
+    .poster-page {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 14% 12%, rgba(10, 132, 255, 0.20) 0%, transparent 46%),
+        radial-gradient(circle at 86% 22%, rgba(99, 102, 241, 0.12) 0%, transparent 48%),
+        radial-gradient(circle at 52% 96%, rgba(14, 165, 233, 0.10) 0%, transparent 50%),
+        linear-gradient(165deg, #090e1a 0%, #060911 100%);
+      display: flex;
+      flex-direction: column;
+    }
+
+    body.mode-book .poster-page {
+      width: 1280px;
+      height: 720px;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .dot-matrix {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.10) 1px, transparent 1px);
+      background-size: 32px 32px;
+      mask-image: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(0, 0, 0, 0.40) 0%, transparent 78%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(0, 0, 0, 0.40) 0%, transparent 78%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .canvas-inner {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      padding: var(--pad-y) var(--pad-x);
+      display: grid;
+      gap: var(--gap);
+    }
+
+    /* 16:9 Layouts */
+    .ratio-16x9 {
+      --pad-x: 56px;
+      --pad-y: 44px;
+      --gap: 36px;
+      --h1-size: 54px;
+    }
+
+    .ratio-16x9.layout-split-hero .canvas-inner {
+      grid-template-columns: 420px 1fr;
+      grid-template-rows: 1fr;
+      align-items: center;
+      padding-right: 48px;
+      --h1-size: 48px;
+      --gap: 32px;
+    }
+
+    .ratio-16x9.layout-top-stage .canvas-inner {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+      --gap: 28px;
+      --h1-size: 46px;
+      padding-bottom: 0;
+    }
+
+    /* 4:3 Layout */
+    .ratio-4x3 {
+      --pad-x: 52px;
+      --pad-y: 44px;
+      --gap: 30px;
+      --h1-size: 46px;
+    }
+
+    .ratio-4x3 .canvas-inner {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+      padding-bottom: 40px;
+    }
+
+    /* 1:1 Layout */
+    .ratio-1x1 {
+      --pad-x: 42px;
+      --pad-y: 42px;
+      --gap: 28px;
+      --h1-size: 42px;
+    }
+
+    .ratio-1x1 .canvas-inner {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+      padding-bottom: 40px;
+    }
+
+    /* 3:4 Portrait Layout */
+    .ratio-3x4 {
+      --pad-x: 44px;
+      --pad-y: 56px;
+      --gap: 52px;
+      --h1-size: 50px;
+    }
+
+    .ratio-3x4 .canvas-inner {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto;
+      padding-bottom: 56px;
+      align-content: center;
+    }
+
+    /* Headline */
+    .copy-block {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .ratio-16x9.layout-top-stage .copy-block,
+    .ratio-4x3 .copy-block,
+    .ratio-1x1 .copy-block,
+    .ratio-3x4 .copy-block {
+      align-items: center;
+      text-align: center;
+    }
+
+    h1.headline {
+      font-family: var(--font-sans);
+      font-size: var(--h1-size);
+      font-weight: 700;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+      white-space: pre-line;
+      text-wrap: balance;
+    }
+
+    .headline .accent-phrase {
+      background: linear-gradient(125deg, #60a5fa 0%, #bae6fd 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    /* Framed Screenshot Stage */
+    .stage-wrap {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ratio-16x9.layout-top-stage .stage-wrap {
+      align-items: flex-end;
+    }
+
+    .glass-window {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 14px;
+      background: #090d16;
+      border: 1px solid var(--rim-outer);
+      box-shadow:
+        inset 0 1px 0 0 var(--rim-top),
+        0 34px 80px -16px rgba(0, 0, 0, 0.80),
+        0 10px 28px -6px rgba(0, 0, 0, 0.55),
+        0 0 0 1px rgba(10, 132, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .ratio-16x9.layout-split-hero .glass-window {
+      width: 728px;
+      height: 410px;
+      flex-shrink: 0;
+    }
+
+    .ratio-16x9.layout-top-stage .glass-window {
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+      border-bottom: none;
+    }
+
+    .ratio-4x3 .glass-window,
+    .ratio-1x1 .glass-window,
+    .ratio-3x4 .glass-window {
+      height: auto;
+      max-height: 100%;
+    }
+
+    .viewport-shot {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090d16;
+    }
+
+    .viewport-shot img {
+      display: block;
+      width: 100%;
+      image-rendering: -webkit-optimize-contrast;
+    }
+
+    /* Mode 1: contain (exact 16:9 fit, 0px clipping) */
+    .viewport-shot.crop-contain {
+      aspect-ratio: 16 / 9;
+    }
+
+    .viewport-shot.crop-contain img {
+      height: 100%;
+      object-fit: cover;
+      object-position: 50% 0%;
+    }
+
+    /* Mode 2: width-fit (100% horizontal clarity, vertical pan for bottom dock) */
+    .viewport-shot.crop-width-fit img {
+      height: auto;
+      margin-top: var(--shift-y, 0%);
+    }
+
+    /* Mode 3: modal-focus (clean centered framing for dialogs & home cards) */
+    .viewport-shot.crop-modal-focus {
+      aspect-ratio: 16 / 11;
+    }
+
+    .viewport-shot.crop-modal-focus img {
+      height: 100%;
+      object-fit: cover;
+      object-position: 50% 50%;
+      transform: scale(var(--crop-scale, 1.04)) translateY(var(--shift-y, 0%));
+      transform-origin: 50% 50%;
+    }
+  </style>
+</head>
+<body>
+  <div id="mount"></div>
+
+  <script type="module">
+    import { POSTERS, RATIOS } from './posters.config.mjs'
+
+    const params = new URLSearchParams(window.location.search)
+    const mode = params.get('mode') || 'single'
+    const posterId = params.get('poster') || POSTERS[0].id
+    const ratioId = params.get('ratio') || RATIOS[0].id
+
+    if (mode === 'book') {
+      document.body.classList.add('mode-book')
+    }
+
+    function formatHeadline(poster) {
+      let html = poster.headline
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+      for (const phrase of poster.accentWords || []) {
+        const safe = phrase.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        html = html.replace(safe, `<span class="accent-phrase">${safe}</span>`)
+      }
+      return html
+    }
+
+    function renderPoster(poster, ratio) {
+      const crop = poster.crop[ratio.id] || { mode: 'contain', scale: 1, shiftY: 0 }
+      const layoutClass = ratio.id === '16x9' ? `layout-${poster.layout16x9}` : 'layout-stacked'
+
+      return `
+        <section class="poster-page ratio-${ratio.id} ${layoutClass}">
+          <div class="dot-matrix"></div>
+          <div class="canvas-inner">
+            <div class="copy-block">
+              <h1 class="headline">${formatHeadline(poster)}</h1>
+            </div>
+            <div class="stage-wrap">
+              <div class="glass-window">
+                <div class="viewport-shot crop-${crop.mode}">
+                  <img
+                    src="${poster.source}"
+                    alt="${poster.id}"
+                    style="--crop-scale: ${crop.scale}; --shift-y: ${crop.shiftY}%;"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      `
+    }
+
+    const mount = document.getElementById('mount')
+    if (mode === 'book') {
+      const r16 = RATIOS.find((r) => r.id === '16x9')
+      mount.innerHTML = POSTERS.map((p) => renderPoster(p, r16)).join('')
+    } else {
+      const poster = POSTERS.find((p) => p.id === posterId) || POSTERS[0]
+      const ratio = RATIOS.find((r) => r.id === ratioId) || RATIOS[0]
+      mount.innerHTML = renderPoster(poster, ratio)
+    }
+  </script>
+</body>
+</html>

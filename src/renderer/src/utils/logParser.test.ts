@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { getLogLevelStyles, parseLogLevel, parseTimestampPrefix, splitLineMatches } from './logParser'
+import {
+  buildSafeSearchRegex,
+  extractJsonPayload,
+  clipTokens,
+  extractLogSource,
+  formatLogTime,
+  getLogLevelStyles,
+  leadingLevelTokenLength,
+  logDateKey,
+  timestampDisplayTokens,
+  parseLogLevel,
+  parseTimestampPrefix,
+  splitLineMatches,
+  tokenizeLogLine
+} from './logParser'
 
 describe('parseTimestampPrefix', () => {
   it('extracts ISO 8601 timestamps', () => {
@@ -87,11 +101,13 @@ describe('parseLogLevel', () => {
 describe('getLogLevelStyles', () => {
   it('returns valid styles for each level', () => {
     const errorStyles = getLogLevelStyles('error')
-    expect(errorStyles.borderClass).toContain('border-rose-500')
+    expect(errorStyles.borderClass).toContain('border-error-500')
     expect(errorStyles.badgeText).toBe('ERR')
 
     const warnStyles = getLogLevelStyles('warn')
-    expect(warnStyles.borderClass).toContain('border-amber-500')
+    expect(warnStyles.borderClass).toContain('border-warning-500')
+    expect(warnStyles.bgClass).toBe('')
+    expect(errorStyles.bgClass).toContain('bg-error')
     expect(warnStyles.badgeText).toBe('WRN')
 
     const infoStyles = getLogLevelStyles('info')
@@ -102,6 +118,11 @@ describe('getLogLevelStyles', () => {
 
     const defaultStyles = getLogLevelStyles('default')
     expect(defaultStyles.badgeText).toBe('')
+  })
+
+  it('uses semantic theme colours instead of raw palette names', () => {
+    const all = (['error', 'warn', 'info', 'debug', 'default'] as const).map((l) => JSON.stringify(getLogLevelStyles(l))).join('')
+    expect(all).not.toMatch(/rose|amber|sky|neutral-[0-9]/)
   })
 })
 
@@ -136,5 +157,164 @@ describe('splitLineMatches', () => {
     expect(chunks).toHaveLength(2)
     expect(chunks[0]).toEqual({ text: 'Error', isMatch: true, isActiveMatch: false })
     expect(chunks[1]).toEqual({ text: ' and error', isMatch: false, isActiveMatch: false })
+  })
+
+  it('caps matches per line and skips regex on oversized lines', () => {
+    const many = splitLineMatches('a'.repeat(300), /a/g)
+    const matchChunks = many.filter((c) => c.isMatch)
+    expect(matchChunks).toHaveLength(200)
+
+    const longLine = 'a'.repeat(16_385)
+    expect(splitLineMatches(longLine, /a/g)).toEqual([
+      { text: longLine, isMatch: false, isActiveMatch: false },
+    ])
+  })
+})
+
+describe('buildSafeSearchRegex', () => {
+  it('rejects nested quantifiers and oversized patterns', () => {
+    expect(buildSafeSearchRegex('(a+)+', true, false).error).toBeTruthy()
+    expect(buildSafeSearchRegex('((a)+)+', true, false).error).toBeTruthy()
+    expect(buildSafeSearchRegex('(?:(a+))+', true, false).error).toBeTruthy()
+    expect(buildSafeSearchRegex('(a{1,}){1,}', true, false).error).toBeTruthy()
+    expect(buildSafeSearchRegex('(a+){2,}', true, false).error).toBeTruthy()
+    expect(buildSafeSearchRegex('(a|b){2,5}', true, false).error).toBeTruthy()
+    expect(buildSafeSearchRegex('a'.repeat(257), true, false).error).toBeTruthy()
+    // Bounded repeat groups such as IPv4 octets remain valid
+    expect(buildSafeSearchRegex('(\\d{1,3}\\.){3}\\d{1,3}', true, false).error).toBeNull()
+  })
+
+  it('escapes plain text queries and compiles valid regexes', () => {
+    const plain = buildSafeSearchRegex('err.log[1]', false, false)
+    expect(plain.error).toBeNull()
+    expect(plain.regex?.test('err.log[1]')).toBe(true)
+    expect(plain.regex?.test('errXlog1')).toBe(false)
+
+    const valid = buildSafeSearchRegex('err(or|no)', true, true)
+    expect(valid.error).toBeNull()
+    expect(valid.regex?.flags).toBe('g')
+  })
+})
+
+describe('tokenizeLogLine and extractJsonPayload limits', () => {
+  it('caps search match tokens per line and skips oversized lines in tokenizeLogLine', () => {
+    const many = tokenizeLogLine('a'.repeat(300), /a/g, null)
+    expect(many.restTokens.filter((t) => t.isMatch)).toHaveLength(200)
+
+    const longLine = 'a'.repeat(16_385)
+    const skipped = tokenizeLogLine(longLine, /a/g, null)
+    expect(skipped.restTokens).toEqual([
+      { text: longLine, isMatch: false, isActiveMatch: false, keywordGroup: null }
+    ])
+  })
+
+  it('skips non-JSON braces to extract a trailing JSON payload and guards oversized lines', () => {
+    const parsed = extractJsonPayload('INFO user {alice} payload {"status":502}')
+    expect(parsed).toEqual({
+      prefix: 'INFO user {alice} payload',
+      data: { status: 502 },
+      rawJson: '{"status":502}'
+    })
+
+    expect(extractJsonPayload(`{"a":"${'x'.repeat(70_000)}"}`)).toBeNull()
+  })
+})
+
+describe('formatLogTime and logDateKey', () => {
+  it('shows only the time of day for common timestamp formats', () => {
+    expect(formatLogTime('2026-12-01T03:32:05.000Z')).toBe('03:32:05.000')
+    expect(formatLogTime('[2026-11-09 18:38:49,123]')).toBe('18:38:49,123')
+    expect(formatLogTime('Nov  9 18:38:49')).toBe('18:38:49')
+    expect(formatLogTime('01/Dec/2026:09:31:00 +0000')).toBe('09:31:00')
+    expect(formatLogTime('18:38:49.102')).toBe('18:38:49.102')
+  })
+
+  it('extracts a day key, or null when the timestamp has no date', () => {
+    expect(logDateKey('2026-12-01T03:32:05.000Z')).toBe('2026-12-01')
+    expect(logDateKey('[2026-11-09 18:38:49]')).toBe('2026-11-09')
+    expect(logDateKey('Nov  9 18:38:49')).toBe('Nov 9')
+    expect(logDateKey('01/Dec/2026:09:31:00 +0000')).toBe('01/Dec/2026')
+    expect(logDateKey('18:38:49.102')).toBeNull()
+  })
+})
+
+describe('clipTokens and the dimmed level token', () => {
+  it('clips tokens to a character range, splitting a token that straddles it', () => {
+    const tokens = [
+      { text: 'abc', isMatch: false, isActiveMatch: false, keywordGroup: null },
+      { text: 'def', isMatch: true, isActiveMatch: false, keywordGroup: null }
+    ]
+    expect(clipTokens(tokens, 1, 4).map((t) => t.text)).toEqual(['bc', 'd'])
+    expect(clipTokens(tokens, 1, 4)[1].isMatch).toBe(true)
+  })
+
+  it('measures a leading level token, with or without brackets', () => {
+    expect(leadingLevelTokenLength('[WARN] slow query')).toBe(6)
+    expect(leadingLevelTokenLength('ERROR: boom')).toBe(6)
+    expect(leadingLevelTokenLength('billing-api: [WARN] later')).toBe(0)
+    expect(leadingLevelTokenLength('plain text')).toBe(0)
+    expect(leadingLevelTokenLength('WARN slow query')).toBe(4)
+  })
+
+  it('does not treat a level word inside a name as a level token', () => {
+    expect(leadingLevelTokenLength('error-handler: failed')).toBe(0)
+    expect(leadingLevelTokenLength('info.service: ready')).toBe(0)
+    expect(leadingLevelTokenLength('warning_count=3')).toBe(0)
+    expect(extractLogSource('2026-12-01T03:32:05Z error-handler: failed')).toEqual({ source: 'error-handler', message: 'failed' })
+    expect(extractLogSource('2026-12-01T03:32:05Z info.service: ready')).toEqual({ source: 'info.service', message: 'ready' })
+  })
+
+  it('flags the level token as dim without changing the text', () => {
+    const t = tokenizeLogLine('2026-12-01T03:32:05.000Z [WARN] slow query', null, null)
+    expect(t.restTokens.map((x) => x.text).join('')).toBe('[WARN] slow query')
+    expect(t.restTokens[0]).toMatchObject({ text: '[WARN]', dim: true })
+    expect(t.restTokens.slice(1).some((x) => x.dim)).toBe(false)
+  })
+})
+
+describe('extractLogSource', () => {
+  it('splits the source and message after the timestamp and level token', () => {
+    expect(extractLogSource('2026-12-01T03:32:05.000Z [WARN] billing-api: Slow query seq=4368')).toEqual({
+      source: 'billing-api',
+      message: 'Slow query seq=4368'
+    })
+    expect(extractLogSource('2026-12-01 03:32:05 ERROR auth.service: token expired')).toEqual({
+      source: 'auth.service',
+      message: 'token expired'
+    })
+  })
+
+  it('returns no source when the message has none, and ignores level words', () => {
+    expect(extractLogSource('2026-12-01T03:32:05Z [INFO] Heartbeat tick')).toEqual({ source: null, message: 'Heartbeat tick' })
+    expect(extractLogSource('Exception: boom')).toEqual({ source: null, message: 'Exception: boom' })
+    expect(extractLogSource('plain line')).toEqual({ source: null, message: 'plain line' })
+  })
+})
+
+describe('timestampDisplayTokens', () => {
+  const ts = '2026-12-01T03:32:05.000Z'
+  const plain = [{ text: ts, isMatch: false, isActiveMatch: false, keywordGroup: null }]
+
+  it('shows the time of day only when no search match is hidden', () => {
+    expect(timestampDisplayTokens(plain, ts).map((t) => t.text).join('')).toBe('03:32:05.000')
+  })
+
+  it('keeps a match inside the time span visible in the time-only text', () => {
+    const tokens = [
+      { text: '2026-12-01T', isMatch: false, isActiveMatch: false, keywordGroup: null },
+      { text: '03:32', isMatch: true, isActiveMatch: true, keywordGroup: null },
+      { text: ':05.000Z', isMatch: false, isActiveMatch: false, keywordGroup: null }
+    ]
+    const out = timestampDisplayTokens(tokens, ts)
+    expect(out.map((t) => t.text).join('')).toBe('03:32:05.000')
+    expect(out.some((t) => t.isMatch)).toBe(true)
+  })
+
+  it('shows the full timestamp when a match falls outside the time span', () => {
+    const tokens = [
+      { text: '2026-12-01', isMatch: true, isActiveMatch: true, keywordGroup: null },
+      { text: 'T03:32:05.000Z', isMatch: false, isActiveMatch: false, keywordGroup: null }
+    ]
+    expect(timestampDisplayTokens(tokens, ts).map((t) => t.text).join('')).toBe(ts)
   })
 })

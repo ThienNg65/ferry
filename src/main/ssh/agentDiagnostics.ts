@@ -11,17 +11,53 @@
  * this file doesn't pull it onto the app-startup path — same reasoning as
  * `SessionManager.connect()`'s own lazy `import('ssh2')`.
  */
-export async function probeAgent(agentPath: string): Promise<{ identityCount: number }> {
+export async function probeAgent(
+  agentPath: string,
+  opts: { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<{ identityCount: number }> {
+  if (opts.signal?.aborted) {
+    throw new Error('SSH agent probe cancelled')
+  }
   const { createAgent } = await import('ssh2')
+  if (opts.signal?.aborted) {
+    throw new Error('SSH agent probe cancelled')
+  }
+  const timeoutMs = opts.timeoutMs ?? 5_000
   return new Promise((resolve, reject) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const cleanup = (): void => {
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+      }
+      opts.signal?.removeEventListener('abort', onAbort)
+    }
+    const fail = (err: Error): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+    const onAbort = (): void => fail(new Error('SSH agent probe cancelled'))
+    opts.signal?.addEventListener('abort', onAbort, { once: true })
+
+    timer = setTimeout(() => {
+      fail(new Error(`SSH agent probe timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
+    timer.unref?.()
+
     let agent
     try {
       agent = createAgent(agentPath as string | 'pageant')
     } catch (e) {
-      reject(e instanceof Error ? e : new Error(String(e)))
+      fail(e instanceof Error ? e : new Error(String(e)))
       return
     }
     agent.getIdentities((err, keys) => {
+      if (settled) return
+      settled = true
+      cleanup()
       if (err) {
         reject(err)
         return

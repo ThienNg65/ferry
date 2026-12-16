@@ -1,19 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The registry broadcasts via BrowserWindow.getAllWindows() — vitest runs
-// outside a real Electron process, so mock only that (standard pattern, see
-// PROJECT_MAP "Build / run / test").
+import { testHost } from '../host/testHost.setup'
+import { setHost } from '../host/host'
+
 const sent: unknown[] = []
-vi.mock('electron', () => ({
-  BrowserWindow: {
-    getAllWindows: () => [
-      {
-        isDestroyed: () => false,
-        webContents: { send: (_channel: string, evt: unknown) => sent.push(evt) }
-      }
-    ]
-  }
-}))
+setHost({
+  ...testHost,
+  broadcast: (_channel, evt) => sent.push(evt)
+})
 
 import { OperationRegistry } from './OperationRegistry'
 import { SshError } from '../ssh/errors'
@@ -75,6 +69,30 @@ describe('OperationRegistry', () => {
 
   it('cancel() on an unknown id is a no-op', () => {
     expect(() => OperationRegistry.getInstance().cancel('nope')).not.toThrow()
+  })
+
+  it('cancel() ignores non-cancellable operations while cancelAllForSession() still aborts them', async () => {
+    const registry = OperationRegistry.getInstance()
+    let aborted = false
+    let release!: () => void
+    const opPromise = registry.run(
+      { ...META, sessionId: 's-noncancel', cancellable: false },
+      ({ signal }) =>
+        new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => {
+            aborted = true
+            resolve()
+          })
+          release = resolve
+        })
+    )
+    const startedId = events()[0].operationId
+    registry.cancel(startedId)
+    expect(aborted).toBe(false)
+    registry.cancelAllForSession('s-noncancel')
+    expect(aborted).toBe(true)
+    release()
+    await opPromise
   })
 
   it('cancelAllForSession aborts only matching operations', async () => {

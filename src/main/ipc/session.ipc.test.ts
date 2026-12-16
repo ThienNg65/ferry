@@ -1,20 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { handlers } from './envelope'
 import type { IpcResult } from '../../shared/contract'
 
-/**
- * Captures every channel registered via `handle()`'s `ipcMain.handle(channel, cb)`
- * so the wrapped callback can be invoked directly, without a real Electron runtime.
- */
-const registered = new Map<string, (...args: unknown[]) => Promise<unknown>>()
-
-vi.mock('electron', () => ({
-  ipcMain: {
-    removeHandler: vi.fn(),
-    handle: vi.fn((channel: string, cb: (...args: unknown[]) => Promise<unknown>) => {
-      registered.set(channel, cb)
-    })
-  }
-}))
+const registered = handlers as unknown as Map<string, (...args: unknown[]) => Promise<unknown>>
 
 const sessionManagerMock = {
   openFromSite: vi.fn(),
@@ -22,6 +10,13 @@ const sessionManagerMock = {
   close: vi.fn(),
   respondKeyboardInteractive: vi.fn()
 }
+
+const logSecurityEvent = vi.hoisted(() => vi.fn())
+
+vi.mock('../host/securityLog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../host/securityLog')>()),
+  logSecurityEvent
+}))
 
 vi.mock('../ssh/SessionManager', () => ({
   SessionManager: {
@@ -53,7 +48,7 @@ describe('session.ipc', () => {
 
     it('opens a quick-connect session when quickConnect is present', async () => {
       sessionManagerMock.openQuickConnect.mockResolvedValueOnce({ sessionId: 's2' })
-      const quickConnect = { host: 'h', port: 22, username: 'u' }
+      const quickConnect = { host: 'h', port: 22, username: 'u', authMethod: 'password' }
       const result = await invoke('session:open', { quickConnect, sessionId: 's2' })
       expect(sessionManagerMock.openQuickConnect).toHaveBeenCalledWith(quickConnect, 's2', undefined)
       expect(result).toEqual({ ok: true, data: { sessionId: 's2' } })
@@ -62,6 +57,7 @@ describe('session.ipc', () => {
     it('rejects a request with neither siteId nor quickConnect', async () => {
       const result = await invoke('session:open', { sessionId: 's3' })
       expect(result).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(logSecurityEvent).toHaveBeenCalledWith('ipc.validation_rejected', expect.objectContaining({ channel: 'session:open' }))
       expect(sessionManagerMock.openFromSite).not.toHaveBeenCalled()
       expect(sessionManagerMock.openQuickConnect).not.toHaveBeenCalled()
     })

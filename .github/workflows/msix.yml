@@ -1,0 +1,79 @@
+name: Build MSIX
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_wack:
+        description: Also run the Windows App Certification Kit
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/msix.yml'
+      - 'build/msix/**'
+      - 'scripts/pack-msix.mjs'
+      - 'scripts/verify-msix.py'
+      - 'scripts/test-msix-certification.ps1'
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Build and pack MSIX
+        env:
+          # Only require the license public key on PRs once the secret is configured; manual runs always require it.
+          FERRY_RELEASE_BUILD: ${{ (github.event_name != 'pull_request' || (secrets.FERRY_LICENSE_PUBLIC_KEY != '' && secrets.FERRY_UPDATE_PUBLIC_KEY != '')) && '1' || '' }}
+          FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
+          FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
+          FERRY_LICENSE_API_URL: ${{ secrets.FERRY_LICENSE_API_URL }}
+          FERRY_BUILTIN_GEMINI_KEY: ${{ secrets.FERRY_BUILTIN_GEMINI_KEY }}
+        run: npm run package:msix
+
+      - name: Validate Store package and publish its SHA-256
+        shell: pwsh
+        run: |
+          python scripts/verify-msix.py --report dist/msix-validation.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Get-Content dist/msix-validation.json -Raw | ConvertFrom-Json
+          @"
+          ### Verified Store MSIX
+
+          | File | Bytes | SHA-256 |
+          | --- | ---: | --- |
+          | $($report.file) | $($report.bytes) | $($report.sha256) |
+          "@ >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Smoke test the installed MSIX
+        env:
+          RUN_WACK: ${{ inputs.run_wack }}
+        shell: pwsh
+        run: |
+          $report = Get-Content dist/msix-validation.json -Raw | ConvertFrom-Json
+          $testOptions = @{ PackagePath = "dist/$($report.file)" }
+          if ($env:RUN_WACK -eq 'true') { $testOptions.ReportPath = 'dist/wack-report.xml' }
+          ./scripts/test-msix-certification.ps1 @testOptions
+
+      - name: Upload validation reports
+        if: '!cancelled()'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferry-msix-validation
+          path: |
+            dist/msix-validation.json
+            dist/wack-report.xml
+          if-no-files-found: ignore
+
+      - name: Upload verified Store MSIX
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ferry-msix-win-x64
+          path: dist/Ferry-*.msix
+          if-no-files-found: error

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { DeleteManyResult, FileEntry, FileListResult } from '@shared/contract'
-import { invoke } from '../api'
+import { invoke, invokeQuiet } from '../api'
 import { useSessionsStore } from './sessions.store'
 import { compareEntries, type SortColumn, type SortDirection } from '../utils/fileSort'
 import { selectAll, selectOnly, selectRange, toggleSelect } from '../utils/fileSelection'
@@ -13,6 +13,9 @@ const MAX_CONCURRENT_PREFETCHES = 3
 
 /** In-flight prefetch deduplication tracker across sessions. */
 const inFlightPrefetches = new Set<string>()
+
+/** Coalesces duplicate concurrent loads for the same active `(sessionId, path)`. */
+const inFlightLoads = new Map<string, { seq: number; promise: Promise<void> }>()
 
 export interface DirCacheEntry {
   path: string
@@ -51,12 +54,14 @@ interface PerSessionFs {
   entries: FileEntry[]
   loading: boolean
   error: string | null
+  failedPath: string | null
   selected: Set<string>
   selectAnchor: string | null
   sortColumn: SortColumn
   sortDirection: SortDirection
   dirCache: Map<string, DirCacheEntry>
   history: NavHistory
+  pendingRefreshPath: string | null
 }
 
 function freshFsState(): PerSessionFs {
@@ -65,12 +70,14 @@ function freshFsState(): PerSessionFs {
     entries: [],
     loading: false,
     error: null,
+    failedPath: null,
     selected: new Set(),
     selectAnchor: null,
     sortColumn: 'name',
     sortDirection: 'asc',
     dirCache: new Map(),
-    history: emptyHistory()
+    history: emptyHistory(),
+    pendingRefreshPath: null
   }
 }
 
@@ -115,6 +122,9 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     error(): string | null {
       return this.current.error
     },
+    failedPath(): string | null {
+      return this.current.failedPath
+    },
     selected(): Set<string> {
       return this.current.selected
     },
@@ -152,8 +162,8 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       return this.bySession[sessionId]
     },
 
-    async load(dirPath?: string, options?: { forceRefresh?: boolean; skipHistory?: boolean }): Promise<void> {
-      await this.loadForSession(this.activeSessionId(), dirPath, options)
+    async load(dirPath?: string, options?: { forceRefresh?: boolean; skipHistory?: boolean }): Promise<boolean> {
+      return this.loadForSession(this.activeSessionId(), dirPath, options)
     },
 
     /**
@@ -165,7 +175,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       sessionId: string,
       dirPath?: string,
       options?: { forceRefresh?: boolean; skipHistory?: boolean }
-    ): Promise<void> {
+    ): Promise<boolean> {
       const entry = this.ensureBucket(sessionId)
       const fromPath = entry.currentPath
       const recordFrom = (newPath: string): void => {
@@ -173,12 +183,20 @@ export const useRemoteFsStore = defineStore('remoteFs', {
           entry.history = recordVisit(entry.history, fromPath)
         }
       }
-      const normalized = dirPath ? normalizeDirPath(dirPath) : ''
+      const target = dirPath ?? (fromPath || undefined)
+      const normalized = target ? normalizeDirPath(target) : ''
       const cached = normalized ? entry.dirCache.get(normalized) : undefined
       const isCacheValid = cached && Date.now() - cached.timestamp < CACHE_TTL_MS && !options?.forceRefresh
 
+      const loadKey = `${sessionId}:${normalized || '.'}`
+      const existingLoad = !isCacheValid && !options?.forceRefresh ? inFlightLoads.get(loadKey) : undefined
+      if (existingLoad && existingLoad.seq === (this.requestSeq[sessionId] ?? 0)) {
+        return existingLoad.promise.then(() => this.requestSeq[sessionId] === existingLoad.seq && !entry.error)
+      }
+
       const seq = (this.requestSeq[sessionId] ?? 0) + 1
       this.requestSeq[sessionId] = seq
+      entry.failedPath = null
 
       if (isCacheValid) {
         // Fast-path: instantly display cached entries (0ms)
@@ -193,8 +211,8 @@ export const useRemoteFsStore = defineStore('remoteFs', {
         // Silently revalidate in background without blocking
         void (async () => {
           try {
-            const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, false)
-            if (this.requestSeq[sessionId] === seq && this.bySession[sessionId] && result?.path) {
+            const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, target, false)
+            if (this.requestSeq[sessionId] === seq && this.bySession[sessionId] === entry && result?.path) {
               setCache(entry, result.path, result.entries, dirPath)
               if (entry.currentPath === result.path) {
                 entry.entries = result.entries.sort(compareEntries(entry.sortColumn, entry.sortDirection))
@@ -204,55 +222,103 @@ export const useRemoteFsStore = defineStore('remoteFs', {
             // Background revalidation failure does not disturb current display
           }
         })()
+        return true
+      }
+
+      // Keep the last successful listing and breadcrumb while the new path loads.
+      entry.loading = true
+      entry.error = null
+
+      let committed = false
+      const run = (async () => {
+        try {
+          const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, target, false)
+          if (this.requestSeq[sessionId] !== seq || this.bySession[sessionId] !== entry) {
+            return
+          }
+
+          // Store into in-memory SWR cache (both canonical and requested paths)
+          setCache(entry, result.path, result.entries, dirPath)
+
+          recordFrom(result.path)
+          entry.currentPath = result.path
+          entry.entries = result.entries.sort(compareEntries(entry.sortColumn, entry.sortDirection))
+          entry.selected = new Set()
+          entry.selectAnchor = null
+          committed = true
+        } catch (e) {
+          if (this.requestSeq[sessionId] !== seq || this.bySession[sessionId] !== entry) {
+            return
+          }
+          entry.failedPath = target ?? ''
+          entry.error = e instanceof Error ? e.message : String(e)
+        } finally {
+          const currentInFlight = inFlightLoads.get(loadKey)
+          if (currentInFlight?.seq === seq) {
+            inFlightLoads.delete(loadKey)
+          }
+          if (this.requestSeq[sessionId] === seq && this.bySession[sessionId] === entry) {
+            entry.loading = false
+            const pendingRefreshPath = entry.pendingRefreshPath
+            entry.pendingRefreshPath = null
+            if (pendingRefreshPath && normalizeDirPath(entry.currentPath) === pendingRefreshPath) {
+              await this.refreshSessionIfViewing(sessionId, pendingRefreshPath)
+            }
+          }
+        }
+      })()
+
+      inFlightLoads.set(loadKey, { seq, promise: run })
+      await run
+      return committed
+    },
+
+    async retryDirectory(): Promise<void> {
+      const sessionId = this.activeSessionId()
+      const bucket = this.ensureBucket(sessionId)
+      await this.loadForSession(sessionId, bucket.failedPath ?? bucket.currentPath, { forceRefresh: true })
+    },
+
+    /** Invalidates SWR cache for `targetDir` and quietly refreshes the listing if `sessionId` is currently viewing it, preserving selection and scroll. */
+    async refreshSessionIfViewing(sessionId: string, targetDir: string): Promise<void> {
+      const entry = this.bySession[sessionId]
+      if (!entry) return
+      const normalizedTarget = normalizeDirPath(targetDir)
+      if (!normalizedTarget) return
+
+      entry.dirCache.delete(normalizedTarget)
+      if (normalizeDirPath(entry.currentPath) !== normalizedTarget) {
+        return
+      }
+      if (entry.loading) {
+        entry.pendingRefreshPath = normalizedTarget
         return
       }
 
-      const previousPath = entry.currentPath
-      const previousEntries = entry.entries
-      const previousSelected = entry.selected
-      const previousAnchor = entry.selectAnchor
-
-      if (normalized) {
-        // Optimistic navigation: update current path immediately for instant breadcrumb feedback
-        entry.currentPath = normalized
-        entry.entries = []
-        entry.loading = true
-        entry.error = null
-        entry.selected = new Set()
-        entry.selectAnchor = null
-      } else {
-        entry.loading = true
-        entry.error = null
-      }
-
+      // Supersede any older SWR revalidation before starting the post-operation refresh.
+      // Cache-hit revalidations run in the background without setting entry.loading.
+      const seqAtStart = (this.requestSeq[sessionId] ?? 0) + 1
+      this.requestSeq[sessionId] = seqAtStart
+      const pathAtStart = entry.currentPath
       try {
-        const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, false)
-        if (this.requestSeq[sessionId] !== seq || !this.bySession[sessionId]) {
+        const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, pathAtStart, true)
+        const currentBucket = this.bySession[sessionId]
+        if (!currentBucket || (this.requestSeq[sessionId] ?? 0) !== seqAtStart || currentBucket.currentPath !== pathAtStart) {
           return
         }
-
-        // Store into in-memory SWR cache (both canonical and requested paths)
-        setCache(entry, result.path, result.entries, dirPath)
-
-        recordFrom(result.path)
-        entry.currentPath = result.path
-        entry.entries = result.entries.sort(compareEntries(entry.sortColumn, entry.sortDirection))
-        entry.selected = new Set()
-        entry.selectAnchor = null
-      } catch (e) {
-        if (this.requestSeq[sessionId] !== seq || !this.bySession[sessionId]) {
-          return
+        setCache(currentBucket, result.path, result.entries, pathAtStart)
+        currentBucket.entries = result.entries.sort(compareEntries(currentBucket.sortColumn, currentBucket.sortDirection))
+        const existingPaths = new Set(currentBucket.entries.map((e) => e.path))
+        const nextSelected = new Set<string>()
+        for (const p of currentBucket.selected) {
+          if (existingPaths.has(p)) nextSelected.add(p)
         }
-        // Rollback optimistic navigation on failure
-        entry.currentPath = previousPath
-        entry.entries = previousEntries
-        entry.selected = previousSelected
-        entry.selectAnchor = previousAnchor
-        entry.error = e instanceof Error ? e.message : String(e)
-      } finally {
-        if (this.requestSeq[sessionId] === seq && this.bySession[sessionId]) {
-          entry.loading = false
+        currentBucket.selected = nextSelected
+        if (currentBucket.selectAnchor && !existingPaths.has(currentBucket.selectAnchor)) {
+          currentBucket.selectAnchor = null
         }
+      } catch {
+        // Ignore transient background refresh errors so active work is uninterrupted
       }
     },
 
@@ -274,8 +340,8 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       inFlightPrefetches.add(prefetchKey)
 
       try {
-        const result = await invoke<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, true)
-        if (this.bySession[sessionId] && result?.path) {
+        const result = await invokeQuiet<FileListResult>(INVOKE_CHANNELS.fsRemoteList, sessionId, dirPath, true)
+        if (this.bySession[sessionId] === entry && result?.path) {
           setCache(entry, result.path, result.entries, dirPath)
         }
       } catch {
@@ -307,8 +373,8 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       const bucket = this.ensureBucket(sessionId)
       const step = stepBack(bucket.history, bucket.currentPath)
       if (!step) return
-      await this.loadForSession(sessionId, step.target, { skipHistory: true })
-      if (!bucket.error) bucket.history = step.next
+      const committed = await this.loadForSession(sessionId, step.target, { skipHistory: true })
+      if (committed && this.bySession[sessionId] === bucket) bucket.history = step.next
     },
 
     async goForward(): Promise<void> {
@@ -316,8 +382,8 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       const bucket = this.ensureBucket(sessionId)
       const step = stepForward(bucket.history, bucket.currentPath)
       if (!step) return
-      await this.loadForSession(sessionId, step.target, { skipHistory: true })
-      if (!bucket.error) bucket.history = step.next
+      const committed = await this.loadForSession(sessionId, step.target, { skipHistory: true })
+      if (committed && this.bySession[sessionId] === bucket) bucket.history = step.next
     },
 
     async goUp(): Promise<void> {
@@ -328,29 +394,45 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     async mkdir(name: string): Promise<void> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
-      const target = `${this.currentPath.replace(/\/$/, '')}/${name}`
+      const dirPath = bucket.currentPath
+      const target = `${dirPath.replace(/\/$/, '')}/${name}`
       await invoke<void>(INVOKE_CHANNELS.fsRemoteMkdir, sessionId, target)
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
-      await this.load(this.currentPath, { forceRefresh: true })
+      bucket.dirCache.delete(normalizeDirPath(dirPath))
+      if (this.bySession[sessionId] === bucket && bucket.currentPath === dirPath) {
+        await this.loadForSession(sessionId, dirPath, { forceRefresh: true })
+      }
     },
 
     async touch(name: string): Promise<void> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
-      const target = `${this.currentPath.replace(/\/$/, '')}/${name}`
+      const dirPath = bucket.currentPath
+      const target = `${dirPath.replace(/\/$/, '')}/${name}`
       await invoke<void>(INVOKE_CHANNELS.fsRemoteTouch, sessionId, target)
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
-      await this.load(this.currentPath, { forceRefresh: true })
+      bucket.dirCache.delete(normalizeDirPath(dirPath))
+      if (this.bySession[sessionId] === bucket && bucket.currentPath === dirPath) {
+        await this.loadForSession(sessionId, dirPath, { forceRefresh: true })
+      }
+    },
+
+    /** After a mutation patched the listing in place, keeps a listing request that started earlier from overwriting it: a background revalidation is superseded, a foreground load is followed by a refresh. */
+    supersedeInFlightListing(sessionId: string, bucket: PerSessionFs): void {
+      if (bucket.loading) {
+        bucket.pendingRefreshPath = normalizeDirPath(bucket.currentPath)
+        return
+      }
+      this.requestSeq[sessionId] = (this.requestSeq[sessionId] ?? 0) + 1
     },
 
     /** Deletes `entry` and drops it from the in-memory listing directly — no full directory reload. */
-    async remove(entry: FileEntry): Promise<void> {
-      const sessionId = this.activeSessionId()
+    async remove(entry: FileEntry, confirmedSessionId?: string): Promise<void> {
+      const sessionId = confirmedSessionId ?? this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
       await invoke<void>(INVOKE_CHANNELS.fsRemoteDelete, sessionId, entry.path)
+      this.supersedeInFlightListing(sessionId, bucket)
       bucket.entries = bucket.entries.filter((e) => e.path !== entry.path)
       bucket.selected.delete(entry.path)
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
+      bucket.dirCache.clear()
     },
 
     /**
@@ -358,19 +440,20 @@ export const useRemoteFsStore = defineStore('remoteFs', {
      * single Activity row with item-count progress), then patches the listing
      * once — entries that fail to delete stay in the listing.
      */
-    async removeMany(entries: FileEntry[]): Promise<void> {
-      const sessionId = this.activeSessionId()
+    async removeMany(entries: FileEntry[], confirmedSessionId?: string): Promise<void> {
+      const sessionId = confirmedSessionId ?? this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
       const result = await invoke<DeleteManyResult>(INVOKE_CHANNELS.fsRemoteDeleteMany, {
         sessionId,
         paths: entries.map((e) => e.path)
       })
+      this.supersedeInFlightListing(sessionId, bucket)
       const removedPaths = new Set(result.deletedPaths)
       bucket.entries = bucket.entries.filter((e) => !removedPaths.has(e.path))
       for (const path of removedPaths) {
         bucket.selected.delete(path)
       }
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
+      bucket.dirCache.clear()
       if (result.failures.length > 0) {
         const failedNames = result.failures.map(
           (f) => entries.find((e) => e.path === f.path)?.name ?? f.path
@@ -380,17 +463,24 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     },
 
     /** Renames `entry` in place, within its current parent directory. */
-    async rename(entry: FileEntry, newName: string): Promise<void> {
-      const sessionId = this.activeSessionId()
+    async rename(entry: FileEntry, newName: string, replace: boolean, sessionId: string): Promise<void> {
       const bucket = this.ensureBucket(sessionId)
       const parent = entry.path.slice(0, entry.path.length - entry.name.length)
       const newPath = `${parent}${newName}`
-      await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, entry.path, newPath)
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
+      await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, entry.path, newPath, replace)
+      this.supersedeInFlightListing(sessionId, bucket)
+      bucket.dirCache.clear()
       const target = bucket.entries.find((e) => e.path === entry.path)
       if (target) {
-        target.name = newName
-        target.path = newPath
+        bucket.entries = bucket.entries.filter((e) => e.path !== newPath && e.path !== entry.path)
+        bucket.entries.push({ ...target, name: newName, path: newPath })
+        if (bucket.selected.has(entry.path)) {
+          bucket.selected.delete(entry.path)
+          bucket.selected.add(newPath)
+        }
+        if (bucket.selectAnchor === entry.path) {
+          bucket.selectAnchor = newPath
+        }
         bucket.entries = [...bucket.entries].sort(compareEntries(bucket.sortColumn, bucket.sortDirection))
       }
     },
@@ -399,8 +489,9 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     async chmod(entry: FileEntry, mode: string): Promise<void> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
+      const dirPath = bucket.currentPath
       await invoke<void>(INVOKE_CHANNELS.fsRemoteChmod, sessionId, entry.path, mode)
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
+      bucket.dirCache.delete(normalizeDirPath(dirPath))
       const target = bucket.entries.find((e) => e.path === entry.path)
       if (target) {
         target.permissions = mode.length === 3 ? `0${mode}` : mode
@@ -410,9 +501,12 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     async admin(entry: FileEntry, options: { mode?: string; owner?: string; group?: string; recursive?: boolean }): Promise<void> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
+      const dirPath = bucket.currentPath
       await invoke<void>(INVOKE_CHANNELS.fsRemoteAdmin, { sessionId, path: entry.path, ...options })
-      bucket.dirCache.delete(normalizeDirPath(this.currentPath))
-      await this.load(this.currentPath, { forceRefresh: true })
+      bucket.dirCache.delete(normalizeDirPath(dirPath))
+      if (this.bySession[sessionId] === bucket && bucket.currentPath === dirPath) {
+        await this.loadForSession(sessionId, dirPath, { forceRefresh: true })
+      }
     },
 
     /** Plain click — selects exactly one entry. */
@@ -432,9 +526,9 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     },
 
     /** Shift+click — selects every entry between the last-clicked row and `path`. */
-    selectRange(path: string): void {
+    selectRange(path: string, visibleEntries?: FileEntry[]): void {
       const bucket = this.ensureBucket(this.activeSessionId())
-      const result = selectRange(bucket.entries, bucket.selectAnchor, path)
+      const result = selectRange(visibleEntries ?? bucket.entries, bucket.selectAnchor, path)
       bucket.selected = result.selected
       bucket.selectAnchor = result.anchor
     },
@@ -458,12 +552,24 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       const sessionId = this.activeSessionId()
       const entry = this.ensureBucket(sessionId)
       entry.error = message
+      entry.failedPath = null
     },
 
     /** Drops a session's bucket entirely — called when its tab closes/disconnects. */
     clearSession(sessionId: string): void {
       delete this.bySession[sessionId]
       delete this.requestSeq[sessionId]
+      const prefix = `${sessionId}:`
+      for (const key of inFlightLoads.keys()) {
+        if (key.startsWith(prefix)) {
+          inFlightLoads.delete(key)
+        }
+      }
+      for (const key of inFlightPrefetches) {
+        if (key.startsWith(prefix)) {
+          inFlightPrefetches.delete(key)
+        }
+      }
     }
   }
 })

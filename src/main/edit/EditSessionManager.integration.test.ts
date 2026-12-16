@@ -2,17 +2,23 @@ import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { Writable } from 'node:stream'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Client } from 'ssh2'
 
-const events: Array<{ editId: string; state: string }> = []
+import { testHost } from '../host/testHost.setup'
+import { setHost } from '../host/host'
+import { EVENT_CHANNELS, type EditEvent } from '../../shared/contract'
 
-vi.mock('electron', () => ({
-  BrowserWindow: {
-    getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (_c: string, evt: { editId: string; state: string }) => events.push(evt) } }]
+const events: EditEvent[] = []
+
+setHost({
+  ...testHost,
+  broadcast: (channel, event) => {
+    if (channel === EVENT_CHANNELS.editEvent) events.push(event as EditEvent)
   },
-  shell: { openPath: vi.fn(async () => '') }
-}))
+  openPath: vi.fn(async () => '')
+})
 
 const HOST = '127.0.0.1'
 const PORT = 2299
@@ -60,6 +66,7 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
     ;({ SessionManager } = await import('../ssh/SessionManager'))
     SessionManager.getInstance().setHostKeyPrompter(async () => true)
     ;({ EditSessionManager } = await import('./EditSessionManager'))
+    ;(await import('../ssh/registerSessionTeardown')).registerSessionTeardown()
     remote = await import('../fs/RemoteFsService')
     sessionId = (
       await SessionManager.getInstance().openQuickConnect(
@@ -103,14 +110,16 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
 
     await new Promise((r) => setTimeout(r, 1500))
     await fs.writeFile(localTempPath, 'my edit again')
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(events.filter((e) => e.editId === editId && e.state === 'remote-changed')).toHaveLength(1)
+    await waitFor(() => events.filter((e) => e.editId === editId && e.state === 'remote-changed').length >= 2)
+    expect(events.filter((e) => e.editId === editId && e.state === 'remote-changed').map((e) => e.conflictRevision)).toEqual([1, 2])
     await fs.writeFile(localTempPath, 'my edit')
     await manager.forceReupload(editId)
     expect(await readRemote(remotePath)).toBe('my edit')
 
     const listing = await remote.listRemote(sessionId, REMOTE_BASE)
-    expect(listing.entries.some((e) => e.name.includes('.ferry-tmp-'))).toBe(false)
+    const tempPrefix = `${path.posix.basename(remotePath)}.ferry-tmp-`
+    expect(listing.entries.some((e) => e.name.startsWith(tempPrefix))).toBe(false)
+    await manager.closeEdit(editId)
     await SessionManager.getInstance().shell(sessionId).unlink(remotePath)
   }, 30_000)
 
@@ -128,6 +137,58 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
     expect(await readRemote(real)).toBe('after')
     await shell.unlink(link)
     await shell.unlink(real)
+  }, 30_000)
+
+  it('keeps a failed external edit unsaved and retries when the editor saves again', async () => {
+    const remotePath = `${REMOTE_BASE}/interrupted-${randomUUID()}.txt`
+    await putRemote(remotePath, 'original')
+    const manager = EditSessionManager.getInstance()
+    const { editId, localTempPath } = await manager.openRemote(sessionId, remotePath)
+    const shell = SessionManager.getInstance().shell(sessionId)
+    const sftp = await shell.sftp()
+    const createWriteStream = vi.spyOn(sftp, 'createWriteStream').mockImplementation((stagingPath) => {
+      const stream = new Writable({
+        write(chunk: Buffer, _encoding, callback) {
+          sftp.writeFile(stagingPath, chunk.subarray(0, 1), (error) => {
+            if (error) {
+              callback(error)
+            } else {
+              stream.destroy()
+            }
+          })
+        }
+      })
+      return stream as ReturnType<typeof sftp.createWriteStream>
+    })
+    try {
+      await fs.writeFile(localTempPath, 'edited content')
+      const editedAt = new Date(Date.now() + 1_000)
+      await fs.utimes(localTempPath, editedAt, editedAt)
+      await waitFor(() => events.some((e) => e.editId === editId && e.state === 'upload-error'))
+      expect(events).toContainEqual(expect.objectContaining({
+        editId, state: 'upload-error', error: 'Upload stream closed before finishing'
+      }))
+      expect(events.some((e) => e.editId === editId && e.state === 'reuploaded')).toBe(false)
+      expect(await manager.listEdits()).toContainEqual(expect.objectContaining({ editId, dirty: true }))
+      expect(await fs.readFile(localTempPath, 'utf-8')).toBe('edited content')
+      expect(await readRemote(remotePath)).toBe('original')
+      const stagedPath = createWriteStream.mock.calls[0][0]
+      expect(await shell.readdir(REMOTE_BASE)).not.toContainEqual(
+        expect.objectContaining({ filename: path.posix.basename(stagedPath) })
+      )
+
+      createWriteStream.mockRestore()
+      const eventsBeforeRetry = events.length
+      await fs.writeFile(localTempPath, '')
+      await waitFor(() => events.slice(eventsBeforeRetry).some((e) => e.editId === editId && e.state === 'reuploaded'))
+      expect(await readRemote(remotePath)).toBe('')
+      expect(await manager.listEdits()).toContainEqual(expect.objectContaining({ editId, dirty: false }))
+    } finally {
+      createWriteStream.mockRestore()
+      await manager.closeEdit(editId)
+      await fs.rm(path.dirname(localTempPath), { recursive: true, force: true })
+      await shell.unlink(remotePath)
+    }
   }, 30_000)
 
   it('keeps the original when the fallback rename fails', async () => {

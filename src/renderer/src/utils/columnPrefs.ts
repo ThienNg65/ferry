@@ -6,7 +6,7 @@ export interface ColumnPrefs {
 }
 
 export const COLUMN_KEYS: ColumnKey[] = ['size', 'modified', 'permissions']
-export const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, number> = { size: 80, modified: 128, permissions: 144 }
+export const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, number> = { size: 80, modified: 128, permissions: 96 }
 export const MIN_COLUMN_PX = 48
 export const MAX_COLUMN_PX = 320
 

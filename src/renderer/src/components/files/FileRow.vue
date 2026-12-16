@@ -5,9 +5,10 @@ import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMe
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { FileEntry } from '@shared/contract'
 import { invoke } from '../../api'
+import { isNeutralinoRuntime } from '../../bridge/neutralinoApi'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useUiStore } from '../../stores/ui.store'
-import { useNotify } from '../../composables/useNotify'
+import { mapRemotePathToWebUrl, type CopyPathMode } from '../../utils/copyPath'
 import { toFriendlyLabel, toTechnical } from '../../utils/permissions'
 import { isArchive, colorForFile, iconForFile } from '../../utils/fileTypes'
 import { formatBytes, formatDateTime, formatShortDate } from '../../utils/format'
@@ -15,6 +16,7 @@ import { COLUMN_HIDE } from '../../utils/paneColumns'
 
 const props = defineProps<{
   entry: FileEntry
+  rowIndex: number
   selected: boolean
   /** True when this row's pane is the active one — selection is drawn loud there and grey elsewhere. */
   active: boolean
@@ -22,7 +24,12 @@ const props = defineProps<{
   transferIcon?: string
   showTail?: boolean
   allowExtract?: boolean
+  canCompare?: boolean
   renaming?: boolean
+  canPaste?: boolean
+  hasSftpTarget?: boolean
+  webBaseUrl?: string
+  webRootPath?: string
 }>()
 
 const { startDrag, clearDrag } = useDragAndDrop()
@@ -35,7 +42,7 @@ const ui = useUiStore()
  * no local path to hand the OS, so they keep the in-app-only payload used for downloads.
  */
 function onDragStart(event: DragEvent): void {
-  if (props.side === 'local') {
+  if (props.side === 'local' && !isNeutralinoRuntime()) {
     event.preventDefault()
     void invoke<void>(INVOKE_CHANNELS.systemStartDrag, props.entry.path)
     return
@@ -61,8 +68,13 @@ const emit = defineEmits<{
   chmod: [entry: FileEntry]
   edit: [entry: FileEntry]
   'edit-root': [entry: FileEntry]
+  diff: [entry: FileEntry]
   'hover-dir': [path: string]
   'drop-on': [entry: FileEntry, event: DragEvent]
+  copy: [entry: FileEntry]
+  paste: []
+  'copy-path': [mode: CopyPathMode, entry: FileEntry]
+  properties: [entry: FileEntry]
 }>()
 
 const dropHover = ref(false)
@@ -83,16 +95,23 @@ function onRowDrop(event: DragEvent): void {
   }
 }
 
-const notify = useNotify()
-
-async function copyPath(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.entry.path)
-    notify.success('Path copied', props.entry.path)
-  } catch (e) {
-    notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
+const copyPathChildren = computed<ContextMenuItem[]>(() => {
+  const children: ContextMenuItem[] = [
+    { label: 'Copy Full Path', icon: 'i-lucide-file-text', onSelect: () => emit('copy-path', 'full', props.entry) },
+    { label: 'Copy Directory Path', icon: 'i-lucide-folder', onSelect: () => emit('copy-path', 'directory', props.entry) },
+    { label: 'Copy File Name', icon: 'i-lucide-type', onSelect: () => emit('copy-path', 'name', props.entry) }
+  ]
+  if (props.side === 'remote' && props.hasSftpTarget) {
+    children.push({ label: 'Copy sftp:// URI', icon: 'i-lucide-link-2', onSelect: () => emit('copy-path', 'sftp', props.entry) })
   }
-}
+  if (
+    props.side === 'remote' &&
+    mapRemotePathToWebUrl(props.entry.path, props.webBaseUrl, props.webRootPath) !== null
+  ) {
+    children.push({ label: 'Copy Web URL', icon: 'i-lucide-globe', onSelect: () => emit('copy-path', 'web', props.entry) })
+  }
+  return children
+})
 
 const contextMenuItems = computed<ContextMenuItem[]>(() => {
   const items: ContextMenuItem[] = []
@@ -115,10 +134,16 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     if (props.side === 'remote') {
       items.push({ label: 'Edit as root', icon: 'i-lucide-shield-alert', onSelect: () => emit('edit-root', props.entry) })
     }
+    if (props.canCompare && !props.entry.symlinkBroken) {
+      items.push({ label: 'Compare with opposite pane', icon: 'i-lucide-file-diff', onSelect: () => emit('diff', props.entry) })
+    }
   }
   items.push({ label: 'Compress to .zip', icon: 'i-lucide-file-archive', onSelect: () => emit('compress', props.entry) })
+  items.push({ label: 'Copy', icon: 'i-lucide-copy', kbds: ['Ctrl+C'], onSelect: () => emit('copy', props.entry) })
+  items.push({ label: 'Paste', icon: 'i-lucide-clipboard-paste', kbds: ['Ctrl+V'], disabled: !props.canPaste, onSelect: () => emit('paste') })
   items.push({ label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => emit('start-rename', props.entry) })
-  items.push({ label: 'Copy path', icon: 'i-lucide-copy', onSelect: () => void copyPath() })
+  items.push({ label: 'Copy Path', icon: 'i-lucide-link', children: copyPathChildren.value })
+  items.push({ label: 'Properties…', icon: 'i-lucide-info', onSelect: () => emit('properties', props.entry) })
   if (props.side === 'remote' && props.entry.permissions) {
     items.push({ label: 'Permissions…', icon: 'i-lucide-key-round', onSelect: () => emit('chmod', props.entry) })
   }
@@ -127,6 +152,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     label: 'Delete',
     icon: 'i-lucide-trash-2',
     color: 'error',
+    kbds: ['Delete'],
     onSelect: () => emit('remove', props.entry)
   })
   return items
@@ -140,9 +166,14 @@ watch(
     if (active) {
       draftName.value = props.entry.name
       await nextTick()
-      renameInput.value?.inputRef?.setSelectionRange(0, renameSelectionEnd(props.entry.name, props.entry.isDir))
+      const inputEl = renameInput.value?.inputRef
+      if (inputEl) {
+        inputEl.focus()
+        inputEl.setSelectionRange(0, renameSelectionEnd(props.entry.name, props.entry.isDir))
+      }
     }
-  }
+  },
+  { immediate: true }
 )
 
 function focusPane(): void {
@@ -169,13 +200,11 @@ function cancelRename(): void {
 }
 
 function submitRename(): void {
-  const name = draftName.value.trim()
-  if (name && name !== props.entry.name) {
-    emit('rename', props.entry, name)
-  } else {
-    emit('cancel-rename')
+  if (draftName.value === props.entry.name) {
+    onRenameEscape()
+    return
   }
-  focusPane()
+  emit('rename', props.entry, draftName.value)
 }
 
 const isArchiveFile = computed(() => isArchive(props.entry.name))
@@ -226,8 +255,9 @@ function onMouseLeave(): void {
   <ContextMenu :items="contextMenuItems" :content="{ onCloseAutoFocus: onMenuCloseAutoFocus }">
   <div
     role="row"
+    :aria-rowindex="rowIndex"
     :aria-selected="selected"
-    class="group flex cursor-default select-none items-center gap-2 px-3 text-[13px]"
+    class="group flex cursor-default select-none items-center gap-2 px-3 text-row"
     :data-row-path="entry.path"
     @mouseenter="onMouseEnter"
     @mouseleave="onMouseLeave"
@@ -236,9 +266,9 @@ function onMouseLeave(): void {
       dropHover ? 'ring-2 ring-primary ring-inset' : '',
       selected
         ? active
-          ? 'bg-primary/25 text-highlighted shadow-[inset_2px_0_0_var(--ui-primary)]'
-          : 'bg-elevated text-highlighted shadow-[inset_2px_0_0_var(--ui-border-accented)]'
-        : 'text-default hover:bg-elevated/60'
+          ? ['bg-primary/22', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-primary)]']
+          : [ui.glassUiEnabled ? 'bg-muted/70' : 'bg-elevated', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-border-accented)]']
+        : ['text-default', ui.glassUiEnabled ? 'hover:bg-muted/50' : 'hover:bg-elevated/60']
     ]"
     :draggable="!renaming"
     @click="emit('select', entry.path, $event)"
@@ -249,53 +279,81 @@ function onMouseLeave(): void {
     @dragleave="dropHover = false"
     @drop="onRowDrop"
   >
-    <UTooltip v-if="entry.isSymlink" :text="symlinkTooltip">
-      <span class="relative inline-flex size-4 shrink-0">
-        <UIcon
-          :name="iconForFile(entry.name, entry.isDir)"
-          class="size-4"
-          :class="colorForFile(entry.name, entry.isDir)"
-        />
-        <UIcon
-          :name="entry.symlinkBroken ? 'i-lucide-link-2-off' : 'i-lucide-link-2'"
-          class="absolute -bottom-1 -right-1 size-2.5 rounded-full bg-default"
-          :class="entry.symlinkBroken ? 'text-error' : 'text-dimmed'"
-        />
-      </span>
-    </UTooltip>
-    <UIcon
-      v-else
-      :name="iconForFile(entry.name, entry.isDir)"
-      class="size-4 shrink-0"
-      :class="colorForFile(entry.name, entry.isDir)"
-    />
-    <UInput
-      v-if="renaming"
-      ref="renameInput"
-      v-model="draftName"
-      size="xs"
-      class="min-w-24 flex-1"
-      autofocus
-      @click.stop
-      @dblclick.stop
-      @keydown.stop
-      @keyup.enter="submitRename"
-      @keyup.esc="onRenameEscape"
-      @blur="cancelRename"
-    />
-    <span v-else class="min-w-24 flex-1 truncate" :class="entry.isDir ? 'font-medium' : ''" :title="entry.name">{{ entry.name }}</span>
-    <span v-if="!ui.columns.hidden.includes('size')" class="w-[var(--col-size)] shrink-0 text-right text-meta tabular-nums text-muted" :class="COLUMN_HIDE[side].size">{{ entry.isDir ? '' : formatBytes(entry.size) }}</span>
-    <span v-if="!ui.columns.hidden.includes('modified')" class="w-[var(--col-modified)] shrink-0 text-right text-meta tabular-nums text-muted" :class="COLUMN_HIDE[side].modified" :title="formatDateTime(entry.modifiedAt)">{{ formatShortDate(entry.modifiedAt) }}</span>
-    <div v-if="showPermissions && !ui.columns.hidden.includes('permissions')" class="flex w-[var(--col-permissions)] shrink-0 justify-end" :class="COLUMN_HIDE.remote.permissions">
-      <UTooltip :text="`Owner permissions: ${technicalPermissions} (${entry.permissions})`">
-        <span v-if="ui.permissionsDisplay === 'technical'" class="font-mono text-xs text-muted">
-          {{ technicalPermissions }}
+    <span aria-hidden="true" class="contents">
+      <UTooltip v-if="entry.isSymlink" :text="symlinkTooltip">
+        <span class="relative inline-flex size-4 shrink-0">
+          <UIcon
+            :name="iconForFile(entry.name, entry.isDir)"
+            class="size-4"
+            :class="colorForFile(entry.name, entry.isDir)"
+          />
+          <UIcon
+            :name="entry.symlinkBroken ? 'i-lucide-link-2-off' : 'i-lucide-link-2'"
+            class="absolute -bottom-1 -right-1 size-2.5 rounded-full bg-default"
+            :class="entry.symlinkBroken ? 'text-error' : 'text-muted'"
+          />
         </span>
-        <UBadge v-else color="neutral" variant="subtle" size="sm" class="truncate">{{ friendlyPermissions }}</UBadge>
+      </UTooltip>
+      <UIcon
+        v-else
+        :name="iconForFile(entry.name, entry.isDir)"
+        class="size-4 shrink-0"
+        :class="colorForFile(entry.name, entry.isDir)"
+      />
+    </span>
+    <div role="gridcell" class="min-w-24 flex-1">
+      <UInput
+        v-if="renaming"
+        ref="renameInput"
+        v-model="draftName"
+        size="xs"
+        class="w-full"
+        autofocus
+        :aria-label="`Rename ${entry.name}`"
+        @click.stop
+        @dblclick.stop
+        @keydown.stop
+        @keyup.enter="submitRename"
+        @keyup.esc="onRenameEscape"
+        @blur="cancelRename"
+      />
+      <div v-else class="flex items-center gap-1.5 overflow-hidden">
+        <span
+          class="truncate"
+          :class="[
+            entry.isDir ? 'font-medium' : '',
+            entry.isSymlink && entry.symlinkTarget ? 'shrink-0 max-w-[60%]' : ''
+          ]"
+          :title="entry.name"
+        >{{ entry.name }}</span>
+        <span
+          v-if="entry.isSymlink && entry.symlinkTarget"
+          class="min-w-0 flex-1 truncate text-xs font-normal text-muted"
+          :title="entry.symlinkTarget"
+        >
+          → {{ entry.symlinkTarget }}
+        </span>
+        <UBadge v-if="entry.symlinkBroken" color="error" variant="subtle" size="xs" class="shrink-0">
+          broken
+        </UBadge>
+      </div>
+    </div>
+    <span role="gridcell" v-if="!ui.columns.hidden.includes('size')" class="w-[var(--col-size)] shrink-0 text-right text-meta tabular-nums text-muted" :class="COLUMN_HIDE[side].size">{{ entry.isDir ? '' : formatBytes(entry.size) }}</span>
+    <span role="gridcell" v-if="!ui.columns.hidden.includes('modified')" class="w-[var(--col-modified)] shrink-0 text-right text-meta tabular-nums text-muted" :class="COLUMN_HIDE[side].modified" :title="formatDateTime(entry.modifiedAt)">{{ formatShortDate(entry.modifiedAt) }}</span>
+    <div role="gridcell" v-if="showPermissions && !ui.columns.hidden.includes('permissions')" class="flex w-[var(--col-permissions)] shrink-0 justify-end" :class="COLUMN_HIDE.remote.permissions">
+      <UTooltip :text="`Owner permissions: ${technicalPermissions} (${entry.permissions}). Click to edit`">
+        <button
+          type="button"
+          class="relative inline-flex max-w-full cursor-pointer items-center rounded px-1.5 py-0.5 text-2xs after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          :class="ui.permissionsDisplay === 'technical' ? 'font-mono text-muted' : 'text-muted'"
+          @click.stop="emit('chmod', entry)"
+        >
+          <span class="truncate">{{ ui.permissionsDisplay === 'technical' ? technicalPermissions : friendlyPermissions }}</span>
+        </button>
       </UTooltip>
     </div>
-    <div v-else-if="side === 'remote' && !ui.columns.hidden.includes('permissions')" class="w-[var(--col-permissions)] shrink-0" :class="COLUMN_HIDE.remote.permissions"></div>
-    <div class="flex w-14 shrink-0 items-center justify-end gap-0.5">
+    <div role="gridcell" v-else-if="side === 'remote' && !ui.columns.hidden.includes('permissions')" class="w-[var(--col-permissions)] shrink-0" :class="COLUMN_HIDE.remote.permissions"></div>
+    <div role="gridcell" class="flex w-14 shrink-0 items-center justify-end gap-0.5">
       <UTooltip v-if="transferIcon" :text="transferTooltip">
         <UButton
           :icon="transferIcon"
@@ -303,7 +361,8 @@ function onMouseLeave(): void {
           variant="ghost"
           size="xs"
           :aria-label="transferTooltip"
-          class="opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+          class="transition-opacity"
+          :class="selected ? 'opacity-75 hover:opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'"
           @click.stop="emit('transfer', entry)"
         />
       </UTooltip>
@@ -314,7 +373,8 @@ function onMouseLeave(): void {
           variant="ghost"
           size="xs"
           aria-label="Delete"
-          class="opacity-60 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+          class="transition-opacity"
+          :class="selected ? 'opacity-75 hover:opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'"
           @click.stop="emit('remove', entry)"
         />
       </UTooltip>

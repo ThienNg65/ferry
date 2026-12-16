@@ -1,27 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import type { IpcResult } from '../../shared/contract'
-import type { BrowserWindow } from 'electron'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { handlers } from './envelope'
+import { INVOKE_CHANNELS, type IpcResult } from '../../shared/contract'
 
-const registered = new Map<string, (...args: unknown[]) => Promise<unknown>>()
+const registered = handlers as unknown as Map<string, (...args: unknown[]) => Promise<unknown>>
 
-vi.mock('electron', () => ({
-  ipcMain: {
-    removeHandler: vi.fn(),
-    handle: vi.fn((channel: string, cb: (...args: unknown[]) => Promise<unknown>) => {
-      registered.set(channel, cb)
-    })
-  }
-}))
-
-function makeFakeWindow(overrides: Partial<Record<'isMaximized', boolean>> = {}) {
-  return {
-    minimize: vi.fn(),
-    unmaximize: vi.fn(),
-    maximize: vi.fn(),
-    close: vi.fn(),
-    isMaximized: vi.fn(() => overrides.isMaximized ?? false)
-  }
+const windowsWindowMock = {
+  getNativeDisplays: vi.fn(),
+  isValidColorRef: vi.fn((val: unknown) => typeof val === 'number' && Number.isInteger(val) && val >= 0 && val <= 0xffffff),
+  syncWindowsWindowTheme: vi.fn()
 }
+
+vi.mock('../host/windowsWindow', () => windowsWindowMock)
 
 async function invoke(channel: string, ...args: unknown[]): Promise<IpcResult<unknown>> {
   const cb = registered.get(channel)
@@ -30,80 +19,27 @@ async function invoke(channel: string, ...args: unknown[]): Promise<IpcResult<un
 }
 
 describe('window.ipc', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     registered.clear()
     vi.clearAllMocks()
+    const { registerWindowHandlers } = await import('./window.ipc')
+    registerWindowHandlers()
   })
 
-  describe('window:minimize', () => {
-    it('minimizes the main window when one exists', async () => {
-      const win = makeFakeWindow()
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => win as unknown as BrowserWindow)
-      const result = await invoke('window:minimize')
-      expect(win.minimize).toHaveBeenCalledOnce()
-      expect(result).toEqual({ ok: true, data: undefined })
-    })
-
-    it('is a no-op when there is no main window', async () => {
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => null)
-      const result = await invoke('window:minimize')
-      expect(result).toEqual({ ok: true, data: undefined })
-    })
+  it('window:syncTheme forwards valid theme and captionColor', async () => {
+    windowsWindowMock.syncWindowsWindowTheme.mockReturnValueOnce(true)
+    const result = await invoke(INVOKE_CHANNELS.windowSyncTheme, { theme: 'dark', captionColor: 0x112233 })
+    expect(windowsWindowMock.syncWindowsWindowTheme).toHaveBeenCalledWith('dark', undefined, undefined, 0x112233)
+    expect(result).toEqual({ ok: true, data: true })
   })
 
-  describe('window:maximizeToggle', () => {
-    it('unmaximizes a currently-maximized window', async () => {
-      const win = makeFakeWindow({ isMaximized: true })
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => win as unknown as BrowserWindow)
-      await invoke('window:maximizeToggle')
-      expect(win.unmaximize).toHaveBeenCalledOnce()
-      expect(win.maximize).not.toHaveBeenCalled()
-    })
+  it('window:syncTheme rejects invalid theme or captionColor with VALIDATION code', async () => {
+    const badTheme = await invoke(INVOKE_CHANNELS.windowSyncTheme, { theme: 'neon' })
+    expect(badTheme).toMatchObject({ ok: false, code: 'VALIDATION' })
 
-    it('maximizes a currently-restored window', async () => {
-      const win = makeFakeWindow({ isMaximized: false })
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => win as unknown as BrowserWindow)
-      await invoke('window:maximizeToggle')
-      expect(win.maximize).toHaveBeenCalledOnce()
-      expect(win.unmaximize).not.toHaveBeenCalled()
-    })
+    const badColor = await invoke(INVOKE_CHANNELS.windowSyncTheme, { theme: 'light', captionColor: -1 })
+    expect(badColor).toMatchObject({ ok: false, code: 'VALIDATION' })
 
-    it('is a no-op when there is no main window', async () => {
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => null)
-      const result = await invoke('window:maximizeToggle')
-      expect(result).toEqual({ ok: true, data: undefined })
-    })
-  })
-
-  describe('window:close', () => {
-    it('closes the main window when one exists', async () => {
-      const win = makeFakeWindow()
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => win as unknown as BrowserWindow)
-      await invoke('window:close')
-      expect(win.close).toHaveBeenCalledOnce()
-    })
-  })
-
-  describe('window:isMaximized', () => {
-    it('reports true when the window is maximized', async () => {
-      const win = makeFakeWindow({ isMaximized: true })
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => win as unknown as BrowserWindow)
-      const result = await invoke('window:isMaximized')
-      expect(result).toEqual({ ok: true, data: { isMaximized: true } })
-    })
-
-    it('reports false when there is no main window', async () => {
-      const { registerWindowHandlers } = await import('./window.ipc')
-      registerWindowHandlers(() => null)
-      const result = await invoke('window:isMaximized')
-      expect(result).toEqual({ ok: true, data: { isMaximized: false } })
-    })
+    expect(windowsWindowMock.syncWindowsWindowTheme).not.toHaveBeenCalled()
   })
 })

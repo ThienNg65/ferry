@@ -13,9 +13,11 @@ const props = defineProps<{
   bytesPerSec?: number
   etaMs: number
   error?: string
+  reconnectRequired?: boolean
+  restartRequired?: boolean
 }>()
 
-const emit = defineEmits<{ cancel: []; retry: []; pause: [] }>()
+const emit = defineEmits<{ cancel: []; retry: []; pause: []; troubleshoot: [] }>()
 
 const percent = computed(() =>
   props.totalBytes > 0 ? Math.min(100, Math.round((props.bytesTransferred / props.totalBytes) * 100)) : 0
@@ -42,7 +44,7 @@ const statusColor = computed(() => {
     case 'error':
       return 'error' as const
     case 'cancelled':
-      return 'warning' as const
+      return 'neutral' as const
     default:
       return 'primary' as const
   }
@@ -52,7 +54,11 @@ const cancellable = computed(
   () => props.state === 'queued' || props.state === 'started' || props.state === 'progress' || props.state === 'paused'
 )
 const pausable = computed(() => props.state === 'queued' || props.state === 'started' || props.state === 'progress')
-const retryable = computed(() => props.state === 'error' || props.state === 'cancelled' || props.state === 'paused')
+const retryable = computed(() => props.state === 'error' || props.state === 'paused' || props.state === 'cancelled')
+const retryLabel = computed(() => {
+  if (props.restartRequired) return 'Restart transfer'
+  return props.state === 'paused' ? 'Resume transfer' : 'Retry transfer'
+})
 
 function formatEta(ms: number): string {
   if (!ms || ms <= 0) {
@@ -89,8 +95,8 @@ const progressRightLabel = computed(() => {
           :name="kind === 'upload' ? 'i-lucide-upload' : 'i-lucide-download'"
           class="size-3.5 shrink-0 text-muted"
         />
-        <span class="shrink-0 font-medium text-highlighted">{{ fileName }}</span>
-        <span v-if="dirPath" class="truncate text-muted">in {{ dirPath }}</span>
+        <span class="min-w-0 shrink truncate font-medium text-highlighted">{{ fileName }}</span>
+        <span v-if="dirPath" class="shrink-[2] truncate text-muted">in {{ dirPath }}</span>
       </span>
       <div class="flex shrink-0 items-center gap-1">
         <UTooltip v-if="pausable" text="Pause transfer">
@@ -99,16 +105,36 @@ const progressRightLabel = computed(() => {
         <UTooltip v-if="cancellable" text="Cancel transfer">
           <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" aria-label="Cancel transfer" @click="emit('cancel')" />
         </UTooltip>
-        <UTooltip v-if="retryable" :text="state === 'paused' ? 'Resume transfer' : 'Retry transfer'">
-          <UButton :icon="state === 'paused' ? 'i-lucide-play' : 'i-lucide-rotate-cw'" color="neutral" variant="ghost" size="xs" :aria-label="state === 'paused' ? 'Resume transfer' : 'Retry transfer'" @click="emit('retry')" />
+        <UTooltip v-if="state === 'error'" text="Troubleshoot with Ferry Companion">
+          <UButton
+            icon="i-lucide-sparkles"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :ui="{ leadingIcon: 'text-primary' }"
+            aria-label="Troubleshoot transfer"
+            data-troubleshoot-transfer
+            @click="emit('troubleshoot')"
+          />
+        </UTooltip>
+        <UTooltip v-if="retryable" :text="reconnectRequired ? 'Reconnect to the original server' : retryLabel">
+          <UButton
+            :icon="state === 'paused' && !restartRequired ? 'i-lucide-play' : 'i-lucide-rotate-cw'"
+            :label="restartRequired ? retryLabel : undefined"
+            :aria-label="retryLabel"
+            :disabled="reconnectRequired"
+            color="neutral" variant="ghost" size="xs"
+            @click="emit('retry')"
+          />
         </UTooltip>
       </div>
     </div>
     <UProgress :model-value="percent" :color="statusColor" size="xs" />
-    <div class="flex items-center justify-between text-2xs text-muted">
+    <div class="flex items-center justify-between text-meta text-toned">
       <span v-if="error" class="text-error truncate">{{ error }}</span>
-      <span v-else>{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
-      <span class="font-mono">{{ progressRightLabel }}</span>
+      <span v-else class="whitespace-nowrap tabular-nums">{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
+      <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>
+      <span v-else class="font-mono tabular-nums">{{ progressRightLabel }}</span>
     </div>
   </div>
 </template>

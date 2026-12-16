@@ -1,16 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { handlers } from './envelope'
 import type { IpcResult } from '../../shared/contract'
 
-const registered = new Map<string, (...args: unknown[]) => Promise<unknown>>()
-
-vi.mock('electron', () => ({
-  ipcMain: {
-    removeHandler: vi.fn(),
-    handle: vi.fn((channel: string, cb: (...args: unknown[]) => Promise<unknown>) => {
-      registered.set(channel, cb)
-    })
-  }
-}))
+const registered = handlers as unknown as Map<string, (...args: unknown[]) => Promise<unknown>>
 
 const historyStoreMock = {
   list: vi.fn(),
@@ -48,6 +40,22 @@ describe('history.ipc', () => {
     const result = await invoke('history:list')
     expect(historyStoreMock.list).toHaveBeenCalledWith(undefined)
     expect(result).toEqual({ ok: true, data: [] })
+  })
+
+  it('history:list rejects malformed query fields with VALIDATION code', async () => {
+    const nonObject = await invoke('history:list', 'bad-query')
+    expect(nonObject).toMatchObject({ ok: false, code: 'VALIDATION' })
+
+    const badStatus = await invoke('history:list', { status: 'unknown' })
+    expect(badStatus).toMatchObject({ ok: false, code: 'VALIDATION' })
+
+    const badSearch = await invoke('history:list', { search: 123 })
+    expect(badSearch).toMatchObject({ ok: false, code: 'VALIDATION' })
+
+    const negativeLimit = await invoke('history:list', { limit: -5 })
+    expect(negativeLimit).toMatchObject({ ok: false, code: 'VALIDATION' })
+
+    expect(historyStoreMock.list).not.toHaveBeenCalled()
   })
 
   it('history:clear clears the store', async () => {

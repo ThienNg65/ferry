@@ -2,18 +2,18 @@
  * Integration tests for TransferQueue against a REAL SFTP/SSH server, driven
  * through the exact same path the app uses: SessionManager.openQuickConnect()
  * (real ssh2 handshake) feeding TransferQueue.enqueue()/enqueueTree() (real
- * SFTP streams). `electron`'s BrowserWindow is mocked (tests run outside an
- * Electron process) — everything else is real. See RemoteShell.integration.test.ts
- * for the docker command that starts the required test server.
+ * SFTP streams). `testHost` stubs host broadcasts — everything else is real.
+ * See RemoteShell.integration.test.ts for the docker command that starts the
+ * required test server.
  */
-import { createHash, randomBytes, randomUUID } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Client } from 'ssh2'
-
-vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
+import { host } from '../host/host'
+import { EVENT_CHANNELS, type TransferEvent } from '../../shared/contract'
 
 const HOST = '127.0.0.1'
 const PORT = 2299
@@ -187,6 +187,41 @@ describe.skipIf(!serverAvailable)('TransferQueue against a real SFTP/SSH server'
     expect(await fs.readFile(path.join(localTreeRoot, 'sub', 'nested.txt'), 'utf-8')).toBe('nested-content')
   })
 
+  it('rejects a symlinked local parent during a tree download without touching the target', async () => {
+    const { remoteDir, localDir } = await freshDirs()
+    const remoteTreeRoot = `${remoteDir}/tree`
+    const shell = SessionManager.getInstance().shell(sessionId)
+    await shell.mkdirRecursive(`${remoteTreeRoot}/config`)
+    await shell.exec(`printf 'remote-data' > ${remoteTreeRoot}/config/probe.txt`)
+
+    const localTreeRoot = path.join(localDir, 'tree')
+    const outsideDir = path.join(localDir, 'outside')
+    await fs.mkdir(localTreeRoot, { recursive: true })
+    await fs.mkdir(outsideDir, { recursive: true })
+    const sentinel = path.join(outsideDir, 'probe.txt')
+    await fs.writeFile(sentinel, 'keep-me')
+    await fs.symlink(outsideDir, path.join(localTreeRoot, 'config'), process.platform === 'win32' ? 'junction' : 'dir')
+
+    const queue = TransferQueue.getInstance()
+    const broadcast = vi.spyOn(host(), 'broadcast')
+    let transferId: string | undefined
+    const events = (): TransferEvent[] => broadcast.mock.calls
+      .filter(([channel]) => channel === EVENT_CHANNELS.transferEvent)
+      .map(([, event]) => event as TransferEvent)
+    const last = (): TransferEvent | undefined => events().filter((event) => event.transferId === transferId).at(-1)
+
+    try {
+      transferId = queue.enqueueTree(sessionId, 'download', localTreeRoot, remoteTreeRoot)
+      await waitFor(async () => last()?.state === 'error')
+      expect(last()?.error).toMatch(/symbolic links and reparse points/i)
+      expect(await fs.readFile(sentinel, 'utf-8')).toBe('keep-me')
+      expect(await fs.readdir(outsideDir)).toEqual(['probe.txt'])
+    } finally {
+      if (transferId) queue.cancel(transferId)
+      broadcast.mockRestore()
+    }
+  })
+
   it('cancel() on a still-queued job prevents it from ever running', async () => {
     const { remoteDir, localDir } = await freshDirs()
     // Each source file is a few hundred KB so the first MAX_CONCURRENT jobs
@@ -220,7 +255,7 @@ describe.skipIf(!serverAvailable)('TransferQueue against a real SFTP/SSH server'
       code: 'NOT_FOUND'
     })
   })
-  it('an upload never exposes a half-written final file and cancel removes the .part', async () => {
+  it('an upload never exposes a half-written final file and cancel removes only its staging file', async () => {
     const { remoteDir, localDir } = await freshDirs()
     const localFile = path.join(localDir, 'slow.bin')
     await fs.writeFile(localFile, Buffer.alloc(1_000_000, 'x'))
@@ -231,27 +266,158 @@ describe.skipIf(!serverAvailable)('TransferQueue against a real SFTP/SSH server'
     queue.setBandwidthLimitKBps(200)
     try {
       const id = queue.enqueue(sessionId, 'upload', localFile, remoteFile)
-      await waitFor(() => shell.stat(`${remoteFile}.part`).then(() => true, () => false))
+      const stagingFiles = async () => (await shell.readdir(remoteDir))
+        .filter((entry) => entry.filename.startsWith('.ferry-transfer-'))
+      await waitFor(async () => (await stagingFiles()).length === 1)
       expect(await shell.stat(remoteFile).then(() => true, () => false)).toBe(false)
       queue.cancel(id)
-      await waitFor(async () => !(await shell.stat(`${remoteFile}.part`).then(() => true, () => false)))
+      await waitFor(async () => (await stagingFiles()).length === 0)
       expect(await shell.stat(remoteFile).then(() => true, () => false)).toBe(false)
     } finally {
       queue.setBandwidthLimitKBps(null)
     }
   })
 
-  it('a finished upload leaves no .part behind', async () => {
+  it.each(['upload', 'download'] as const)('resumes a paused %s through a new verified SSH session', async (kind) => {
+    const { remoteDir, localDir } = await freshDirs()
+    const content = randomBytes(900_000)
+    const localFile = path.join(localDir, 'reconnect.bin')
+    const remoteFile = `${remoteDir}/reconnect.bin`
+    const manager = SessionManager.getInstance()
+    const originalId = sessionId
+    const shell = manager.shell(originalId)
+    const sftp = await shell.sftp()
+    if (kind === 'download') {
+      const seed = path.join(localDir, 'seed.bin')
+      await fs.writeFile(seed, content)
+      await new Promise<void>((resolve, reject) =>
+        sftp.fastPut(seed, remoteFile, (error) => error ? reject(error) : resolve()))
+    } else {
+      await fs.writeFile(localFile, content)
+    }
+
+    const queue = TransferQueue.getInstance()
+    const broadcast = vi.spyOn(host(), 'broadcast')
+    let unrelatedId: string | undefined
+    queue.setBandwidthLimitKBps(256)
+    try {
+      const id = queue.enqueue(originalId, kind, localFile, remoteFile)
+      const events = (): TransferEvent[] => broadcast.mock.calls
+        .filter(([channel]) => channel === EVENT_CHANNELS.transferEvent)
+        .map(([, event]) => event as TransferEvent)
+        .filter((event) => event.transferId === id)
+      const last = (): TransferEvent | undefined => events().at(-1)
+      await waitFor(async () => events().some((event) =>
+        event.state === 'progress' && (event.bytesTransferred ?? 0) > 0))
+      queue.pause(id)
+      await waitFor(async () => last()?.state === 'paused')
+
+      const stagingPaths = async (): Promise<string[]> => kind === 'upload'
+        ? (await manager.shell(sessionId).readdir(remoteDir)).map((entry) => entry.filename).filter((name) => name.endsWith('.part'))
+        : (await fs.readdir(localDir)).filter((name) => name.endsWith('.part'))
+      const staged = await stagingPaths()
+      expect(staged).toHaveLength(1)
+
+      manager.close(originalId)
+      expect(last()).toMatchObject({ state: 'paused', reconnectRequired: true })
+      expect(() => queue.retry(id)).toThrow('Reconnect to the original server')
+      unrelatedId = (await manager.openQuickConnect({
+        name: 'unrelated address', host: 'localhost', port: PORT, username: USERNAME, authMethod: 'password', password: PASSWORD
+      }, randomUUID())).sessionId
+      expect(() => queue.retry(id)).toThrow('Reconnect to the original server')
+
+      sessionId = (await manager.openQuickConnect({
+        name: 'reconnected', host: HOST, port: PORT, username: USERNAME, authMethod: 'password', password: PASSWORD
+      }, randomUUID())).sessionId
+      expect(last()).toMatchObject({ state: 'paused', reconnectRequired: false })
+      queue.retry(id)
+      // While still throttled, verify the resumed attempt retains its owned staging file.
+      await waitFor(async () => last()?.state === 'progress')
+      expect(await stagingPaths()).toEqual(staged)
+      queue.setBandwidthLimitKBps(null)
+      await waitFor(async () => last()?.state === 'done')
+      expect(last()?.sessionId).toBe(sessionId)
+
+      if (kind === 'upload') {
+        const copy = path.join(localDir, 'downloaded.bin')
+        const target = await manager.shell(sessionId).sftp()
+        await new Promise<void>((resolve, reject) =>
+          target.fastGet(remoteFile, copy, (error) => error ? reject(error) : resolve()))
+        expect(await fs.readFile(copy)).toEqual(content)
+      } else {
+        expect(await fs.readFile(localFile)).toEqual(content)
+      }
+      expect(await stagingPaths()).toEqual([])
+    } finally {
+      queue.setBandwidthLimitKBps(null)
+      if (unrelatedId) manager.close(unrelatedId)
+      if (sessionId === originalId) {
+        sessionId = (await manager.openQuickConnect({
+          name: 'cleanup', host: HOST, port: PORT, username: USERNAME, authMethod: 'password', password: PASSWORD
+        }, randomUUID())).sessionId
+      }
+      broadcast.mockRestore()
+    }
+  }, 20_000)
+
+  it.each(['source changed', 'staging missing'])('offers a fresh transfer when the %s', async (problem) => {
+    const { remoteDir, localDir } = await freshDirs()
+    const localFile = path.join(localDir, 'restart.bin')
+    const remoteFile = `${remoteDir}/restart.bin`
+    const original = Buffer.alloc(1_800_000, 'x')
+    await fs.writeFile(localFile, original)
+    const shell = SessionManager.getInstance().shell(sessionId)
+    const queue = TransferQueue.getInstance()
+    const broadcast = vi.spyOn(host(), 'broadcast')
+    queue.setBandwidthLimitKBps(192)
+    try {
+      const id = queue.enqueue(sessionId, 'upload', localFile, remoteFile)
+      const last = (): TransferEvent | undefined => broadcast.mock.calls
+        .filter(([channel]) => channel === EVENT_CHANNELS.transferEvent)
+        .map(([, event]) => event as TransferEvent)
+        .filter((event) => event.transferId === id).at(-1)
+      await waitFor(async () => {
+        const event = last()
+        const bytes = event?.bytesTransferred ?? 0
+        return event?.state === 'progress' && bytes > 0 && bytes < original.length
+      })
+      queue.pause(id)
+      await waitFor(async () => last()?.state === 'paused')
+      const replacement = problem === 'source changed' ? Buffer.from('updated') : original
+      if (problem === 'source changed') {
+        await fs.writeFile(localFile, replacement)
+      } else {
+        const staging = (await shell.readdir(remoteDir)).find((entry) => entry.filename.endsWith('.part'))!
+        await shell.unlink(`${remoteDir}/${staging.filename}`)
+      }
+      queue.retry(id)
+      await waitFor(async () => last()?.state === 'error')
+      expect(last()).toMatchObject({ restartRequired: true, error: expect.stringContaining('Restart the transfer') })
+      expect(() => queue.retry(id)).toThrow('Restart the transfer')
+      await expect(shell.stat(remoteFile)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      queue.setBandwidthLimitKBps(null)
+      queue.retry(id, true)
+      await waitFor(async () => last()?.state === 'done')
+      expect((await shell.readFile(remoteFile, replacement.length + 1)).content).toBe(replacement.toString())
+    } finally {
+      queue.setBandwidthLimitKBps(null)
+      broadcast.mockRestore()
+    }
+  }, 25_000)
+
+  it('a finished upload preserves a user-owned .part file and cleans up its staging file', async () => {
     const { remoteDir, localDir } = await freshDirs()
     const localFile = path.join(localDir, 'ok.txt')
     await fs.writeFile(localFile, 'done')
     const remoteFile = `${remoteDir}/ok.txt`
     const shell = SessionManager.getInstance().shell(sessionId)
 
+    await shell.exec(`printf user-owned > ${remoteFile}.part`)
     TransferQueue.getInstance().enqueue(sessionId, 'upload', localFile, remoteFile)
 
     await waitFor(() => shell.stat(remoteFile).then(() => true, () => false))
-    expect(await shell.stat(`${remoteFile}.part`).then(() => true, () => false)).toBe(false)
+    expect((await shell.readFile(`${remoteFile}.part`, 1024)).content).toBe('user-owned')
+    expect((await shell.readdir(remoteDir)).some((entry) => entry.filename.startsWith('.ferry-transfer-'))).toBe(false)
   })
   it('overwriting a remote file keeps its mode and writes through a symlink', async () => {
     const { remoteDir, localDir } = await freshDirs()
@@ -269,44 +435,7 @@ describe.skipIf(!serverAvailable)('TransferQueue against a real SFTP/SSH server'
     expect((await shell.exec(`test -L ${link} && echo link`)).stdout.trim()).toBe('link')
   })
 
-  it('retry resumes an interrupted upload from the existing .part and the bytes match', async () => {
-    const { remoteDir, localDir } = await freshDirs()
-    const data = randomBytes(900_000)
-    const localFile = path.join(localDir, 'resume.bin')
-    await fs.writeFile(localFile, data)
-    const remoteFile = `${remoteDir}/resume.bin`
-    const shell = SessionManager.getInstance().shell(sessionId)
-    const queue = TransferQueue.getInstance()
-
-    await fs.writeFile(path.join(localDir, 'prefix.bin'), data.subarray(0, 400_000))
-    await shell.exec(`: > ${remoteFile}.part`)
-    const sftp = await shell.sftp()
-    await new Promise<void>((resolve, reject) =>
-      sftp.fastPut(path.join(localDir, 'prefix.bin'), `${remoteFile}.part`, (e) => (e ? reject(e) : resolve()))
-    )
-    const transferId = 'resume-job'
-    ;(queue as unknown as { retryable: Map<string, unknown> }).retryable.set(transferId, {
-      transferId,
-      sessionId,
-      kind: 'upload',
-      localPath: localFile,
-      remotePath: remoteFile,
-      controller: new AbortController(),
-      isTree: false,
-      queuedAt: Date.now()
-    })
-
-    queue.retry(transferId)
-
-    await waitFor(() => shell.stat(remoteFile).then((st) => st.size === data.length, () => false))
-    const tmp = path.join(localDir, 'back.bin')
-    await new Promise<void>((resolve, reject) => sftp.fastGet(remoteFile, tmp, (e) => (e ? reject(e) : resolve())))
-    expect(createHash('sha256').update(await fs.readFile(tmp)).digest('hex')).toBe(
-      createHash('sha256').update(data).digest('hex')
-    )
-    expect(await shell.stat(`${remoteFile}.part`).then(() => true, () => false)).toBe(false)
-  })
-  it('pause keeps the .part and resume finishes with identical bytes', async () => {
+  it('pause keeps job-owned staging and resume finishes with identical bytes', async () => {
     const { remoteDir, localDir } = await freshDirs()
     const data = randomBytes(1_000_000)
     const localFile = path.join(localDir, 'pause.bin')
@@ -318,10 +447,12 @@ describe.skipIf(!serverAvailable)('TransferQueue against a real SFTP/SSH server'
     queue.setBandwidthLimitKBps(300)
     try {
       const id = queue.enqueue(sessionId, 'upload', localFile, remoteFile)
-      await waitFor(() => shell.stat(`${remoteFile}.part`).then((st) => st.size > 0, () => false))
+      const findStaging = async () => (await shell.readdir(remoteDir))
+        .find((entry) => entry.filename.startsWith('.ferry-transfer-'))
+      await waitFor(async () => Boolean((await findStaging())?.size))
       queue.pause(id)
       await new Promise((r) => setTimeout(r, 500))
-      const pausedSize = (await shell.stat(`${remoteFile}.part`)).size
+      const pausedSize = (await findStaging())!.size
       expect(pausedSize).toBeLessThan(data.length)
       expect(await shell.stat(remoteFile).then(() => true, () => false)).toBe(false)
       queue.setBandwidthLimitKBps(null)

@@ -1,14 +1,35 @@
 import { handle } from './envelope'
+import { failValidation, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type MonitorStartRequest } from '../../shared/contract'
+import { FREE_MONITOR_INTERVAL_MS } from '../../shared/license'
 import { MonitorManager } from '../monitor/MonitorManager'
+import { LicenseService } from '../license/LicenseService'
 
 /** Registers the remote resource monitor's start/stop handlers. */
 export function registerMonitorHandlers(): void {
+  LicenseService.getInstance().onDowngrade(() => MonitorManager.getInstance().downgradeAll(FREE_MONITOR_INTERVAL_MS))
   handle<void>(INVOKE_CHANNELS.monitorStart, (req) => {
-    const request = req as MonitorStartRequest
-    MonitorManager.getInstance().start(request.sessionId, request.intervalMs)
+    const channel = INVOKE_CHANNELS.monitorStart
+    const request = requireObject(req, channel) as unknown as MonitorStartRequest
+    const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', channel)
+    let intervalMs: number | undefined
+    if (request.intervalMs !== undefined) {
+      if (
+        typeof request.intervalMs !== 'number' ||
+        !Number.isFinite(request.intervalMs) ||
+        request.intervalMs < 500 ||
+        request.intervalMs > 300_000
+      ) {
+        failValidation(channel, `${channel} requires "intervalMs" to be a finite number between 500 and 300000`)
+      }
+      intervalMs = request.intervalMs
+    }
+    const isPro = LicenseService.getInstance().isPro()
+    MonitorManager.getInstance().start(sessionId, isPro ? intervalMs : FREE_MONITOR_INTERVAL_MS, {
+      includeProcesses: isPro
+    })
   })
   handle<void>(INVOKE_CHANNELS.monitorStop, (sessionId) => {
-    MonitorManager.getInstance().stop(sessionId as string)
+    MonitorManager.getInstance().stop(requireNonEmptyString(sessionId, 'sessionId', INVOKE_CHANNELS.monitorStop))
   })
 }

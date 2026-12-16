@@ -1,20 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EVENT_CHANNELS } from '../../shared/contract'
 
-// MonitorManager broadcasts via BrowserWindow.getAllWindows() — vitest runs
-// outside a real Electron process, so mock only that (same pattern as
-// TailManager.test.ts / TerminalManager.test.ts).
+import { testHost } from '../host/testHost.setup'
+import { setHost } from '../host/host'
+
 const sent: Array<{ channel: string; evt: unknown }> = []
-vi.mock('electron', () => ({
-  BrowserWindow: {
-    getAllWindows: () => [
-      {
-        isDestroyed: () => false,
-        webContents: { send: (channel: string, evt: unknown) => sent.push({ channel, evt }) }
-      }
-    ]
-  }
-}))
+setHost({
+  ...testHost,
+  broadcast: (channel, evt) => sent.push({ channel, evt })
+})
 
 interface FakeExecResult {
   stdout: string
@@ -280,6 +274,19 @@ describe('MonitorManager', () => {
       { sessionId: 'session-1', state: 'stopped', message: undefined }
     ])
   })
+
+  it('omits process enumeration and returns empty processes when includeProcesses is false (Free summary mode)', async () => {
+    const manager = MonitorManager.getInstance()
+    manager.start('session-1', 30_000, { includeProcesses: false })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(execCommands).toHaveLength(1)
+    expect(execCommands[0]).not.toContain('/proc/[0-9]*')
+    const [sample] = sampleEvents() as Array<{ processes: unknown[]; processTotalCount: number; memory: { totalBytes: number } }>
+    expect(sample.memory.totalBytes).toBeGreaterThan(0)
+    expect(sample.processes).toEqual([])
+    expect(sample.processTotalCount).toBe(0)
+  })
 })
 
 describe('sanitizeIntervalMs', () => {
@@ -323,5 +330,47 @@ describe('sanitizeIntervalMs', () => {
 
   it('truncates a fractional value to an integer before clamping', () => {
     expect(sanitizeIntervalMs(1500.9)).toBe(1500)
+  })
+})
+
+describe('MonitorManager P3-5 shell wrapping & abort', () => {
+  let MonitorManager: typeof import('./MonitorManager').MonitorManager
+  const execCalls: Array<{ command: string; signal?: AbortSignal }> = []
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.resetModules()
+    execCalls.length = 0
+    vi.doMock('../ssh/SessionManager', () => ({
+      SessionManager: {
+        getInstance: () => ({
+          shell: () => ({
+            exec: (command: string, opts?: { signal?: AbortSignal }) => {
+              execCalls.push({ command, signal: opts?.signal })
+              return new Promise(() => {})
+            }
+          })
+        })
+      }
+    }))
+    ;({ MonitorManager } = await import('./MonitorManager'))
+  })
+
+  afterEach(() => {
+    vi.doUnmock('../ssh/SessionManager')
+    vi.useRealTimers()
+  })
+
+  it('wraps commands in /bin/sh -c and aborts in-flight exec signal on stop()', async () => {
+    const manager = MonitorManager.getInstance()
+    manager.start('sess-sh', 2000)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(execCalls).toHaveLength(1)
+    expect(execCalls[0].command.startsWith('/bin/sh -c ')).toBe(true)
+    expect(execCalls[0].signal?.aborted).toBe(false)
+
+    manager.stop('sess-sh')
+    expect(execCalls[0].signal?.aborted).toBe(true)
   })
 })

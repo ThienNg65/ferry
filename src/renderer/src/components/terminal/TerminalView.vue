@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import '@xterm/xterm/css/xterm.css'
+import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
-import { useTerminalStreamsStore } from '../../stores/terminalStreams.store'
+import {
+  TERMINAL_QUICK_BAR_EVENT,
+  TERMINAL_SEARCH_EVENT,
+  useTerminalStreamsStore
+} from '../../stores/terminalStreams.store'
 import { useUiStore } from '../../stores/ui.store'
-import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import LogSearchBar from '../logs/LogSearchBar.vue'
+import TerminalCommandBar from './TerminalCommandBar.vue'
 
 /**
  * `active` is true only when the Terminal dock tab is the one currently
@@ -15,9 +20,49 @@ import LogSearchBar from '../logs/LogSearchBar.vue'
  */
 const props = defineProps<{ active: boolean }>()
 
+const companion = useCompanionStore()
 const sessions = useSessionsStore()
 const terminalStreams = useTerminalStreamsStore()
 const ui = useUiStore()
+
+const quickBarOpen = ref(false)
+const quickBarInitialPrompt = ref('')
+
+function openQuickBar(initialPrompt = ''): void {
+  if (!props.active || !sessions.activeSessionId) return
+  quickBarInitialPrompt.value = initialPrompt
+  quickBarOpen.value = true
+}
+
+function closeQuickBar(): void {
+  quickBarOpen.value = false
+  quickBarInitialPrompt.value = ''
+  if (sessions.activeSessionId) {
+    terminalStreams.focus(sessions.activeSessionId)
+  }
+}
+
+function onTerminalQuickBarEvent(): void {
+  if (!props.active) return
+  if (quickBarOpen.value) {
+    closeQuickBar()
+  } else {
+    openQuickBar()
+  }
+}
+
+function onFixLastCommand(): void {
+  const sid = sessions.activeSessionId
+  if (!sid) return
+  const err = terminalStreams.lastErrorBySession[sid]
+  terminalStreams.dismissLastError(sid)
+  companion.openPanel('chat')
+  void companion.ask(
+    err?.exitCode
+      ? `Fix my last terminal command (exited with code ${err.exitCode}).`
+      : 'Fix my last failed terminal command.'
+  )
+}
 
 watch(
   () => JSON.stringify(ui.terminalAppearance),
@@ -27,6 +72,14 @@ watch(
     if (props.active && sessionId) {
       void nextTick(() => fitAndResize(sessionId))
     }
+  },
+  { immediate: true }
+)
+
+watch(
+  () => ui.terminalPredictiveEcho,
+  () => {
+    terminalStreams.syncPredictiveEchoSetting()
   }
 )
 
@@ -34,7 +87,11 @@ watch(
 const attachedSessions = new Set<string>()
 
 function attachContainer(sessionId: string, el: Element | null): void {
-  if (!el || attachedSessions.has(sessionId)) {
+  if (!el) {
+    attachedSessions.delete(sessionId)
+    return
+  }
+  if (attachedSessions.has(sessionId)) {
     return
   }
   const inst = terminalStreams.getInstance(sessionId)
@@ -43,13 +100,26 @@ function attachContainer(sessionId: string, el: Element | null): void {
   }
   inst.term.open(el as HTMLElement)
   attachedSessions.add(sessionId)
-  void import('@xterm/addon-webgl')
-    .then(({ WebglAddon }) => {
-      const webgl = new WebglAddon()
+  if (inst.WebglAddonCtor) {
+    try {
+      const webgl = new inst.WebglAddonCtor()
       webgl.onContextLoss(() => webgl.dispose())
       inst.term.loadAddon(webgl)
-    })
-    .catch(() => undefined)
+    } catch {
+      // Fall back to default DOM renderer when WebGL context creation fails.
+    }
+  } else {
+    void import('@xterm/addon-webgl')
+      .then(({ WebglAddon }) => {
+        if (unmounted || terminalStreams.getInstance(sessionId) !== inst) {
+          return
+        }
+        const webgl = new WebglAddon()
+        webgl.onContextLoss(() => webgl.dispose())
+        inst.term.loadAddon(webgl)
+      })
+      .catch(() => undefined)
+  }
   // Terminal convention: right-click copies the selection if there is one,
   // otherwise pastes. The listener lives exactly as long as the container div.
   el.addEventListener('contextmenu', (e) => {
@@ -60,7 +130,21 @@ function attachContainer(sessionId: string, el: Element | null): void {
 
 async function fitAndResize(sessionId: string): Promise<void> {
   const inst = terminalStreams.getInstance(sessionId)
-  if (!inst) {
+  const container = containerRef.value
+  if (!inst || !container || container.clientWidth === 0 || container.clientHeight === 0) {
+    return
+  }
+  await terminalStreams.flushPredictions(sessionId)
+  const latestInst = terminalStreams.getInstance(sessionId)
+  const latestContainer = containerRef.value
+  if (
+    unmounted ||
+    isStale(sessionId) ||
+    latestInst !== inst ||
+    !latestContainer ||
+    latestContainer.clientWidth === 0 ||
+    latestContainer.clientHeight === 0
+  ) {
     return
   }
   inst.fit.fit()
@@ -106,21 +190,56 @@ watch(() => [props.active, sessions.activeSessionId] as const, () => void syncAc
 })
 
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
+let remoteResizeTimer: ReturnType<typeof setTimeout> | null = null
+let unmounted = false
 
 function onWindowResize(): void {
   if (resizeTimer !== null) {
     clearTimeout(resizeTimer)
   }
+  if (remoteResizeTimer !== null) {
+    clearTimeout(remoteResizeTimer)
+  }
   resizeTimer = setTimeout(() => {
     resizeTimer = null
     const sessionId = sessions.activeSessionId
-    if (props.active && sessionId) {
-      void fitAndResize(sessionId)
+    const inst = sessionId ? terminalStreams.getInstance(sessionId) : undefined
+    const container = containerRef.value
+    if (!props.active || !sessionId || !inst || !container || container.clientWidth === 0 || container.clientHeight === 0) {
+      return
     }
+    void terminalStreams.flushPredictions(sessionId).then(() => {
+      const latestInst = terminalStreams.getInstance(sessionId)
+      const latestContainer = containerRef.value
+      if (
+        unmounted ||
+        !props.active ||
+        sessionId !== sessions.activeSessionId ||
+        latestInst !== inst ||
+        !latestContainer ||
+        latestContainer.clientWidth === 0 ||
+        latestContainer.clientHeight === 0
+      ) {
+        return
+      }
+      inst.fit.fit()
+      if (remoteResizeTimer !== null) {
+        clearTimeout(remoteResizeTimer)
+      }
+      remoteResizeTimer = setTimeout(() => {
+        remoteResizeTimer = null
+        const activeId = sessions.activeSessionId
+        const activeInst = activeId ? terminalStreams.getInstance(activeId) : undefined
+        if (!unmounted && props.active && activeId && activeInst) {
+          terminalStreams.resize(activeId, activeInst.term.cols, activeInst.term.rows)
+        }
+      }, 150)
+    })
   }, 50)
 }
 
 const searchOpen = ref(false)
+const searchBarRef = ref<InstanceType<typeof LogSearchBar> | null>(null)
 const searchQuery = ref('')
 const caseSensitive = ref(false)
 const isRegex = ref(false)
@@ -171,9 +290,19 @@ function openSearch(): void {
   resultsSub?.dispose()
   resultsSub = inst.search.onDidChangeResults(({ resultIndex, resultCount }) => {
     matchCount.value = resultCount
-    currentMatch.value = resultIndex + 1
+    currentMatch.value = resultCount > 0 && resultIndex >= 0 ? resultIndex + 1 : 0
   })
   runSearch(true)
+  searchBarRef.value?.focusInput()
+}
+
+function onTerminalSearchEvent(event: Event): void {
+  const detail = event instanceof CustomEvent ? (event.detail as { toggle?: boolean } | undefined) : undefined
+  if (detail?.toggle && searchOpen.value) {
+    closeSearch()
+    return
+  }
+  openSearch()
 }
 
 function closeSearch(): void {
@@ -187,6 +316,32 @@ function closeSearch(): void {
   }
 }
 
+watch(
+  () => sessions.activeSessionId,
+  (_nextId, prevId) => {
+    if (!searchOpen.value) {
+      return
+    }
+    if (prevId) {
+      terminalStreams.getInstance(prevId)?.search.clearDecorations()
+    }
+    resultsSub?.dispose()
+    resultsSub = null
+    const nextInst = activeInstance()
+    if (!nextInst) {
+      searchOpen.value = false
+      matchCount.value = 0
+      currentMatch.value = 0
+      return
+    }
+    resultsSub = nextInst.search.onDidChangeResults(({ resultIndex, resultCount }) => {
+      matchCount.value = resultCount
+      currentMatch.value = resultCount > 0 && resultIndex >= 0 ? resultIndex + 1 : 0
+    })
+    runSearch(true)
+  }
+)
+
 watch([searchQuery, caseSensitive, isRegex], () => {
   if (searchOpen.value) {
     runSearch(true)
@@ -195,13 +350,19 @@ watch([searchQuery, caseSensitive, isRegex], () => {
 
 const containerRef = ref<HTMLElement | null>(null)
 let resizeObserver: ResizeObserver | null = null
+let resizeRaf = 0
 
 onMounted(() => {
   window.addEventListener('resize', onWindowResize)
-  window.addEventListener(TERMINAL_SEARCH_EVENT, openSearch)
+  window.addEventListener(TERMINAL_SEARCH_EVENT, onTerminalSearchEvent)
+  window.addEventListener(TERMINAL_QUICK_BAR_EVENT, onTerminalQuickBarEvent)
   
   resizeObserver = new ResizeObserver(() => {
-    onWindowResize()
+    if (resizeRaf) cancelAnimationFrame(resizeRaf)
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0
+      onWindowResize()
+    })
   })
   if (containerRef.value) {
     resizeObserver.observe(containerRef.value)
@@ -209,25 +370,66 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
+  attachedSessions.clear()
   window.removeEventListener('resize', onWindowResize)
-  window.removeEventListener(TERMINAL_SEARCH_EVENT, openSearch)
+  window.removeEventListener(TERMINAL_SEARCH_EVENT, onTerminalSearchEvent)
+  window.removeEventListener(TERMINAL_QUICK_BAR_EVENT, onTerminalQuickBarEvent)
   resultsSub?.dispose()
   resizeObserver?.disconnect()
+  if (resizeRaf) {
+    cancelAnimationFrame(resizeRaf)
+    resizeRaf = 0
+  }
   if (resizeTimer !== null) {
     clearTimeout(resizeTimer)
+  }
+  if (remoteResizeTimer !== null) {
+    clearTimeout(remoteResizeTimer)
   }
 })
 </script>
 
 <template>
   <div class="flex h-full w-full flex-col">
-    <div
-      v-if="sessions.activeTab.hostLabel"
-      class="shrink-0 border-b border-muted px-3 py-1 text-xs text-muted"
-    >
-      {{ sessions.activeTab.hostLabel }}
-    </div>
     <div ref="containerRef" class="relative min-h-0 flex-1">
+      <div
+        v-if="
+          sessions.activeSessionId &&
+          !companion.quietMode &&
+          !quickBarOpen &&
+          terminalStreams.lastErrorBySession[sessions.activeSessionId] &&
+          !terminalStreams.exitedSessionIds.includes(sessions.activeSessionId)
+        "
+        data-fix-last-command-chip
+        class="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-[var(--ferry-panel-border)] bg-default p-0.5 pl-2 shadow-md"
+      >
+        <UButton
+          icon="i-lucide-sparkles"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :ui="{ leadingIcon: 'text-primary' }"
+          @click="onFixLastCommand"
+        >
+          Fix last command
+        </UButton>
+        <UTooltip text="Dismiss suggestion">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Dismiss error suggestion"
+            @click="terminalStreams.dismissLastError(sessions.activeSessionId)"
+          />
+        </UTooltip>
+      </div>
+      <TerminalCommandBar
+        :open="quickBarOpen"
+        :initial-prompt="quickBarInitialPrompt"
+        @close="closeQuickBar"
+      />
       <div
         v-if="sessions.activeSessionId && terminalStreams.exitedSessionIds.includes(sessions.activeSessionId)"
         class="absolute bottom-3 right-3 z-10"
@@ -238,11 +440,15 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="searchOpen" class="absolute right-3 top-1 z-10 rounded-md border border-muted bg-default shadow-md">
         <LogSearchBar
+          ref="searchBarRef"
           v-model="searchQuery"
           v-model:case-sensitive="caseSensitive"
           v-model:is-regex="isRegex"
           :match-count="matchCount"
           :current-match="currentMatch"
+          :show-log-controls="false"
+          :show-close="true"
+          placeholder="Find in terminal…"
           @next="runSearch(true)"
           @prev="runSearch(false)"
           @close="closeSearch"
@@ -261,10 +467,14 @@ onBeforeUnmount(() => {
         v-for="sessionId in terminalStreams.knownSessionIds"
         :key="sessionId"
         v-show="sessionId === sessions.activeSessionId"
-        class="h-full w-full px-1"
+        class="h-full w-full px-4 py-3"
         :style="{ backgroundColor: ui.terminalAppearance.theme.background }"
-        :ref="(el) => attachContainer(sessionId, el as Element | null)"
-      />
+      >
+        <div
+          class="h-full w-full"
+          :ref="(el) => attachContainer(sessionId, el as Element | null)"
+        />
+      </div>
     </div>
   </div>
 </template>

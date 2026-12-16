@@ -15,17 +15,34 @@ export interface PaneKeyboardContext {
   onTransferSelected: () => Promise<void>
   onOpen: (entry: FileEntry) => void
   confirmDeleteEntries: (entries: FileEntry[]) => Promise<void>
+  onCopySelected?: () => void
+  onPaste?: () => Promise<void>
+  canPaste?: () => boolean
+  isSearchOpen?: () => boolean
+  onClearSearch?: () => void
 }
 
 export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent) => Promise<void> {
   const ui = useUiStore()
+  let focusPath: string | null = null
+  const getVisibleSelected = (): FileEntry[] =>
+    ctx.filteredEntries.value.filter((e) => ctx.store.selected.has(e.path))
   return async function onKeydown(event: KeyboardEvent): Promise<void> {
     // Typing in the filter box or the new-folder box must never fall through to pane shortcuts
     // (Delete/Ctrl+A/F2/Ctrl+R) — neither input stops keydown propagation like the rename row does.
+    const target = event.target
     if (
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLTextAreaElement ||
-      (event.target instanceof HTMLElement && event.target.isContentEditable)
+      (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) ||
+      (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) ||
+      (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) ||
+      (typeof HTMLButtonElement !== 'undefined' && target instanceof HTMLButtonElement) ||
+      (typeof HTMLAnchorElement !== 'undefined' && target instanceof HTMLAnchorElement) ||
+      (typeof HTMLElement !== 'undefined' &&
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          Boolean(
+            target.closest?.('.xterm, [role="dialog"], [role="menu"], [role="listbox"], [role="toolbar"], button, a[href], [role="button"]')
+          )))
     ) {
       return
     }
@@ -65,9 +82,24 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
       ctx.store.selectAll(ctx.filteredEntries.value)
       return
     }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'c') {
+      const selectedText = typeof window !== 'undefined' ? window.getSelection?.()?.toString() : ''
+      if (selectedText) return
+      if (getVisibleSelected().length === 0) return
+      event.preventDefault()
+      ctx.onCopySelected?.()
+      return
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'v') {
+      if (!ctx.canPaste?.()) return
+      event.preventDefault()
+      await ctx.onPaste?.()
+      return
+    }
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-      const [path] = ctx.store.selected
-      const row = [...document.querySelectorAll<HTMLElement>(`[data-pane="${ctx.side}"] [data-row-path]`)].find((el) => el.dataset.rowPath === path)
+      const target = getVisibleSelected()[0]
+      if (!target) return
+      const row = [...document.querySelectorAll<HTMLElement>(`[data-pane="${ctx.side}"] [data-row-path]`)].find((el) => el.dataset.rowPath === target.path)
       if (row) {
         event.preventDefault()
         const rect = row.getBoundingClientRect()
@@ -82,18 +114,28 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
     }
     if (event.key === 'F2') {
       event.preventDefault()
-      if (ctx.store.selected.size === 1) {
-        const [path] = ctx.store.selected
-        ctx.renamingPath.value = path
+      const visibleSelected = getVisibleSelected()
+      if (visibleSelected.length === 1) {
+        const path = visibleSelected[0].path
+        const idx = ctx.filteredEntries.value.findIndex((e) => e.path === path)
+        if (idx >= 0) {
+          ctx.fileListRef.value?.scrollToIndex(idx)
+          ctx.renamingPath.value = path
+        }
       }
       return
     }
     if (event.key === 'Escape') {
-      if (ctx.filterText.value) {
+      if (ctx.filterText.value || ctx.isSearchOpen?.()) {
         event.preventDefault()
-        ctx.filterText.value = ''
+        if (ctx.onClearSearch) {
+          ctx.onClearSearch()
+        } else {
+          ctx.filterText.value = ''
+        }
       } else if (ctx.store.selected.size > 0) {
         event.preventDefault()
+        focusPath = null
         ctx.store.selectAll([])
       }
       return
@@ -108,22 +150,43 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
       await ctx.store.goUp()
       return
     }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (
+      event.key === 'ArrowDown' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'Home' ||
+      event.key === 'End' ||
+      event.key === 'PageDown' ||
+      event.key === 'PageUp'
+    ) {
       const list = ctx.filteredEntries.value
       if (list.length === 0) return
       event.preventDefault()
-      const selectedPaths = Array.from(ctx.store.selected)
-      const lastSelectedPath = selectedPaths[selectedPaths.length - 1]
-      const currentIdx = lastSelectedPath ? list.findIndex((e) => e.path === lastSelectedPath) : -1
-      const nextIdx =
-        event.key === 'ArrowDown'
-          ? Math.min(list.length - 1, currentIdx + 1)
-          : currentIdx <= 0
-            ? 0
-            : currentIdx - 1
+      const visiblePaths = new Set(list.map((e) => e.path))
+      const selectedPaths = Array.from(ctx.store.selected).filter((p) => visiblePaths.has(p))
+      const anchorOrLast =
+        focusPath && ctx.store.selected.has(focusPath) && visiblePaths.has(focusPath)
+          ? focusPath
+          : selectedPaths[selectedPaths.length - 1]
+      const currentIdx = anchorOrLast ? list.findIndex((e) => e.path === anchorOrLast) : -1
+      const pageStep = 10
+      let nextIdx = 0
+      if (event.key === 'Home') {
+        nextIdx = 0
+      } else if (event.key === 'End') {
+        nextIdx = list.length - 1
+      } else if (event.key === 'PageDown') {
+        nextIdx = Math.min(list.length - 1, (currentIdx < 0 ? 0 : currentIdx) + pageStep)
+      } else if (event.key === 'PageUp') {
+        nextIdx = Math.max(0, (currentIdx < 0 ? 0 : currentIdx) - pageStep)
+      } else if (event.key === 'ArrowDown') {
+        nextIdx = Math.min(list.length - 1, currentIdx + 1)
+      } else {
+        nextIdx = currentIdx <= 0 ? 0 : currentIdx - 1
+      }
       const nextPath = list[nextIdx].path
+      focusPath = nextPath
       if (event.shiftKey) {
-        ctx.store.selectRange(nextPath)
+        ctx.store.selectRange(nextPath, ctx.filteredEntries.value)
       } else {
         ctx.store.selectOnly(nextPath)
       }
@@ -131,23 +194,21 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
       return
     }
     if (event.key === 'Enter') {
-      if (ctx.store.selected.size === 1) {
-        const [path] = ctx.store.selected
-        const entry = ctx.filteredEntries.value.find((e) => e.path === path)
-        if (entry) {
-          event.preventDefault()
-          ctx.onOpen(entry)
-        }
+      const visibleSelected = getVisibleSelected()
+      if (visibleSelected.length === 1) {
+        event.preventDefault()
+        ctx.onOpen(visibleSelected[0])
       }
       return
     }
     if (event.key !== 'Delete') {
       return
     }
-    if (ctx.store.selected.size === 0) {
+    const visibleSelected = getVisibleSelected()
+    if (visibleSelected.length === 0) {
       return
     }
     event.preventDefault()
-    void ctx.confirmDeleteEntries(ctx.store.entries.filter((e) => ctx.store.selected.has(e.path)))
+    void ctx.confirmDeleteEntries(visibleSelected)
   }
 }

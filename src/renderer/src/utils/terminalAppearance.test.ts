@@ -9,6 +9,8 @@ import {
   buildFontFamily,
   clampFontSize,
   clampLineHeight,
+  isBundledFont,
+  isFontId,
   resolveTheme,
   sanitizeFontName,
   type AppTheme
@@ -44,6 +46,19 @@ describe('resolveTheme', () => {
     expect(theme.red).toBe('#bf616a')
     expect(theme.brightWhite).toBe('#eceff4')
   })
+
+  it('uses glass-harmonized opaque backgrounds for the ferry scheme when glassUiEnabled is true', () => {
+    const classicDark = resolveTheme('ferry', 'dark', false)
+    const glassDark = resolveTheme('ferry', 'dark', true)
+    const glassLight = resolveTheme('ferry', 'light', true)
+
+    expect(classicDark.background).toBe('#121419')
+    expect(glassDark.background).toBe('#121419')
+    expect(glassLight.background).toBe('#f8fafc')
+    expect(contrastRatio(glassDark.foreground, glassDark.background)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(glassLight.foreground, glassLight.background)).toBeGreaterThanOrEqual(4.5)
+    expect(resolveTheme('dracula', 'dark', true)).toEqual(resolveTheme('dracula', 'dark', false))
+  })
 })
 
 describe('scheme data', () => {
@@ -64,6 +79,14 @@ describe('buildFontFamily', () => {
 
   it('quotes a preset and appends monospace fallback', () => {
     expect(buildFontFamily('fira-code', '')).toBe("'Fira Code', monospace")
+  })
+
+  it('uses the bundled variable font stack for noto-sans-mono and marks it bundled', () => {
+    expect(buildFontFamily('noto-sans-mono', '')).toBe("'Noto Sans Mono Variable', 'Noto Sans Mono', monospace")
+    expect(isBundledFont('noto-sans-mono')).toBe(true)
+    expect(isFontId('jetbrains-mono')).toBe(false)
+    expect(isBundledFont('fira-code')).toBe(false)
+    expect(isBundledFont('custom')).toBe(false)
   })
 
   it('uses a sanitized custom name', () => {

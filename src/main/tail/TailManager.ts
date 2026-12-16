@@ -1,8 +1,16 @@
-import { BrowserWindow } from 'electron'
+import { host } from '../host/host'
+import { BoundedLineBuffer } from '../ssh/BoundedLineBuffer'
 import { SessionManager } from '../ssh/SessionManager'
 import { isTransient } from '../ssh/errors'
 import { shellEscape } from '../ssh/shellEscape'
-import { EVENT_CHANNELS, type TailEndEvent, type TailLineEvent, type TailNoticeEvent } from '../../shared/contract'
+import { FlowControl } from '../terminal/FlowControl'
+import {
+  EVENT_CHANNELS,
+  type TailEndEvent,
+  type TailLineEvent,
+  type TailNoticeEvent,
+  type TailReadyEvent
+} from '../../shared/contract'
 
 interface TailEntry {
   controller: AbortController
@@ -10,16 +18,30 @@ interface TailEntry {
   remotePath: string
   /** PID of the remote `tail` process, captured from its first output line. */
   remotePid: number | null
-  /** Wall-clock ms of the last activity; used by the idle reaper. */
-  lastActive: number
+  /** Pending reconnect timer handle, cleared on stop/supersede. */
+  reconnectTimer: ReturnType<typeof setTimeout> | null
+  /** Pending line-batch flush timer handle. */
+  batchTimer: ReturnType<typeof setTimeout> | null
+  /** Buffered lines awaiting batch flush. */
+  lineBatch: string[]
+  /** Approximate UTF-8 byte size of `lineBatch`. */
+  lineBatchBytes: number
+  /** Renderer-acknowledged flow control for the current SSH stream attempt; null between attempts. */
+  flow: FlowControl | null
+  /** Last non-empty stderr line observed for this stream. */
+  lastStderr: string | null
+  /** Ensures `tail:end` is emitted at most once per entry. */
+  ended: boolean
 }
 
 /** Marker line the remote command prints first to report the tail's PID. */
 const PID_MARKER = 'FERRYPID:'
-/** Streams with no activity for this long are reaped. */
-const IDLE_TTL_MS = 30 * 60 * 1000
 /** Reconnect attempts before giving up and ending the stream. */
 const MAX_RECONNECT_ATTEMPTS = 5
+const LINE_BATCH_WINDOW_MS = 16
+const LINE_BATCH_MAX_LINES = 200
+const LINE_BATCH_MAX_BYTES = 64 * 1024
+const KILL_REMOTE_TIMEOUT_MS = 750
 
 /**
  * Clamps `historyLines` to a safe non-negative integer. This value is
@@ -28,8 +50,11 @@ const MAX_RECONNECT_ATTEMPTS = 5
  * its TypeScript type without runtime validation — so a compromised or buggy
  * renderer could otherwise smuggle arbitrary shell syntax through this field.
  */
-export function sanitizeHistoryLines(value: number): number {
-  const n = Math.trunc(Number(value))
+export function sanitizeHistoryLines(value: unknown): number {
+  if (typeof value !== 'number') {
+    return 200
+  }
+  const n = Math.trunc(value)
   if (!Number.isFinite(n) || n < 0) {
     return 200
   }
@@ -46,13 +71,12 @@ export function sanitizeHistoryLines(value: number): number {
  * not reliably kill a backgrounded remote process without a PTY.
  *
  * Auto-reconnects on transient drops (unlike file-browsing sessions, where
- * silent reconnect would be unsafe) with capped exponential backoff, and
- * reaps streams that see no activity for {@link IDLE_TTL_MS}.
+ * silent reconnect would be unsafe) with capped exponential backoff.
+ * A tail stays active until its tab, SSH session or the sidecar closes.
  */
 export class TailManager {
   private static instance: TailManager | null = null
   private readonly tails = new Map<string, TailEntry>()
-  private reaper: ReturnType<typeof setInterval> | null = null
 
   static getInstance(): TailManager {
     if (TailManager.instance === null) {
@@ -61,106 +85,202 @@ export class TailManager {
     return TailManager.instance
   }
 
-  private broadcastLine(tailId: string, line: string): void {
-    const payload: TailLineEvent = { tailId, line }
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send(EVENT_CHANNELS.tailLine, payload)
-      }
-    }
+  activeCount(): number {
+    return this.tails.size
+  }
+
+  private broadcastReady(tailId: string): void {
+    const payload: TailReadyEvent = { tailId }
+    host().broadcast(EVENT_CHANNELS.tailReady, payload)
+  }
+
+  private broadcastLines(tailId: string, lines: string[], bytes: number): void {
+    if (lines.length === 0) return
+    const payload: TailLineEvent =
+      lines.length === 1 ? { tailId, line: lines[0], bytes } : { tailId, line: lines[0], lines, bytes }
+    host().broadcast(EVENT_CHANNELS.tailLine, payload)
+  }
+
+  /** Credits bytes the renderer has finished with; resumes the SSH stream once enough are acknowledged. */
+  ack(tailId: string, bytes: number): void {
+    this.tails.get(tailId)?.flow?.ack(bytes)
   }
 
   private broadcastNotice(tailId: string, message: string): void {
     const payload: TailNoticeEvent = { tailId, message }
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send(EVENT_CHANNELS.tailNotice, payload)
-      }
-    }
+    host().broadcast(EVENT_CHANNELS.tailNotice, payload)
   }
 
   private broadcastEnd(tailId: string, error?: string): void {
     const payload: TailEndEvent = { tailId, error }
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) {
-        win.webContents.send(EVENT_CHANNELS.tailEnd, payload)
-      }
+    host().broadcast(EVENT_CHANNELS.tailEnd, payload)
+  }
+
+  private clearBatchTimer(entry: TailEntry): void {
+    if (entry.batchTimer) {
+      clearTimeout(entry.batchTimer)
+      entry.batchTimer = null
     }
   }
 
-  private ensureReaper(): void {
-    if (this.reaper) {
+  private flushLineBatch(tailId: string, entry: TailEntry): void {
+    this.clearBatchTimer(entry)
+    if (entry.lineBatch.length === 0) {
       return
     }
-    this.reaper = setInterval(() => {
-      const now = Date.now()
-      for (const [id, entry] of this.tails) {
-        if (now - entry.lastActive > IDLE_TTL_MS) {
-          this.stop(id)
-        }
-      }
-      if (this.tails.size === 0 && this.reaper) {
-        clearInterval(this.reaper)
-        this.reaper = null
-      }
-    }, 60_000)
+    const batch = entry.lineBatch
+    const bytes = entry.lineBatchBytes
+    entry.lineBatch = []
+    entry.lineBatchBytes = 0
+    this.broadcastLines(tailId, batch, bytes)
+    entry.flow?.sent(bytes)
+  }
+
+  private enqueueLine(tailId: string, entry: TailEntry, line: string): void {
+    entry.lineBatch.push(line)
+    entry.lineBatchBytes += Buffer.byteLength(line, 'utf8')
+    if (entry.lineBatch.length >= LINE_BATCH_MAX_LINES || entry.lineBatchBytes >= LINE_BATCH_MAX_BYTES) {
+      this.flushLineBatch(tailId, entry)
+      return
+    }
+    if (!entry.batchTimer) {
+      entry.batchTimer = setTimeout(() => {
+        entry.batchTimer = null
+        this.flushLineBatch(tailId, entry)
+      }, LINE_BATCH_WINDOW_MS)
+    }
+  }
+
+  private finishEntry(tailId: string, entry: TailEntry, error?: string): void {
+    if (entry.ended) {
+      return
+    }
+    this.flushLineBatch(tailId, entry)
+    entry.ended = true
+    if (entry.reconnectTimer) {
+      clearTimeout(entry.reconnectTimer)
+      entry.reconnectTimer = null
+    }
+    if (this.tails.get(tailId) === entry) {
+      this.tails.delete(tailId)
+    }
+    this.broadcastEnd(tailId, error)
   }
 
   /** Starts following a remote file. `tailId` is caller-chosen (used to route lines and to stop). */
   start(tailId: string, sessionId: string, remotePath: string, historyLines = 200): void {
-    this.stop(tailId)
+    // Validate the session synchronously before registering or returning so an
+    // invalid/disconnected session rejects `tail:start` instead of emitting
+    // `tail:end` before the IPC reply arrives.
+    SessionManager.getInstance().shell(sessionId)
+    void this.stop(tailId)
     const controller = new AbortController()
-    this.tails.set(tailId, { controller, sessionId, remotePath, remotePid: null, lastActive: Date.now() })
-    this.ensureReaper()
+    this.tails.set(tailId, {
+      controller,
+      sessionId,
+      remotePath,
+      remotePid: null,
+      reconnectTimer: null,
+      batchTimer: null,
+      lineBatch: [],
+      lineBatchBytes: 0,
+      flow: null,
+      lastStderr: null,
+      ended: false
+    })
     void this.follow(tailId, sanitizeHistoryLines(historyLines), 0)
   }
 
   /** Runs one `tail -F` attempt and reconnects on transient end. */
   private async follow(tailId: string, historyLines: number, attempt: number): Promise<void> {
     const entry = this.tails.get(tailId)
-    if (!entry || entry.controller.signal.aborted) {
+    if (!entry || entry.ended || entry.controller.signal.aborted) {
       return
+    }
+    let currentAttempt = attempt
+    let readyEmitted = false
+    let pidConsumed = false
+    let sawLogLine = false
+    const attemptStartMs = Date.now()
+    const stderrLines = new BoundedLineBuffer()
+    const handleStderrLine = (raw: string): void => {
+      const line = raw.replace(/\r$/, '').trim()
+      if (line.length > 0) {
+        entry.lastStderr = line
+        this.broadcastNotice(tailId, line)
+      }
+    }
+    const flushStderr = (): void => stderrLines.flush(handleStderrLine)
+    const markHealthy = (): void => {
+      currentAttempt = 0
+      if (!readyEmitted) {
+        readyEmitted = true
+        this.broadcastReady(tailId)
+      }
     }
     try {
       const shell = SessionManager.getInstance().shell(entry.sessionId)
-      const command = `printf '${PID_MARKER}%s\\n' $$; exec tail -n ${historyLines} -F ${shellEscape(entry.remotePath)}`
-      await shell.execLines(command, {
+      const command = `printf '${PID_MARKER}%s\\n' $$; exec tail -n ${historyLines} -F -- ${shellEscape(entry.remotePath)}`
+      const exitCode = await shell.execLines(command, {
         signal: entry.controller.signal,
-        timeoutMs: 6 * 60 * 60 * 1000, // effectively unbounded; the reaper handles idle streams
+        timeoutMs: null,
+        onStream: (controls) => {
+          entry.flow = new FlowControl(controls.pause, controls.resume)
+        },
         onLine: (line) => {
-          entry.lastActive = Date.now()
-          if (line.startsWith(PID_MARKER)) {
-            const pid = parseInt(line.slice(PID_MARKER.length).trim(), 10)
-            if (!Number.isNaN(pid)) {
-              entry.remotePid = pid
-            }
+          if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
             return
           }
-          this.broadcastLine(tailId, line)
+          if (!pidConsumed) {
+            pidConsumed = true
+            if (line.startsWith(PID_MARKER)) {
+              const pid = parseInt(line.slice(PID_MARKER.length).trim(), 10)
+              if (!Number.isNaN(pid) && pid > 0) {
+                entry.remotePid = pid
+              }
+              markHealthy()
+              return
+            }
+          }
+          sawLogLine = true
+          markHealthy()
+          this.enqueueLine(tailId, entry, line)
         },
         onStderr: (chunk) => {
-          entry.lastActive = Date.now()
-          const trimmed = chunk.trim()
-          if (trimmed) {
-            this.broadcastNotice(tailId, trimmed)
+          if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
+            return
           }
+          stderrLines.push(chunk, handleStderrLine)
         }
       })
-      if (!entry.controller.signal.aborted) {
-        await this.reconnect(tailId, historyLines, attempt)
-      }
-    } catch (e) {
-      if (entry.controller.signal.aborted) {
-        this.broadcastEnd(tailId)
+      entry.flow = null
+      if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
         return
       }
+      this.flushLineBatch(tailId, entry)
+      flushStderr()
+      if (exitCode !== null && exitCode !== 0) {
+        this.finishEntry(tailId, entry, entry.lastStderr || `tail exited with code ${exitCode}`)
+        return
+      }
+      entry.remotePid = null
+      const nextAttempt = !sawLogLine && Date.now() - attemptStartMs < 5_000 ? attempt : currentAttempt
+      await this.reconnect(tailId, historyLines, nextAttempt)
+    } catch (e) {
+      entry.flow = null
+      if (entry.ended || entry.controller.signal.aborted || this.tails.get(tailId) !== entry) {
+        return
+      }
+      this.flushLineBatch(tailId, entry)
+      flushStderr()
       if (!isTransient(e)) {
         const msg = e instanceof Error ? e.message : String(e)
-        this.broadcastEnd(tailId, msg)
-        this.tails.delete(tailId)
+        this.finishEntry(tailId, entry, msg)
         return
       }
-      await this.reconnect(tailId, historyLines, attempt, e)
+      entry.remotePid = null
+      const nextAttempt = !sawLogLine && Date.now() - attemptStartMs < 5_000 ? attempt : currentAttempt
+      await this.reconnect(tailId, historyLines, nextAttempt, e)
     }
   }
 
@@ -171,13 +291,17 @@ export class TailManager {
     lastError?: unknown
   ): Promise<void> {
     const entry = this.tails.get(tailId)
-    if (!entry || entry.controller.signal.aborted) {
+    if (!entry || entry.ended || entry.controller.signal.aborted) {
       return
     }
     if (attempt >= MAX_RECONNECT_ATTEMPTS) {
-      const msg = lastError instanceof Error ? lastError.message : lastError ? String(lastError) : 'stream ended'
-      this.broadcastEnd(tailId, msg)
-      this.tails.delete(tailId)
+      const msg =
+        lastError instanceof Error
+          ? lastError.message
+          : lastError
+            ? String(lastError)
+            : entry.lastStderr || 'stream ended'
+      this.finishEntry(tailId, entry, msg)
       return
     }
     const backoff = Math.min(2000 * Math.pow(2, attempt), 15_000)
@@ -188,8 +312,9 @@ export class TailManager {
     // brand-new entry under the same key — without this check, `follow()` would re-fetch
     // the NEW entry (whose controller isn't aborted), pass the abort-check guard, and start
     // a second concurrent remote tail that `stop()` never learns about.
-    setTimeout(() => {
-      if (this.tails.get(tailId) !== entry) {
+    entry.reconnectTimer = setTimeout(() => {
+      entry.reconnectTimer = null
+      if (this.tails.get(tailId) !== entry || entry.ended || entry.controller.signal.aborted) {
         return
       }
       // Re-tail with 0 history lines so we don't replay the whole buffer.
@@ -198,46 +323,59 @@ export class TailManager {
   }
 
   /**
-   * Stops a stream, kills its remote `tail`, and notifies the renderer.
-   *
-   * `entry.remotePid` may still be `null` here if `stop()` races ahead of the first
-   * `PID_MARKER` output line (see {@link follow}) — in that case `killRemoteTail` is a
-   * no-op. This is acceptable: `entry.controller.abort()` above triggers `execLines`'s
-   * abort handling in RemoteShell, which destroys the underlying SSH exec channel/stream
-   * immediately. Closing that channel ends the remote shell session sshd allocated for the
-   * command, which sends SIGHUP to (and normally kills) the `tail` process descending from
-   * it — so the remote process does not get orphaned even without an explicit `kill by PID`.
+   * Stops a stream, kills its remote `tail` (bounded to 750ms), and notifies the renderer.
    */
-  stop(tailId: string): void {
+  stop(tailId: string, opts?: { skipRemoteKill?: boolean }): Promise<void> {
     const entry = this.tails.get(tailId)
     if (!entry) {
-      return
+      return Promise.resolve()
     }
     entry.controller.abort()
-    this.tails.delete(tailId)
-    this.killRemoteTail(entry)
-    this.broadcastEnd(tailId)
+    this.finishEntry(tailId, entry)
+    if (opts?.skipRemoteKill) {
+      return Promise.resolve()
+    }
+    return this.killRemoteTail(entry)
   }
 
   /** Stops every tail bound to a session — called when that session closes. */
-  stopAllForSession(sessionId: string): void {
-    for (const [tailId, entry] of this.tails) {
+  stopAllForSession(sessionId: string, opts?: { skipRemoteKill?: boolean }): Promise<void> {
+    const stops: Promise<void>[] = []
+    for (const [tailId, entry] of [...this.tails.entries()]) {
       if (entry.sessionId === sessionId) {
-        this.stop(tailId)
+        stops.push(this.stop(tailId, opts))
       }
     }
+    return stops.length > 0 ? Promise.all(stops).then(() => undefined) : Promise.resolve()
   }
 
-  /** Best-effort kill of the remote tail process captured for a stream. */
-  private killRemoteTail(entry: TailEntry): void {
+  /** Stops all active tail streams (e.g. on sidecar shutdown). */
+  stopAll(): Promise<void> {
+    const stops = [...this.tails.keys()].map((tailId) => this.stop(tailId))
+    return stops.length > 0 ? Promise.all(stops).then(() => undefined) : Promise.resolve()
+  }
+
+  /** Best-effort bounded kill of the remote tail process captured for a stream. */
+  private killRemoteTail(entry: TailEntry): Promise<void> {
     if (entry.remotePid === null) {
-      return
+      return Promise.resolve()
     }
     try {
       const shell = SessionManager.getInstance().shell(entry.sessionId)
-      void shell.exec(`kill ${entry.remotePid} 2>/dev/null || true`, { attempts: 1, timeoutMs: 5000 }).catch(() => undefined)
+      const killPromise = shell
+        .exec(`kill ${entry.remotePid} 2>/dev/null || true`, { attempts: 1, timeoutMs: KILL_REMOTE_TIMEOUT_MS })
+        .then(() => undefined, () => undefined)
+      let timer: ReturnType<typeof setTimeout> | null = null
+      const deadline = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, KILL_REMOTE_TIMEOUT_MS)
+        timer.unref?.()
+      })
+      return Promise.race([killPromise, deadline]).finally(() => {
+        if (timer) clearTimeout(timer)
+      })
     } catch {
       // Session already disconnected — the tail dies with the connection anyway.
+      return Promise.resolve()
     }
   }
 }

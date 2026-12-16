@@ -1,11 +1,16 @@
+import { useBookmarksStore } from './bookmarks.store'
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS, EVENT_CHANNELS } from '@shared/contract'
 import type {
   AppSettings,
+  AuthMethod,
   HostKeyPromptEvent,
   KeyboardInteractiveRequestEvent,
   QuickConnectInput,
+  RemoteHostInfo,
+  SidecarDisconnectedEvent,
   Site,
+  SessionHostInfoEvent,
   SessionOpenResult,
   SessionStatus,
   SessionStatusEvent,
@@ -13,11 +18,124 @@ import type {
 } from '@shared/contract'
 import { invoke, IpcError, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
+import { MAX_UI_PREF_LENGTH, migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
+import { useCompanionStore } from './companion.store'
+import { useIpcActivityStore } from './ipcActivity.store'
+import { useLocalFsStore } from './localFs.store'
 import { useRemoteFsStore } from './remoteFs.store'
 import { useTerminalStreamsStore } from './terminalStreams.store'
 import { useTailStreamsStore } from './tailStreams.store'
 import { useSitesStore } from './sites.store'
 import { useMonitorStore } from './monitor.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
+import {
+  resolveConnectionFilterKey,
+  resolveLegacyConnectionFilterKey,
+  useFileFiltersStore
+} from './fileFilters.store'
+
+export interface RecentQuickConnect {
+  host: string
+  port: number
+  username: string
+  authMethod: AuthMethod
+  privateKeyPath?: string
+  proxyMode?: 'inherit' | 'none' | 'custom'
+}
+
+const RECENT_QUICK_CONNECT_KEY = 'ferry:ui:recentQuickConnect'
+const LEGACY_RECENT_QUICK_CONNECT_KEY = 'ferry:recentQuickConnect'
+const MAX_RECENT_QUICK_CONNECTS = 8
+
+/** Volatile in-memory Quick Connect credentials keyed by tabId — never persisted to localStorage. */
+const ephemeralQuickSecrets = new Map<string, { password?: string; passphrase?: string }>()
+
+function teardownSession(
+  sessionId: string,
+  rebindTailsTo?: string,
+  options?: { preserveTails?: boolean }
+): Promise<void> {
+  useRemoteFsStore().clearSession(sessionId)
+  useFileFiltersStore().clearEphemeralSession(sessionId)
+  useMonitorStore().clearSession(sessionId)
+  void useTerminalStreamsStore().disposeForSession(sessionId).catch(() => {})
+  const tails = useTailStreamsStore()
+  if (rebindTailsTo) {
+    tails.rebindSession?.(sessionId, rebindTailsTo)
+    return Promise.resolve()
+  }
+  if (options?.preserveTails) {
+    return Promise.resolve()
+  }
+  return tails.closeForSession(sessionId)
+}
+
+function sanitizeQuickConnectInput(
+  input: QuickConnectInput
+): Omit<QuickConnectInput, 'password' | 'passphrase'> {
+  const { password: _pw, passphrase: _pp, ...rest } = input
+  return { ...rest }
+}
+
+function toRecentEntry(
+  input: Pick<RecentQuickConnect, 'host' | 'port' | 'username' | 'authMethod' | 'privateKeyPath' | 'proxyMode'>
+): RecentQuickConnect {
+  return {
+    host: input.host,
+    port: input.port,
+    username: input.username,
+    authMethod: input.authMethod,
+    privateKeyPath: input.authMethod === 'privateKey' ? input.privateKeyPath || undefined : undefined,
+    proxyMode: input.proxyMode
+  }
+}
+
+function loadRecentQuickConnects(): RecentQuickConnect[] {
+  try {
+    migrateLegacyPref(LEGACY_RECENT_QUICK_CONNECT_KEY, RECENT_QUICK_CONNECT_KEY)
+    const raw = readStored(RECENT_QUICK_CONNECT_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const entries: RecentQuickConnect[] = []
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      if (typeof rec.host !== 'string' || typeof rec.username !== 'string') continue
+      const port = Number(rec.port)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) continue
+      const authMethod: AuthMethod =
+        rec.authMethod === 'privateKey' || rec.authMethod === 'agent' ? rec.authMethod : 'password'
+      entries.push(
+        toRecentEntry({
+          host: rec.host,
+          port,
+          username: rec.username,
+          authMethod,
+          privateKeyPath: typeof rec.privateKeyPath === 'string' ? rec.privateKeyPath : undefined,
+          proxyMode:
+            rec.proxyMode === 'inherit' || rec.proxyMode === 'none' || rec.proxyMode === 'custom'
+              ? rec.proxyMode
+              : undefined
+        })
+      )
+      if (entries.length >= MAX_RECENT_QUICK_CONNECTS) break
+    }
+    return entries
+  } catch {
+    return []
+  }
+}
+
+export function serializeRecentQuickConnects(entries: RecentQuickConnect[]): string {
+  const kept = entries.slice(0, MAX_RECENT_QUICK_CONNECTS)
+  while (kept.length > 0 && JSON.stringify(kept).length > MAX_UI_PREF_LENGTH) kept.pop()
+  return JSON.stringify(kept)
+}
+
+function saveRecentQuickConnects(entries: RecentQuickConnect[]): void {
+  writeStored(RECENT_QUICK_CONNECT_KEY, serializeRecentQuickConnects(entries))
+}
 
 /** One open site tab — a browser-tab-like slot that is either "picker" (not yet connected) or bound to a live session. */
 export interface SessionTab {
@@ -25,6 +143,8 @@ export interface SessionTab {
   tabId: string
   /** Null while the tab is showing the site picker (not connected yet). */
   sessionId: string | null
+  /** Session ID preserved across sidecar disconnects so reconnect can rebind tails and close the prior backend session. */
+  disconnectedSessionId?: string | null
   /** Saved site id this tab is connected to, or null for quick-connect (ad-hoc, no stable identity to dedup on). */
   siteId: string | null
   label: string | null
@@ -38,8 +158,23 @@ export interface SessionTab {
   /** The in-flight `openSession` call while `connecting` is true — lets `closeTab` wait for it
    * to settle instead of detaching the tab from a session that's still being opened underneath it. */
   connectPromise: Promise<void> | null
+  /** True once this tab has reached `'connected'` at least once — distinguishes initial connect failures from mid-session drops. */
+  hadConnected: boolean
+  /** Snapshot of tab identity before an in-flight connect attempt so `cancelConnect` restores the picker cleanly. */
+  preConnectSnapshot?: {
+    siteId: string | null
+    label: string | null
+    hostLabel: string | null
+    status: SessionStatus | null
+    hadConnected: boolean
+    quickConnectInput?: Omit<QuickConnectInput, 'password' | 'passphrase'>
+  } | null
   /** Set when the last connect attempt failed because the server's host key changed — surfaced as a warning dialog, not a plain toast, since accepting it needs an explicit user decision. */
   pendingHostKeyMismatch: PendingHostKeyMismatch | null
+  /** Sanitized Quick Connect parameters (secrets stripped) for promoting an active Quick Connect session to a saved site. */
+  quickConnectInput?: Omit<QuickConnectInput, 'password' | 'passphrase'>
+  /** Automatically probed remote OS/distro/shell/init metadata for this connected session. */
+  remoteHostInfo?: RemoteHostInfo | null
 }
 
 type ConnectRequest = { siteId: string } | { quickConnect: QuickConnectInput }
@@ -57,19 +192,31 @@ interface PendingHostKeyMismatch {
 interface SessionsState {
   tabs: SessionTab[]
   activeTabId: string
+  recentQuickConnects: RecentQuickConnect[]
   unsubscribeStatus: (() => void) | null
   unsubscribeProgress: (() => void) | null
+  unsubscribeHostInfo: (() => void) | null
   unsubscribeKeyboardInteractive: (() => void) | null
-  /** A live keyboard-interactive challenge (2FA/OTP) awaiting the user's answer — global, not per-tab, since only one connect attempt is normally in flight at a time. */
-  pendingKeyboardPrompt: KeyboardInteractiveRequestEvent | null
+  /** Per-session queue of live keyboard-interactive (2FA/OTP) prompts so concurrent tab connects never overwrite each other. */
+  pendingKeyboardPrompts: KeyboardInteractiveRequestEvent[]
   unsubscribeHostKey: (() => void) | null
-  pendingHostKeyPrompt: HostKeyPromptEvent | null
+  /** Per-session queue of first-use host-key confirmation prompts. */
+  pendingHostKeyPrompts: HostKeyPromptEvent[]
+  unsubscribeSidecarDisconnected: (() => void) | null
+  unsubscribeSidecarReady: (() => void) | null
+  /** Non-null while the background Node sidecar connection is down. */
+  sidecarDisconnectedReason: string | null
+  /** Generation counter bumped on cancelConnect so an in-flight reconnectAll() stops queuing remaining tabs. */
+  reconnectAllGen: number
+  restoringOpenTabs: boolean
+  hasRestoredOpenTabs: boolean
 }
 
 function freshTab(): SessionTab {
   return {
     tabId: crypto.randomUUID(),
     sessionId: null,
+    disconnectedSessionId: null,
     siteId: null,
     label: null,
     hostLabel: null,
@@ -78,6 +225,8 @@ function freshTab(): SessionTab {
     connecting: false,
     progressMessages: [],
     connectPromise: null,
+    hadConnected: false,
+    preConnectSnapshot: null,
     pendingHostKeyMismatch: null
   }
 }
@@ -88,12 +237,20 @@ export const useSessionsStore = defineStore('sessions', {
     return {
       tabs: [initial],
       activeTabId: initial.tabId,
+      recentQuickConnects: loadRecentQuickConnects(),
       unsubscribeStatus: null,
       unsubscribeProgress: null,
+      unsubscribeHostInfo: null,
       unsubscribeKeyboardInteractive: null,
-      pendingKeyboardPrompt: null,
+      pendingKeyboardPrompts: [],
       unsubscribeHostKey: null,
-      pendingHostKeyPrompt: null
+      pendingHostKeyPrompts: [],
+      unsubscribeSidecarDisconnected: null,
+      unsubscribeSidecarReady: null,
+      sidecarDisconnectedReason: null,
+      reconnectAllGen: 0,
+      restoringOpenTabs: false,
+      hasRestoredOpenTabs: false
     }
   },
 
@@ -102,19 +259,45 @@ export const useSessionsStore = defineStore('sessions', {
       return state.tabs.find((t) => t.tabId === state.activeTabId) ?? state.tabs[0]
     },
     activeSessionId(): string | null {
-      return this.activeTab.sessionId
+      return this.activeTab?.sessionId ?? null
     },
     status(): SessionStatus | null {
-      return this.activeTab.status
+      return this.activeTab?.status ?? null
     },
     statusMessage(): string | null {
-      return this.activeTab.statusMessage
+      return this.activeTab?.statusMessage ?? null
     },
     connecting(): boolean {
-      return this.activeTab.connecting
+      return this.activeTab?.connecting ?? false
     },
     pendingHostKeyMismatch(): PendingHostKeyMismatch | null {
-      return this.activeTab.pendingHostKeyMismatch
+      return this.activeTab?.pendingHostKeyMismatch ?? null
+    },
+    pendingKeyboardPrompt(state): KeyboardInteractiveRequestEvent | null {
+      const activeSid = this.activeTab?.sessionId ?? null
+      if (activeSid) {
+        const match = state.pendingKeyboardPrompts.find((p) => p.sessionId === activeSid)
+        if (match) return match
+      }
+      return state.pendingKeyboardPrompts[0] ?? null
+    },
+    pendingHostKeyPrompt(state): HostKeyPromptEvent | null {
+      const activeSid = this.activeTab?.sessionId ?? null
+      if (activeSid) {
+        const match = state.pendingHostKeyPrompts.find((p) => p.sessionId === activeSid)
+        if (match) return match
+      }
+      return state.pendingHostKeyPrompts[0] ?? null
+    },
+    pendingKeyboardPromptTab(state): SessionTab | null {
+      const prompt = this.pendingKeyboardPrompt
+      if (!prompt) return null
+      return state.tabs.find((t) => t.sessionId === prompt.sessionId) ?? null
+    },
+    pendingHostKeyPromptTab(state): SessionTab | null {
+      const prompt = this.pendingHostKeyPrompt
+      if (!prompt) return null
+      return state.tabs.find((t) => t.sessionId === prompt.sessionId) ?? null
     },
     restoredSiteTabs(): SessionTab[] {
       return this.tabs.filter((t) => t.siteId !== null && t.status === null && !t.connecting && t.sessionId === null)
@@ -135,29 +318,112 @@ export const useSessionsStore = defineStore('sessions', {
      * so the user still clicks to connect just like any other picker tab.
      */
     async restoreOpenTabs(): Promise<void> {
-      const sitesStore = useSitesStore()
-      await sitesStore.fetchSites()
-      const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
-      const restored: SessionTab[] = []
-      for (const siteId of settings.openTabSiteIds) {
-        const site = sitesStore.sites.find((s) => s.id === siteId)
-        if (!site) {
-          continue
-        }
-        const tab = freshTab()
-        tab.siteId = site.id
-        tab.label = site.name
-        tab.hostLabel = `${site.username}@${site.host}`
-        restored.push(tab)
-      }
-      if (restored.length === 0) {
+      if (this.restoringOpenTabs || this.hasRestoredOpenTabs) {
         return
       }
-      this.tabs = [...restored, ...this.tabs]
-      this.activeTabId = restored[0].tabId
+      this.restoringOpenTabs = true
+      const initialActiveTabId = this.activeTabId
+      const initialTabCount = this.tabs.length
+      try {
+        const sitesStore = useSitesStore()
+        await sitesStore.fetchSites()
+        if (sitesStore.error) {
+          return
+        }
+        const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
+        const existingSiteIds = new Set(
+          this.tabs.map((t) => t.siteId).filter((id): id is string => id !== null)
+        )
+        const restored: SessionTab[] = []
+        for (const siteId of settings.openTabSiteIds) {
+          if (existingSiteIds.has(siteId)) {
+            continue
+          }
+          const site = sitesStore.sites.find((s) => s.id === siteId)
+          if (!site) {
+            continue
+          }
+          existingSiteIds.add(siteId)
+          const tab = freshTab()
+          tab.siteId = site.id
+          tab.label = site.name
+          tab.hostLabel = `${site.username}@${site.host}`
+          restored.push(tab)
+        }
+        this.hasRestoredOpenTabs = true
+        if (restored.length === 0) {
+          return
+        }
+        const userMovedAway =
+          this.activeTabId !== initialActiveTabId ||
+          this.tabs.length !== initialTabCount ||
+          this.activeTab.connecting ||
+          this.activeTab.sessionId !== null ||
+          this.activeTab.siteId !== null
+        this.tabs = [...restored, ...this.tabs]
+        if (!userMovedAway) {
+          this.activeTabId = restored[0].tabId
+        }
+      } catch {
+        // Non-fatal: failing to restore previous tabs must not block app startup.
+      } finally {
+        this.restoringOpenTabs = false
+      }
+    },
+
+    ensureSidecarLifecycleSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent<SidecarDisconnectedEvent>(
+          EVENT_CHANNELS.sidecarDisconnected,
+          (evt) => {
+            this.handleSidecarDisconnected(evt?.reason || 'Background service disconnected')
+          }
+        )
+      }
+      if (!this.unsubscribeSidecarReady) {
+        this.unsubscribeSidecarReady = onEvent(EVENT_CHANNELS.sidecarReady, () => {
+          this.sidecarDisconnectedReason = null
+        })
+      }
+    },
+
+    handleSidecarDisconnected(reason: string): void {
+      this.reconnectAllGen += 1
+      this.sidecarDisconnectedReason = reason || 'Background service disconnected'
+      this.pendingKeyboardPrompts = []
+      this.pendingHostKeyPrompts = []
+      try {
+        useReviewPromptStore().recordTechnicalError()
+      } catch {
+      }
+      try {
+        useIpcActivityStore().reset()
+      } catch {
+        // Non-fatal in isolated store tests that mock pinia partially.
+      }
+      const sessionIdsToTeardown: string[] = []
+      for (const tab of this.tabs) {
+        if (tab.sessionId) {
+          sessionIdsToTeardown.push(tab.sessionId)
+          tab.disconnectedSessionId = tab.sessionId
+        }
+        if (tab.status === 'connected' || tab.status === 'connecting' || tab.connecting) {
+          tab.status = 'error'
+          tab.statusMessage = 'Background service disconnected'
+        }
+        tab.sessionId = null
+        tab.connecting = false
+        tab.connectPromise = null
+        tab.preConnectSnapshot = null
+        tab.pendingHostKeyMismatch = null
+      }
+      for (const sessionId of sessionIdsToTeardown) {
+        void teardownSession(sessionId, undefined, { preserveTails: true }).catch(() => {})
+      }
     },
 
     ensureStatusSubscription(): void {
+      this.ensureSidecarLifecycleSubscription()
       if (this.unsubscribeStatus) {
         return
       }
@@ -167,17 +433,41 @@ export const useSessionsStore = defineStore('sessions', {
         if (!tab) {
           return
         }
+        // Publish connected alongside the first directory request when session:open resolves.
+        if (evt.status === 'connected' && tab.connecting) return
         const wasConnected = tab.status === 'connected'
         tab.status = evt.status
+        if (evt.status === 'connected') {
+          tab.hadConnected = true
+        }
         tab.statusMessage = evt.message ?? null
         if (wasConnected && evt.status === 'error') {
           notify.error('Connection lost', tab.label ? `${tab.label}: ${evt.message ?? ''}` : evt.message)
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+          try {
+            useCompanionStore().notifyWorkspaceError({
+              scopeKey: evt.sessionId,
+              category: 'ssh-connect',
+              hostLabel: tab.hostLabel ?? tab.label ?? undefined,
+              error: evt.message || 'SSH connection dropped unexpectedly'
+            })
+          } catch {
+            // Non-fatal in isolated store tests.
+          }
         }
       })
       this.unsubscribeProgress = onEvent<SessionProgressEvent>(EVENT_CHANNELS.sessionProgress, (evt) => {
         const tab = this.tabs.find((t) => t.sessionId === evt.sessionId)
         if (!tab) return
         tab.progressMessages.push(evt.message)
+      })
+      this.unsubscribeHostInfo = onEvent<SessionHostInfoEvent>(EVENT_CHANNELS.sessionHostInfo, (evt) => {
+        const tab = this.tabs.find((t) => t.sessionId === evt.sessionId)
+        if (!tab) return
+        tab.remoteHostInfo = evt.info
       })
     },
 
@@ -201,7 +491,10 @@ export const useSessionsStore = defineStore('sessions', {
       this.unsubscribeKeyboardInteractive = onEvent<KeyboardInteractiveRequestEvent>(
         EVENT_CHANNELS.keyboardInteractivePrompt,
         (evt) => {
-          this.pendingKeyboardPrompt = evt
+          if (!this.tabs.some((t) => t.sessionId === evt.sessionId)) {
+            return
+          }
+          this.pendingKeyboardPrompts.push(evt)
         }
       )
     },
@@ -211,61 +504,94 @@ export const useSessionsStore = defineStore('sessions', {
         return
       }
       this.unsubscribeHostKey = onEvent<HostKeyPromptEvent>(EVENT_CHANNELS.hostKeyPrompt, (evt) => {
-        this.pendingHostKeyPrompt = evt
+        if (!this.tabs.some((t) => t.sessionId === evt.sessionId)) {
+          return
+        }
+        this.pendingHostKeyPrompts.push(evt)
       })
     },
 
-    async respondHostKey(accept: boolean): Promise<void> {
-      const pending = this.pendingHostKeyPrompt
-      if (!pending) {
-        return
-      }
-      this.pendingHostKeyPrompt = null
-      await invoke<void>(INVOKE_CHANNELS.sessionHostKeyRespond, { requestId: pending.requestId, accept })
+    clearPromptsForSession(sessionId: string | null): void {
+      if (!sessionId) return
+      this.pendingKeyboardPrompts = this.pendingKeyboardPrompts.filter((p) => p.sessionId !== sessionId)
+      this.pendingHostKeyPrompts = this.pendingHostKeyPrompts.filter((p) => p.sessionId !== sessionId)
     },
 
-    /** Submits the user's answers to the current keyboard-interactive challenge (e.g. a typed OTP code). */
-    async respondKeyboardInteractive(responses: string[]): Promise<void> {
-      const pending = this.pendingKeyboardPrompt
+    async respondHostKey(requestId: string, accept: boolean): Promise<void> {
+      const pending = this.pendingHostKeyPrompts.find((p) => p.requestId === requestId)
       if (!pending) {
         return
       }
-      this.pendingKeyboardPrompt = null
+      await invoke<void>(INVOKE_CHANNELS.sessionHostKeyRespond, { requestId: pending.requestId, accept })
+      this.pendingHostKeyPrompts = this.pendingHostKeyPrompts.filter((p) => p.requestId !== requestId)
+    },
+
+    /** Submits the user's answers to the specified keyboard-interactive challenge (e.g. a typed OTP code). */
+    async respondKeyboardInteractive(requestId: string, responses: string[]): Promise<void> {
+      const pending = this.pendingKeyboardPrompts.find((p) => p.requestId === requestId)
+      if (!pending) {
+        return
+      }
       await invoke<void>(INVOKE_CHANNELS.sessionKeyboardInteractiveRespond, {
         requestId: pending.requestId,
         responses
       })
+      this.pendingKeyboardPrompts = this.pendingKeyboardPrompts.filter((p) => p.requestId !== requestId)
     },
 
     /** User dismissed the challenge without answering — sends empty answers, which the server will simply reject as failed auth. */
-    async cancelKeyboardInteractive(): Promise<void> {
-      const pending = this.pendingKeyboardPrompt
+    async cancelKeyboardInteractive(requestId: string): Promise<void> {
+      const pending = this.pendingKeyboardPrompts.find((p) => p.requestId === requestId)
       if (!pending) {
         return
       }
-      await this.respondKeyboardInteractive(pending.prompts.map(() => ''))
+      await this.respondKeyboardInteractive(requestId, pending.prompts.map(() => ''))
     },
 
-    /** Shared connect path for both quick-connect and saved-site connect — always targets the active tab. */
+    /** Shared connect path for both quick-connect and saved-site connect — defaults to the active tab unless `targetTabId` is given. */
     async openSession(
       request: ConnectRequest,
       label: string,
       hostLabel: string,
       siteId: string | null,
-      trustedHostKey?: { host: string; port: number }
+      trustedHostKey?: { host: string; port: number },
+      targetTabId?: string
     ): Promise<void> {
       this.ensureStatusSubscription()
       this.ensureKeyboardInteractiveSubscription()
       this.ensureHostKeySubscription()
-      const tab = this.activeTab
+      const tab = (targetTabId ? this.tabs.find((t) => t.tabId === targetTabId) : undefined) ?? this.activeTab
+      tab.preConnectSnapshot = {
+        siteId: tab.siteId,
+        label: tab.label,
+        hostLabel: tab.hostLabel,
+        status: tab.status,
+        hadConnected: tab.hadConnected,
+        quickConnectInput: tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
+      }
+      const priorSid = tab.sessionId ?? tab.disconnectedSessionId ?? null
+      tab.disconnectedSessionId = null
       tab.connecting = true
-      tab.sessionId = crypto.randomUUID()
+      tab.status = 'connecting'
+      tab.hadConnected = false
+      const nextSessionId = crypto.randomUUID()
+      tab.sessionId = nextSessionId
+      if (priorSid) {
+        this.clearPromptsForSession(priorSid)
+        void teardownSession(priorSid, nextSessionId)
+        void invoke<void>(INVOKE_CHANNELS.sessionClose, priorSid).catch(() => {})
+      }
       tab.progressMessages = []
       tab.statusMessage = null
       tab.pendingHostKeyMismatch = null
+      tab.remoteHostInfo = null
       tab.label = label
       tab.hostLabel = hostLabel
       tab.siteId = siteId
+      if (siteId !== null) {
+        tab.quickConnectInput = undefined
+        ephemeralQuickSecrets.delete(tab.tabId)
+      }
       void this.persistOpenTabs()
       // Tracked on the tab itself so closeTab() can await this exact attempt instead of
       // detaching the tab while a session is still being opened underneath it (which would
@@ -297,35 +623,97 @@ export const useSessionsStore = defineStore('sessions', {
         if (isAbandoned()) {
           return
         }
-        // tab.sessionId is already set during openSession prep
-        // Preload the initial listing before flipping `status` — App.vue's
-        // picker→file-browser swap is gated on `status`, so this keeps the
-        // connecting/spinner UI up through the SFTP readdir too, instead of
-        // swapping to an empty file-browser shell first. Uses the
-        // explicit-sessionId variant, not `load()`, since this tab may no
-        // longer be `activeTab` by the time this resolves if the user
-        // switched tabs mid-connect.
-        await useRemoteFsStore().loadForSession(result.sessionId)
-        if (isAbandoned()) {
-          return
+        if (tab.status === 'error' || tab.status === 'disconnected') return
+        const siteRemotePath = 'quickConnect' in request
+          ? request.quickConnect.remoteInitialPath
+          : useSitesStore().sites.find((site) => site.id === request.siteId)?.remoteInitialPath
+        const remoteFs = useRemoteFsStore()
+        const initialLoad = siteRemotePath
+          ? remoteFs.loadForSession(result.sessionId, siteRemotePath)
+          : remoteFs.loadForSession(result.sessionId)
+        void initialLoad.then((ok) => {
+          if (isAbandoned()) return
+          if (!ok) {
+            try {
+              useReviewPromptStore().recordTechnicalError()
+            } catch {
+            }
+            return
+          }
+          if (tab.status !== 'connected') return
+          try {
+            useReviewPromptStore().recordSshSuccess()
+          } catch {
+          }
+        })
+        tab.status = result.status
+        tab.hadConnected = result.status === 'connected'
+        if (result.status === 'connected') {
+          try {
+            useCompanionStore().clearWorkspaceError(tab.tabId)
+          } catch {
+            // Non-fatal in isolated store tests.
+          }
         }
-        // An intervening `sessionStatus` event (e.g. the connection dropping
-        // mid-load) may already have moved this tab to a terminal state —
-        // don't fight that with a stale success overwrite/toast.
-        const alreadyTerminal = tab.status === 'error' || tab.status === 'disconnected'
-        if (!alreadyTerminal) {
-          tab.status = result.status
-          notify.success(`Connected to ${label}`)
+        tab.connecting = false
+        tab.preConnectSnapshot = null
+        notify.success(`Connected to ${label}`)
+        void useTerminalStreamsStore().ensureTerminal(result.sessionId).catch(() => {})
+        const siteLocalPath =
+          result.localInitialPath ??
+          ('quickConnect' in request
+            ? request.quickConnect.localInitialPath
+            : useSitesStore().sites.find((s) => s.id === request.siteId)?.localInitialPath)
+        if (siteLocalPath && this.activeTabId === tab.tabId) {
+          const localFs = useLocalFsStore()
+          await localFs.load(siteLocalPath)
+          if (isAbandoned()) {
+            return
+          }
+          if (localFs.error) {
+            notify.error('Local start path unavailable', localFs.error)
+            if (!localFs.currentPath) {
+              await localFs.load()
+              if (isAbandoned()) {
+                return
+              }
+            }
+          }
         }
-        // Pre-open the interactive shell in the background so it's already
-        // connected by the time the user clicks the Terminal dock tab.
-        void useTerminalStreamsStore().ensureTerminal(result.sessionId)
       } catch (e) {
+        if (startedSessionId) {
+          this.clearPromptsForSession(startedSessionId)
+          void teardownSession(startedSessionId, undefined, { preserveTails: true }).catch(() => {})
+        }
         if (isAbandoned()) {
           return
         }
         tab.status = 'error'
         tab.statusMessage = e instanceof Error ? e.message : String(e)
+        tab.preConnectSnapshot = null
+        const errMsg = tab.statusMessage
+        const category =
+          e instanceof IpcError && e.code === 'HOST_KEY_MISMATCH'
+            ? 'host-key'
+            : /\b(proxy|socks5?)\b/i.test(errMsg)
+              ? 'proxy'
+              : /\b(jump\s*host|bastion|hop\s*\d)\b/i.test(errMsg)
+                ? 'bastion'
+                : 'ssh-connect'
+        try {
+          useReviewPromptStore().recordTechnicalError()
+        } catch {
+        }
+        try {
+          useCompanionStore().notifyWorkspaceError({
+            scopeKey: tab.tabId,
+            category,
+            hostLabel: hostLabel || label,
+            error: errMsg
+          })
+        } catch {
+          // Non-fatal in isolated store tests.
+        }
         if (e instanceof IpcError && e.code === 'HOST_KEY_MISMATCH') {
           tab.pendingHostKeyMismatch = { message: e.message, request, label, hostLabel, siteId, hostKey: e.hostKey }
         } else {
@@ -340,13 +728,66 @@ export const useSessionsStore = defineStore('sessions', {
       }
     },
 
+    reloadRecentQuickConnects(): void {
+      this.recentQuickConnects = loadRecentQuickConnects()
+    },
+
+    recordRecentQuickConnect(input: Omit<QuickConnectInput, 'password' | 'passphrase'>): void {
+      const entry = toRecentEntry(input)
+      const filtered = this.recentQuickConnects.filter(
+        (item) => !(item.host === entry.host && item.port === entry.port && item.username === entry.username)
+      )
+      this.recentQuickConnects = [entry, ...filtered].slice(0, MAX_RECENT_QUICK_CONNECTS)
+      saveRecentQuickConnects(this.recentQuickConnects)
+    },
+
+    async promoteTabToSite(tabId: string, site: Site): Promise<void> {
+      const tab = this.tabs.find((t) => t.tabId === tabId)
+      if (!tab) {
+        return
+      }
+      const fromKey = resolveConnectionFilterKey(tab)
+      if (fromKey) {
+        const filters = useFileFiltersStore()
+        filters.getFilter(fromKey, resolveLegacyConnectionFilterKey(tab))
+        filters.migrateConnectionFilter(fromKey, `site:${site.id}`)
+      }
+      const destinationKey = resolveConnectionFilterKey({ ...tab, siteId: null, quickConnectInput: site })
+      if (!tab.siteId && tab.quickConnectInput && fromKey && fromKey === destinationKey) {
+        await useBookmarksStore().copyEndpointToSite(fromKey, site.id)
+        if (!this.tabs.includes(tab) || resolveConnectionFilterKey(tab) !== fromKey) return
+      }
+      tab.siteId = site.id
+      tab.label = site.name
+      tab.quickConnectInput = undefined
+      ephemeralQuickSecrets.delete(tabId)
+      void this.persistOpenTabs()
+    },
+
     async connect(input: QuickConnectInput): Promise<void> {
-      await this.openSession(
+      const tab = this.activeTab
+      const priorQuickConnect = tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
+      const sanitized = sanitizeQuickConnectInput(input)
+      tab.quickConnectInput = sanitized
+      if (input.password || input.passphrase) {
+        ephemeralQuickSecrets.set(tab.tabId, {
+          password: input.password || undefined,
+          passphrase: input.passphrase || undefined
+        })
+      } else {
+        ephemeralQuickSecrets.delete(tab.tabId)
+      }
+      this.recordRecentQuickConnect(sanitized)
+      const attempt = this.openSession(
         { quickConnect: input },
         input.name || input.host,
         `${input.username}@${input.host}`,
         null
       )
+      if (tab.preConnectSnapshot) {
+        tab.preConnectSnapshot.quickConnectInput = priorQuickConnect
+      }
+      await attempt
     },
 
     /** User accepted a changed host key after being warned — retries the exact same connect attempt with the override set. */
@@ -369,90 +810,299 @@ export const useSessionsStore = defineStore('sessions', {
       }
     },
 
-    /** Connects to a saved site — switches to an already-open/connecting tab for the same site instead of opening a duplicate connection. */
-    async connectToSite(site: Site): Promise<void> {
-      const existing = this.tabs.find(
-        (t) => t.siteId === site.id && t.tabId !== this.activeTabId && (t.status === 'connected' || t.connecting)
-      )
+    /** Clears an initial-connect Quick Connect error so switching auth modes removes stale alerts. */
+    clearQuickConnectError(tabId: string): void {
+      const tab = this.tabs.find((t) => t.tabId === tabId)
+      if (!tab || tab.siteId !== null || tab.hadConnected || tab.status !== 'error') {
+        return
+      }
+      tab.status = null
+      tab.statusMessage = null
+    },
+
+    /** Connects to a saved site — switches to an already-open/connecting tab for the same site unless `forceNewTab` is set. */
+    async connectToSite(site: Site, options?: { newTabIfBusy?: boolean; forceNewTab?: boolean }): Promise<void> {
+      const existing = !options?.forceNewTab
+        ? this.tabs.find(
+            (t) => t.siteId === site.id && t.tabId !== this.activeTabId && (t.status === 'connected' || t.connecting)
+          )
+        : undefined
       if (existing) {
         const previousTab = this.activeTab
         const previousWasEmptyPicker =
-          previousTab.sessionId === null && previousTab.status === null && !previousTab.connecting
+          previousTab.sessionId === null &&
+          previousTab.siteId === null &&
+          previousTab.status === null &&
+          !previousTab.connecting
         this.setActiveTab(existing.tabId)
         if (previousWasEmptyPicker && previousTab.tabId !== existing.tabId) {
           this.tabs = this.tabs.filter((t) => t.tabId !== previousTab.tabId)
         }
         return
       }
+      if ((options?.newTabIfBusy || options?.forceNewTab) && (this.activeTab.connecting || this.activeTab.sessionId !== null || this.activeTab.siteId !== null)) {
+        this.openNewTab()
+      } else if (this.activeTab.connecting) {
+        // A second request from the picker would redirect the in-flight picker tab to a different site.
+        return
+      } else if (this.activeTab.sessionId !== null) {
+        // Never overwrite and orphan an already-live session on the active tab (e.g. via CommandPalette).
+        this.openNewTab()
+      }
       await this.openSession({ siteId: site.id }, site.name, `${site.username}@${site.host}`, site.id)
     },
 
     async reconnectAll(): Promise<void> {
       const sitesStore = useSitesStore()
-      for (const tab of [...this.restoredSiteTabs]) {
+      const notify = useNotify()
+      const gen = this.reconnectAllGen
+      const targets = [...this.restoredSiteTabs]
+      let failed = 0
+      for (const tab of targets) {
+        if (this.reconnectAllGen !== gen) {
+          break
+        }
         const site = sitesStore.sites.find((s) => s.id === tab.siteId)
         if (!site) {
           continue
         }
-        this.setActiveTab(tab.tabId)
-        await this.connectToSite(site).catch(() => undefined)
+        try {
+          await this.openSession(
+            { siteId: site.id },
+            site.name,
+            `${site.username}@${site.host}`,
+            site.id,
+            undefined,
+            tab.tabId
+          )
+        } catch {
+          failed += 1
+        }
+      }
+      if (failed > 0 && this.reconnectAllGen === gen) {
+        notify.error('Reconnect incomplete', `${failed} of ${targets.length} restored tabs failed to connect`)
       }
     },
 
     async cancelConnect(tabId: string): Promise<void> {
+      this.reconnectAllGen += 1
       const tab = this.tabs.find((t) => t.tabId === tabId)
       if (!tab || !tab.connecting || !tab.sessionId) {
         return
       }
       const sessionId = tab.sessionId
+      const snap = tab.preConnectSnapshot
+      const preserveTails = snap?.hadConnected === true
+      if (preserveTails) tab.disconnectedSessionId = sessionId
       tab.sessionId = null
-      tab.status = null
+      tab.status = snap?.status ?? null
       tab.statusMessage = null
       tab.progressMessages = []
       tab.connecting = false
       tab.connectPromise = null
-      if (this.pendingKeyboardPrompt?.sessionId === sessionId) {
-        this.pendingKeyboardPrompt = null
+      tab.hadConnected = snap?.hadConnected ?? false
+      tab.siteId = snap?.siteId ?? null
+      tab.label = snap?.label ?? null
+      tab.hostLabel = snap?.hostLabel ?? null
+      tab.quickConnectInput = snap?.quickConnectInput
+      tab.preConnectSnapshot = null
+      if (!snap?.quickConnectInput) {
+        ephemeralQuickSecrets.delete(tab.tabId)
       }
-      if (this.pendingHostKeyPrompt?.sessionId === sessionId) {
-        this.pendingHostKeyPrompt = null
+      this.clearPromptsForSession(sessionId)
+      void this.persistOpenTabs()
+      try {
+        await invoke<void>(INVOKE_CHANNELS.sessionClose, sessionId)
+      } finally {
+        await teardownSession(sessionId, undefined, { preserveTails })
       }
-      await invoke<void>(INVOKE_CHANNELS.sessionClose, sessionId)
-      useRemoteFsStore().clearSession(sessionId)
     },
 
-    /** Closes and removes a tab entirely, disconnecting its session first if connected. */
-    async closeTab(tabId: string): Promise<void> {
+    /** Disconnects a tab's live SSH/SFTP session while keeping the tab (and any ephemeral Quick Connect secrets) for reconnect. */
+    async disconnectTab(tabId: string): Promise<void> {
       const tab = this.tabs.find((t) => t.tabId === tabId)
-      if (!tab) {
+      if (!tab || (!tab.sessionId && tab.status !== 'connected' && !tab.connecting)) {
         return
       }
-      if (this.pendingKeyboardPrompt?.sessionId === tab.sessionId) {
-        this.pendingKeyboardPrompt = null
+      const sid = tab.sessionId
+      this.clearPromptsForSession(sid)
+      tab.sessionId = null
+      tab.status = 'disconnected'
+      tab.connecting = false
+      tab.connectPromise = null
+      tab.statusMessage = null
+      tab.pendingHostKeyMismatch = null
+      tab.remoteHostInfo = null
+      tab.preConnectSnapshot = null
+      if (sid) {
+        try {
+          await invoke<void>(INVOKE_CHANNELS.sessionClose, sid)
+        } finally {
+          await teardownSession(sid)
+        }
       }
-      if (this.pendingHostKeyPrompt?.sessionId === tab.sessionId) {
-        this.pendingHostKeyPrompt = null
+    },
+
+    /** Reconnects a disconnected or errored tab (saved site or Quick Connect). */
+    async reconnectTab(tabId: string): Promise<void> {
+      const tab = this.tabs.find((t) => t.tabId === tabId)
+      if (!tab || tab.connecting) {
+        return
       }
-      if (tab.sessionId) {
-        await invoke<void>(INVOKE_CHANNELS.sessionClose, tab.sessionId)
-        useRemoteFsStore().clearSession(tab.sessionId)
-        useMonitorStore().clearSession(tab.sessionId)
-        await useTailStreamsStore().closeForSession(tab.sessionId)
-        // Fire-and-forget: documented as no-op-safe today, but caught so a
-        // future failure can't become an unhandled rejection — deliberately
-        // not awaited so a slow teardown doesn't block closeTab.
-        void useTerminalStreamsStore().disposeForSession(tab.sessionId).catch(() => {})
+      this.setActiveTab(tabId)
+      if (tab.siteId) {
+        const site = useSitesStore().sites.find((s) => s.id === tab.siteId)
+        if (site) {
+          await this.openSession({ siteId: site.id }, site.name, `${site.username}@${site.host}`, site.id)
+        } else {
+          tab.status = null
+          tab.statusMessage = null
+        }
+        return
       }
-      const closedIndex = this.tabs.findIndex((t) => t.tabId === tabId)
-      this.tabs = this.tabs.filter((t) => t.tabId !== tabId)
+      if (tab.quickConnectInput) {
+        const secret = ephemeralQuickSecrets.get(tabId)
+        if (tab.quickConnectInput.authMethod !== 'password' || secret?.password) {
+          await this.connect({ ...tab.quickConnectInput, ...secret })
+        } else {
+          tab.status = null
+          tab.statusMessage = null
+        }
+      }
+    },
+
+    /** Opens a new tab cloned from an existing tab and connects it (when backed by a site or reusable Quick Connect credentials). */
+    async duplicateTab(tabId: string): Promise<void> {
+      const source = this.tabs.find((t) => t.tabId === tabId)
+      if (!source) {
+        return
+      }
+      const newTab = freshTab()
+      this.tabs.push(newTab)
+      this.activeTabId = newTab.tabId
+      const secret = ephemeralQuickSecrets.get(tabId)
+      if (secret) {
+        ephemeralQuickSecrets.set(newTab.tabId, { ...secret })
+      }
+      if (source.siteId) {
+        const site = useSitesStore().sites.find((s) => s.id === source.siteId)
+        if (site) {
+          await this.openSession({ siteId: site.id }, site.name, `${site.username}@${site.host}`, site.id)
+        }
+      } else if (source.quickConnectInput) {
+        if (source.quickConnectInput.authMethod !== 'password' || secret?.password) {
+          await this.connect({ ...source.quickConnectInput, ...secret })
+        } else {
+          newTab.quickConnectInput = { ...source.quickConnectInput }
+          newTab.label = source.label
+          newTab.hostLabel = source.hostLabel
+        }
+      }
+    },
+
+    /** Closes every open tab except `keepTabId`. */
+    async closeOtherTabs(keepTabId: string): Promise<void> {
+      if (!this.tabs.some((t) => t.tabId === keepTabId)) {
+        return
+      }
+      this.setActiveTab(keepTabId)
+      const toClose = this.tabs.filter((t) => t.tabId !== keepTabId)
+      // Every closeTab updates the visible tab list before its first await.
+      // Do not serialize native SSH shutdowns: one hung close must not block the rest.
+      const closing = toClose.map((tab) => this.closeTab(tab.tabId, false))
+      if (toClose.length > 0) {
+        void this.persistOpenTabs()
+      }
+      await Promise.allSettled(closing)
+    },
+
+    /** Unlinks or closes tabs referencing deleted saved sites so no ghost siteId remains. */
+    async unlinkDeletedSites(siteIds: string[]): Promise<void> {
+      if (siteIds.length === 0) return
+      const deleted = new Set(siteIds)
+      const toClose: string[] = []
+      for (const tab of this.tabs) {
+        if (tab.preConnectSnapshot?.siteId && deleted.has(tab.preConnectSnapshot.siteId)) {
+          tab.preConnectSnapshot.siteId = null
+        }
+        if (!tab.siteId || !deleted.has(tab.siteId)) continue
+        if (tab.status === 'connected' || tab.connecting) {
+          tab.siteId = null
+        } else {
+          toClose.push(tab.tabId)
+        }
+      }
+      const closing = toClose.map((tabId) => this.closeTab(tabId, false))
       void this.persistOpenTabs()
-      if (this.tabs.length === 0) {
-        this.openNewTab()
+      await Promise.allSettled(closing)
+    },
+
+    /** Removes a tab immediately so a slow or failed SSH teardown never blocks the site picker. */
+    async closeTab(tabId: string, persist = true): Promise<void> {
+      const closedIndex = this.tabs.findIndex((t) => t.tabId === tabId)
+      if (closedIndex === -1) {
         return
       }
-      if (this.activeTabId === tabId) {
-        const neighborIndex = Math.min(closedIndex, this.tabs.length - 1)
-        this.activeTabId = this.tabs[neighborIndex].tabId
+      const tab = this.tabs[closedIndex]
+      const sid = tab.sessionId
+      const disconnectedSid = tab.disconnectedSessionId ?? null
+      const pendingConnect = tab.connectPromise
+      tab.sessionId = null
+      tab.disconnectedSessionId = null
+      tab.connecting = false
+      tab.connectPromise = null
+      this.clearPromptsForSession(sid ?? disconnectedSid)
+      ephemeralQuickSecrets.delete(tabId)
+
+      // Update the visible tab state without ever exposing an empty `tabs` array
+      // to synchronous watchers (e.g. CompareDialog/SyncDialog) before IPC teardown.
+      const remaining = this.tabs.filter((t) => t.tabId !== tabId)
+      if (remaining.length === 0) {
+        const replacement = freshTab()
+        this.$patch({
+          tabs: [replacement],
+          activeTabId: replacement.tabId
+        })
+      } else {
+        const nextActiveTabId =
+          this.activeTabId === tabId
+            ? remaining[Math.min(closedIndex, remaining.length - 1)].tabId
+            : this.activeTabId
+        this.$patch({
+          activeTabId: nextActiveTabId,
+          tabs: remaining
+        })
+      }
+      if (persist) {
+        void this.persistOpenTabs()
+      }
+
+      if (!sid) {
+        if (disconnectedSid) {
+          void useTailStreamsStore().closeForSession(disconnectedSid).catch(() => {})
+          void invoke<void>(INVOKE_CHANNELS.sessionClose, disconnectedSid).catch(() => {})
+        }
+        return
+      }
+      try {
+        await invoke<void>(INVOKE_CHANNELS.sessionClose, sid)
+        if (pendingConnect) {
+          await pendingConnect.catch(() => undefined)
+        }
+      } catch (error) {
+        useNotify().error(
+          'Could not close SSH session',
+          error instanceof Error ? error.message : String(error)
+        )
+      } finally {
+        try {
+          await teardownSession(sid)
+        } catch (error) {
+          useNotify().error(
+            'Could not clean up session streams',
+            error instanceof Error ? error.message : String(error)
+          )
+        }
       }
     }
   }

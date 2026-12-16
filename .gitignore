@@ -1,7 +1,10 @@
 node_modules/
 out/
+.cache/
 dist/
 *.log
+*.tmp
+.tmp/
 .DS_Store
 
 .agents/
@@ -9,3 +12,12 @@ docs/agent-reviews
 scratch
 spikes
 .claude
+bin/
+extensions/
+
+test-env/
+docs/product-testing/
+docs/marketing/posters/msstore-assets/
+.superpowers/
+.env
+linux/target/

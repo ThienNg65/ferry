@@ -1,41 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
- * `electron-store` is a real npm CJS package, externalized by vitest — its
- * own internal `require('electron')` call is NOT intercepted by
- * `vi.mock('electron', ...)` (confirmed empirically against AppSettingsStore:
- * it silently fell through to `env-paths` and wrote real, ever-growing JSON
- * files under `%APPDATA%\electron-store-nodejs\Config\`). So `electron-store`
- * itself is mocked here with a minimal in-memory implementation mirroring
- * the two methods `BookmarkStore.ts` actually uses (`get`/`set`), keyed by
- * the `name` option so a fresh `new BookmarkStore()` reads back whatever a
- * previous instance wrote — exercising the same persistence-round-trip
- * behavior without touching disk.
+ * `conf` is mocked here with a minimal in-memory implementation mirroring the
+ * two methods `BookmarkStore.ts` actually uses (`get`/`set`), keyed by the
+ * `configName` option so a fresh `new BookmarkStore()` reads back whatever a
+ * previous instance wrote without touching disk.
  */
 const disks = new Map<string, Record<string, unknown>>()
 
-vi.mock('electron-store', () => {
-  class FakeStore {
+vi.mock('conf', () => {
+  class FakeConf {
     private readonly name: string
-    constructor(opts: { name: string; defaults: Record<string, unknown> }) {
-      this.name = opts.name
+    constructor(opts: { configName: string; defaults: Record<string, unknown> }) {
+      this.name = opts.configName
       if (!disks.has(this.name)) {
         disks.set(this.name, { ...opts.defaults })
       }
     }
     get(key: string): unknown {
-      // Deep-clone on read/write, mirroring real electron-store/conf's
+      // Deep-clone on read/write, mirroring real conf's
       // read-from-disk semantics — matters because BookmarkStore.create()/
       // delete()/deleteForSite() all read the array, mutate/rebuild it, then
       // `.set()` it back; a shared reference here would mask bugs a real
       // disk-backed store wouldn't.
-      return JSON.parse(JSON.stringify(disks.get(this.name)![key]))
+      const val = disks.get(this.name)![key]
+      return val === undefined ? undefined : JSON.parse(JSON.stringify(val))
     }
     set(key: string, value: unknown): void {
       disks.get(this.name)![key] = JSON.parse(JSON.stringify(value))
     }
   }
-  return { default: FakeStore }
+  return { default: FakeConf }
 })
 
 const { BookmarkStore } = await import('./BookmarkStore')
@@ -103,6 +98,20 @@ describe('BookmarkStore', () => {
     expect(store.list()).toHaveLength(1)
   })
 
+  it('copies only the exact endpoint and preserves existing site bookmarks on repeated promotion', () => {
+    const store = BookmarkStore.getInstance()
+    const endpoint = 'host:v2:ops@logs.example.com:2222'
+    store.create({ scope: 'remote', siteId: endpoint, path: '/logs', label: 'Logs' })
+    store.create({ scope: 'remote', siteId: endpoint, path: '/shared', label: 'Shared' })
+    store.create({ scope: 'remote', siteId: 'host:v2:ops@logs.example.com:22', path: '/other', label: 'Other' })
+    store.create({ scope: 'remote', siteId: 'saved', path: '/shared', label: 'Existing' })
+
+    expect(store.copyEndpointToSite(endpoint, 'saved').map((item) => item.path)).toEqual(['/logs'])
+    expect(store.copyEndpointToSite(endpoint, 'saved')).toEqual([])
+    expect(store.list().filter((item) => item.siteId === 'saved').map((item) => item.label)).toEqual(['Existing', 'Logs'])
+    expect(store.list().filter((item) => item.siteId === endpoint)).toHaveLength(2)
+  })
+
   it('deleteForSite removes only remote bookmarks for that site, leaving local and other sites bookmarks alone', () => {
     const store = new BookmarkStore()
     const local = store.create({ scope: 'local', path: '/a', label: 'Local' })
@@ -113,5 +122,13 @@ describe('BookmarkStore', () => {
 
     const remaining = store.list()
     expect(remaining.map((b) => b.id).sort()).toEqual([local.id, otherSite.id].sort())
+  })
+
+  it('deleteForSite guards against non-array bookmarks on disk without throwing', () => {
+    disks.set('bookmarks', { bookmarks: 'corrupted' })
+    const store = new BookmarkStore()
+
+    expect(() => store.deleteForSite('site-1')).not.toThrow()
+    expect(store.list()).toEqual([])
   })
 })

@@ -35,7 +35,8 @@ watch(
       statusFilter.value = 'all'
       void refresh()
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch([search, statusFilter], () => {
@@ -47,6 +48,9 @@ watch([search, statusFilter], () => {
 function iconFor(entry: HistoryEntry): string {
   if (entry.kind === 'transfer') {
     return entry.direction === 'upload' ? 'i-lucide-upload' : 'i-lucide-download'
+  }
+  if (entry.operationKind === 'copy-local' || entry.operationKind === 'copy-remote') {
+    return 'i-lucide-copy'
   }
   if (entry.operationKind === 'delete-remote' || entry.operationKind === 'delete-remote-batch') {
     return 'i-lucide-trash-2'
@@ -111,13 +115,13 @@ function close(): void {
               <UIcon :name="iconFor(entry)" class="size-4 shrink-0 text-muted" />
               <div class="min-w-0 flex-1">
                 <div class="truncate">{{ entry.label }}</div>
-                <div class="truncate text-xs text-dimmed">
+                <div class="truncate text-meta text-toned tabular-nums">
                   <span v-if="entry.siteName">{{ entry.siteName }} · </span>
                   {{ formatDateTime(entry.finishedAt) }}
                   <span v-if="entry.bytes"> · {{ formatBytes(entry.bytes) }}</span>
                   <span> · {{ formatElapsed(entry.finishedAt - entry.startedAt) }}</span>
                 </div>
-                <div v-if="entry.error" class="truncate text-xs text-error">{{ entry.error }}</div>
+                <div v-if="entry.error" class="truncate text-meta text-error">{{ entry.error }}</div>
               </div>
               <UBadge :color="statusColor[entry.status]" variant="subtle" size="sm">{{ entry.status }}</UBadge>
             </div>

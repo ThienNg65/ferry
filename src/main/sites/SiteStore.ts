@@ -1,8 +1,10 @@
-import Store from 'electron-store'
+import type Conf from 'conf'
 import { randomUUID } from 'crypto'
-import { safeStorage } from 'electron'
+import { host } from '../host/host'
+import { decrypt, encrypt } from '../host/secrets'
+import { openSafeConf } from '../host/storeHelpers'
 import { SshError } from '../ssh/errors'
-import type { AuthMethod, JumpHostConfig, JumpHostInfo, ProxyConfig, ProxyInfo, Site, SiteEnvironment, SiteInput } from '../../shared/contract'
+import type { AuthMethod, JumpHostConfig, JumpHostInfo, ProxyConfig, ProxyInfo, Site, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
 
 /** On-disk shape of a saved jump-host hop — secrets encrypted-at-rest like the top-level site. */
 interface StoredJumpHost {
@@ -34,8 +36,11 @@ interface StoredSite {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   /** Base64 ciphertext from `safeStorage.encryptString`. */
   secretPassword?: string
   /** Base64 ciphertext from `safeStorage.encryptString`. */
@@ -47,6 +52,7 @@ interface StoredSite {
   proxy?: StoredProxy
   group?: string
   environment?: SiteEnvironment
+  tunnels?: TunnelRule[]
   createdAt: string
   updatedAt: string
 }
@@ -56,34 +62,9 @@ function storedJumpHosts(s: Pick<StoredSite, 'jumpHosts' | 'jumpHost'>): StoredJ
   return s.jumpHosts ?? (s.jumpHost ? [s.jumpHost] : [])
 }
 
-interface StoreSchema {
+type StoreSchema = {
+  schemaVersion?: number
   sites: StoredSite[]
-}
-
-function encrypt(plaintext: string | undefined): string | undefined {
-  if (!plaintext) {
-    return undefined
-  }
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new SshError('AUTH', 'OS credential encryption is unavailable on this machine')
-  }
-  return safeStorage.encryptString(plaintext).toString('base64')
-}
-
-function decrypt(ciphertext: string | undefined): string | undefined {
-  if (!ciphertext) {
-    return undefined
-  }
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new SshError('AUTH', 'OS credential encryption is unavailable on this machine — saved secrets cannot be decrypted')
-  }
-  try {
-    return safeStorage.decryptString(Buffer.from(ciphertext, 'base64'))
-  } catch (e) {
-    // Most likely this secret was encrypted under a different OS user/DPAPI key (e.g. the
-    // profile was copied to another machine/user) — a raw native error here is unreadable.
-    throw new SshError('AUTH', `Could not decrypt a saved secret: ${e instanceof Error ? e.message : String(e)}`)
-  }
 }
 
 /**
@@ -100,6 +81,17 @@ export function pickSecret(wants: boolean, provided: string | undefined, existin
     return undefined
   }
   return provided !== undefined ? encrypt(provided) : existing
+}
+
+/** A saved proxy password is only carried over while it still points at the same proxy; otherwise it would be replayed to a different server. */
+export function keepSecretIfSameEndpoint(
+  next: { type: string; host: string; port: number },
+  existing: { type: string; host: string; port: number } | null | undefined,
+  existingSecret: string | undefined
+): string | undefined {
+  if (!existing) return undefined
+  const sameHost = existing.host.trim().toLowerCase() === next.host.trim().toLowerCase()
+  return existing.type === next.type && sameHost && existing.port === next.port ? existingSecret : undefined
 }
 
 function toPublicJumpHost(j: StoredJumpHost): JumpHostInfo {
@@ -128,15 +120,19 @@ function toStoredJumpHost(j: JumpHostConfig, existing?: StoredJumpHost): StoredJ
 
 /**
  * Maps an incoming jump-host chain to its stored form, matching each hop to
- * the existing hop at the same array index so an unchanged password/
- * passphrase is preserved rather than cleared (`pickSecret`'s usual
- * behavior). Reordering hops in the UI can momentarily attach the wrong
- * stored secret to the wrong hop for one save round-trip — an accepted,
- * documented risk, not a correctness bug: the user re-enters the secret if a
- * save happens to land oddly, same as any other stale-secret edge case here.
+ * its `sourceIndex` (when provided by the UI) or its current array index so
+ * unchanged passwords/passphrases are preserved even after reordering hops.
  */
 function toStoredJumpHosts(hops: JumpHostConfig[], existing: StoredJumpHost[]): StoredJumpHost[] {
-  return hops.map((hop, i) => toStoredJumpHost(hop, existing[i]))
+  return hops.map((hop, i) => {
+    const prev =
+      hop.sourceIndex === -1
+        ? undefined
+        : hop.sourceIndex !== undefined
+          ? existing[hop.sourceIndex]
+          : existing[i]
+    return toStoredJumpHost(hop, prev)
+  })
 }
 
 function toPublicProxy(p: StoredProxy): ProxyInfo {
@@ -157,7 +153,7 @@ function toStoredProxy(p: ProxyConfig, existing?: StoredProxy): StoredProxy {
     username: p.username,
     // A proxy always uses its password (no auth-method branch to gate on,
     // unlike sites/jump-hosts) — `wants` is unconditionally true.
-    secretPassword: pickSecret(true, p.password, existing?.secretPassword)
+    secretPassword: pickSecret(true, p.password, keepSecretIfSameEndpoint(p, existing, existing?.secretPassword))
   }
 }
 
@@ -171,8 +167,11 @@ function toPublicSite(s: StoredSite): Site {
     authMethod: s.authMethod,
     privateKeyPath: s.privateKeyPath,
     agentPath: s.agentPath,
+    ...(s.forwardAgent ? { forwardAgent: true } : {}),
     remoteInitialPath: s.remoteInitialPath,
     localInitialPath: s.localInitialPath,
+    webBaseUrl: s.webBaseUrl,
+    webRootPath: s.webRootPath,
     hasPassword: Boolean(s.secretPassword),
     hasPassphrase: Boolean(s.secretPassphrase),
     jumpHosts: storedJumpHosts(s).length > 0 ? storedJumpHosts(s).map(toPublicJumpHost) : undefined,
@@ -180,24 +179,121 @@ function toPublicSite(s: StoredSite): Site {
     proxy: s.proxy ? toPublicProxy(s.proxy) : undefined,
     group: s.group,
     environment: s.environment,
+    tunnels: s.tunnels && s.tunnels.length > 0 ? s.tunnels : undefined,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt
   }
 }
 
+function normalizeStoredAuthMethod(raw: unknown): AuthMethod {
+  return raw === 'privateKey' || raw === 'agent' ? raw : 'password'
+}
+
+function normalizeStoredSite(raw: unknown): StoredSite | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const s = raw as Record<string, unknown>
+  if (typeof s.id !== 'string' || !s.id || typeof s.host !== 'string' || typeof s.username !== 'string') {
+    return null
+  }
+  const port = typeof s.port === 'number' && Number.isInteger(s.port) && s.port >= 1 && s.port <= 65535 ? s.port : 22
+  const rawJumps = Array.isArray(s.jumpHosts)
+    ? s.jumpHosts
+    : s.jumpHost && typeof s.jumpHost === 'object' && !Array.isArray(s.jumpHost)
+      ? [s.jumpHost]
+      : undefined
+  const jumpHosts = rawJumps
+    ?.filter((h): h is StoredJumpHost =>
+      Boolean(
+        h &&
+          typeof h === 'object' &&
+          !Array.isArray(h) &&
+          typeof (h as StoredJumpHost).host === 'string' &&
+          typeof (h as StoredJumpHost).username === 'string'
+      )
+    )
+    .map((h) => ({
+      ...h,
+      port: typeof h.port === 'number' && Number.isInteger(h.port) && h.port >= 1 && h.port <= 65535 ? h.port : 22,
+      authMethod: h.authMethod === 'privateKey' ? ('privateKey' as const) : ('password' as const)
+    }))
+
+  const rawProxy = s.proxy as Record<string, unknown> | undefined
+  const proxy =
+    rawProxy &&
+    typeof rawProxy === 'object' &&
+    !Array.isArray(rawProxy) &&
+    (rawProxy.type === 'socks5' || rawProxy.type === 'http') &&
+    typeof rawProxy.host === 'string' &&
+    typeof rawProxy.port === 'number' &&
+    Number.isInteger(rawProxy.port) &&
+    rawProxy.port >= 1 &&
+    rawProxy.port <= 65535
+      ? (rawProxy as unknown as StoredProxy)
+      : undefined
+
+  return {
+    ...(s as unknown as StoredSite),
+    name: typeof s.name === 'string' && s.name ? s.name : s.host,
+    port,
+    authMethod: normalizeStoredAuthMethod(s.authMethod),
+    forwardAgent: s.forwardAgent === true ? true : undefined,
+    // Persist only the validated array shape; malformed containers must not
+    // survive the spread above and later reach consumers that call `.map()`.
+    jumpHosts: jumpHosts ?? [],
+    // The legacy field has already been folded into `jumpHosts` when valid.
+    jumpHost: undefined,
+    ...(proxy ? { proxy } : { proxy: undefined })
+  }
+}
+
+/**
+ * Migrates legacy single-hop records while preserving malformed entries for
+ * the defensive read normalizer to discard without blocking the whole store.
+ */
+export function migrateLegacySiteRecords(current: unknown): unknown[] | null {
+  if (!Array.isArray(current)) return null
+  let changed = false
+  const migrated = current.map((raw) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return raw
+    }
+    const site = raw as Record<string, unknown>
+    if (!site.jumpHosts && site.jumpHost) {
+      changed = true
+      const { jumpHost, ...rest } = site
+      return { ...rest, jumpHosts: [jumpHost] }
+    }
+    return raw
+  })
+  return changed ? migrated : null
+}
+
 /**
  * Persists saved connection profiles to `sites.json` under the OS userData
- * directory. Secrets are encrypted with Electron's `safeStorage` (DPAPI-backed
+ * directory. Secrets are encrypted with `host().encrypt` (DPAPI-backed AES-GCM
  * on Windows) and only ever decrypted in-process at connect-time — the
  * renderer receives `hasPassword`/`hasPassphrase` booleans, never plaintext.
  */
 export class SiteStore {
   private static instance: SiteStore | null = null
-  private _store: Store<StoreSchema> | null = null
+  private _store: Conf<StoreSchema> | null = null
 
-  private get store(): Store<StoreSchema> {
+  private get store(): Conf<StoreSchema> {
     if (!this._store) {
-      this._store = new Store<StoreSchema>({ name: 'sites', defaults: { sites: [] } })
+      this._store = openSafeConf<StoreSchema>({
+        cwd: host().dataDir,
+        configName: 'sites',
+        defaults: { schemaVersion: 1, sites: [] },
+        schemaVersion: 1,
+        migrate: (store) => {
+          const migrated = migrateLegacySiteRecords(store.get('sites'))
+          if (migrated) {
+            store.set('sites', migrated as StoredSite[])
+          }
+        }
+      })
     }
     return this._store
   }
@@ -209,8 +305,23 @@ export class SiteStore {
     return SiteStore.instance
   }
 
+  private readSites(): StoredSite[] {
+    const raw = this.store.get('sites')
+    if (!Array.isArray(raw)) {
+      return []
+    }
+    const out: StoredSite[] = []
+    for (const item of raw) {
+      const normalized = normalizeStoredSite(item)
+      if (normalized) {
+        out.push(normalized)
+      }
+    }
+    return out
+  }
+
   list(): Site[] {
-    return this.store.get('sites').map(toPublicSite)
+    return this.readSites().map(toPublicSite)
   }
 
   exportSites(): string {
@@ -222,9 +333,8 @@ export class SiteStore {
     return JSON.stringify(payload, null, 2)
   }
 
-  create(input: SiteInput): Site {
-    const now = new Date().toISOString()
-    const stored: StoredSite = {
+  private toStoredNew(input: SiteInput, now: string): StoredSite {
+    return {
       id: randomUUID(),
       name: input.name,
       host: input.host,
@@ -233,8 +343,11 @@ export class SiteStore {
       authMethod: input.authMethod,
       privateKeyPath: input.privateKeyPath,
       agentPath: input.agentPath,
+      forwardAgent: input.forwardAgent ? true : undefined,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
+      webBaseUrl: input.webBaseUrl,
+      webRootPath: input.webRootPath,
       secretPassword: pickSecret(input.authMethod === 'password', input.password, undefined),
       secretPassphrase: pickSecret(input.authMethod === 'privateKey', input.passphrase, undefined),
       jumpHosts: input.jumpHosts ? toStoredJumpHosts(input.jumpHosts, []) : undefined,
@@ -242,17 +355,32 @@ export class SiteStore {
       proxy: input.proxyMode === 'custom' && input.proxy ? toStoredProxy(input.proxy) : undefined,
       group: input.group || undefined,
       environment: input.environment,
+      tunnels: input.tunnels && input.tunnels.length > 0 ? input.tunnels : undefined,
       createdAt: now,
       updatedAt: now
     }
-    const sites = this.store.get('sites')
+  }
+
+  create(input: SiteInput): Site {
+    const stored = this.toStoredNew(input, new Date().toISOString())
+    const sites = this.readSites()
     sites.push(stored)
     this.store.set('sites', sites)
     return toPublicSite(stored)
   }
 
+  /** Atomically appends multiple sites in a single store write. */
+  createMany(inputs: SiteInput[]): Site[] {
+    if (inputs.length === 0) return []
+    const now = new Date().toISOString()
+    const created = inputs.map((input) => this.toStoredNew(input, now))
+    const sites = this.readSites()
+    this.store.set('sites', [...sites, ...created])
+    return created.map(toPublicSite)
+  }
+
   update(id: string, input: SiteInput): Site {
-    const sites = this.store.get('sites')
+    const sites = this.readSites()
     const idx = sites.findIndex((s) => s.id === id)
     if (idx === -1) {
       throw new SshError('NOT_FOUND', `Site ${id} not found`)
@@ -267,8 +395,11 @@ export class SiteStore {
       authMethod: input.authMethod,
       privateKeyPath: input.privateKeyPath,
       agentPath: input.agentPath,
+      forwardAgent: input.forwardAgent ? true : undefined,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
+      webBaseUrl: input.webBaseUrl,
+      webRootPath: input.webRootPath,
       secretPassword: pickSecret(input.authMethod === 'password', input.password, existing.secretPassword),
       secretPassphrase: pickSecret(input.authMethod === 'privateKey', input.passphrase, existing.secretPassphrase),
       jumpHosts: input.jumpHosts ? toStoredJumpHosts(input.jumpHosts, storedJumpHosts(existing)) : undefined,
@@ -280,6 +411,7 @@ export class SiteStore {
       proxy: input.proxyMode === 'custom' && input.proxy ? toStoredProxy(input.proxy, existing.proxy) : undefined,
       group: input.group || undefined,
       environment: input.environment,
+      tunnels: input.tunnels && input.tunnels.length > 0 ? input.tunnels : undefined,
       updatedAt: new Date().toISOString()
     }
     sites[idx] = updated
@@ -288,13 +420,13 @@ export class SiteStore {
   }
 
   delete(id: string): void {
-    const sites = this.store.get('sites').filter((s) => s.id !== id)
+    const sites = this.readSites().filter((s) => s.id !== id)
     this.store.set('sites', sites)
   }
 
   /** Clones a saved site (new id/name/timestamps) — encrypted secrets are copied as-is, no re-encryption needed. */
   duplicate(id: string): Site {
-    const sites = this.store.get('sites')
+    const sites = this.readSites()
     const existing = sites.find((s) => s.id === id)
     if (!existing) {
       throw new SshError('NOT_FOUND', `Site ${id} not found`)
@@ -312,9 +444,14 @@ export class SiteStore {
     return toPublicSite(copy)
   }
 
+  /** Removes all saved sites and their encrypted credentials. */
+  clear(): void {
+    this.store.set('sites', [])
+  }
+
   /** Raw stored record (still has ciphertext, not decrypted) — main-process only. */
   getRaw(id: string): StoredSite | undefined {
-    return this.store.get('sites').find((s) => s.id === id)
+    return this.readSites().find((s) => s.id === id)
   }
 
   /** Decrypts a site's secrets for connecting. Never returned to the renderer. */

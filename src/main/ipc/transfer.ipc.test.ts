@@ -1,16 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { handlers } from './envelope'
 import type { IpcResult } from '../../shared/contract'
 
-const registered = new Map<string, (...args: unknown[]) => Promise<unknown>>()
-
-vi.mock('electron', () => ({
-  ipcMain: {
-    removeHandler: vi.fn(),
-    handle: vi.fn((channel: string, cb: (...args: unknown[]) => Promise<unknown>) => {
-      registered.set(channel, cb)
-    })
-  }
-}))
+const registered = handlers as unknown as Map<string, (...args: unknown[]) => Promise<unknown>>
 
 const transferQueueMock = {
   enqueue: vi.fn(),
@@ -50,6 +42,46 @@ describe('transfer.ipc', () => {
       expect(transferQueueMock.enqueue).toHaveBeenCalledWith('s1', 'upload', 'C:\\file.txt', '/remote/file.txt')
       expect(transferQueueMock.enqueueTree).not.toHaveBeenCalled()
       expect(result).toEqual({ ok: true, data: { transferId: 't-1' } })
+    })
+
+    it('forwards the selected download root to single-file queue jobs', async () => {
+      transferQueueMock.enqueue.mockReturnValueOnce('t-root')
+      const result = await invoke('transfer:enqueue', {
+        sessionId: 's1',
+        kind: 'download',
+        localPath: '/local/root/nested/file.txt',
+        remotePath: '/remote/nested/file.txt',
+        createParents: true,
+        selectedLocalDownloadRoot: '/local/root'
+      })
+
+      expect(transferQueueMock.enqueue).toHaveBeenCalledWith(
+        's1',
+        'download',
+        '/local/root/nested/file.txt',
+        '/remote/nested/file.txt',
+        true,
+        '/local/root'
+      )
+      expect(result).toEqual({ ok: true, data: { transferId: 't-root' } })
+    })
+
+    it.each([
+      { kind: 'upload', isDir: false },
+      { kind: 'download', isDir: true }
+    ])('rejects selected download roots for unsupported transfer types: $kind (directory: $isDir)', async ({ kind, isDir }) => {
+      const result = await invoke('transfer:enqueue', {
+        sessionId: 's1',
+        kind,
+        localPath: '/local/path',
+        remotePath: '/remote/path',
+        isDir,
+        selectedLocalDownloadRoot: '/local'
+      })
+
+      expect(result).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(transferQueueMock.enqueue).not.toHaveBeenCalled()
+      expect(transferQueueMock.enqueueTree).not.toHaveBeenCalled()
     })
 
     it('uses TransferQueue.enqueueTree when isDir is true', async () => {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { existsSync } from 'fs'
 import {
   EVENT_CHANNELS,
   type CheckUpdateResult,
@@ -7,89 +7,117 @@ import {
   type UpdateState
 } from '../../shared/contract'
 import { AppSettingsStore } from '../app/AppSettingsStore'
+import { isPackageManaged, isStoreManaged, storeName } from '../host/distribution'
+import { host } from '../host/host'
+import {
+  compareSemver,
+  FALLBACK_APP_VERSION,
+  getSidecarUpdater,
+  resetSidecarUpdaterForTests,
+  type SidecarUpdater
+} from './SidecarUpdater'
 
 let initialized = false
 let periodicTimer: NodeJS.Timeout | null = null
-let cachedAutoUpdater: typeof import('electron-updater').autoUpdater | null = null
+let cachedAutoUpdater: SidecarUpdater | null = null
+let currentState: UpdateState | null = null
+let installInFlight = false
 
-let currentState: UpdateState = {
-  status: app.isPackaged ? 'idle' : 'disabled',
-  currentVersion: app.getVersion()
+function getIsPackaged(): boolean {
+  return Boolean(host().isPackaged)
 }
 
-function broadcast(channel: string, payload: unknown): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(channel, payload)
+function isExternallyManaged(): boolean {
+  return isStoreManaged() || isPackageManaged()
+}
+
+function isAutoUpdateEnabled(): boolean {
+  return getIsPackaged() && !isExternallyManaged() && process.env['FERRY_DISABLE_AUTO_UPDATE'] !== '1'
+}
+
+function getAppVersion(): string {
+  return host().appVersion ?? FALLBACK_APP_VERSION
+}
+
+function ensureState(): UpdateState {
+  if (!currentState) {
+    currentState = {
+      status: isAutoUpdateEnabled() ? 'idle' : 'disabled',
+      currentVersion: getAppVersion(),
+      ...(isExternallyManaged() ? { managedBy: storeName() } : {})
     }
   }
+  return currentState
 }
 
 function updateState(patch: Partial<UpdateState>): void {
-  currentState = { ...currentState, ...patch }
-  broadcast(EVENT_CHANNELS.updateStatus, currentState)
+  currentState = { ...ensureState(), currentVersion: getAppVersion(), ...patch }
+  host().broadcast(EVENT_CHANNELS.updateStatus, currentState)
 }
 
-/** Resolves the autoUpdater instance across ESM/CJS interop boundaries. */
-async function getAutoUpdater() {
-  if (cachedAutoUpdater) {
-    return cachedAutoUpdater
+/** Resolves the Neutralino sidecar updater instance. */
+function getAutoUpdater(): SidecarUpdater {
+  if (!cachedAutoUpdater) {
+    cachedAutoUpdater = getSidecarUpdater()
   }
-  const mod = (await import('electron-updater')) as {
-    autoUpdater?: typeof import('electron-updater').autoUpdater
-    default?: { autoUpdater?: typeof import('electron-updater').autoUpdater }
-  }
-  const updater = mod.default?.autoUpdater ?? mod.autoUpdater
-  if (!updater) {
-    throw new Error('electron-updater failed to load autoUpdater instance')
-  }
-  cachedAutoUpdater = updater
-  return updater
+  return cachedAutoUpdater
 }
 
 /** Returns the current snapshot of auto-update state. */
 export function getUpdateState(): UpdateState {
-  return { ...currentState }
+  return { ...ensureState() }
+}
+
+/** Resets singleton state for unit tests. */
+export function resetAutoUpdaterForTests(): void {
+  initialized = false
+  installInFlight = false
+  if (periodicTimer) {
+    clearInterval(periodicTimer)
+    periodicTimer = null
+  }
+  cachedAutoUpdater = null
+  currentState = null
+  resetSidecarUpdaterForTests()
 }
 
 /**
- * Wires electron-updater's GitHub-Releases-based update check.
+ * Wires GitHub-Releases-based update checks via {@link SidecarUpdater}.
  *
- * `electron-builder.yml`'s `publish.owner`/`publish.repo` target the public
- * ferry-release repository. The private source repository builds and uploads
- * `latest.yml` and its matching installer to that public GitHub Releases feed.
- *
- * In dev (`app.isPackaged` is false), status is marked as 'disabled'.
+ * In unpackaged development mode (`host().isPackaged === false`), status is marked `'disabled'`.
  */
-export async function initAutoUpdater(): Promise<void> {
+export async function initAutoUpdater(checkImmediately = true): Promise<void> {
   if (initialized) {
     return
   }
   initialized = true
 
-  if (!app.isPackaged) {
+  if (!isAutoUpdateEnabled()) {
     updateState({ status: 'disabled' })
     return
   }
 
-  const autoUpdater = await getAutoUpdater()
+  const autoUpdater = getAutoUpdater()
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = false
 
   autoUpdater.on('checking-for-update', () => {
-    updateState({ status: 'checking', error: undefined })
+    if (ensureState().status !== 'checking') {
+      updateState({ status: 'checking', availableVersion: undefined, progress: undefined, error: undefined })
+    }
   })
 
-  autoUpdater.on('update-available', (info) => {
+  autoUpdater.on('update-available', (info: { version: string }) => {
     updateState({
-      status: 'downloading',
+      status: autoUpdater.autoDownload ? 'downloading' : 'available',
       availableVersion: info.version,
+      progress: undefined,
       error: undefined
     })
-    broadcast(EVENT_CHANNELS.updateAvailable, { version: info.version } satisfies UpdateAvailableEvent)
+    host().broadcast(EVENT_CHANNELS.updateAvailable, { version: info.version } satisfies UpdateAvailableEvent)
   })
 
-  autoUpdater.on('download-progress', (progress) => {
+  autoUpdater.on('download-progress', (progress: { percent: number; bytesPerSecond: number; transferred: number; total: number }) => {
     updateState({
       status: 'downloading',
       progress: {
@@ -97,27 +125,39 @@ export async function initAutoUpdater(): Promise<void> {
         bytesPerSecond: Math.round(progress.bytesPerSecond),
         transferred: progress.transferred,
         total: progress.total
-      }
+      },
+      error: undefined
     })
   })
 
-  autoUpdater.on('update-downloaded', (info) => {
+  autoUpdater.on('update-downloaded', (info: { version: string }) => {
     updateState({
       status: 'downloaded',
       availableVersion: info.version,
+      progress: undefined,
       error: undefined
     })
-    broadcast(EVENT_CHANNELS.updateDownloaded, { version: info.version } satisfies UpdateDownloadedEvent)
+    host().broadcast(EVENT_CHANNELS.updateDownloaded, { version: info.version } satisfies UpdateDownloadedEvent)
   })
 
   autoUpdater.on('update-not-available', () => {
-    updateState({ status: 'not-available', error: undefined })
+    updateState({
+      status: 'not-available',
+      availableVersion: undefined,
+      progress: undefined,
+      error: undefined
+    })
   })
 
-  autoUpdater.on('error', (err) => {
+  autoUpdater.on('error', (err: unknown) => {
     const message = err instanceof Error ? err.message : String(err)
     console.error('[AutoUpdater]', err)
-    updateState({ status: 'error', error: message })
+    updateState({
+      status: 'error',
+      availableVersion: undefined,
+      progress: undefined,
+      error: message
+    })
   })
 
   // Periodic check timer (every 6 hours)
@@ -133,37 +173,62 @@ export async function initAutoUpdater(): Promise<void> {
   }, SIX_HOURS_MS)
   periodicTimer.unref?.()
 
-  const settings = AppSettingsStore.getInstance().get()
-  if (settings.autoCheckUpdates !== false) {
-    void checkForUpdates(false)
+  if (checkImmediately) {
+    const settings = AppSettingsStore.getInstance().get()
+    if (settings.autoCheckUpdates !== false) {
+      void checkForUpdates(false)
+    }
   }
 }
 
 /** Checks for updates immediately. If isManual is true, returns status or error directly to caller. */
 export async function checkForUpdates(isManual = false): Promise<CheckUpdateResult> {
-  if (!app.isPackaged) {
-    updateState({ status: 'disabled' })
-    return { status: 'disabled', error: 'Updates are disabled in development mode' }
+  if (!isAutoUpdateEnabled()) {
+    updateState({ status: 'disabled', availableVersion: undefined, progress: undefined, error: undefined })
+    return {
+      status: 'disabled',
+      error: isExternallyManaged()
+        ? `Updates are managed by ${storeName()}`
+        : 'Updates are disabled in development mode'
+    }
   }
 
-  await initAutoUpdater()
+  await initAutoUpdater(false)
 
-  if (currentState.status === 'checking' || currentState.status === 'downloading') {
-    return { status: currentState.status, version: currentState.availableVersion }
+  const autoUpdater = getAutoUpdater()
+  const state = ensureState()
+  const downloaded = state.status === 'downloaded' ? autoUpdater.getDownloadedInfo?.() : undefined
+  const downloadedInstallerMissing =
+    downloaded !== undefined && (!downloaded.installerPath || !existsSync(downloaded.installerPath))
+  if (downloadedInstallerMissing) {
+    autoUpdater.clearDownloaded?.()
+  }
+  if (
+    installInFlight ||
+    autoUpdater.isInstallPendingOrScheduled?.() ||
+    state.status === 'checking' ||
+    state.status === 'downloading' ||
+    (state.status === 'downloaded' && !isManual && !downloadedInstallerMissing)
+  ) {
+    return { status: state.status, version: state.availableVersion }
   }
 
   updateState({
     status: 'checking',
     lastCheckedAt: new Date().toISOString(),
+    availableVersion: undefined,
+    progress: undefined,
     error: undefined
   })
 
   try {
-    const autoUpdater = await getAutoUpdater()
     const checkResult = await autoUpdater.checkForUpdates()
-    if (!checkResult || checkResult.updateInfo.version === app.getVersion()) {
-      updateState({ status: 'not-available' })
-      return { status: 'not-available', version: app.getVersion() }
+    const currentVer = getAppVersion()
+    if (!checkResult || compareSemver(checkResult.updateInfo.version, currentVer) <= 0) {
+      if (ensureState().status !== 'not-available') {
+        updateState({ status: 'not-available', availableVersion: undefined, progress: undefined, error: undefined })
+      }
+      return { status: 'not-available', version: currentVer }
     }
     return { status: 'available', version: checkResult.updateInfo.version }
   } catch (err) {
@@ -173,14 +238,28 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
     } else {
       console.error('[AutoUpdater] background checkForUpdates failed', err)
     }
-    updateState({ status: 'error', error: message })
+    updateState({ status: 'error', availableVersion: undefined, progress: undefined, error: message })
     return { status: 'error', error: message }
   }
 }
 
-/** Quits and installs the already-downloaded update immediately, instead of waiting for the next natural app quit. */
+/** Re-verifies, launches the downloaded installer, and schedules clean sidecar shutdown after IPC reply. */
 export async function installUpdateNow(): Promise<void> {
-  await initAutoUpdater()
-  const autoUpdater = await getAutoUpdater()
-  autoUpdater.quitAndInstall(true, true)
+  if (isExternallyManaged() || installInFlight) {
+    return
+  }
+  installInFlight = true
+  try {
+    await initAutoUpdater(false)
+    const autoUpdater = getAutoUpdater()
+    await autoUpdater.quitAndInstall(true, true)
+  } catch (err) {
+    installInFlight = false
+    const message = err instanceof Error ? err.message : String(err)
+    const downloaded = getAutoUpdater().getDownloadedInfo?.()
+    if (!downloaded?.installerPath) {
+      updateState({ status: 'error', availableVersion: undefined, progress: undefined, error: message })
+    }
+    throw err
+  }
 }

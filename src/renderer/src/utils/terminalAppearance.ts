@@ -45,15 +45,29 @@ const ANSI_KEYS = [
 ] as const
 
 const FERRY_DARK: SchemeDef = {
-  id: 'ferry-dark', name: 'Ferry', background: '#1e1e1e', foreground: '#d4d4d4', cursor: '#d4d4d4', selectionBackground: '#264f78',
+  id: 'ferry-dark', name: 'Ferry', background: '#121419', foreground: '#e4e4e7', cursor: '#e4e4e7', selectionBackground: '#264f78',
   ansi: ['#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5',
     '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff']
 }
 
 const FERRY_LIGHT: SchemeDef = {
-  id: 'ferry-light', name: 'Ferry', background: '#ffffff', foreground: '#1f2328', cursor: '#1f2328', selectionBackground: '#add6ff',
+  id: 'ferry-light', name: 'Ferry', background: '#f8fafc', foreground: '#18181b', cursor: '#18181b', selectionBackground: '#add6ff',
   ansi: ['#000000', '#cd3131', '#00bc00', '#949800', '#0451a5', '#bc05bc', '#0598bc', '#555555',
     '#666666', '#cd3131', '#14ce14', '#b5ba00', '#0451a5', '#bc05bc', '#0598bc', '#a5a5a5']
+}
+
+const FERRY_GLASS_DARK: SchemeDef = {
+  ...FERRY_DARK,
+  background: '#121419',
+  foreground: '#e4e4e7',
+  cursor: '#e4e4e7'
+}
+
+const FERRY_GLASS_LIGHT: SchemeDef = {
+  ...FERRY_LIGHT,
+  background: '#f8fafc',
+  foreground: '#18181b',
+  cursor: '#18181b'
 }
 
 const FIXED_SCHEMES: SchemeDef[] = [
@@ -110,11 +124,15 @@ export function isSchemeId(id: string): boolean {
   return SCHEME_OPTIONS.some((option) => option.id === id)
 }
 
-export function resolveTheme(schemeId: string, appTheme: AppTheme): TerminalTheme {
+export function resolveTheme(schemeId: string, appTheme: AppTheme, glassUiEnabled = false): TerminalTheme {
+  const defaultDef =
+    appTheme === 'dark'
+      ? glassUiEnabled ? FERRY_GLASS_DARK : FERRY_DARK
+      : glassUiEnabled ? FERRY_GLASS_LIGHT : FERRY_LIGHT
   const def =
     schemeId === DEFAULT_SCHEME_ID
-      ? appTheme === 'dark' ? FERRY_DARK : FERRY_LIGHT
-      : FIXED_SCHEMES.find((scheme) => scheme.id === schemeId) ?? (appTheme === 'dark' ? FERRY_DARK : FERRY_LIGHT)
+      ? defaultDef
+      : FIXED_SCHEMES.find((scheme) => scheme.id === schemeId) ?? defaultDef
   const theme: Record<string, string> = {
     background: def.background,
     foreground: def.foreground,
@@ -130,18 +148,26 @@ export function resolveTheme(schemeId: string, appTheme: AppTheme): TerminalThem
 
 export const DEFAULT_FONT_ID = 'default'
 export const CUSTOM_FONT_ID = 'custom'
-export const DEFAULT_FONT_STACK = "'Cascadia Code', 'SF Mono', Consolas, monospace"
+export const DEFAULT_FONT_STACK = "'Noto Sans Mono Variable', 'Noto Sans Mono', 'Cascadia Code', 'SF Mono', Consolas, monospace"
 
 export interface FontPreset {
   id: string
   label: string
   family: string | null
+  stack?: string
+  bundled?: boolean
 }
 
 export const FONT_PRESETS: FontPreset[] = [
   { id: DEFAULT_FONT_ID, label: 'Default', family: null },
+  {
+    id: 'noto-sans-mono',
+    label: 'Noto Sans Mono',
+    family: 'Noto Sans Mono',
+    stack: "'Noto Sans Mono Variable', 'Noto Sans Mono', monospace",
+    bundled: true
+  },
   { id: 'cascadia-code', label: 'Cascadia Code', family: 'Cascadia Code' },
-  { id: 'jetbrains-mono', label: 'JetBrains Mono', family: 'JetBrains Mono' },
   { id: 'fira-code', label: 'Fira Code', family: 'Fira Code' },
   { id: 'consolas', label: 'Consolas', family: 'Consolas' },
   { id: 'sf-mono', label: 'SF Mono', family: 'SF Mono' },
@@ -151,6 +177,10 @@ export const FONT_PRESETS: FontPreset[] = [
 
 export function isFontId(id: string): boolean {
   return id === CUSTOM_FONT_ID || FONT_PRESETS.some((preset) => preset.id === id)
+}
+
+export function isBundledFont(fontId: string): boolean {
+  return Boolean(FONT_PRESETS.find((preset) => preset.id === fontId)?.bundled)
 }
 
 export function sanitizeFontName(name: string): string {
@@ -167,6 +197,10 @@ export function fontFamilyName(fontId: string, custom: string): string | null {
 export function buildFontFamily(fontId: string, custom: string): string {
   if (fontId === 'monospace') {
     return 'monospace'
+  }
+  const preset = FONT_PRESETS.find((p) => p.id === fontId)
+  if (preset?.stack) {
+    return preset.stack
   }
   const name = fontFamilyName(fontId, custom)
   return name ? `'${name}', monospace` : DEFAULT_FONT_STACK

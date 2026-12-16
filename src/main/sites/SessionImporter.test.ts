@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { parseSshConfig, scanWinScpSessions } from './SessionImporter'
+import { describe, expect, it, vi } from 'vitest'
+import { parseSshConfig, scanPuttySessions, scanWinScpSessions } from './SessionImporter'
 
 // `reg query "<key>"`'s echoed header line uses whatever alias was passed
 // (the code queries the short HKCU alias for the root), but every child
@@ -104,6 +104,62 @@ describe('scanWinScpSessions', () => {
 
     expect(candidates.map((c) => c.name)).toEqual(['Work/db1'])
   })
+
+  it('falls back to defaultUser when UserName is missing or empty', async () => {
+    const tree = new Map<string, string>()
+    tree.set(QUERY_ROOT, fakeRegOutput(QUERY_ROOT, {}, ['no-user', 'blank-user'], FULL_ROOT))
+    tree.set(
+      `${FULL_ROOT}\\no-user`,
+      fakeRegOutput(`${FULL_ROOT}\\no-user`, { HostName: 'nouser.example.com' }, [])
+    )
+    tree.set(
+      `${FULL_ROOT}\\blank-user`,
+      fakeRegOutput(`${FULL_ROOT}\\blank-user`, { HostName: 'blankuser.example.com', UserName: '   ' }, [])
+    )
+    const queryFn = async (key: string): Promise<string | null> => tree.get(key) ?? null
+
+    const candidates = await scanWinScpSessions(queryFn, 'fallback-user')
+
+    expect(candidates.find((c) => c.name === 'no-user')?.username).toBe('fallback-user')
+    expect(candidates.find((c) => c.name === 'blank-user')?.username).toBe('fallback-user')
+  })
+})
+
+describe('scanPuttySessions', () => {
+  const PUTTY_QUERY_ROOT = 'HKCU\\Software\\SimonTatham\\PuTTY\\Sessions'
+  const PUTTY_FULL_ROOT = 'HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions'
+
+  it('falls back to defaultUser when UserName is missing or empty and preserves explicit UserName', async () => {
+    const tree = new Map<string, string>()
+    tree.set(
+      PUTTY_QUERY_ROOT,
+      fakeRegOutput(PUTTY_QUERY_ROOT, {}, ['Default%20Settings', 'prod', 'no-user', 'blank-user'], PUTTY_FULL_ROOT)
+    )
+    tree.set(
+      `${PUTTY_FULL_ROOT}\\Default%20Settings`,
+      fakeRegOutput(`${PUTTY_FULL_ROOT}\\Default%20Settings`, { HostName: 'ignored.example.com' }, [])
+    )
+    tree.set(
+      `${PUTTY_FULL_ROOT}\\prod`,
+      fakeRegOutput(`${PUTTY_FULL_ROOT}\\prod`, { HostName: 'prod.example.com', UserName: 'deploy' }, [])
+    )
+    tree.set(
+      `${PUTTY_FULL_ROOT}\\no-user`,
+      fakeRegOutput(`${PUTTY_FULL_ROOT}\\no-user`, { HostName: 'nouser.example.com' }, [])
+    )
+    tree.set(
+      `${PUTTY_FULL_ROOT}\\blank-user`,
+      fakeRegOutput(`${PUTTY_FULL_ROOT}\\blank-user`, { HostName: 'blankuser.example.com', UserName: '  ' }, [])
+    )
+    const queryFn = async (key: string): Promise<string | null> => tree.get(key) ?? null
+
+    const candidates = await scanPuttySessions(queryFn, 'fallback-user')
+
+    expect(candidates.map((c) => c.name)).toEqual(['prod', 'no-user', 'blank-user'])
+    expect(candidates.find((c) => c.name === 'prod')?.username).toBe('deploy')
+    expect(candidates.find((c) => c.name === 'no-user')?.username).toBe('fallback-user')
+    expect(candidates.find((c) => c.name === 'blank-user')?.username).toBe('fallback-user')
+  })
 })
 
 describe('parseSshConfig', () => {
@@ -143,5 +199,100 @@ describe('parseSshConfig', () => {
     expect(out[1].jumpHosts).toHaveLength(1)
     expect(out[1].jumpHosts?.[0]).toMatchObject({ host: 'bastion.example.com', username: 'jump', authMethod: 'privateKey' })
     expect(out[3].jumpHosts?.[0]).toMatchObject({ host: 'other.example.com', port: 2200, username: 'me' })
+  })
+})
+
+
+describe('parseSshConfig wildcard inheritance', () => {
+  it('matches OpenSSH global defaults, inline comments, quoted paths and case-sensitive Host patterns', () => {
+    const out = parseSshConfig([
+      'User global # first value wins',
+      'Host prod* # not an alias',
+      '  Port 2222 # team port',
+      '  IdentityFile "~/.ssh/test # space" # team key',
+      'Host Prod-East "prod-west"',
+      '  HostName example.org'
+    ].join('\n'), '/home/me', 'local')
+    expect(out.map(({ name, username, port }) => ({ name, username, port }))).toEqual([
+      { name: 'Prod-East', username: 'global', port: 22 },
+      { name: 'prod-west', username: 'global', port: 2222 }
+    ])
+    expect(out[1].privateKeyPath?.replace(/\\/g, '/')).toBe('/home/me/.ssh/test # space')
+  })
+  it('preserves embedded hash characters and recognizes a separate comment', () => {
+    const out = parseSshConfig([
+      'Host work',
+      '  User ops#work # user',
+      '  IdentityFile ~/.ssh/id#work # key'
+    ].join('\n'), '/home/me', 'local')
+    expect(out[0].username).toBe('ops#work')
+    expect(out[0].privateKeyPath?.replace(/\\/g, '/')).toBe('/home/me/.ssh/id#work')
+  })
+
+  it('inherits global defaults including jump host and identity file', () => {
+    const out = parseSshConfig([
+      'Host *',
+      ' User deploy',
+      ' Port 2222',
+      ' IdentityFile ~/.ssh/team_key',
+      ' ProxyJump gateway.example.com',
+      'Host production',
+      ' HostName prod.example.com'
+    ].join('\n'), '/home/alice', 'alice')
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({
+      name: 'production', host: 'prod.example.com', username: 'deploy', port: 2222,
+      jumpHosts: [{ host: 'gateway.example.com', port: 22, username: 'alice' }]
+    })
+    expect(out[0].privateKeyPath?.replace(/\\/g, '/')).toBe('/home/alice/.ssh/team_key')
+  })
+
+  it('respects earlier values, question-mark patterns, and negated exclusions', () => {
+    const out = parseSshConfig([
+      'Host prod1',
+      ' User first',
+      'Host prod? !prod2',
+      ' Port 2200',
+      ' User second',
+      'Host prod1 prod2',
+      ' HostName shared.example.com',
+      'Host *',
+      ' Port 2222',
+      ' User fallback'
+    ].join('\n'), '/home/me', 'local')
+    expect(out.map((c) => c.name)).toEqual(['prod1', 'prod2'])
+    expect(out[0]).toMatchObject({ username: 'first', port: 2200 })
+    expect(out[1]).toMatchObject({ username: 'fallback', port: 2222 })
+  })
+
+  it('does not apply directives from unsupported Match sections', () => {
+    const out = parseSshConfig('Host one\n User valid\nMatch all\n User invalid\nHost two\n HostName two.example', '/home/me', 'local')
+    expect(out.map((c) => c.username)).toEqual(['valid', 'local'])
+  })
+})
+
+describe('scanSshConfig on store builds', () => {
+  it('does not read ~/.ssh/config unless the user picked a file', async () => {
+    vi.stubEnv('FERRY_DISTRIBUTION', 'mas')
+    const { scanSshConfig } = await import('./SessionImporter')
+    await expect(scanSshConfig()).resolves.toEqual([])
+    vi.unstubAllEnvs()
+  })
+
+  it('handles pathological ReDoS-like Host wildcard patterns in linear time', () => {
+    const evilPattern = '*a'.repeat(30) + 'b'
+    const evilAlias = 'a'.repeat(30)
+    const cfg = [
+      `Host ${evilPattern}`,
+      '  User evil',
+      `Host ${evilAlias}`,
+      '  HostName 10.0.0.1'
+    ].join('\n')
+    const start = performance.now()
+    const out = parseSshConfig(cfg, '/home/me', 'fallback')
+    const elapsedMs = performance.now() - start
+    expect(elapsedMs).toBeLessThan(50)
+    expect(out).toHaveLength(1)
+    expect(out[0].username).toBe('fallback')
   })
 })

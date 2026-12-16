@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_PAGE_SIZE_BYTES,
   capProcesses,
   cpuPercentages,
   parseDiskUsage,
   parseLoadAvg,
   parseMeminfo,
+  parsePageSizeBytes,
   parseProcessSnapshot,
   parseProcStat,
   parseUptime,
   processCpuPercentages,
+  resolvePageSizeBytes,
   splitSections,
   type CpuTimes,
   type ProcessSnapshot
@@ -57,6 +60,28 @@ describe('splitSections', () => {
   })
 })
 
+describe('page-size discovery', () => {
+  it.each([
+    { output: '4096', expected: 4096 },
+    { output: '16384', expected: 16384 },
+    { output: '65536', expected: 65536 }
+  ])('parses a $expected-byte Linux base page size', ({ output, expected }) => {
+    expect(parsePageSizeBytes(output)).toBe(expected)
+  })
+
+  it.each(['', 'not-a-number', '0', '-4096', '1.5', '9007199254740992'])(
+    'rejects invalid getconf output: %s',
+    (output) => {
+      expect(parsePageSizeBytes(output)).toBeNull()
+    }
+  )
+
+  it('uses the documented 4 KiB fallback when getconf is unavailable or invalid', () => {
+    expect(resolvePageSizeBytes('')).toBe(DEFAULT_PAGE_SIZE_BYTES)
+    expect(resolvePageSizeBytes('not-a-number')).toBe(DEFAULT_PAGE_SIZE_BYTES)
+  })
+})
+
 describe('parseProcStat', () => {
   it('parses aggregate + per-core rows, ignoring non-cpu lines', () => {
     const rows = parseProcStat(PROC_STAT)
@@ -78,6 +103,11 @@ describe('parseProcStat', () => {
   it('returns [] on garbage / empty input (the unsupported signal)', () => {
     expect(parseProcStat('')).toEqual([])
     expect(parseProcStat('not a stat file\nat all')).toEqual([])
+  })
+
+  it('does not double-count guest and guest_nice columns (9th and 10th fields)', () => {
+    const rows = parseProcStat('cpu  100 20 30 800 50 0 0 0 40 10')
+    expect(rows[0].total).toBe(1000)
   })
 })
 
@@ -178,7 +208,8 @@ describe('parseDiskUsage', () => {
     expect(disk).toEqual({
       totalBytes: 104857600 * 1024,
       usedBytes: 20971520 * 1024,
-      availableBytes: 78643200 * 1024
+      availableBytes: 78643200 * 1024,
+      mountPoint: '/'
     })
   })
 
@@ -190,7 +221,22 @@ describe('parseDiskUsage', () => {
     expect(disk).toEqual({
       totalBytes: 104857600 * 1024,
       usedBytes: 20971520 * 1024,
-      availableBytes: 78643200 * 1024
+      availableBytes: 78643200 * 1024,
+      mountPoint: '/'
+    })
+  })
+
+  it('parses optional df -Pi inode usage alongside mountPoint', () => {
+    const pk = `Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sdb1 2000 1000 1000 50% /var`
+    const pi = `Filesystem Inodes IUsed IFree IUse% Mounted on\n/dev/sdb1 10000 9600 400 96% /var`
+    expect(parseDiskUsage(pk, pi)).toEqual({
+      totalBytes: 2000 * 1024,
+      usedBytes: 1000 * 1024,
+      availableBytes: 1000 * 1024,
+      mountPoint: '/var',
+      inodesTotal: 10000,
+      inodesUsed: 9600,
+      inodesAvailable: 400
     })
   })
 
@@ -248,7 +294,12 @@ describe('processCpuPercentages', () => {
     const curr = [snap(1, 20, 10)]
     // busyDelta = (20+10) - (10+5) = 15; aggregateTotalDelta = 100 -> 15%
     const result = processCpuPercentages(prev, curr, 100)
-    expect(result).toEqual([{ pid: 1, name: 'proc1', rssBytes: 100 * 4096, cpuPct: 15 }])
+    expect(result).toEqual([{ pid: 1, name: 'proc1', rssBytes: 100 * DEFAULT_PAGE_SIZE_BYTES, cpuPct: 15 }])
+  })
+
+  it.each([4096, 16384, 65536])('converts RSS pages using a %i-byte remote page size', (pageSizeBytes) => {
+    const result = processCpuPercentages(null, [snap(1, 0, 0, 2)], null, pageSizeBytes)
+    expect(result[0].rssBytes).toBe(2 * pageSizeBytes)
   })
 
   it('reports cpuPct null for a pid absent from the previous sample (new process)', () => {
@@ -272,6 +323,24 @@ describe('capProcesses', () => {
     const { processes, totalCount } = capProcesses([cpuHeavy, ramHeavy, light], memTotalBytes, 2)
     expect(totalCount).toBe(3)
     expect(processes.map((p) => p.pid)).toEqual([2, 1])
+  })
+
+  it('ranks processes using RSS calculated with the remote page size', () => {
+    const samples = processCpuPercentages(
+      null,
+      [
+        { pid: 1, comm: 'proc1', utime: 0, stime: 0, rssPages: 10 },
+        { pid: 2, comm: 'proc2', utime: 0, stime: 0, rssPages: 1 }
+      ],
+      null,
+      65536
+    )
+    const ranked = capProcesses(
+      samples.map((sample, index) => ({ ...sample, cpuPct: index === 0 ? 0 : 40 })),
+      1_000_000,
+      1
+    )
+    expect(ranked.processes.map((process) => process.pid)).toEqual([1])
   })
 
   it('reports the full totalCount even when not truncated', () => {

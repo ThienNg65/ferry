@@ -35,3 +35,80 @@ describe('parseSitesBackup', () => {
     expect(bad({ proxyMode: 'custom' })).toMatch(/proxy/)
   })
 })
+
+describe('parseSitesBackup tunnels preservation', () => {
+  it('preserves port-forwarding tunnels across backup parsing', () => {
+    const json = JSON.stringify({
+      schemaVersion: 1,
+      sites: [
+        {
+          name: 'Prod DB Bastion',
+          host: 'bastion.example.com',
+          port: 22,
+          username: 'ops',
+          authMethod: 'privateKey',
+          tunnels: [
+            {
+              id: 'tun-1',
+              name: 'Postgres',
+              type: 'local',
+              bindHost: '127.0.0.1',
+              bindPort: 15432,
+              targetHost: '10.0.0.5',
+              targetPort: 5432,
+              autoStart: true
+            }
+          ]
+        }
+      ]
+    })
+    const parsed = parseSitesBackup(json)
+    expect(parsed).toHaveLength(1)
+    expect(parsed[0].tunnels).toEqual([
+      {
+        id: 'tun-1',
+        name: 'Postgres',
+        type: 'local',
+        bindHost: '127.0.0.1',
+        bindPort: 15432,
+        targetHost: '10.0.0.5',
+        targetPort: 5432,
+        autoStart: true
+      }
+    ])
+  })
+
+  it('rejects invalid tunnels entries', () => {
+    const json = JSON.stringify({
+      schemaVersion: 1,
+      sites: [
+        {
+          name: 'Bad Tunnel',
+          host: 'bastion.example.com',
+          port: 22,
+          username: 'ops',
+          authMethod: 'agent',
+          tunnels: [{ id: 't1', type: 'local', bindPort: 0, targetHost: '127.0.0.1', targetPort: 5432 }]
+        }
+      ]
+    })
+    expect(() => parseSitesBackup(json)).toThrow(/tunnels\.bindPort/)
+  })
+
+  it('rejects non-boolean tunnels.autoStart values instead of coercing them', () => {
+    const json = JSON.stringify({
+      schemaVersion: 1,
+      sites: [
+        {
+          name: 'Coerced Tunnel',
+          host: 'bastion.example.com',
+          port: 22,
+          username: 'ops',
+          authMethod: 'agent',
+          tunnels: [{ id: 't1', type: 'local', bindPort: 15432, targetHost: '127.0.0.1', targetPort: 5432, autoStart: 'false' }]
+        }
+      ]
+    })
+    expect(() => parseSitesBackup(json)).toThrow(/tunnels\.autoStart/)
+  })
+})

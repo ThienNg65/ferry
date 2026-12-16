@@ -1,36 +1,38 @@
 <script setup lang="ts">
+import ProBadge from '../shell/ProBadge.vue'
 import { computed, nextTick, ref } from 'vue'
 import Popover from '@nuxt/ui/components/Popover.vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { Bookmark } from '@shared/contract'
+import type { FileVisibilityFilter } from '../../utils/fileVisibilityFilter'
+import { NARROW_TOOLBAR_PX, useUiStore } from '../../stores/ui.store'
+import FileVisibilityPopover from './FileVisibilityPopover.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const props = defineProps<{
   side: 'local' | 'remote'
-  loading?: boolean
   selectedCount?: number
   transferIcon?: string
-  filterText?: string
+  searchOpen?: boolean
+  visibilityFilter?: FileVisibilityFilter
   bookmarks?: Bookmark[]
   /** False hides the bookmark button entirely — e.g. a quick-connect tab with no saved site to attach a remote bookmark to. */
   canBookmark?: boolean
   /** Shows the "Sync this folder" button — only meaningful on the remote pane while connected. */
   showSync?: boolean
-  canGoBack?: boolean
   showHidden?: boolean
-  canGoForward?: boolean
 }>()
 
 const emit = defineEmits<{
-  back: []
-  forward: []
-  up: []
-  refresh: []
   mkdir: []
   touch: []
   'toggle-hidden': []
   'toggle-permissions': []
   'transfer-selected': []
-  'update:filterText': [value: string]
+  'open-search': []
+  'toggle-search': []
+  'update:visibilityFilter': [value: FileVisibilityFilter]
+  'clear-visibility-filter': []
   bookmark: []
   'jump-bookmark': [path: string]
   'remove-bookmark': [id: string]
@@ -38,11 +40,47 @@ const emit = defineEmits<{
   'compare-folder': []
 }>()
 
+const ui = useUiStore()
+const moreOpen = ref(false)
+const bookmarksOpen = ref(false)
+const isNarrowToolbar = computed(() => ui.paneWidth[props.side] < NARROW_TOOLBAR_PX)
+
+function emitAfterMenuClose(eventName: 'sync-folder' | 'compare-folder'): void {
+  moreOpen.value = false
+  void nextTick(() => {
+    if (eventName === 'sync-folder') emit('sync-folder')
+    else emit('compare-folder')
+  })
+}
+
+function onSelectBookmark(path: string): void {
+  bookmarksOpen.value = false
+  emit('jump-bookmark', path)
+}
+
 const moreItems = computed<DropdownMenuItem[]>(() => {
   const items: DropdownMenuItem[] = []
+  if (isNarrowToolbar.value) {
+    items.push({ label: 'New folder', icon: 'i-lucide-folder-plus', onSelect: () => emit('mkdir') })
+    if (props.canBookmark !== false) {
+      items.push({
+        label: 'Bookmarks',
+        icon: 'i-lucide-bookmark',
+        children: [
+          { label: 'Bookmark this folder', icon: 'i-lucide-bookmark-plus', onSelect: () => emit('bookmark') },
+          ...(props.bookmarks ?? []).map((b) => ({
+            label: b.label,
+            icon: 'i-lucide-folder',
+            onSelect: () => emit('jump-bookmark', b.path)
+          }))
+        ]
+      })
+    }
+  }
+  items.push({ label: 'New file', icon: 'i-lucide-file-plus', onSelect: () => emit('touch') })
   if (props.showSync) {
-    items.push({ label: 'Sync this folder…', icon: 'i-lucide-folder-sync', onSelect: () => emit('sync-folder') })
-    items.push({ label: 'Compare with local folder…', icon: 'i-lucide-columns-2', onSelect: () => emit('compare-folder') })
+    items.push({ label: 'Sync this folder…', icon: 'i-lucide-folder-sync', slot: 'pro' as const, onSelect: () => emitAfterMenuClose('sync-folder') })
+    items.push({ label: 'Compare with local folder…', icon: 'i-lucide-columns-2', slot: 'pro' as const, onSelect: () => emitAfterMenuClose('compare-folder') })
   }
   items.push({
     label: props.showHidden ? 'Hide hidden files (Ctrl+H)' : 'Show hidden files (Ctrl+H)',
@@ -55,90 +93,74 @@ const moreItems = computed<DropdownMenuItem[]>(() => {
   return items
 })
 
-const filterInputRef = ref<{ inputRef?: HTMLInputElement } | HTMLInputElement | null>(null)
-
-function focusFilter(): void {
-  void nextTick(() => {
-    const el =
-      filterInputRef.value && 'inputRef' in filterInputRef.value
-        ? filterInputRef.value.inputRef
-        : (filterInputRef.value as HTMLInputElement | null)
-    if (el) {
-      el.focus()
-      el.select()
-    }
-  })
-}
-
-defineExpose({ focusFilter })
-
-function onFilterInput(value: string | number): void {
-  emit('update:filterText', String(value))
-}
+defineExpose({ focusFilter: () => emit('open-search') })
 </script>
 
 <template>
-  <div class="flex shrink-0 items-center gap-1 pr-2">
-    <UTooltip text="Back (Alt+Left)">
-      <UButton icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!canGoBack" @click="emit('back')" />
-    </UTooltip>
-    <UTooltip text="Forward (Alt+Right)">
-      <UButton icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!canGoForward" @click="emit('forward')" />
-    </UTooltip>
-    <UTooltip text="Go up one level (Backspace)">
-      <UButton icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="emit('up')" />
-    </UTooltip>
-    <UTooltip text="Refresh (Ctrl+R)">
-      <UButton
-        icon="i-lucide-refresh-cw"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        aria-label="Refresh"
-        :ui="{ leadingIcon: loading ? 'animate-spin' : '' }"
-        @click="emit('refresh')"
-      />
-    </UTooltip>
-    <UTooltip text="New folder">
-      <UButton icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
-    </UTooltip>
-    <UTooltip text="New file">
-      <UButton icon="i-lucide-file-plus" color="neutral" variant="ghost" size="xs" aria-label="New file" @click="emit('touch')" />
-    </UTooltip>
-    <UInput
-      ref="filterInputRef"
-      :model-value="filterText ?? ''"
-      icon="i-lucide-search"
-      placeholder="Filter (Ctrl+F)…"
-      size="xs"
-      class="w-24 transition-[width] focus-within:w-40"
-      :ui="{ trailing: 'pointer-events-auto' }"
-      @update:model-value="onFilterInput"
-    >
-      <template v-if="filterText" #trailing>
-        <UButton
-          icon="i-lucide-x"
-          color="neutral"
-          variant="link"
-          size="xs"
-          aria-label="Clear filter"
-          :padded="false"
-          @click="emit('update:filterText', '')"
-        />
-      </template>
-    </UInput>
+  <div
+    role="group"
+    aria-label="File actions"
+    class="flex min-w-0 shrink-0 flex-nowrap items-center gap-0.5"
+  >
     <UTooltip
       v-if="selectedCount && transferIcon"
       :text="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"
     >
-      <UButton :icon="transferIcon" color="primary" variant="soft" size="xs" @click="emit('transfer-selected')">
+      <UButton
+        :icon="transferIcon"
+        color="primary"
+        variant="solid"
+        size="xs"
+        class="ferry-pressable rounded-[var(--ferry-radius-micro)] tabular-nums"
+        :aria-label="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"
+        @click="emit('transfer-selected')"
+      >
+        <span class="hidden @[460px]:inline">{{ side === 'local' ? 'Upload' : 'Download' }}</span>
         {{ selectedCount }}
       </UButton>
     </UTooltip>
-    <Popover v-if="canBookmark !== false">
-      <UTooltip text="Bookmarks">
-        <UButton icon="i-lucide-bookmark" color="neutral" variant="ghost" size="xs" aria-label="Bookmarks" />
-      </UTooltip>
+    <UTooltip :text="searchOpen ? 'Close search (Esc)' : 'Search (Ctrl+F)'">
+      <UButton
+        icon="i-lucide-search"
+        :color="searchOpen ? 'primary' : 'neutral'"
+        :variant="searchOpen ? 'soft' : 'ghost'"
+        size="xs"
+        aria-label="Search files"
+        :aria-pressed="Boolean(searchOpen)"
+        class="ferry-pressable"
+        @mousedown.prevent
+        @click="emit('toggle-search')"
+      />
+    </UTooltip>
+    <FileVisibilityPopover
+      v-if="visibilityFilter"
+      :model-value="visibilityFilter"
+      @update:model-value="emit('update:visibilityFilter', $event)"
+      @clear="emit('clear-visibility-filter')"
+    />
+    <span
+      v-if="!isNarrowToolbar"
+      role="separator"
+      aria-orientation="vertical"
+      class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
+      aria-hidden="true"
+    />
+    <UTooltip v-if="!isNarrowToolbar" text="New folder">
+      <UButton class="ferry-pressable" icon="i-lucide-folder-plus" color="neutral" variant="ghost" size="xs" aria-label="New folder" @click="emit('mkdir')" />
+    </UTooltip>
+    <Popover v-if="!isNarrowToolbar && canBookmark !== false" v-model:open="bookmarksOpen">
+      <FeatureTooltip tooltip-id="fileBookmarks">
+        <UButton
+          class="ferry-pressable"
+          icon="i-lucide-bookmark"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Bookmarks"
+          aria-haspopup="dialog"
+          :aria-expanded="bookmarksOpen"
+        />
+      </FeatureTooltip>
       <template #content>
         <div class="flex w-64 flex-col gap-1 p-2">
           <UButton
@@ -151,7 +173,10 @@ function onFilterInput(value: string | number): void {
           >
             Bookmark this folder
           </UButton>
-          <div v-if="bookmarks && bookmarks.length > 0" class="my-1 border-t border-muted"></div>
+          <div class="my-1 border-t border-muted"></div>
+          <p v-if="!bookmarks || bookmarks.length === 0" class="px-2 py-1.5 text-2xs text-muted">
+            No bookmarks saved for this pane yet.
+          </p>
           <div
             v-for="b in bookmarks"
             :key="b.id"
@@ -164,25 +189,39 @@ function onFilterInput(value: string | number): void {
               size="xs"
               class="min-w-0 flex-1 justify-start truncate"
               :title="b.path"
-              @click="emit('jump-bookmark', b.path)"
+              @click="onSelectBookmark(b.path)"
             >
               <span class="truncate">{{ b.label }}</span>
             </UButton>
-            <UButton
-              icon="i-lucide-x"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              aria-label="Remove bookmark"
-              class="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-              @click="emit('remove-bookmark', b.id)"
-            />
+            <UTooltip text="Remove bookmark">
+              <UButton
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                aria-label="Remove bookmark"
+                class="opacity-100 [@media(hover:hover)]:opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                @click="emit('remove-bookmark', b.id)"
+              />
+            </UTooltip>
           </div>
         </div>
       </template>
     </Popover>
-    <UDropdownMenu :items="moreItems">
-      <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" aria-label="More actions" />
+    <UDropdownMenu v-model:open="moreOpen" :items="moreItems">
+      <template #pro-trailing><ProBadge /></template>
+      <FeatureTooltip tooltip-id="fileMoreActions">
+        <UButton
+          class="ferry-pressable"
+          icon="i-lucide-ellipsis"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="More actions"
+          aria-haspopup="menu"
+          :aria-expanded="moreOpen"
+        />
+      </FeatureTooltip>
     </UDropdownMenu>
   </div>
 </template>

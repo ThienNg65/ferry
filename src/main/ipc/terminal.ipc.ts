@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
-import { ipcMain } from 'electron'
-import { handle } from './envelope'
+import { handle, onSend } from './envelope'
+import { requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../shared/contract'
 import type {
   TerminalAckEvent,
@@ -14,20 +14,23 @@ import { TerminalManager } from '../terminal/TerminalManager'
 /** Registers handlers for opening/driving/closing an interactive SSH shell (PTY). */
 export function registerTerminalHandlers(): void {
   handle<TerminalOpenResult>(INVOKE_CHANNELS.terminalOpen, async (req) => {
-    const request = req as TerminalOpenRequest
+    const request = requireObject(req, INVOKE_CHANNELS.terminalOpen) as unknown as TerminalOpenRequest
+    const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', INVOKE_CHANNELS.terminalOpen)
+    const cols = Number.isInteger(request.cols) && request.cols >= 1 ? request.cols : 80
+    const rows = Number.isInteger(request.rows) && request.rows >= 1 ? request.rows : 24
     const terminalId = randomUUID()
-    await TerminalManager.getInstance().open(terminalId, request.sessionId, request.cols, request.rows)
+    await TerminalManager.getInstance().open(terminalId, sessionId, cols, rows)
     return { terminalId }
   })
 
-  ipcMain.on(SEND_CHANNELS.terminalInput, (_event, payload: TerminalInputEvent) => {
+  onSend<TerminalInputEvent>(SEND_CHANNELS.terminalInput, (_event, payload) => {
     if (typeof payload?.terminalId !== 'string' || typeof payload.data !== 'string') {
       return
     }
     TerminalManager.getInstance().write(payload.terminalId, payload.data)
   })
 
-  ipcMain.on(SEND_CHANNELS.terminalResize, (_event, payload: TerminalResizeEvent) => {
+  onSend<TerminalResizeEvent>(SEND_CHANNELS.terminalResize, (_event, payload) => {
     if (
       typeof payload?.terminalId !== 'string' ||
       !Number.isInteger(payload.cols) ||
@@ -40,7 +43,7 @@ export function registerTerminalHandlers(): void {
     TerminalManager.getInstance().resize(payload.terminalId, payload.cols, payload.rows)
   })
 
-  ipcMain.on(SEND_CHANNELS.terminalAck, (_event, payload: TerminalAckEvent) => {
+  onSend<TerminalAckEvent>(SEND_CHANNELS.terminalAck, (_event, payload) => {
     if (typeof payload?.terminalId !== 'string' || !Number.isFinite(payload.bytes) || payload.bytes < 0) {
       return
     }
@@ -48,6 +51,6 @@ export function registerTerminalHandlers(): void {
   })
 
   handle<void>(INVOKE_CHANNELS.terminalClose, (terminalId) => {
-    TerminalManager.getInstance().close(terminalId as string)
+    TerminalManager.getInstance().close(requireNonEmptyString(terminalId, 'terminalId', INVOKE_CHANNELS.terminalClose))
   })
 }

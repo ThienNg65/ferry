@@ -1,7 +1,9 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 import { resolve } from 'path'
+import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
+  plugins: [vue()],
   resolve: {
     alias: {
       '@renderer': resolve(__dirname, 'src/renderer/src'),
@@ -18,6 +20,7 @@ export default defineConfig({
     // two files independently trust/forget the same host:port fingerprint at
     // the same time. Sequential file execution trades some wall-clock time
     // for determinism, which matters more here than speed.
-    fileParallelism: false
+    fileParallelism: false,
+    setupFiles: ['src/main/host/testHost.setup.ts', 'src/renderer/localStorage.setup.ts']
   }
 })
