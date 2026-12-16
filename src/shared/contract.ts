@@ -162,6 +162,8 @@ export interface Site {
   agentPath?: string
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   hasPassword: boolean
   hasPassphrase: boolean
   /** Ordered jump-host chain (hop 0 first) — absent/empty means a direct connection. */
@@ -189,6 +191,8 @@ export interface SiteInput {
   agentPath?: string
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   password?: string
   passphrase?: string
   /** Ordered jump-host chain (hop 0 first) — absent/empty means a direct connection. */

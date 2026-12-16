@@ -61,6 +61,23 @@ export function requireArray(value: unknown, field: string, channel: string): un
   return value
 }
 
+function validateOptionalWebUrl(value: unknown, field: string, channel: string): string | undefined {
+  const raw = optionalString(value, field, channel)
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    failValidation(channel, `${channel} requires "${field}" to be a valid http:// or https:// URL`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    failValidation(channel, `${channel} requires "${field}" to use http:// or https://`)
+  }
+  return trimmed
+}
+
 export function optionalString(value: unknown, field: string, channel: string): string | undefined {
   if (value === undefined || value === null || value === '') {
     return undefined
@@ -184,6 +201,8 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     agentPath: optionalString(obj.agentPath, 'agentPath', channel),
     remoteInitialPath: optionalString(obj.remoteInitialPath, 'remoteInitialPath', channel),
     localInitialPath: optionalString(obj.localInitialPath, 'localInitialPath', channel),
+    webBaseUrl: validateOptionalWebUrl(obj.webBaseUrl, 'webBaseUrl', channel),
+    webRootPath: optionalString(obj.webRootPath, 'webRootPath', channel),
     password: optionalSecretString(obj.password, 'password', channel),
     passphrase: optionalSecretString(obj.passphrase, 'passphrase', channel),
     group: optionalString(obj.group, 'group', channel),

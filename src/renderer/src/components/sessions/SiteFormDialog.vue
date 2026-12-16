@@ -62,6 +62,8 @@ const form = reactive<SiteInput>({
   agentPath: '',
   remoteInitialPath: '',
   localInitialPath: '',
+  webBaseUrl: '',
+  webRootPath: '',
   password: '',
   passphrase: '',
   group: ''
@@ -231,6 +233,8 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   form.agentPath = seed?.agentPath ?? ''
   form.remoteInitialPath = seed?.remoteInitialPath ?? ''
   form.localInitialPath = seed?.localInitialPath ?? ''
+  form.webBaseUrl = seed?.webBaseUrl ?? ''
+  form.webRootPath = seed?.webRootPath ?? ''
   form.password = ''
   form.passphrase = ''
   form.group = seed?.group ?? ''
@@ -537,6 +541,8 @@ async function save(andConnect = false): Promise<void> {
     agentPath: form.authMethod === 'agent' ? form.agentPath?.trim() || undefined : undefined,
     remoteInitialPath: form.remoteInitialPath?.trim() || undefined,
     localInitialPath: form.localInitialPath?.trim() || undefined,
+    webBaseUrl: form.webBaseUrl?.trim() || undefined,
+    webRootPath: form.webRootPath?.trim() || undefined,
     password: form.password ? form.password : undefined,
     passphrase: form.passphrase ? form.passphrase : undefined,
     jumpHosts,
@@ -810,6 +816,14 @@ async function save(andConnect = false): Promise<void> {
                 Browse
               </UButton>
             </div>
+          </UFormField>
+        </div>
+        <div class="flex flex-col gap-3 sm:flex-row">
+          <UFormField label="Base web URL" hint="Optional" class="flex-1">
+            <UInput v-model="form.webBaseUrl" placeholder="https://example.com" class="w-full" />
+          </UFormField>
+          <UFormField label="Web root path" hint="Optional" class="flex-1">
+            <UInput v-model="form.webRootPath" placeholder="/var/www/html" class="w-full" />
           </UFormField>
         </div>
 
