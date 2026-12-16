@@ -281,8 +281,14 @@ impl Bridge {
                 self.reply(id, json!({ "x": 0, "y": 0 }), None);
             }
             "window.getSize" => {
-                let (w, h) = self.window.default_size();
-                self.reply(id, json!({ "width": w.max(0), "height": h.max(0) }), None);
+                let (default_w, default_h) = self.window.default_size();
+                let (w, h) = resolve_window_size(
+                    self.window.width(),
+                    self.window.height(),
+                    default_w,
+                    default_h,
+                );
+                self.reply(id, json!({ "width": w, "height": h }), None);
             }
             "window.setSize" => {
                 let (cur_w, cur_h) = self.window.default_size();
@@ -516,6 +522,19 @@ pub fn is_minimized_state(state: gdk::ToplevelState) -> bool {
     state.contains(gdk::ToplevelState::MINIMIZED)
 }
 
+pub fn resolve_window_size(
+    live_width: i32,
+    live_height: i32,
+    default_width: i32,
+    default_height: i32,
+) -> (i32, i32) {
+    if live_width > 0 && live_height > 0 {
+        (live_width, live_height)
+    } else {
+        (default_width.max(0), default_height.max(0))
+    }
+}
+
 pub fn is_trusted_app_origin(uri: &str) -> bool {
     uri == "ferry://app" || uri.starts_with("ferry://app/")
 }
@@ -569,6 +588,14 @@ mod tests {
         ));
         assert!(!is_minimized_state(gdk::ToplevelState::FOCUSED));
         assert!(!is_minimized_state(gdk::ToplevelState::empty()));
+    }
+
+    #[test]
+    fn resolves_live_and_fallback_window_sizes() {
+        assert_eq!(resolve_window_size(1440, 900, 1280, 800), (1440, 900));
+        assert_eq!(resolve_window_size(0, 0, 1280, 800), (1280, 800));
+        assert_eq!(resolve_window_size(1440, 0, 1280, 800), (1280, 800));
+        assert_eq!(resolve_window_size(-1, 500, -10, 800), (0, 800));
     }
 
     #[test]
