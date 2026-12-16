@@ -439,6 +439,7 @@ function writeRemoteFile(
       writeStream.destroy()
       reject(error)
     }
+    readStream.on('data', resetIdleTimer)
     readStream.on('error', (e: Error) => {
       fail(new SshError('UNKNOWN', `Failed to read "${localPath}": ${e.message}`))
     })
@@ -847,11 +848,23 @@ async function streamRemoteFileCopy(
   destPath: string,
   signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw new SshError('CANCELLED', 'Copy cancelled')
+  }
+
   await new Promise<void>((resolve, reject) => {
     const readStream = sftp.createReadStream(srcPath)
     // Match writeRemoteFile: autoClose: false preserves Node's 'finish' event on ssh2 write streams.
     // Use 'wx' so streaming fallback never silently overwrites an existing destination.
     const writeStream = sftp.createWriteStream(destPath, { autoClose: false, flags: 'wx' })
+    let idleTimer: ReturnType<typeof setTimeout> | undefined
+    const resetIdleTimer = (): void => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(
+        () => fail(new SshError('SSH_TIMEOUT', `SFTP copy stalled for "${srcPath}" -> "${destPath}" after ${SFTP_COPY_DATA_TIMEOUT_MS}ms`, true)),
+        SFTP_COPY_DATA_TIMEOUT_MS
+      )
+    }
     let settled = false
     let finished = false
     let opened = false
@@ -864,6 +877,10 @@ async function streamRemoteFileCopy(
       opened || Boolean((writeStream as unknown as { handle?: unknown }).handle)
 
     const cleanup = (): void => {
+      if (idleTimer) {
+        clearTimeout(idleTimer)
+        idleTimer = undefined
+      }
       signal?.removeEventListener('abort', onAbort)
       readStream.unpipe(writeStream)
       readStream.destroy()
@@ -931,6 +948,7 @@ async function streamRemoteFileCopy(
       signal?.removeEventListener('abort', onAbort)
       resolve()
     })
+    resetIdleTimer()
     readStream.pipe(writeStream)
   })
 }
