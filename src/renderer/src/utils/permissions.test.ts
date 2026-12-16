@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMode, parseMode, toFriendlyLabel, toTechnical } from './permissions'
+import { formatMode, parseMode, parseOctalInput, toFriendlyLabel, toTechnical } from './permissions'
 
 describe('parseMode', () => {
   it('parses a 4-digit octal string into owner/group/other triplets', () => {
@@ -51,5 +51,24 @@ describe('toTechnical / toFriendlyLabel (existing behavior, unchanged by the par
     expect(toFriendlyLabel('0200')).toBe('Write only')
     expect(toFriendlyLabel('0100')).toBe('Run only')
     expect(toFriendlyLabel('0300')).toBe('Write & run')
+  })
+})
+
+describe('parseOctalInput', () => {
+  it('parses valid 3-digit and 4-digit octal strings', () => {
+    expect(parseOctalInput('755')).toEqual({
+      mode: '755',
+      triplets: parseMode('755')
+    })
+    expect(parseOctalInput(' 0640 ')).toEqual({
+      mode: '640',
+      triplets: parseMode('0640')
+    })
+  })
+
+  it('rejects invalid octal strings', () => {
+    for (const bad of ['', '   ', '75', '75555', '789', 'rwx', '-1']) {
+      expect(parseOctalInput(bad)).toBeNull()
+    }
   })
 })

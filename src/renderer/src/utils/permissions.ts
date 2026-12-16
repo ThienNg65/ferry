@@ -43,6 +43,16 @@ export function formatMode(triplets: ModeTriplets): string {
   return [triplets.owner, triplets.group, triplets.other].map(tripletToDigit).join('')
 }
 
+export function parseOctalInput(raw: string): { mode: string; triplets: ModeTriplets } | null {
+  const trimmed = raw.trim()
+  if (!/^[0-7]{3,4}$/.test(trimmed)) return null
+  const mode = trimmed.slice(-3)
+  return {
+    mode,
+    triplets: parseMode(mode)
+  }
+}
+
 /**
  * Formats the last 3 digits of a 4-digit octal mode string (e.g. "0755") as
  * the classic Unix `rwxr-xr-x` 9-character notation covering owner/group/other.

@@ -19,6 +19,7 @@ import {
   type FileReadResult,
   type LocalUploadScanResult,
   type MonitorDiskUsage,
+  type RecursiveChmodScope,
   type RemoteAdminRequest,
   type StageDropBeginRequest,
   type StageDropBeginResult,
@@ -293,22 +294,30 @@ export function registerFsHandlers(): void {
     const owner = optionalString(obj.owner, 'owner', channel)
     const group = optionalString(obj.group, 'group', channel)
     const recursive = obj.recursive === undefined ? undefined : requireBoolean(obj.recursive, 'recursive', channel)
+    let recursiveScope: RecursiveChmodScope | undefined
+    if (obj.recursiveScope !== undefined) {
+      if (obj.recursiveScope !== 'all' && obj.recursiveScope !== 'filesOnly' && obj.recursiveScope !== 'dirsOnly') {
+        throw new SshError('VALIDATION', `${channel}: recursiveScope must be 'all', 'filesOnly', or 'dirsOnly'`)
+      }
+      recursiveScope = obj.recursiveScope
+    }
     const request: RemoteAdminRequest = {
       sessionId,
       path: targetPath,
       ...(mode !== undefined ? { mode } : {}),
       ...(owner !== undefined ? { owner } : {}),
       ...(group !== undefined ? { group } : {}),
-      ...(recursive !== undefined ? { recursive } : {})
+      ...(recursive !== undefined ? { recursive } : {}),
+      ...(recursiveScope !== undefined ? { recursiveScope } : {})
     }
     return OperationRegistry.getInstance().run(
       {
         kind: 'chmod-remote',
         label: `Changing permissions on ${path.posix.basename(targetPath)}`,
         sessionId,
-        cancellable: false
+        cancellable: Boolean(recursive)
       },
-      () => RemoteFs.adminRemote(request)
+      ({ signal }) => RemoteFs.adminRemote(request, signal)
     )
   })
   handle<void>(INVOKE_CHANNELS.fsRemoteChmod, (sessionId, targetPath, mode) => {
