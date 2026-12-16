@@ -439,7 +439,6 @@ function writeRemoteFile(
       writeStream.destroy()
       reject(error)
     }
-    readStream.on('data', resetIdleTimer)
     readStream.on('error', (e: Error) => {
       fail(new SshError('UNKNOWN', `Failed to read "${localPath}": ${e.message}`))
     })
@@ -917,6 +916,7 @@ async function streamRemoteFileCopy(
     }
     signal?.addEventListener('abort', onAbort, { once: true })
 
+    readStream.on('data', resetIdleTimer)
     readStream.on('error', (e: Error) => {
       fail(new SshError('SFTP', `Failed to read "${srcPath}": ${e.message}`))
     })
