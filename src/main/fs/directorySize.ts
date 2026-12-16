@@ -113,7 +113,7 @@ async function countRemoteEntriesViaExec(
   const quoted = shellEscape(dirPath)
   try {
     const res = await shell.exec(
-      `find ${quoted} -mindepth 1 \( -type d -printf 'd\n' -o -type f -printf 'f\n' \) 2>/dev/null | awk '{c[$1]++} END {print c["f"]+0, c["d"]+0}'`,
+      `find ${quoted} -mindepth 1 \\( -type d -printf 'd\\n' -o -type f -printf 'f\\n' \\) 2>/dev/null | awk '{c[$1]++} END {print c["f"]+0, c["d"]+0}'`,
       { timeoutMs: DU_TIMEOUT_MS, signal }
     )
     if (res.code === 0 && res.stdout.trim()) {

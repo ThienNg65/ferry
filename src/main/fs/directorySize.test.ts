@@ -77,11 +77,12 @@ describe('calculateDirectorySizeViaSftp', () => {
 
 describe('calculateRemoteDirectorySize', () => {
   it('uses du -sb when available and falls back to du -sk then SFTP', async () => {
+    const execMock = vi.fn(async (cmd: string) => {
+      if (cmd.startsWith('du -sb')) return { stdout: '2048\t/srv\n', stderr: '', code: 0 }
+      return { stdout: '3 1\n', stderr: '', code: 0 }
+    })
     const execShell = {
-      exec: vi.fn(async (cmd: string) => {
-        if (cmd.startsWith('du -sb')) return { stdout: '2048\t/srv\n', stderr: '', code: 0 }
-        return { stdout: '3 1\n', stderr: '', code: 0 }
-      })
+      exec: execMock
     } as unknown as RemoteShell
 
     await expect(calculateRemoteDirectorySize(execShell, '/srv')).resolves.toEqual({
@@ -90,6 +91,11 @@ describe('calculateRemoteDirectorySize', () => {
       dirCount: 1,
       method: 'du'
     })
+
+    const findCall = execMock.mock.calls.find(([cmd]) => cmd.startsWith('find '))
+    expect(findCall?.[0]).toContain('\\(')
+    expect(findCall?.[0]).toContain('\\)')
+    expect(findCall?.[0]).toContain('\\n')
 
     const fallbackShell = {
       exec: vi.fn(async () => {
