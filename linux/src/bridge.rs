@@ -15,12 +15,15 @@ use webkit6::{UserContentManager, WebView};
 use crate::sidecar::Sidecar;
 use crate::watchdog;
 
+pub const SIDECAR_EXTENSION_ID: &str = "js.ferry.sidecar";
+
 pub struct Bridge {
     webview: WebView,
     window: gtk4::ApplicationWindow,
     sidecar: Arc<Sidecar>,
     in_flight_rpcs: RefCell<HashSet<String>>,
     doc_generation: Cell<u64>,
+    closing: Cell<bool>,
 }
 
 impl Bridge {
@@ -36,6 +39,7 @@ impl Bridge {
             sidecar,
             in_flight_rpcs: RefCell::new(HashSet::new()),
             doc_generation: Cell::new(0),
+            closing: Cell::new(false),
         });
 
         let bridge_for_msg = Rc::clone(&bridge);
@@ -69,6 +73,14 @@ impl Bridge {
         });
 
         bridge
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing.get()
+    }
+
+    pub fn mark_closing(&self) {
+        self.closing.set(true);
     }
 
     pub fn forward_sidecar_message(&self, object: Value, raw_line: String) {
@@ -109,6 +121,7 @@ impl Bridge {
                 self.emit_raw("rpc_reply", &serialized);
             }
         }
+        self.emit_raw("extClientDisconnect", &sidecar_disconnect_payload());
         self.emit_raw("sidecar:exit", "{}");
     }
 
@@ -166,13 +179,13 @@ impl Bridge {
             }
             "stats" => {
                 let connected = if self.sidecar.is_running() {
-                    vec!["js.ferry.sidecar"]
+                    vec![SIDECAR_EXTENSION_ID]
                 } else {
                     vec![]
                 };
                 self.reply(
                     id,
-                    json!({ "loaded": ["js.ferry.sidecar"], "connected": connected }),
+                    json!({ "loaded": [SIDECAR_EXTENSION_ID], "connected": connected }),
                     None,
                 );
             }
@@ -290,6 +303,7 @@ impl Bridge {
                 self.reply(id, Value::Null, None);
             }
             "app.exit" => {
+                self.mark_closing();
                 self.sidecar.shutdown();
                 self.window.close();
                 self.reply(id, Value::Null, None);
@@ -490,12 +504,16 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
     }
 }
 
-pub fn is_minimized_state(state: gdk::ToplevelState) -> bool {
-    state.contains(gdk::ToplevelState::MINIMIZED)
+pub fn sidecar_disconnect_payload() -> String {
+    serde_json::to_string(SIDECAR_EXTENSION_ID).unwrap_or_else(|_| "\"js.ferry.sidecar\"".to_string())
 }
 
 pub fn is_current_generation(current: u64, captured: u64) -> bool {
     current == captured
+}
+
+pub fn is_minimized_state(state: gdk::ToplevelState) -> bool {
+    state.contains(gdk::ToplevelState::MINIMIZED)
 }
 
 pub fn is_trusted_app_origin(uri: &str) -> bool {
@@ -544,6 +562,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn detects_minimized_toplevel_state() {
+        assert!(is_minimized_state(gdk::ToplevelState::MINIMIZED));
+        assert!(is_minimized_state(
+            gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::FOCUSED
+        ));
+        assert!(!is_minimized_state(gdk::ToplevelState::FOCUSED));
+        assert!(!is_minimized_state(gdk::ToplevelState::empty()));
+    }
+
+    #[test]
     fn validates_app_origin() {
         assert!(is_trusted_app_origin("ferry://app"));
         assert!(is_trusted_app_origin("ferry://app/index.html"));
@@ -568,12 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn detects_minimized_toplevel_state() {
-        assert!(is_minimized_state(gdk::ToplevelState::MINIMIZED));
-        assert!(is_minimized_state(
-            gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::FOCUSED
-        ));
-        assert!(!is_minimized_state(gdk::ToplevelState::FOCUSED));
-        assert!(!is_minimized_state(gdk::ToplevelState::empty()));
+    fn formats_sidecar_disconnect_payload() {
+        assert_eq!(sidecar_disconnect_payload(), "\"js.ferry.sidecar\"");
     }
 }
