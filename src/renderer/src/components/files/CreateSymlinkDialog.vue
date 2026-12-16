@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import type { FileEntry } from '@shared/contract'
 import { IpcError } from '../../api'
-import { useNotificationsStore } from '../../stores/notifications.store'
+import { useNotify } from '../../composables/useNotify'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 
 const props = defineProps<{
@@ -16,7 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const remoteFs = useRemoteFsStore()
-const notify = useNotificationsStore()
+const notify = useNotify()
 
 const targetPath = ref('')
 const linkPath = ref('')
@@ -60,7 +60,7 @@ async function submit(overwrite = false): Promise<void> {
   error.value = null
   try {
     await remoteFs.createSymlink(target, link, overwrite)
-    notify.success('Symbolic link created', `${link} → ${target}`, { transient: true })
+    notify.success('Symbolic link created', `${link} → ${target}`)
     emit('update:open', false)
   } catch (e) {
     if (e instanceof IpcError && e.code === 'ALREADY_EXISTS' && !overwrite) {
