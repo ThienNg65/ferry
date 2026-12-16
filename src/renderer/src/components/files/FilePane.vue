@@ -9,6 +9,7 @@ import type {
   RemoteCopyRequest,
   StageDropBeginResult,
   StageDropEntryInput,
+  SymlinkTargetInfo,
   UnzipResult
 } from '@shared/contract'
 import { collectDroppedEntry, recordCollectedDropEntry } from '../../utils/osDrop'
@@ -1328,6 +1329,31 @@ async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
   })
 }
 
+async function onJumpToLinkTarget(entry: FileEntry): Promise<void> {
+  if (!entry.isSymlink) return
+  try {
+    const info = props.side === 'local'
+      ? await invoke<SymlinkTargetInfo>(INVOKE_CHANNELS.fsLocalResolveSymlink, entry.path)
+      : await invoke<SymlinkTargetInfo>(INVOKE_CHANNELS.fsRemoteResolveSymlink, sessions.activeSessionId, entry.path)
+    if (info.broken) {
+      notify.warn('Broken symlink', `Target not found: ${info.targetPath}`)
+      return
+    }
+    if (info.isDir) {
+      await store.openDir(info.targetPath)
+      return
+    }
+    await store.openDir(info.parentPath)
+    const idx = filteredEntries.value.findIndex((item) => item.path === info.targetPath)
+    if (idx >= 0) {
+      store.selected = new Set([info.targetPath])
+      fileListRef.value?.scrollToIndex(idx)
+    }
+  } catch (e) {
+    notify.error('Could not jump to symlink target', e instanceof Error ? e.message : String(e))
+  }
+}
+
 function onOpenChmod(entry: FileEntry): void {
   chmodTarget.value = entry
   chmodOpen.value = true
@@ -1605,6 +1631,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @extract="onExtract"
         @compress="onCompress"
         @chmod="onOpenChmod"
+        @jump-to-target="onJumpToLinkTarget"
         @edit="onEdit"
         @hover-dir="onHoverDir"
         @drop-on="onDropOnFolder"

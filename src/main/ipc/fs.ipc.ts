@@ -22,9 +22,11 @@ import {
   type RemoteAdminRequest,
   type StageDropBeginRequest,
   type StageDropBeginResult,
-  type StageDropRequest
+  type StageDropRequest,
+  type SymlinkTargetInfo
 } from '../../shared/contract'
 import * as LocalFs from '../fs/LocalFsService'
+import { resolveLocalSymlinkTarget } from '../fs/symlinkResolve'
 import * as RemoteFs from '../fs/RemoteFsService'
 import { OperationRegistry } from '../operations/OperationRegistry'
 import { SshError } from '../ssh/errors'
@@ -324,6 +326,16 @@ export function registerFsHandlers(): void {
     return RemoteFs.readFile(
       requireNonEmptyString(sessionId, 'sessionId', channel),
       requireNonEmptyString(filePath, 'filePath', channel)
+    )
+  })
+  handle<SymlinkTargetInfo>(INVOKE_CHANNELS.fsLocalResolveSymlink, (linkPath) =>
+    resolveLocalSymlinkTarget(requireNonEmptyString(linkPath, 'linkPath', INVOKE_CHANNELS.fsLocalResolveSymlink))
+  )
+  handle<SymlinkTargetInfo>(INVOKE_CHANNELS.fsRemoteResolveSymlink, (sessionId, linkPath) => {
+    const channel = INVOKE_CHANNELS.fsRemoteResolveSymlink
+    return RemoteFs.resolveSymlinkRemote(
+      requireNonEmptyString(sessionId, 'sessionId', channel),
+      requireNonEmptyString(linkPath, 'linkPath', channel)
     )
   })
 }

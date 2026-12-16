@@ -466,6 +466,14 @@ export interface FileEntry {
   symlinkBroken?: boolean
 }
 
+/** Resolved navigation target for a symbolic link entry. */
+export interface SymlinkTargetInfo {
+  targetPath: string
+  parentPath: string
+  isDir: boolean
+  broken: boolean
+}
+
 /** Result of listing a directory — includes the resolved absolute path. */
 export interface FileListResult {
   path: string
@@ -1308,6 +1316,8 @@ export const INVOKE_CHANNELS = {
   fsLocalReadFile: 'fs:local:readFile',
   fsLocalWriteFile: 'fs:local:writeFile',
   fsRemoteReadFile: 'fs:remote:readFile',
+  fsLocalResolveSymlink: 'fs:local:resolveSymlink',
+  fsRemoteResolveSymlink: 'fs:remote:resolveSymlink',
   // transfers
   transferEnqueue: 'transfer:enqueue',
   transferCancel: 'transfer:cancel',

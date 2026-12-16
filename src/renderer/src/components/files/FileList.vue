@@ -127,6 +127,7 @@ const emit = defineEmits<{
   copy: [entry: FileEntry]
   paste: []
   'copy-path': [mode: CopyPathMode, entry: FileEntry]
+  'jump-to-target': [entry: FileEntry]
 }>()
 import { COLUMN_HIDE } from '../../utils/paneColumns'
 import { DEFAULT_COLUMN_WIDTHS, type ColumnKey } from '../../utils/columnPrefs'
@@ -426,6 +427,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               @copy="emit('copy', $event)"
               @paste="emit('paste')"
               @copy-path="(mode, entry) => emit('copy-path', mode, entry)"
+              @jump-to-target="emit('jump-to-target', $event)"
             />
           </div>
         </div>

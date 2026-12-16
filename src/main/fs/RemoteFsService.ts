@@ -22,8 +22,10 @@ import type {
   FileListResult,
   FileReadResult,
   MonitorDiskUsage,
-  RemoteAdminRequest
+  RemoteAdminRequest,
+  SymlinkTargetInfo
 } from '../../shared/contract'
+import { resolveRemoteSymlinkTarget } from './symlinkResolve'
 import { parseDiskUsage, splitSections } from '../monitor/procParse'
 import { pickUniqueName } from '../../shared/uniqueName'
 import { buildChmodCommand, buildChownCommand } from './permissionCommands'
@@ -1144,4 +1146,8 @@ export async function diskUsageRemote(sessionId: string, targetPath: string): Pr
   } catch {
     return null
   }
+}
+
+export async function resolveSymlinkRemote(sessionId: string, linkPath: string): Promise<SymlinkTargetInfo> {
+  return resolveRemoteSymlinkTarget(SessionManager.getInstance().shell(sessionId), linkPath)
 }

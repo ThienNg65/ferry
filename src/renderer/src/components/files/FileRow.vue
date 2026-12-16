@@ -74,6 +74,7 @@ const emit = defineEmits<{
   copy: [entry: FileEntry]
   paste: []
   'copy-path': [mode: CopyPathMode, entry: FileEntry]
+  'jump-to-target': [entry: FileEntry]
 }>()
 
 const dropHover = ref(false)
@@ -141,6 +142,14 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
   items.push({ label: 'Copy', icon: 'i-lucide-copy', kbds: ['Ctrl+C'], onSelect: () => emit('copy', props.entry) })
   items.push({ label: 'Paste', icon: 'i-lucide-clipboard-paste', kbds: ['Ctrl+V'], disabled: !props.canPaste, onSelect: () => emit('paste') })
   items.push({ label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => emit('start-rename', props.entry) })
+  if (props.entry.isSymlink) {
+    items.push({
+      label: 'Jump to Link Target',
+      icon: 'i-lucide-corner-down-right',
+      disabled: Boolean(props.entry.symlinkBroken),
+      onSelect: () => emit('jump-to-target', props.entry)
+    })
+  }
   items.push({ label: 'Copy Path', icon: 'i-lucide-link', children: copyPathChildren.value })
   if (props.side === 'remote' && props.entry.permissions) {
     items.push({ label: 'Permissions…', icon: 'i-lucide-key-round', onSelect: () => emit('chmod', props.entry) })
