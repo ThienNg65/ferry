@@ -38,6 +38,8 @@ interface StoredSite {
   agentPath?: string
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   /** Base64 ciphertext from `safeStorage.encryptString`. */
   secretPassword?: string
   /** Base64 ciphertext from `safeStorage.encryptString`. */
@@ -166,6 +168,8 @@ function toPublicSite(s: StoredSite): Site {
     agentPath: s.agentPath,
     remoteInitialPath: s.remoteInitialPath,
     localInitialPath: s.localInitialPath,
+    webBaseUrl: s.webBaseUrl,
+    webRootPath: s.webRootPath,
     hasPassword: Boolean(s.secretPassword),
     hasPassphrase: Boolean(s.secretPassphrase),
     jumpHosts: storedJumpHosts(s).length > 0 ? storedJumpHosts(s).map(toPublicJumpHost) : undefined,
@@ -338,6 +342,8 @@ export class SiteStore {
       agentPath: input.agentPath,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
+      webBaseUrl: input.webBaseUrl,
+      webRootPath: input.webRootPath,
       secretPassword: pickSecret(input.authMethod === 'password', input.password, undefined),
       secretPassphrase: pickSecret(input.authMethod === 'privateKey', input.passphrase, undefined),
       jumpHosts: input.jumpHosts ? toStoredJumpHosts(input.jumpHosts, []) : undefined,
@@ -387,6 +393,8 @@ export class SiteStore {
       agentPath: input.agentPath,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
+      webBaseUrl: input.webBaseUrl,
+      webRootPath: input.webRootPath,
       secretPassword: pickSecret(input.authMethod === 'password', input.password, existing.secretPassword),
       secretPassphrase: pickSecret(input.authMethod === 'privateKey', input.passphrase, existing.secretPassphrase),
       jumpHosts: input.jumpHosts ? toStoredJumpHosts(input.jumpHosts, storedJumpHosts(existing)) : undefined,

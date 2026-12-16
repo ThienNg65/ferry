@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import type { FileEntry } from '@shared/contract'
 import type { SortColumn, SortDirection } from '../../utils/fileSort'
+import type { CopyPathMode } from '../../utils/copyPath'
 import { FERRY_MOTION_TOKENS, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
 import { useUiStore } from '../../stores/ui.store'
 import FileRow from './FileRow.vue'
@@ -26,6 +27,9 @@ const props = defineProps<{
   sortColumn: SortColumn
   sortDirection: SortDirection
   canPaste?: boolean
+  hasSftpTarget?: boolean
+  webBaseUrl?: string
+  webRootPath?: string
 }>()
 
 const ui = useUiStore()
@@ -122,6 +126,7 @@ const emit = defineEmits<{
   'select-many': [paths: string[]]
   copy: [entry: FileEntry]
   paste: []
+  'copy-path': [mode: CopyPathMode, entry: FileEntry]
 }>()
 import { COLUMN_HIDE } from '../../utils/paneColumns'
 import { DEFAULT_COLUMN_WIDTHS, type ColumnKey } from '../../utils/columnPrefs'
@@ -380,6 +385,9 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
                 allowExtract,
                 canCompare,
                 canPaste,
+                hasSftpTarget,
+                webBaseUrl,
+                webRootPath,
                 ui.columns.hidden.join(','),
                 ui.permissionsDisplay,
                 ui.density,
@@ -396,6 +404,9 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               :can-compare="canCompare"
               :renaming="renamingPath === entries[virtualRow.index].path"
               :can-paste="canPaste"
+              :has-sftp-target="hasSftpTarget"
+              :web-base-url="webBaseUrl"
+              :web-root-path="webRootPath"
               @select="(path, event) => emit('select', path, event)"
               @open="emit('open', $event)"
               @remove="emit('remove', $event)"
@@ -414,6 +425,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               @drop-on="(entry, event) => emit('drop-on', entry, event)"
               @copy="emit('copy', $event)"
               @paste="emit('paste')"
+              @copy-path="(mode, entry) => emit('copy-path', mode, entry)"
             />
           </div>
         </div>
