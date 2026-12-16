@@ -123,11 +123,11 @@ describe('Free-tier gates (authoritative sidecar enforcement)', () => {
     expect((await invoke(INVOKE_CHANNELS.sessionOpen, { sessionId: 's1', quickConnect: qc })).ok).toBe(true)
   })
 
-  it('gates sync preview/compare/run, tunnels:start, 2nd tail, and setting a default proxy, and clamps monitor:start on Free to 30s summary mode', async () => {
-    tailMock.activeCount.mockReturnValue(1)
+  it('gates sync preview/compare/run, tunnels:start, 3rd tail, and setting a default proxy, and clamps monitor:start on Free to 30s summary mode', async () => {
+    tailMock.activeCount.mockReturnValue(2)
     const tailRes = await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/x' })
     expectPro(tailRes, 'log_tail')
-    expect((tailRes as { message: string }).message).toContain('1 of 1')
+    expect((tailRes as { message: string }).message).toContain('2 of 2')
 
     const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
     expectPro(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule }), 'port_forwarding')
@@ -303,8 +303,8 @@ describe('Review fixes: hop matching, tab limit by site, duplicate and import ga
   })
 })
 
-describe('Tail 1-log cap and Companion AI 5/day Free, 75/day Pro, unlimited BYOK quota', () => {
-  it('allows 3 active tails on Free, gates the 4th, and frees a slot on stop', async () => {
+describe('Tail 2-log cap and Companion AI 5/day Free, 75/day Pro, unlimited BYOK quota', () => {
+  it('allows 2 active tails on Free, gates the 3rd, and frees a slot on stop', async () => {
     let active = 0
     tailMock.activeCount.mockImplementation(() => active)
     tailMock.start.mockImplementation(() => {
@@ -314,13 +314,13 @@ describe('Tail 1-log cap and Companion AI 5/day Free, 75/day Pro, unlimited BYOK
       active = Math.max(0, active - 1)
     })
 
-    for (let i = 0; i < 1; i++) {
+    for (let i = 0; i < 2; i++) {
       expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: `/var/log/${i}` })).ok).toBe(true)
     }
-    expectPro(await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/1' }), 'log_tail')
+    expectPro(await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/2' }), 'log_tail')
 
     await invoke(INVOKE_CHANNELS.tailStop, 'tail-1')
-    expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/1' })).ok).toBe(true)
+    expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/var/log/2' })).ok).toBe(true)
   })
 
   it('allows 5 built-in AI chats/day on Free, 75/day on Pro, refunds failures, and leaves BYOK unlimited', async () => {

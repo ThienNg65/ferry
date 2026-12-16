@@ -61,6 +61,23 @@ export function requireArray(value: unknown, field: string, channel: string): un
   return value
 }
 
+function validateOptionalWebUrl(value: unknown, field: string, channel: string): string | undefined {
+  const raw = optionalString(value, field, channel)
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    failValidation(channel, `${channel} requires "${field}" to be a valid http:// or https:// URL`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    failValidation(channel, `${channel} requires "${field}" to use http:// or https://`)
+  }
+  return trimmed
+}
+
 export function optionalString(value: unknown, field: string, channel: string): string | undefined {
   if (value === undefined || value === null || value === '') {
     return undefined
@@ -169,6 +186,7 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     obj.proxyMode === undefined ? undefined : requireEnum(obj.proxyMode, PROXY_MODES, 'proxyMode', channel)
   const jumpHosts = validateJumpHosts(obj.jumpHosts, channel)
   const tunnels = validateTunnels(obj.tunnels, channel)
+  const forwardAgent = optionalBoolean(obj.forwardAgent, 'forwardAgent', channel)
   const environment =
     obj.environment === undefined || obj.environment === null || obj.environment === ''
       ? undefined
@@ -182,8 +200,11 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     authMethod,
     privateKeyPath: optionalString(obj.privateKeyPath, 'privateKeyPath', channel),
     agentPath: optionalString(obj.agentPath, 'agentPath', channel),
+    ...(forwardAgent !== undefined ? { forwardAgent } : {}),
     remoteInitialPath: optionalString(obj.remoteInitialPath, 'remoteInitialPath', channel),
     localInitialPath: optionalString(obj.localInitialPath, 'localInitialPath', channel),
+    webBaseUrl: validateOptionalWebUrl(obj.webBaseUrl, 'webBaseUrl', channel),
+    webRootPath: optionalString(obj.webRootPath, 'webRootPath', channel),
     password: optionalSecretString(obj.password, 'password', channel),
     passphrase: optionalSecretString(obj.passphrase, 'passphrase', channel),
     group: optionalString(obj.group, 'group', channel),

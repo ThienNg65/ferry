@@ -233,4 +233,14 @@ describe('sites.ipc', () => {
     expect(badHeader).toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
+  it('sites:create forwards valid forwardAgent and rejects non-boolean forwardAgent', async () => {
+    siteStoreMock.create.mockReturnValueOnce({ id: '10', name: 'fwd', forwardAgent: true })
+    const input = { name: 'fwd', host: 'h', port: 22, username: 'u', authMethod: 'agent', forwardAgent: true }
+    const okRes = await invoke('sites:create', input)
+    expect(siteStoreMock.create).toHaveBeenCalledWith(input)
+    expect(okRes).toEqual({ ok: true, data: { id: '10', name: 'fwd', forwardAgent: true } })
+
+    const badRes = await invoke('sites:create', { ...input, forwardAgent: 'yes' })
+    expect(badRes).toMatchObject({ ok: false, code: 'VALIDATION' })
+  })
 })

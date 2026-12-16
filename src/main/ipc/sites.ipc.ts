@@ -170,6 +170,7 @@ export function registerSitesHandlers(): void {
           authMethod: site.authMethod,
           privateKeyPath: site.privateKeyPath,
           agentPath: site.agentPath,
+          ...(site.forwardAgent ? { forwardAgent: true } : {}),
           remoteInitialPath: site.remoteInitialPath,
           localInitialPath: site.localInitialPath,
           group: site.group,
