@@ -481,11 +481,15 @@ export interface FileListResult {
 }
 
 /** Result of reading a text file's content for preview — capped, never the full file for huge logs. */
+export type TextLineEnding = 'LF' | 'CRLF' | 'Mixed'
+
 export interface FileReadResult {
   path: string
   content: string
   truncated: boolean
   size: number
+  lineEnding?: TextLineEnding
+  hasBom?: boolean
 }
 
 /** Maximum number of files and directories accepted in one staged OS drop. */
