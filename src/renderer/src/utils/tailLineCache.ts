@@ -1,7 +1,6 @@
 import { parseLogLevel, type LogLevel } from './logParser'
 
 export interface ParsedTailLine {
-  originalIndex: number
   /** Stable across rolling-buffer evictions; safe as a virtualizer row key. */
   sequence: number
   text: string
@@ -11,20 +10,22 @@ export interface ParsedTailLine {
 export interface TailLineCache {
   lines: readonly string[]
   dropped: number
+  rawFormat: boolean
   items: ParsedTailLine[]
 }
 
 /**
  * Parse only newly appended lines. Existing classifications survive buffer updates,
- * while evicted lines are reindexed without changing their stable sequence keys.
- * A clear/reset (or unexpected replacement) falls back to a full rebuild.
+ * while evicted lines are sliced without cloning retained entries.
+ * A clear/reset, format mode change, or unexpected replacement falls back to a full rebuild.
  */
 export function reconcileTailLines(
   lines: readonly string[],
   dropped: number,
-  previous: TailLineCache | null
+  previous: TailLineCache | null,
+  rawFormat = false
 ): TailLineCache {
-  if (previous && dropped >= previous.dropped) {
+  if (previous && previous.rawFormat === rawFormat && dropped >= previous.dropped) {
     const evicted = dropped - previous.dropped
     const retainedCount = previous.items.length - evicted
     const appendCount = lines.length - retainedCount
@@ -34,28 +35,24 @@ export function reconcileTailLines(
         previous.lines[previous.lines.length - 1] === lines[retainedCount - 1])
 
     if (retainedCount >= 0 && appendCount >= 0 && samePrefix) {
-      const retained =
-        evicted === 0
-          ? previous.items
-          : previous.items.slice(evicted).map((item, index) => ({ ...item, originalIndex: index }))
+      const retained = evicted === 0 ? previous.items : previous.items.slice(evicted)
       const appended = lines.slice(retainedCount).map((text, index) => ({
-        originalIndex: retainedCount + index,
         sequence: dropped + retainedCount + index,
         text,
-        level: parseLogLevel(text)
+        level: rawFormat ? 'default' : parseLogLevel(text)
       }))
-      return { lines, dropped, items: retained.concat(appended) }
+      return { lines, dropped, rawFormat, items: retained.concat(appended) }
     }
   }
 
   return {
     lines,
     dropped,
+    rawFormat,
     items: lines.map((text, index) => ({
-      originalIndex: index,
       sequence: dropped + index,
       text,
-      level: parseLogLevel(text)
+      level: rawFormat ? 'default' : parseLogLevel(text)
     }))
   }
 }

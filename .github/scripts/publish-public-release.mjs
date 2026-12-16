@@ -111,6 +111,9 @@ export function formatPublicReleaseBody(notes, version) {
     `- **Linux ARM64 (Debian / Ubuntu):** \`ferry_${version}_arm64.deb\` under **Assets** (arm64)`,
     `- **Linux ARM64 (Fedora / RHEL):** \`ferry-${version}-1.aarch64.rpm\` under **Assets** (arm64)`,
     `- **Linux ARM64 Portable Archive:** \`Ferry-${version}-linux-arm64.tar.gz\` under **Assets** (arm64, signed auto-updates)`,
+    '- **macOS (Terminal, Recommended):** `curl -fsSL https://www.ferryssh.com/install.sh | sh` (SHA-256 verified, Beta, Unsigned)',
+    `- **macOS Apple Silicon (DMG):** \`Ferry-${version}-arm64.dmg\` under **Assets** (Beta, Unsigned)`,
+    `- **macOS Intel (DMG):** \`Ferry-${version}-x86_64.dmg\` under **Assets** (Beta, Unsigned)`,
     ''
   ].join('\n')
 }
