@@ -160,6 +160,7 @@ export interface Site {
   privateKeyPath?: string
   /** Overrides the platform-default ssh-agent socket/pipe path (agent auth only) — e.g. a custom `SSH_AUTH_SOCK`, or the literal `pageant`. */
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
   webBaseUrl?: string
@@ -189,6 +190,7 @@ export interface SiteInput {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
   webBaseUrl?: string

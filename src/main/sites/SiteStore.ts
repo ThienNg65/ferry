@@ -36,6 +36,7 @@ interface StoredSite {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
   webBaseUrl?: string
@@ -166,6 +167,7 @@ function toPublicSite(s: StoredSite): Site {
     authMethod: s.authMethod,
     privateKeyPath: s.privateKeyPath,
     agentPath: s.agentPath,
+    ...(s.forwardAgent ? { forwardAgent: true } : {}),
     remoteInitialPath: s.remoteInitialPath,
     localInitialPath: s.localInitialPath,
     webBaseUrl: s.webBaseUrl,
@@ -236,6 +238,7 @@ function normalizeStoredSite(raw: unknown): StoredSite | null {
     name: typeof s.name === 'string' && s.name ? s.name : s.host,
     port,
     authMethod: normalizeStoredAuthMethod(s.authMethod),
+    forwardAgent: s.forwardAgent === true ? true : undefined,
     // Persist only the validated array shape; malformed containers must not
     // survive the spread above and later reach consumers that call `.map()`.
     jumpHosts: jumpHosts ?? [],
@@ -340,6 +343,7 @@ export class SiteStore {
       authMethod: input.authMethod,
       privateKeyPath: input.privateKeyPath,
       agentPath: input.agentPath,
+      forwardAgent: input.forwardAgent ? true : undefined,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
       webBaseUrl: input.webBaseUrl,
@@ -391,6 +395,7 @@ export class SiteStore {
       authMethod: input.authMethod,
       privateKeyPath: input.privateKeyPath,
       agentPath: input.agentPath,
+      forwardAgent: input.forwardAgent ? true : undefined,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
       webBaseUrl: input.webBaseUrl,

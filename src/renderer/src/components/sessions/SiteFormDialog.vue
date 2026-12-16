@@ -60,6 +60,7 @@ const form = reactive<SiteInput>({
   authMethod: 'password',
   privateKeyPath: '',
   agentPath: '',
+  forwardAgent: false,
   remoteInitialPath: '',
   localInitialPath: '',
   webBaseUrl: '',
@@ -231,6 +232,7 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   form.authMethod = seed?.authMethod ?? 'password'
   form.privateKeyPath = seed?.privateKeyPath ?? ''
   form.agentPath = seed?.agentPath ?? ''
+  form.forwardAgent = Boolean(seed?.forwardAgent)
   form.remoteInitialPath = seed?.remoteInitialPath ?? ''
   form.localInitialPath = seed?.localInitialPath ?? ''
   form.webBaseUrl = seed?.webBaseUrl ?? ''
@@ -539,6 +541,7 @@ async function save(andConnect = false): Promise<void> {
     authMethod: form.authMethod,
     privateKeyPath: form.authMethod === 'privateKey' ? form.privateKeyPath?.trim() || undefined : undefined,
     agentPath: form.authMethod === 'agent' ? form.agentPath?.trim() || undefined : undefined,
+    forwardAgent: form.forwardAgent ? true : undefined,
     remoteInitialPath: form.remoteInitialPath?.trim() || undefined,
     localInitialPath: form.localInitialPath?.trim() || undefined,
     webBaseUrl: form.webBaseUrl?.trim() || undefined,
@@ -844,6 +847,14 @@ async function save(andConnect = false): Promise<void> {
           </button>
           <template #content>
             <div class="flex flex-col gap-3 pt-3">
+              <div class="flex items-center justify-between gap-3 rounded-md border border-default px-3 py-2">
+                <div>
+                  <div class="text-sm font-medium text-highlighted">Allow SSH Agent Forwarding</div>
+                  <div class="text-xs text-muted">Forwards your local SSH agent to this host. Enable only on trusted servers — remote root users can access your forwarded agent.</div>
+                </div>
+                <USwitch v-model="form.forwardAgent" aria-label="Allow SSH Agent Forwarding" />
+              </div>
+
               <div class="flex items-center justify-between rounded-md border border-default px-3 py-2">
                 <div>
                   <div class="flex items-center gap-1 text-sm font-medium text-highlighted">

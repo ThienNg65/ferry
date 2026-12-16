@@ -274,3 +274,37 @@ describe('a saved proxy password is bound to its endpoint', () => {
     expect(keepSecretIfSameEndpoint({ type: 'http', host: 'h', port: 1 }, undefined, 'secret')).toBeUndefined()
   })
 })
+
+describe('forwardAgent persistence', () => {
+  it('defaults to disabled when omitted and persists when enabled', () => {
+    const store = SiteStore.getInstance()
+    const defaultSite = store.create({
+      name: 'Default Site',
+      host: 'default.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'agent'
+    })
+    expect(defaultSite.forwardAgent).toBeUndefined()
+
+    const forwardedSite = store.create({
+      name: 'Trusted Bastion',
+      host: 'trusted.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'agent',
+      forwardAgent: true
+    })
+    expect(forwardedSite.forwardAgent).toBe(true)
+
+    const updated = store.update(forwardedSite.id, {
+      name: 'Trusted Bastion',
+      host: 'trusted.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'agent',
+      forwardAgent: false
+    })
+    expect(updated.forwardAgent).toBeUndefined()
+  })
+})
