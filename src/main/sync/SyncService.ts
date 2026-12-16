@@ -38,12 +38,105 @@ const MTIME_TOLERANCE_MS = 2000
  * it's unit-testable without touching disk or a real SSH connection — see
  * SyncService.test.ts.
  */
-export function computePlan(sourceTree: TreeItem[], destTree: TreeItem[], deleteExtras: boolean): SyncPlan {
-  const destFiles = new Map(destTree.filter((e) => !e.isDir && !e.isSymlink).map((e) => [e.relPath, e]))
+
+function normalizePattern(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\/+/, '')
+    .replace(/^\/+/, '')
+    .replace(/\/+$/, '')
+}
+
+export function normalizeExcludePatterns(patterns?: string[]): string[] {
+  if (!patterns || patterns.length === 0) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of patterns) {
+    const norm = normalizePattern(raw)
+    if (!norm || seen.has(norm)) continue
+    seen.add(norm)
+    out.push(norm)
+  }
+  return out
+}
+
+function globToRegExp(pattern: string): RegExp {
+  let regex = '^'
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          regex += '(?:.*/)?'
+          i += 2
+        } else {
+          regex += '.*'
+          i += 1
+        }
+      } else {
+        regex += '[^/]*'
+      }
+    } else if (ch === '?') {
+      regex += '[^/]'
+    } else {
+      regex += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    }
+  }
+  regex += '$'
+  return new RegExp(regex)
+}
+
+export function matchesExcludePattern(relPath: string, patterns: string[]): boolean {
+  if (patterns.length === 0) return false
+  const normPath = relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  if (!normPath) return false
+  const segments = normPath.split('/')
+  for (const pattern of patterns) {
+    if (!pattern.includes('/')) {
+      const segRegex = globToRegExp(pattern)
+      if (segments.some((seg) => segRegex.test(seg))) return true
+      continue
+    }
+    if (globToRegExp(pattern).test(normPath)) return true
+    if (pattern.endsWith('/**')) {
+      const dirPrefix = pattern.slice(0, -3)
+      if (dirPrefix && globToRegExp(dirPrefix).test(normPath)) return true
+      if (dirPrefix && normPath.startsWith(`${dirPrefix}/`)) return true
+    } else if (normPath.startsWith(`${pattern}/`)) {
+      return true
+    }
+  }
+  return false
+}
+
+export function computePlan(
+  sourceTree: TreeItem[],
+  destTree: TreeItem[],
+  deleteExtras: boolean,
+  excludePatterns?: string[]
+): SyncPlan {
+  const normalizedPatterns = normalizeExcludePatterns(excludePatterns)
+  const filteredSource: TreeItem[] = []
+  let excludedCount = 0
+
+  for (const src of sourceTree) {
+    if (matchesExcludePattern(src.relPath, normalizedPatterns)) {
+      if (!src.isDir) excludedCount++
+      continue
+    }
+    filteredSource.push(src)
+  }
+
+  const destFiles = new Map(
+    destTree
+      .filter((e) => !e.isDir && !e.isSymlink && !matchesExcludePattern(e.relPath, normalizedPatterns))
+      .map((e) => [e.relPath, e])
+  )
   const toTransfer: SyncPlan['toTransfer'] = []
   let totalBytes = 0
 
-  for (const src of sourceTree) {
+  for (const src of filteredSource) {
     if (src.isDir || src.isSymlink) {
       continue
     }
@@ -60,8 +153,11 @@ export function computePlan(sourceTree: TreeItem[], destTree: TreeItem[], delete
 
   const toDelete: string[] = []
   if (deleteExtras) {
-    const sourceTopLevelNames = new Set(sourceTree.map((e) => e.relPath.split('/')[0]))
+    const sourceTopLevelNames = new Set(filteredSource.map((e) => e.relPath.split('/')[0]))
     for (const dest of destTree) {
+      if (matchesExcludePattern(dest.relPath, normalizedPatterns)) {
+        continue
+      }
       const topLevelName = dest.relPath.split('/')[0]
       // Entries under a shared top-level name are outside mirror's deletion scope.
       if (!sourceTopLevelNames.has(topLevelName)) {
@@ -70,7 +166,12 @@ export function computePlan(sourceTree: TreeItem[], destTree: TreeItem[], delete
     }
   }
 
-  return { toTransfer, toDelete, totalBytes }
+  return {
+    toTransfer,
+    toDelete,
+    totalBytes,
+    ...(normalizedPatterns.length > 0 ? { excludedCount } : {})
+  }
 }
 
 export function computeDiff(localTree: TreeItem[], remoteTree: TreeItem[]): CompareRow[] {
@@ -160,21 +261,22 @@ async function listRemoteTreeOrEmpty(sessionId: string, dirPath: string, include
  */
 async function loadTrees(options: SyncOptions): Promise<{ sourceTree: TreeItem[]; destTree: TreeItem[] }> {
   const isPush = options.direction === 'push'
-  // Mirror compares names on both sides, but symlinks are never transfer candidates.
+  const followSourceSymlinks = options.symlinkPolicy === 'follow'
+  // Mirror compares names on both sides, but destination symlinks are never followed.
   const includeSymlinks = options.deleteExtras
   const localTree = isPush
-    ? await listRecursive(options.localPath, includeSymlinks)
+    ? await listRecursive(options.localPath, includeSymlinks, followSourceSymlinks)
     : await listLocalTreeOrEmpty(options.localPath, includeSymlinks)
   const remoteTree = isPush
     ? await listRemoteTreeOrEmpty(options.sessionId, options.remotePath, includeSymlinks)
-    : await SessionManager.getInstance().shell(options.sessionId).readdirRecursive(options.remotePath, includeSymlinks)
+    : await SessionManager.getInstance().shell(options.sessionId).readdirRecursive(options.remotePath, includeSymlinks, followSourceSymlinks)
   return isPush ? { sourceTree: localTree, destTree: remoteTree } : { sourceTree: remoteTree, destTree: localTree }
 }
 
 /** Read-only preview of what a sync run would do — no writes, no deletes. */
 export async function previewSync(options: SyncOptions): Promise<SyncPlan> {
   const { sourceTree, destTree } = await loadTrees(options)
-  return computePlan(sourceTree, destTree, options.deleteExtras)
+  return computePlan(sourceTree, destTree, options.deleteExtras, options.excludePatterns)
 }
 
 function matchesApproval(plan: SyncPlan, approved: SyncPlan): boolean {
@@ -208,7 +310,8 @@ export async function runSync(
     const shell = SessionManager.getInstance().shell(options.sessionId)
     const { sourceTree, destTree } = await loadTrees(options)
     checkCancellation()
-    const plan = computePlan(sourceTree, destTree, options.deleteExtras)
+    const normalizedPatterns = normalizeExcludePatterns(options.excludePatterns)
+    const plan = computePlan(sourceTree, destTree, options.deleteExtras, options.excludePatterns)
     if (!matchesApproval(plan, approvedPlan)) {
       throw new SshError('VALIDATION', 'The folders changed. Preview again and review the updated plan.')
     }
@@ -216,7 +319,7 @@ export async function runSync(
     const safeLocalRoot = isPush ? undefined : await prepareSafeLocalDownloadRoot(options.localPath)
     if (isPush) await shell.mkdirRecursive(options.remotePath)
 
-    for (const dir of sourceTree.filter((e) => e.isDir)) {
+    for (const dir of sourceTree.filter((e) => e.isDir && !matchesExcludePattern(e.relPath, normalizedPatterns))) {
       checkCancellation()
       if (isPush) await shell.mkdirRecursive(joinRemote(options.remotePath, dir.relPath))
       else await ensureSafeLocalDownloadDirectory(safeLocalRoot!, joinLocal(safeLocalRoot!, dir.relPath))

@@ -223,4 +223,45 @@ describe('sync.ipc', () => {
       expect(result).toMatchObject({ ok: false, code: 'UNKNOWN', message: 'transfer failed' })
     })
   })
+
+  describe('sync rules validation', () => {
+    it('forwards excludePatterns and symlinkPolicy to previewSync', async () => {
+      syncServiceMock.previewSync.mockResolvedValueOnce({ toTransfer: [], toDelete: [], totalBytes: 0, excludedCount: 2 })
+      const options = {
+        sessionId: 's1',
+        localPath: 'C:\\local',
+        remotePath: '/remote',
+        direction: 'push',
+        deleteExtras: false,
+        excludePatterns: ['node_modules/**', '*.log'],
+        symlinkPolicy: 'follow'
+      }
+      const result = await invoke('sync:preview', options)
+      expect(syncServiceMock.previewSync).toHaveBeenCalledWith(options)
+      expect(result).toMatchObject({ ok: true, data: { excludedCount: 2 } })
+    })
+
+    it('rejects invalid symlinkPolicy or empty excludePatterns entries', async () => {
+      expect(
+        await invoke('sync:preview', {
+          sessionId: 's1',
+          localPath: 'a',
+          remotePath: 'b',
+          direction: 'push',
+          deleteExtras: false,
+          symlinkPolicy: 'invalid'
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:preview', {
+          sessionId: 's1',
+          localPath: 'a',
+          remotePath: 'b',
+          direction: 'push',
+          deleteExtras: false,
+          excludePatterns: ['   ']
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+    })
+  })
 })

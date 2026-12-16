@@ -693,6 +693,8 @@ export interface HistoryQuery {
 
 export type SyncDirection = 'push' | 'pull'
 
+export type SyncSymlinkPolicy = 'skip' | 'follow'
+
 export interface SyncOptions {
   sessionId: string
   localPath: string
@@ -700,6 +702,8 @@ export interface SyncOptions {
   direction: SyncDirection
   /** When true, deletes destination-only top-level entries not present anywhere in the source — the destructive half of "mirror," off by default. */
   deleteExtras: boolean
+  excludePatterns?: string[]
+  symlinkPolicy?: SyncSymlinkPolicy
 }
 
 export interface SyncPlanEntry {
@@ -713,6 +717,7 @@ export interface SyncPlan {
   toTransfer: SyncPlanEntry[]
   toDelete: string[]
   totalBytes: number
+  excludedCount?: number
 }
 
 export type CompareStatus = 'same' | 'localOnly' | 'remoteOnly' | 'localNewer' | 'remoteNewer' | 'sizeDiff'

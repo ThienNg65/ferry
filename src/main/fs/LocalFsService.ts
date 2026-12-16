@@ -307,8 +307,13 @@ export interface TreeEntry {
 }
 
 /** Walks parents before children. When requested, includes symlinks as leaves. */
-export async function listRecursive(dirPath: string, includeSymlinks = false): Promise<TreeEntry[]> {
+export async function listRecursive(
+  dirPath: string,
+  includeSymlinks = false,
+  followSymlinks = false
+): Promise<TreeEntry[]> {
   const results: TreeEntry[] = []
+  const visitedRealDirs = new Set<string>()
 
   async function walk(currentPath: string, relBase: string): Promise<void> {
     const dirents = await fs.readdir(currentPath, { withFileTypes: true })
@@ -321,13 +326,31 @@ export async function listRecursive(dirPath: string, includeSymlinks = false): P
       } else if (dirent.isFile()) {
         const stats = await fs.stat(fullPath)
         results.push({ relPath, isDir: false, size: stats.size, mtimeMs: stats.mtimeMs })
-      } else if (includeSymlinks && dirent.isSymbolicLink()) {
-        results.push({ relPath, isDir: false, isSymlink: true, size: 0 })
+      } else if (dirent.isSymbolicLink()) {
+        if (followSymlinks) {
+          const stats = await fs.stat(fullPath).catch(() => null)
+          if (!stats) continue
+          if (stats.isDirectory()) {
+            const realTarget = await fs.realpath(fullPath).catch(() => null)
+            if (!realTarget || visitedRealDirs.has(realTarget)) continue
+            visitedRealDirs.add(realTarget)
+            results.push({ relPath, isDir: true, size: 0 })
+            await walk(fullPath, relPath)
+          } else if (stats.isFile()) {
+            results.push({ relPath, isDir: false, size: stats.size, mtimeMs: stats.mtimeMs })
+          }
+        } else if (includeSymlinks) {
+          results.push({ relPath, isDir: false, isSymlink: true, size: 0 })
+        }
       }
     }
   }
 
   try {
+    if (followSymlinks) {
+      const rootReal = await fs.realpath(dirPath).catch(() => dirPath)
+      visitedRealDirs.add(rootReal)
+    }
     await walk(dirPath, '')
   } catch (e) {
     const code = (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'NOT_FOUND' : 'UNKNOWN'

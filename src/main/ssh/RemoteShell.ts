@@ -956,11 +956,13 @@ export class RemoteShell {
   /** Walks parents before children over SFTP. When requested, includes symlinks as leaves. */
   async readdirRecursive(
     remotePath: string,
-    includeSymlinks = false
+    includeSymlinks = false,
+    followSymlinks = false
   ): Promise<{ relPath: string; isDir: boolean; isSymlink?: true; size: number; mtimeMs?: number }[]> {
     const results: { relPath: string; isDir: boolean; isSymlink?: true; size: number; mtimeMs?: number }[] = []
+    const maxSymlinkDepth = 32
 
-    const walk = async (currentPath: string, relBase: string): Promise<void> => {
+    const walk = async (currentPath: string, relBase: string, depth: number): Promise<void> => {
       const entries = await this.readdir(currentPath)
       for (const entry of entries) {
         if (entry.filename === '.' || entry.filename === '..') {
@@ -976,21 +978,33 @@ export class RemoteShell {
           )
         }
         const relPath = relBase ? `${relBase}/${entry.filename}` : entry.filename
+        const childPath = `${currentPath.replace(/\/$/, '')}/${entry.filename}`
         if (entry.isSymlink) {
+          if (followSymlinks) {
+            if (depth >= maxSymlinkDepth) continue
+            const stats = await this.stat(childPath).catch(() => null)
+            if (!stats) continue
+            if (stats.isDirectory()) {
+              results.push({ relPath, isDir: true, size: 0 })
+              await walk(childPath, relPath, depth + 1)
+            } else if (stats.isFile()) {
+              results.push({ relPath, isDir: false, size: stats.size, mtimeMs: stats.mtime * 1000 })
+            }
+            continue
+          }
           if (includeSymlinks) results.push({ relPath, isDir: false, isSymlink: true, size: 0 })
           continue
         }
-        const childPath = `${currentPath.replace(/\/$/, '')}/${entry.filename}`
         if (entry.isDirectory) {
           results.push({ relPath, isDir: true, size: 0 })
-          await walk(childPath, relPath)
+          await walk(childPath, relPath, depth + 1)
         } else {
           results.push({ relPath, isDir: false, size: entry.size, mtimeMs: entry.mtimeMs })
         }
       }
     }
 
-    await walk(remotePath, '')
+    await walk(remotePath, '', 0)
     return results
   }
 
