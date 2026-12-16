@@ -779,6 +779,25 @@ describe('RemoteFsService.copyRemote', () => {
   const dirStat = { isDirectory: () => true, isSymbolicLink: () => false }
   const fileStat = { isDirectory: () => false, isSymbolicLink: () => false }
 
+  it('rejects a pre-aborted copy before opening SFTP streams', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const shell = {
+      sftp: vi.fn(),
+      stat: vi.fn(),
+      readdir: vi.fn(),
+      lstat: vi.fn(),
+      exec: vi.fn()
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    await expect(
+      copyRemote('sess-1', ['/srv/src/file.txt'], '/srv/dest', { signal: controller.signal })
+    ).rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(shell.sftp).not.toHaveBeenCalled()
+    expect(shell.exec).not.toHaveBeenCalled()
+  })
+
   it('uses SFTP ext_copy_data for regular files when supported', async () => {
     const sftp = {
       open: vi.fn((_p: string, flags: string, cb: (err: Error | null, h: Buffer) => void) =>
