@@ -48,6 +48,8 @@ on:
         required: false
       HOMEBREW_TAP_TOKEN:
         required: false
+      VERCEL_DEPLOY_HOOK_URL:
+        required: false
 
 permissions:
   contents: read
@@ -67,6 +69,7 @@ jobs:
     outputs:
       should_build: ${{ steps.decision.outputs.should_build }}
       can_publish: ${{ steps.decision.outputs.can_publish }}
+      signing_mode: ${{ steps.target.outputs.signing_mode }}
       tag: ${{ steps.target.outputs.tag }}
       version: ${{ steps.target.outputs.version }}
     steps:
@@ -84,6 +87,7 @@ jobs:
           if [ -z "${INPUT_TAG:-}" ]; then
             echo "has_tag=false" >> "$GITHUB_OUTPUT"
             echo "check_published=false" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=unsigned" >> "$GITHUB_OUTPUT"
             echo "tag=" >> "$GITHUB_OUTPUT"
             echo "version=" >> "$GITHUB_OUTPUT"
             exit 0
@@ -97,12 +101,10 @@ jobs:
             [ -n "${!v:-}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then
-            echo "::notice::Skipping signed macOS Direct publish for $INPUT_TAG: missing Apple secrets:$missing"
-            echo "has_tag=true" >> "$GITHUB_OUTPUT"
-            echo "check_published=false" >> "$GITHUB_OUTPUT"
-            echo "tag=" >> "$GITHUB_OUTPUT"
-            echo "version=" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "::notice::Publishing unsigned macOS Direct beta assets for $INPUT_TAG (missing Apple secrets:$missing)"
+            echo "signing_mode=unsigned" >> "$GITHUB_OUTPUT"
+          else
+            echo "signing_mode=signed" >> "$GITHUB_OUTPUT"
           fi
           echo "has_tag=true" >> "$GITHUB_OUTPUT"
           echo "check_published=true" >> "$GITHUB_OUTPUT"
@@ -218,6 +220,7 @@ jobs:
           key: macos-direct-node-24.22.3-${{ matrix.arch }}
 
       - name: Prepare Developer ID keychain and notarization key
+        if: needs.preflight.outputs.signing_mode == 'signed'
         env:
           APPLE_DEVELOPER_ID_CERT_P12: ${{ secrets.APPLE_DEVELOPER_ID_CERT_P12 }}
           APPLE_DEVELOPER_ID_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERT_PASSWORD }}
@@ -278,13 +281,16 @@ jobs:
       - name: Run macOS Direct Release Gate (${{ matrix.arch }})
         env:
           CAN_PUBLISH: ${{ needs.preflight.outputs.can_publish }}
+          SIGNING_MODE: ${{ needs.preflight.outputs.signing_mode }}
           FERRY_LICENSE_PUBLIC_KEY: ${{ secrets.FERRY_LICENSE_PUBLIC_KEY }}
           FERRY_UPDATE_PUBLIC_KEY: ${{ secrets.FERRY_UPDATE_PUBLIC_KEY }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           GATE_ARGS=(--arch "${{ matrix.arch }}" --app "dist/macos-direct-${{ matrix.arch }}/Ferry.app" --dmg "dist/macos-direct-${{ matrix.arch }}/Ferry-${VERSION}-${{ matrix.arch }}.dmg")
-          if [ "$CAN_PUBLISH" = "true" ] || [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
+          if [ "$SIGNING_MODE" = "signed" ] || [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
             GATE_ARGS+=(--require-notarized --require-license-key)
+          elif [ "$CAN_PUBLISH" = "true" ]; then
+            GATE_ARGS+=(--require-license-key)
           fi
           node scripts/release-gate-mac.mjs "${GATE_ARGS[@]}"
 
@@ -373,16 +379,19 @@ jobs:
         id: cask
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
+          SIGNING_MODE: ${{ needs.preflight.outputs.signing_mode }}
         run: |
           set -euo pipefail
           SHA_ARM=$(awk '{print $1}' dist/arm64/SHA256SUMS-macos-arm64.txt)
           SHA_INTEL=$(awk '{print $1}' dist/x86_64/SHA256SUMS-macos-x86_64.txt)
           cat dist/arm64/SHA256SUMS-macos-arm64.txt dist/x86_64/SHA256SUMS-macos-x86_64.txt > dist/SHA256SUMS-macos.txt
-          node scripts/generate-homebrew-cask.mjs \
-            --version "$VERSION" \
-            --sha-arm64 "$SHA_ARM" \
-            --sha-x86_64 "$SHA_INTEL" \
-            --out dist/ferry.rb
+          if [ "$SIGNING_MODE" = "signed" ]; then
+            node scripts/generate-homebrew-cask.mjs \
+              --version "$VERSION" \
+              --sha-arm64 "$SHA_ARM" \
+              --sha-x86_64 "$SHA_INTEL" \
+              --out dist/ferry.rb
+          fi
 
       - name: Upload macOS Direct assets to public GitHub Release
         env:
@@ -401,7 +410,35 @@ jobs:
           fi
           gh release upload "$TAG" "${macos_assets[@]}" --repo "$PUBLIC_REPO"
 
+      - name: Update public release notes with macOS downloads
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          SIGNING_MODE: ${{ needs.preflight.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          body=$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json body --jq '.body')
+          if printf '%s\n' "$body" | grep -Fq "Ferry-${VERSION}-arm64.dmg"; then
+            echo "Public release notes for $TAG already include macOS downloads."
+            exit 0
+          fi
+          notes_file="$RUNNER_TEMP/macos-release-notes.md"
+          if [ "$SIGNING_MODE" = "signed" ]; then
+            channel_note="notarized"
+          else
+            channel_note="Beta, Unsigned"
+          fi
+          {
+            printf '%s\n' "$body"
+            printf -- '- **macOS (Terminal, Recommended):** `curl -fsSL https://www.ferryssh.com/install.sh | sh` (SHA-256 verified, %s)\n' "$channel_note"
+            printf -- '- **macOS Apple Silicon (DMG):** `Ferry-%s-arm64.dmg` under **Assets** (%s)\n' "$VERSION" "$channel_note"
+            printf -- '- **macOS Intel (DMG):** `Ferry-%s-x86_64.dmg` under **Assets** (%s)\n' "$VERSION" "$channel_note"
+          } > "$notes_file"
+          gh release edit "$TAG" --repo "$PUBLIC_REPO" --notes-file "$notes_file"
+
       - name: Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured
+        if: needs.preflight.outputs.signing_mode == 'signed'
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAP_REPO: ThienNg65/homebrew-ferry
@@ -433,4 +470,14 @@ jobs:
                 --head "$BRANCH" \
                 --base main
             fi
+          fi
+
+      - name: Trigger website rebuild after macOS Direct publish
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$VERCEL_DEPLOY_HOOK_URL" ]; then
+            curl --fail --silent --show-error -X POST "$VERCEL_DEPLOY_HOOK_URL" >/dev/null
+          else
+            echo "VERCEL_DEPLOY_HOOK_URL not configured; skipping website rebuild."
           fi

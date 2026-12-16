@@ -1,4 +1,5 @@
 import Cocoa
+import Security
 import WebKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
@@ -11,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard let res = ResourceLocator.resolve() else { fail("Ferry resources are missing."); return }
-    guard let key = MasterKey.load() else { fail("Could not open the Ferry key in the Keychain."); return }
+    guard let key = loadMasterKey() else { return }
 
     let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Ferry")
@@ -121,6 +122,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
   func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
     return nil
+  }
+
+  private func loadMasterKey() -> Data? {
+    while true {
+      switch MasterKey.load() {
+      case .success(let key):
+        return key
+      case .failure(.accessDenied):
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Keychain access is required to unlock your saved servers"
+        alert.informativeText = "After updating Ferry, macOS asks you to approve access to the \"js.ferry.app\" Keychain item. Click Retry, then choose \"Always Allow\" in the macOS Keychain prompt so Ferry can decrypt your saved credentials."
+        alert.addButton(withTitle: "Retry")
+        alert.addButton(withTitle: "Quit")
+        if alert.runModal() == .alertFirstButtonReturn {
+          continue
+        }
+        NSApp.terminate(nil)
+        return nil
+      case .failure(.invalidKeyLength(let length)):
+        fail("The Ferry Keychain item has an unexpected length (\(length) bytes).")
+        return nil
+      case .failure(.randomFailed(let status)):
+        fail(keychainFailureMessage("Could not generate a Ferry Keychain key", status: status))
+        return nil
+      case .failure(.keychainError(let status)):
+        fail(keychainFailureMessage("Could not open the Ferry key in the Keychain", status: status))
+        return nil
+      }
+    }
+  }
+
+  private func keychainFailureMessage(_ prefix: String, status: OSStatus) -> String {
+    if let message = SecCopyErrorMessageString(status, nil) as String? {
+      return "\(prefix) (\(status): \(message))."
+    }
+    return "\(prefix) (OSStatus \(status))."
   }
 
   private func fail(_ message: String) {

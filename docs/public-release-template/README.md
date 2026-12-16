@@ -1,8 +1,8 @@
 # Ferry
 
-**Files, terminal, live logs, and server monitoring in one lightweight Windows app, over a single SSH connection.**
+**Files, terminal, live logs, and server monitoring in one lightweight desktop app for Windows, Linux, and macOS, over a single SSH connection.**
 
-Ferry is a local-first Windows SSH/SFTP desktop workspace for developers, sysadmins, and DevOps engineers. Instead of separate WinSCP, PuTTY, log tail, and monitoring windows, you connect once and manage remote files, run commands, watch live logs, and inspect server health side by side.
+Ferry is a local-first SSH/SFTP desktop workspace for developers, sysadmins, and DevOps engineers. Instead of separate WinSCP, PuTTY, log tail, and monitoring windows, you connect once and manage remote files, run commands, watch live logs, and inspect server health side by side.
 
 > **Website:** [www.ferryssh.com](https://www.ferryssh.com) · **Install from:** [Microsoft Store](https://apps.microsoft.com/detail/9PJPWK568P53) · [GitHub Releases](../../releases/latest)
 
@@ -13,7 +13,7 @@ Ferry is a local-first Windows SSH/SFTP desktop workspace for developers, sysadm
 - **Integrated SSH Terminal:** GPU-accelerated `@xterm/xterm` terminal embedded alongside your files on the same server tab.
 - **Live Remote Log Tailing (`tail -F`):** Follow server logs as they are written with level filtering, keyword highlighting, and search.
 - **Built-In Server Resource Monitor:** Track live CPU, memory, load averages, disk usage, and top processes over the same SSH connection.
-- **SSH & Local-First Privacy:** Supports passwords, SSH keys, SSH agents, jump hosts (bastions), SOCKS/HTTP proxies, trust-on-first-use host-key verification, and real 2FA/keyboard-interactive prompts. Zero telemetry, zero mandatory cloud accounts, and Windows DPAPI (`CryptProtectData`) encryption at rest.
+- **SSH & Local-First Privacy:** Supports passwords, SSH keys, SSH agents, jump hosts (bastions), SOCKS/HTTP proxies, trust-on-first-use host-key verification, and real 2FA/keyboard-interactive prompts. Zero telemetry, zero mandatory cloud accounts, and local OS encryption (Windows DPAPI, Linux `libsecret`, macOS Keychain).
 - **Workspace:** Browser-style multi-session tabs, colour-coded environments, directory bookmarks, command palette (`Ctrl+K`), and light/dark mode.
 
 ## Screenshots
@@ -30,15 +30,33 @@ Ferry is a local-first Windows SSH/SFTP desktop workspace for developers, sysadm
 
 ## Download & Install
 
-Requires **Windows 10 or Windows 11 (64-bit)**. Pick one of these installation channels:
+Pick the installation channel for your OS:
+
+### Windows (Windows 10 / 11 x64)
 
 1. **Microsoft Store (Recommended):** [Get Ferry from Microsoft Store](https://apps.microsoft.com/detail/9PJPWK568P53) (or open directly via [`ms-windows-store://pdp/?productid=9PJPWK568P53`](ms-windows-store://pdp/?productid=9PJPWK568P53))
    - 1-click Store-trusted install with **no Windows SmartScreen warning** and automatic Store updates.
 2. **Direct Windows Installer (`Ferry-Setup-*.exe`)**: [Download from GitHub Releases](../../releases/latest)
-   - ~23 MB NSIS installer with built-in automatic updates from this repository.
+   - NSIS installer with built-in automatic updates from this repository.
    - *Note:* The direct `.exe` installer is currently unsigned, so Windows SmartScreen may ask you to confirm (`More info` → `Run anyway`) on first run. Prefer the Microsoft Store build if you want a signed install.
 3. **Portable ZIP (`Ferry-Portable-*-win-x64.zip`)**: [Download from GitHub Releases](../../releases/latest)
    - Zero-install archive for jump boxes, restricted workstations, or USB drives.
+
+### Linux (x64 & ARM64)
+
+- **Debian / Ubuntu (`.deb`):** `ferry_*_amd64.deb` / `ferry_*_arm64.deb` under [GitHub Releases](../../releases/latest)
+- **Fedora / RHEL (`.rpm`):** `ferry-*-1.x86_64.rpm` / `ferry-*-1.aarch64.rpm` under [GitHub Releases](../../releases/latest)
+- **Portable Archive (`.tar.gz`):** `Ferry-*-linux-x64.tar.gz` / `Ferry-*-linux-arm64.tar.gz` (Ed25519-signed auto-updates, `SHA256SUMS-linux-*.txt`)
+
+### macOS 13.5+ (Beta · Unsigned)
+
+1. **Terminal Install (Recommended — skips browser Gatekeeper prompt):**
+   ```sh
+   curl -fsSL https://www.ferryssh.com/install.sh | sh
+   ```
+   Verifies SHA-256 against `SHA256SUMS-macos.txt` and installs `/Applications/Ferry.app` (or `~/Applications/Ferry.app`).
+2. **Direct DMG (`Ferry-*-arm64.dmg` / `Ferry-*-x86_64.dmg`)**: [Download from GitHub Releases](../../releases/latest)
+   - Browser downloads of unsigned Beta `.dmg` builds trigger Gatekeeper. After dragging `Ferry.app` to Applications, run `xattr -dr com.apple.quarantine /Applications/Ferry.app` or use **System Settings → Privacy & Security → Open Anyway**.
 
 <details>
 <summary>Upgrading from legacy versions (v0.18.0 or earlier)</summary>
