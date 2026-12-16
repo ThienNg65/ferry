@@ -66,6 +66,7 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
     ;({ SessionManager } = await import('../ssh/SessionManager'))
     SessionManager.getInstance().setHostKeyPrompter(async () => true)
     ;({ EditSessionManager } = await import('./EditSessionManager'))
+    ;(await import('../ssh/registerSessionTeardown')).registerSessionTeardown()
     remote = await import('../fs/RemoteFsService')
     sessionId = (
       await SessionManager.getInstance().openQuickConnect(
@@ -109,8 +110,8 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
 
     await new Promise((r) => setTimeout(r, 1500))
     await fs.writeFile(localTempPath, 'my edit again')
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(events.filter((e) => e.editId === editId && e.state === 'remote-changed')).toHaveLength(1)
+    await waitFor(() => events.filter((e) => e.editId === editId && e.state === 'remote-changed').length >= 2)
+    expect(events.filter((e) => e.editId === editId && e.state === 'remote-changed').map((e) => e.conflictRevision)).toEqual([1, 2])
     await fs.writeFile(localTempPath, 'my edit')
     await manager.forceReupload(editId)
     expect(await readRemote(remotePath)).toBe('my edit')
@@ -145,7 +146,7 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
     const { editId, localTempPath } = await manager.openRemote(sessionId, remotePath)
     const shell = SessionManager.getInstance().shell(sessionId)
     const sftp = await shell.sftp()
-    const createWriteStream = vi.spyOn(sftp, 'createWriteStream').mockImplementationOnce((stagingPath) => {
+    const createWriteStream = vi.spyOn(sftp, 'createWriteStream').mockImplementation((stagingPath) => {
       const stream = new Writable({
         write(chunk: Buffer, _encoding, callback) {
           sftp.writeFile(stagingPath, chunk.subarray(0, 1), (error) => {
@@ -176,9 +177,10 @@ describe.skipIf(!serverAvailable)('EditSessionManager against a real SFTP server
         expect.objectContaining({ filename: path.posix.basename(stagedPath) })
       )
 
-      // A legitimate empty save also has to finish and close successfully.
+      createWriteStream.mockRestore()
+      const eventsBeforeRetry = events.length
       await fs.writeFile(localTempPath, '')
-      await waitFor(() => events.some((e) => e.editId === editId && e.state === 'reuploaded'))
+      await waitFor(() => events.slice(eventsBeforeRetry).some((e) => e.editId === editId && e.state === 'reuploaded'))
       expect(await readRemote(remotePath)).toBe('')
       expect(await manager.listEdits()).toContainEqual(expect.objectContaining({ editId, dirty: false }))
     } finally {

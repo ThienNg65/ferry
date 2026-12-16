@@ -38,16 +38,18 @@ defineExpose({
     @update:model-value="(v: unknown) => emit('update:modelValue', String(v ?? ''))"
   >
     <template #trailing>
-      <UButton
-        type="button"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-        :aria-label="visible ? `Hide ${label}` : `Show ${label}`"
-        :aria-pressed="visible"
-        @click="visible = !visible"
-      />
+      <UTooltip :text="visible ? `Hide ${label}` : `Show ${label}`">
+        <UButton
+          type="button"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :icon="visible ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+          :aria-label="visible ? `Hide ${label}` : `Show ${label}`"
+          :aria-pressed="visible"
+          @click="visible = !visible"
+        />
+      </UTooltip>
     </template>
   </UInput>
 </template>

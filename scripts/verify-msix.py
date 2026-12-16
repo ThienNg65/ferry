@@ -108,6 +108,7 @@ def verify_package(package, version):
             "resources.neu",
             "extensions/js.ferry.sidecar/index.cjs",
             "extensions/js.ferry.sidecar/node.exe",
+            "extensions/js.ferry.sidecar/koffi/win32_x64/koffi.node",
         }
         for label, (path, size) in logos.items():
             require(path, f"Missing manifest path for {label}")
@@ -136,8 +137,8 @@ def main():
     try:
         package_version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
         version = os.environ.get("FERRY_MSIX_VERSION", "").strip() or f"{package_version.split('-', 1)[0]}.0"
-        packages = list(args.dist.glob("FerryFileClient-*.msix"))
-        expected_name = f"FerryFileClient-{version}-x64.msix"
+        packages = list(args.dist.glob("Ferry-*.msix"))
+        expected_name = f"Ferry-{version}-x64.msix"
         require(
             len(packages) == 1 and packages[0].name == expected_name,
             f"Expected exactly one MSIX named {expected_name}, found {[package.name for package in packages]}",

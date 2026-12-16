@@ -1,5 +1,5 @@
 import { writeFileSync } from 'fs'
-import { lstat, mkdtemp, mkdir, rm, symlink, writeFile, readFile } from 'fs/promises'
+import { lstat, mkdtemp, mkdir, realpath, rm, symlink, writeFile, readFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { Client } from 'ssh2'
@@ -21,7 +21,7 @@ function dir(relPath: string): TreeItem {
 describe('computePlan', () => {
   it('transfers a file missing from the destination', () => {
     const plan = computePlan([file('a.txt', 10, 1000)], [], false)
-    expect(plan.toTransfer).toEqual([{ relPath: 'a.txt', size: 10 }])
+    expect(plan.toTransfer).toEqual([{ relPath: 'a.txt', size: 10, action: 'new' }])
     expect(plan.totalBytes).toBe(10)
   })
 
@@ -32,12 +32,12 @@ describe('computePlan', () => {
 
   it('transfers a file whose size differs, even with identical mtime', () => {
     const plan = computePlan([file('a.txt', 20, 1000)], [file('a.txt', 10, 1000)], false)
-    expect(plan.toTransfer).toEqual([{ relPath: 'a.txt', size: 20 }])
+    expect(plan.toTransfer).toEqual([{ relPath: 'a.txt', size: 20, action: 'overwrite' }])
   })
 
   it('transfers a file whose source mtime is newer than the destination beyond the tolerance window', () => {
     const plan = computePlan([file('a.txt', 10, 10_000)], [file('a.txt', 10, 1000)], false)
-    expect(plan.toTransfer).toEqual([{ relPath: 'a.txt', size: 10 }])
+    expect(plan.toTransfer).toEqual([{ relPath: 'a.txt', size: 10, action: 'overwrite' }])
   })
 
   it('does NOT transfer when the source is only marginally newer (within the 2s tolerance — SFTP whole-second mtime vs. local ms-precision)', () => {
@@ -52,7 +52,7 @@ describe('computePlan', () => {
 
   it('ignores directory entries when diffing files', () => {
     const plan = computePlan([dir('sub'), file('sub/a.txt', 5, 1000)], [dir('sub')], false)
-    expect(plan.toTransfer).toEqual([{ relPath: 'sub/a.txt', size: 5 }])
+    expect(plan.toTransfer).toEqual([{ relPath: 'sub/a.txt', size: 5, action: 'new' }])
   })
 
   it('produces no deletions when deleteExtras is false, even if the destination has extras', () => {
@@ -178,9 +178,38 @@ describe('runSync approval and recovery', () => {
       signal: new AbortController().signal,
       reportProgress: vi.fn()
     })).resolves.toEqual({ deletedCount: 3, queuedTransferIds: ['download-job'] })
-    expect(enqueue).toHaveBeenCalledWith(options.sessionId, 'download', join(destination, 'download.txt'), '/remote/download.txt')
+    const safeDestination = await realpath(destination)
+    expect(enqueue).toHaveBeenCalledWith(
+      options.sessionId,
+      'download',
+      join(safeDestination, 'download.txt'),
+      '/remote/download.txt',
+      undefined,
+      safeDestination
+    )
     await expect(lstat(extra)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(targetFile, 'utf8')).toBe('keep')
+  })
+
+  it('rejects a symlinked local subdirectory on pull without creating descendants or queuing transfers', async () => {
+    const outside = join(localPath, 'outside')
+    const destination = join(localPath, 'destination')
+    await mkdir(outside)
+    await mkdir(destination)
+    const linkKind = process.platform === 'win32' ? 'junction' : 'dir'
+    await symlink(outside, join(destination, 'sub'), linkKind)
+    options.localPath = destination
+    options.deleteExtras = false
+    remoteTree.mockResolvedValue([dir('sub'), dir('sub/nested'), file('sub/nested/a.txt', 3)])
+    const enqueue = vi.spyOn(TransferQueue.getInstance(), 'enqueue').mockReturnValue('download-job')
+
+    const approved = await previewSync(options)
+    await expect(runSync(options, approved, {
+      signal: new AbortController().signal,
+      reportProgress: vi.fn()
+    })).rejects.toThrow(/symbolic links and reparse points/)
+    expect(enqueue).not.toHaveBeenCalled()
+    await expect(lstat(join(outside, 'nested'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('previews remote links as leaves and unlinks them before removing the extra directory', async () => {
@@ -225,7 +254,7 @@ describe('runSync approval and recovery', () => {
       reportProgress: () => controller.abort()
     })).rejects.toMatchObject({
       code: 'CANCELLED',
-      message: expect.stringContaining(`Confirmed deletions\n${join(localPath, 'extra', 'reviewed.txt')}`)
+      message: expect.stringContaining(`Confirmed deletions\n${join(await realpath(localPath), 'extra', 'reviewed.txt')}`)
     })
     expect((await previewSync(options)).toDelete).toEqual(['extra'])
   })
@@ -240,5 +269,16 @@ describe('runSync approval and recovery', () => {
       reportProgress: () => writeFileSync(laterFile, 'unreviewed')
     })).rejects.toThrow(/Could not confirm deletion.*1 destination item/)
     expect(await readFile(laterFile, 'utf8')).toBe('unreviewed')
+  })
+
+  it('rejects stale approval when a new transfer becomes an overwrite after preview', async () => {
+    remoteTree.mockResolvedValue([file('a.txt', 100, 100_000)])
+    const approved = await previewSync(options)
+    expect(approved.toTransfer[0]?.action).toBe('new')
+    await writeFile(join(localPath, 'a.txt'), 'changed-on-dest')
+    await expect(runSync(options, approved, {
+      signal: new AbortController().signal,
+      reportProgress: () => undefined
+    })).rejects.toThrow(/folders changed/i)
   })
 })

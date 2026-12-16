@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import {
   extractJsonPayload,
+  extractLogSource,
   getLogLevelStyles,
   parseTimestampPrefix,
   type LogLevel
@@ -21,6 +23,7 @@ const emit = defineEmits<{
   prev: []
   next: []
   togglePin: []
+  explain: []
   close: []
 }>()
 
@@ -29,6 +32,8 @@ const notify = useNotify()
 const levelStyles = computed(() => getLogLevelStyles(props.level))
 const tsParsed = computed(() => parseTimestampPrefix(props.text))
 const jsonPayload = computed(() => extractJsonPayload(props.text))
+const parts = computed(() => extractLogSource(props.text))
+const LEVEL_LABELS: Record<LogLevel, string> = { error: 'Error', warn: 'Warning', info: 'Info', debug: 'Debug', default: 'Unclassified' }
 
 const formattedJson = computed(() => {
   if (!jsonPayload.value) return ''
@@ -108,10 +113,10 @@ const flattenedJson = computed<{ fields: Array<{ key: string; value: string }>; 
   return { fields, truncated: state.truncated }
 })
 
-async function copyValue(value: string, label = 'Copied to clipboard'): Promise<void> {
+async function copyValue(value: string, label: string, copyKey: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(value)
-    notify.success(label)
+    notify.success(label, undefined, { log: false, copyKey })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
@@ -136,7 +141,7 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
         </span>
         <span
           v-if="jsonPayload"
-          class="inline-block shrink-0 rounded bg-primary/10 px-1 py-0.2 font-mono text-3xs font-semibold text-primary ring-1 ring-primary/20"
+          class="inline-block shrink-0 rounded bg-primary/10 px-1 py-0.2 font-mono text-2xs font-semibold text-primary ring-1 ring-primary/20"
         >
           JSON
         </span>
@@ -165,26 +170,6 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
             @click="emit('next')"
           />
         </UTooltip>
-        <UTooltip :text="pinned ? 'Unpin line' : 'Pin line'">
-          <UButton
-            :aria-label="pinned ? 'Unpin line' : 'Pin line'"
-            icon="i-lucide-bookmark"
-            size="xs"
-            :color="pinned ? 'primary' : 'neutral'"
-            :variant="pinned ? 'soft' : 'ghost'"
-            @click="emit('togglePin')"
-          />
-        </UTooltip>
-        <UTooltip text="Copy raw line">
-          <UButton
-            aria-label="Copy raw line"
-            icon="i-lucide-copy"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            @click="copyValue(text, 'Line copied')"
-          />
-        </UTooltip>
         <UTooltip text="Close inspector (Esc)">
           <UButton
             aria-label="Close inspector"
@@ -200,20 +185,34 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
 
     <!-- Inspector Body -->
     <div class="min-h-0 flex-1 overflow-y-auto p-3 space-y-3 text-xs">
-      <!-- Metadata Strip -->
-      <div class="flex flex-wrap items-center gap-2 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 text-2xs">
-        <div v-if="tsParsed.timestamp" class="flex items-center gap-1 min-w-0">
-          <UIcon name="i-lucide-clock" class="size-3 shrink-0 text-muted" />
-          <span class="font-mono text-default truncate select-text">{{ tsParsed.timestamp }}</span>
+      <!-- Fields: time, level, source -->
+      <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-md border border-muted bg-muted/20 px-2.5 py-2 text-meta">
+        <template v-if="tsParsed.timestamp">
+          <dt class="text-muted">Time</dt>
+          <dd class="min-w-0 truncate font-mono text-default select-text tabular-nums" :title="tsParsed.timestamp">{{ tsParsed.timestamp }}</dd>
+        </template>
+        <dt class="text-muted">Level</dt>
+        <dd class="text-default">{{ LEVEL_LABELS[level] }}</dd>
+        <template v-if="parts.source">
+          <dt class="text-muted">Source</dt>
+          <dd class="min-w-0 truncate font-mono text-default select-text">{{ parts.source }}</dd>
+        </template>
+        <dt class="text-muted">Length</dt>
+        <dd class="font-mono tabular-nums text-muted">{{ text.length.toLocaleString() }} chars</dd>
+      </dl>
+
+      <!-- Message (JSON lines show their text before the payload instead) -->
+      <div v-if="!jsonPayload && parts.message" class="space-y-1">
+        <div class="text-2xs font-medium text-muted">Message</div>
+        <div class="rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 font-mono text-row text-default break-words select-text">
+          {{ parts.message }}
         </div>
-        <span v-if="tsParsed.timestamp" class="text-dimmed">•</span>
-        <span class="font-mono text-muted tabular-nums">{{ text.length.toLocaleString() }} chars</span>
       </div>
 
       <!-- Extracted Prefix (if line has text before JSON) -->
       <div v-if="jsonPayload && jsonPayload.prefix" class="space-y-1">
-        <div class="text-2xs font-medium uppercase tracking-wider text-muted">Message</div>
-        <div class="rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 font-mono text-2xs text-default break-words select-text">
+        <div class="text-2xs font-medium text-muted">Message</div>
+        <div class="rounded-md border border-muted bg-muted/20 px-2.5 py-1.5 font-mono text-row text-default break-words select-text">
           {{ jsonPayload.prefix }}
         </div>
       </div>
@@ -221,10 +220,10 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
       <!-- Structured JSON Fields -->
       <div v-if="flattenedJson.fields.length > 0" class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-2xs font-medium uppercase tracking-wider text-muted">
+          <span class="text-2xs font-medium text-muted">
             Fields ({{ flattenedJson.fields.length }}{{ flattenedJson.truncated ? '+' : '' }})
           </span>
-          <span v-if="flattenedJson.truncated" class="text-3xs text-warning">
+          <span v-if="flattenedJson.truncated" class="text-2xs text-warning">
             Truncated (max {{ MAX_FLAT_FIELDS }} fields / depth {{ MAX_FLAT_DEPTH }})
           </span>
         </div>
@@ -245,9 +244,9 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
                 type="button"
                 :aria-label="`Copy ${field.key}`"
                 class="shrink-0 rounded p-0.5 text-muted opacity-60 transition-opacity hover:bg-muted hover:text-default group-hover/field:opacity-100 focus-visible:opacity-100 cursor-pointer"
-                @click="copyValue(field.value, `Copied ${field.key}`)"
+                @click="copyValue(field.value, `Copied ${field.key}`, `field-${field.key}`)"
               >
-                <UIcon name="i-lucide-copy" class="size-3" />
+                <CopyIcon :copy-key="`field-${field.key}`" />
               </button>
             </UTooltip>
           </div>
@@ -257,28 +256,68 @@ async function copyValue(value: string, label = 'Copied to clipboard'): Promise<
       <!-- Pretty-Printed JSON -->
       <div v-if="jsonPayload" class="space-y-1">
         <div class="flex items-center justify-between">
-          <span class="text-2xs font-medium uppercase tracking-wider text-muted">JSON Payload</span>
+          <span class="text-2xs font-medium text-muted">JSON payload</span>
           <UButton
             label="Copy JSON"
-            icon="i-lucide-copy"
             size="xs"
             color="neutral"
             variant="ghost"
-            @click="copyValue(formattedJson, 'Formatted JSON copied')"
-          />
+            @click="copyValue(formattedJson, 'Formatted JSON copied', 'json')"
+          >
+            <template #leading>
+              <CopyIcon copy-key="json" icon-class="size-4" />
+            </template>
+          </UButton>
         </div>
-        <pre class="overflow-x-auto rounded-md border border-muted bg-muted/40 p-2.5 font-mono text-2xs leading-relaxed text-default select-text">{{ formattedJson }}</pre>
+        <pre class="overflow-x-auto rounded-md border border-muted bg-muted/40 p-2.5 font-mono text-meta leading-relaxed text-default select-text">{{ formattedJson }}</pre>
       </div>
 
       <!-- Raw Line -->
       <div class="space-y-1">
         <div class="flex items-center justify-between">
-          <span class="text-2xs font-medium uppercase tracking-wider text-muted">Raw Line</span>
+          <span class="text-2xs font-medium text-muted">Raw line</span>
         </div>
-        <div class="rounded-md border border-muted bg-muted/20 p-2.5 font-mono text-2xs leading-relaxed text-default whitespace-pre-wrap break-all select-text">
+        <div class="rounded-md border border-muted bg-muted/20 p-2.5 font-mono text-row leading-relaxed text-default whitespace-pre-wrap break-all select-text">
           {{ text }}
         </div>
       </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="flex shrink-0 items-center gap-1.5 border-t border-muted bg-muted/20 px-3 py-2">
+      <UButton
+        label="Copy"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        aria-label="Copy raw line"
+        @click="copyValue(text, 'Line copied', 'line')"
+      >
+        <template #leading>
+          <CopyIcon copy-key="line" icon-class="size-4" />
+        </template>
+      </UButton>
+      <UButton
+        :label="pinned ? 'Unpin' : 'Pin'"
+        icon="i-lucide-bookmark"
+        size="xs"
+        color="neutral"
+        :variant="pinned ? 'soft' : 'outline'"
+        :aria-label="pinned ? 'Unpin line' : 'Pin line'"
+        :aria-pressed="pinned"
+        @click="emit('togglePin')"
+      />
+      <UButton
+        label="Ask Companion"
+        icon="i-lucide-sparkles"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        class="ml-auto"
+        :ui="{ leadingIcon: 'text-primary' }"
+        aria-label="Explain this log with Companion"
+        @click="emit('explain')"
+      />
     </div>
   </aside>
 </template>

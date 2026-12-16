@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { KEYWORD_CLASSES } from '../../utils/keywordHighlight'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: string
   matchCount: number
   currentMatch: number
@@ -13,7 +14,12 @@ const props = defineProps<{
   keywords?: string[]
   searchPending?: boolean
   placeholder?: string
-}>()
+  showLogControls?: boolean
+  showClose?: boolean
+}>(), {
+  showLogControls: true,
+  showClose: false
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -100,7 +106,7 @@ function onKeydown(e: KeyboardEvent): void {
   } else if (e.altKey && e.key.toLowerCase() === 'r') {
     e.preventDefault()
     emit('update:isRegex', !props.isRegex)
-  } else if (e.altKey && e.key.toLowerCase() === 'f') {
+  } else if (props.showLogControls && e.altKey && e.key.toLowerCase() === 'f') {
     e.preventDefault()
     emit('update:filterOnly', !props.filterOnly)
   }
@@ -121,21 +127,48 @@ function onKeydown(e: KeyboardEvent): void {
         icon="i-lucide-search"
         size="xs"
         class="w-full"
-        :class="modelValue.length > 0 ? '[&_input]:pr-7' : ''"
+        :ui="{ trailing: 'pointer-events-auto gap-0.5 pe-1', base: modelValue.length > 0 ? 'pe-24' : 'pe-[4.5rem]' }"
         :color="regexError ? 'error' : 'neutral'"
         @update:model-value="emit('update:modelValue', String($event))"
         @keydown="onKeydown"
-      />
-      <button
-        v-if="modelValue.length > 0"
-        type="button"
-        aria-label="Clear search"
-        class="absolute right-2 text-muted hover:text-default transition-colors p-0.5 rounded cursor-pointer"
-        title="Clear search"
-        @click="clearQuery"
       >
-        <UIcon name="i-lucide-x" class="size-3" />
-      </button>
+        <template #trailing>
+          <button
+            v-if="modelValue.length > 0"
+            type="button"
+            aria-label="Clear search"
+            class="cursor-pointer rounded p-0.5 text-muted transition-colors hover:text-default"
+            title="Clear search"
+            @click="clearQuery"
+          >
+            <UIcon name="i-lucide-x" class="size-3.5" />
+          </button>
+          <FeatureTooltip tooltip-id="logMatchCase">
+            <button
+              type="button"
+              aria-label="Match Case (Alt+C)"
+              :aria-pressed="caseSensitive"
+              class="h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
+              :class="caseSensitive ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted hover:text-default'"
+              @click="emit('update:caseSensitive', !caseSensitive)"
+            >
+              Aa
+            </button>
+          </FeatureTooltip>
+          <FeatureTooltip tooltip-id="logRegex">
+            <button
+              type="button"
+              aria-label="Use Regular Expression (Alt+R)"
+              :aria-pressed="isRegex"
+              class="h-5 min-w-6 cursor-pointer rounded px-1 font-mono text-2xs transition-colors"
+              :class="isRegex ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-muted hover:text-default'"
+              @click="emit('update:isRegex', !isRegex)"
+            >
+              .*
+            </button>
+          </FeatureTooltip>
+        </template>
+      </UInput>
     </div>
 
     <!-- Match counter / status -->
@@ -151,7 +184,7 @@ function onKeydown(e: KeyboardEvent): void {
         v-else-if="modelValue.length > 0 && matchCount > 0"
         class="rounded px-1.5 py-0.5 bg-default/80 border border-muted text-muted font-medium"
       >
-        <span class="font-bold text-default">{{ currentMatch }}</span> / {{ matchCount }}
+        <span class="font-bold text-default">{{ currentMatch }}</span> of {{ matchCount }}
       </span>
       <span
         v-else-if="modelValue.length > 0 && !searchPending && matchCount === 0"
@@ -188,66 +221,54 @@ function onKeydown(e: KeyboardEvent): void {
     <!-- Options: Case Sensitivity, Regex & Filter Mode -->
     <div class="h-4 w-px bg-muted mx-0.5" />
 
-    <UTooltip text="Match Case (Alt+C)">
-      <UButton
-        aria-label="Match Case (Alt+C)"
-        :aria-pressed="caseSensitive"
-        label="Aa"
-        size="xs"
-        :color="caseSensitive ? 'primary' : 'neutral'"
-        :variant="caseSensitive ? 'soft' : 'ghost'"
-        class="font-mono text-2xs px-1.5 min-w-6"
-        @click="emit('update:caseSensitive', !caseSensitive)"
-      />
-    </UTooltip>
+    <template v-if="showLogControls">
+      <FeatureTooltip tooltip-id="logFilterMode">
+        <UButton
+          aria-label="Filter mode: only display matching lines (Alt+F)"
+          :aria-pressed="Boolean(filterOnly)"
+          icon="i-lucide-filter"
+          size="xs"
+          :color="filterOnly ? 'primary' : 'neutral'"
+          :variant="filterOnly ? 'soft' : 'ghost'"
+          class="px-1.5"
+          @click="emit('update:filterOnly', !filterOnly)"
+        />
+      </FeatureTooltip>
 
-    <UTooltip text="Use Regular Expression (Alt+R)">
-      <UButton
-        aria-label="Use Regular Expression (Alt+R)"
-        :aria-pressed="isRegex"
-        label=".*"
-        size="xs"
-        :color="isRegex ? 'primary' : 'neutral'"
-        :variant="isRegex ? 'soft' : 'ghost'"
-        class="font-mono text-2xs px-1.5 min-w-6"
-        @click="emit('update:isRegex', !isRegex)"
-      />
-    </UTooltip>
-
-    <UTooltip text="Filter mode: only display matching lines (Alt+F)">
-      <UButton
-        aria-label="Filter mode: only display matching lines (Alt+F)"
-        :aria-pressed="Boolean(filterOnly)"
-        icon="i-lucide-filter"
-        size="xs"
-        :color="filterOnly ? 'primary' : 'neutral'"
-        :variant="filterOnly ? 'soft' : 'ghost'"
-        class="px-1.5"
-        @click="emit('update:filterOnly', !filterOnly)"
-      />
-    </UTooltip>
-
-    <UTooltip text="Highlight keywords">
-      <UButton
-        aria-label="Highlight keywords"
-        :aria-expanded="highlightOpen || (keywords?.length ?? 0) > 0"
-        :aria-pressed="highlightOpen || (keywords?.length ?? 0) > 0"
-        icon="i-lucide-highlighter"
-        size="xs"
-        :color="highlightOpen || (keywords?.length ?? 0) > 0 ? 'primary' : 'neutral'"
-        :variant="highlightOpen || (keywords?.length ?? 0) > 0 ? 'soft' : 'ghost'"
-        class="px-1.5"
-        @click="highlightOpen = !highlightOpen"
-      />
-    </UTooltip>
+      <FeatureTooltip tooltip-id="logHighlightKeywords">
+        <UButton
+          aria-label="Highlight keywords"
+          :aria-expanded="highlightOpen || (keywords?.length ?? 0) > 0"
+          :aria-pressed="highlightOpen || (keywords?.length ?? 0) > 0"
+          icon="i-lucide-highlighter"
+          size="xs"
+          :color="highlightOpen || (keywords?.length ?? 0) > 0 ? 'primary' : 'neutral'"
+          :variant="highlightOpen || (keywords?.length ?? 0) > 0 ? 'soft' : 'ghost'"
+          class="px-1.5"
+          @click="highlightOpen = !highlightOpen"
+        />
+      </FeatureTooltip>
+    </template>
 
     <slot />
+
+    <UTooltip v-if="showClose" text="Close search (Esc)">
+      <UButton
+        aria-label="Close search"
+        icon="i-lucide-x"
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        @click="emit('close')"
+      />
+    </UTooltip>
     </div>
 
     <!-- Keyword Highlight Chips Row -->
-    <div v-if="highlightOpen || (keywords?.length ?? 0) > 0" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
+    <Transition name="slide-down">
+    <div v-if="showLogControls && (highlightOpen || (keywords?.length ?? 0) > 0)" class="flex flex-wrap items-center gap-1.5 border-t border-muted/60 pt-1.5">
       <span class="inline-flex items-center gap-1 text-2xs font-medium text-muted select-none">
-        <UIcon name="i-lucide-highlighter" class="size-3" />
+        <UIcon name="i-lucide-highlighter" class="size-3.5" />
         Highlight
       </span>
       <span
@@ -284,5 +305,6 @@ function onKeydown(e: KeyboardEvent): void {
         @click="emit('clearKeywords')"
       />
     </div>
+    </Transition>
   </div>
 </template>

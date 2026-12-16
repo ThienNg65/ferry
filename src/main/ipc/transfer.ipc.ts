@@ -1,5 +1,5 @@
 import { handle } from './envelope'
-import { requireEnum, requireNonEmptyString, requireObject } from './validation'
+import { failValidation, optionalBoolean, requireEnum, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type TransferEnqueueRequest, type TransferEnqueueResult } from '../../shared/contract'
 import { TransferQueue } from '../transfer/TransferQueue'
 
@@ -11,12 +11,22 @@ export function registerTransferHandlers(): void {
     const kind = requireEnum(request.kind, ['upload', 'download'] as const, 'kind', INVOKE_CHANNELS.transferEnqueue)
     const localPath = requireNonEmptyString(request.localPath, 'localPath', INVOKE_CHANNELS.transferEnqueue)
     const remotePath = requireNonEmptyString(request.remotePath, 'remotePath', INVOKE_CHANNELS.transferEnqueue)
+    const isDir = optionalBoolean(request.isDir, 'isDir', INVOKE_CHANNELS.transferEnqueue) ?? false
+    const createParents = optionalBoolean(request.createParents, 'createParents', INVOKE_CHANNELS.transferEnqueue) ?? false
+    const selectedLocalDownloadRoot = request.selectedLocalDownloadRoot === undefined
+      ? undefined
+      : requireNonEmptyString(request.selectedLocalDownloadRoot, 'selectedLocalDownloadRoot', INVOKE_CHANNELS.transferEnqueue)
+    if (selectedLocalDownloadRoot !== undefined && (kind !== 'download' || isDir)) {
+      failValidation(INVOKE_CHANNELS.transferEnqueue, 'selectedLocalDownloadRoot is only valid for single-file downloads')
+    }
     const queue = TransferQueue.getInstance()
-    const transferId = request.isDir
+    const transferId = isDir
       ? queue.enqueueTree(sessionId, kind, localPath, remotePath)
-      : request.createParents === true
-        ? queue.enqueue(sessionId, kind, localPath, remotePath, true)
-        : queue.enqueue(sessionId, kind, localPath, remotePath)
+      : selectedLocalDownloadRoot !== undefined
+        ? queue.enqueue(sessionId, kind, localPath, remotePath, createParents, selectedLocalDownloadRoot)
+        : createParents
+          ? queue.enqueue(sessionId, kind, localPath, remotePath, true)
+          : queue.enqueue(sessionId, kind, localPath, remotePath)
     return { transferId }
   })
 
@@ -27,7 +37,7 @@ export function registerTransferHandlers(): void {
   handle<void>(INVOKE_CHANNELS.transferRetry, (transferId, restart) => {
     TransferQueue.getInstance().retry(
       requireNonEmptyString(transferId, 'transferId', INVOKE_CHANNELS.transferRetry),
-      restart === true
+      optionalBoolean(restart, 'restart', INVOKE_CHANNELS.transferRetry) ?? false
     )
   })
 

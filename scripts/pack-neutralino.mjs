@@ -4,9 +4,23 @@ import { execFileSync, spawnSync } from 'child_process'
 import { dirname, join, resolve } from 'path'
 import { fileURLToPath } from 'url'
 import { buildPortableZip } from './lib/portable-zip.mjs'
+import { assertNeutralinoBinary } from './lib/neutralinoBinary.mjs'
 import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit'
 
-const MAX_COMPRESSED_BYTES = 45 * 1024 * 1024 // 45 MB feasibility gate (<= 50% of Electron setup)
+const MAX_COMPRESSED_BYTES = 45 * 1024 * 1024 // 45 MB installer size budget
+
+// The sidecar ships the Node running this script (process.execPath); never bundle another major or < 24.22.3.
+const SIDECAR_NODE_MAJOR = 24
+const SIDECAR_NODE_MIN = '24.22.3'
+const [nodeMajor, nodeMinor, nodePatch] = process.versions.node.split('.').map(Number)
+const [, minMinor, minPatch] = SIDECAR_NODE_MIN.split('.').map(Number)
+if (
+  nodeMajor !== SIDECAR_NODE_MAJOR ||
+  nodeMinor < minMinor ||
+  (nodeMinor === minMinor && nodePatch < minPatch)
+) {
+  throw new Error(`Packaging bundles the running Node as the sidecar runtime: run it on Node ${SIDECAR_NODE_MAJOR}.x >= v${SIDECAR_NODE_MIN} (CI pins v${SIDECAR_NODE_MIN}), not ${process.version}.`)
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const rootDir = resolve(__dirname, '..')
@@ -69,7 +83,7 @@ function brandWindowsExecutable(exePath, iconPath, appVersion) {
     {
       ProductName: 'Ferry',
       FileDescription: 'Ferry',
-      CompanyName: 'ThienNg65',
+      CompanyName: 'The Ferry Team',
       InternalName: 'Ferry',
       OriginalFilename: 'ferry-win_x64.exe',
       ProductVersion: appVersion,
@@ -104,6 +118,7 @@ if (!existsSync(join(rootDir, 'bin', 'neutralino-win_x64.exe')) || cachedNlVersi
   mkdirSync(join(rootDir, 'bin'), { recursive: true })
   writeFileSync(nlVersionMarker, expectedNlVersion, 'utf8')
 }
+assertNeutralinoBinary({ file: join(rootDir, 'bin', 'neutralino-win_x64.exe'), version: expectedNlVersion })
 
 rmSync(join(distDir, 'ferry'), { recursive: true, force: true })
 if (nlConfigNeedsVersionSync) {
@@ -126,6 +141,15 @@ brandWindowsExecutable(targetExePath, join(rootDir, 'resources', 'icon.ico'), ve
 copyFileSync(join(distDir, 'ferry', 'resources.neu'), join(protoDir, 'resources.neu'))
 copyFileSync(process.execPath, join(sidecarDistDir, process.platform === 'win32' ? 'node.exe' : 'node'))
 copyFileSync(sidecarBundle, join(sidecarDistDir, 'index.cjs'))
+const koffiSrc = join(rootDir, 'node_modules', '@koromix', 'koffi-win32-x64', 'win32_x64', 'koffi.node')
+if (process.platform === 'win32') {
+  if (!existsSync(koffiSrc)) {
+    throw new Error(`Missing required Windows FFI binary: ${koffiSrc}`)
+  }
+  const koffiDstDir = join(sidecarDistDir, 'koffi', 'win32_x64')
+  mkdirSync(koffiDstDir, { recursive: true })
+  copyFileSync(koffiSrc, join(koffiDstDir, 'koffi.node'))
+}
 for (const noticeFile of ['LICENSE', 'PRIVACY.md', 'TERMS.md', 'THIRD_PARTY_LICENSES.txt']) {
   const srcNotice = join(rootDir, noticeFile)
   if (!existsSync(srcNotice)) {
@@ -144,6 +168,7 @@ await buildPortableZip({
     'resources.neu',
     `extensions/js.ferry.sidecar/${process.platform === 'win32' ? 'node.exe' : 'node'}`,
     'extensions/js.ferry.sidecar/index.cjs',
+    ...(process.platform === 'win32' ? ['extensions/js.ferry.sidecar/koffi/win32_x64/koffi.node'] : []),
     'LICENSE',
     'PRIVACY.md',
     'TERMS.md',

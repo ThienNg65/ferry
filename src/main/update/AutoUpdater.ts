@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import {
   EVENT_CHANNELS,
   type CheckUpdateResult,
@@ -6,6 +7,7 @@ import {
   type UpdateState
 } from '../../shared/contract'
 import { AppSettingsStore } from '../app/AppSettingsStore'
+import { isPackageManaged, isStoreManaged, storeName } from '../host/distribution'
 import { host } from '../host/host'
 import {
   compareSemver,
@@ -25,15 +27,12 @@ function getIsPackaged(): boolean {
   return Boolean(host().isPackaged)
 }
 
-function isStoreManaged(): boolean {
-  return (
-    process.env['FERRY_STORE_BUILD'] === '1' ||
-    (process.platform === 'win32' && /[\\/]WindowsApps[\\/]/i.test(process.execPath))
-  )
+function isExternallyManaged(): boolean {
+  return isStoreManaged() || isPackageManaged()
 }
 
 function isAutoUpdateEnabled(): boolean {
-  return getIsPackaged() && !isStoreManaged()
+  return getIsPackaged() && !isExternallyManaged() && process.env['FERRY_DISABLE_AUTO_UPDATE'] !== '1'
 }
 
 function getAppVersion(): string {
@@ -44,7 +43,8 @@ function ensureState(): UpdateState {
   if (!currentState) {
     currentState = {
       status: isAutoUpdateEnabled() ? 'idle' : 'disabled',
-      currentVersion: getAppVersion()
+      currentVersion: getAppVersion(),
+      ...(isExternallyManaged() ? { managedBy: storeName() } : {})
     }
   }
   return currentState
@@ -167,7 +167,7 @@ export async function initAutoUpdater(checkImmediately = true): Promise<void> {
   }
   periodicTimer = setInterval(() => {
     const settings = AppSettingsStore.getInstance().get()
-    if (settings.autoCheckUpdates !== false && ensureState().status !== 'downloaded') {
+    if (settings.autoCheckUpdates !== false) {
       void checkForUpdates(false)
     }
   }, SIX_HOURS_MS)
@@ -187,20 +187,31 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
     updateState({ status: 'disabled', availableVersion: undefined, progress: undefined, error: undefined })
     return {
       status: 'disabled',
-      error: isStoreManaged()
-        ? 'Updates are managed by the Microsoft Store'
+      error: isExternallyManaged()
+        ? `Updates are managed by ${storeName()}`
         : 'Updates are disabled in development mode'
     }
   }
 
   await initAutoUpdater(false)
 
+  const autoUpdater = getAutoUpdater()
   const state = ensureState()
-  if (state.status === 'checking' || state.status === 'downloading') {
+  const downloaded = state.status === 'downloaded' ? autoUpdater.getDownloadedInfo?.() : undefined
+  const downloadedInstallerMissing =
+    downloaded !== undefined && (!downloaded.installerPath || !existsSync(downloaded.installerPath))
+  if (downloadedInstallerMissing) {
+    autoUpdater.clearDownloaded?.()
+  }
+  if (
+    installInFlight ||
+    autoUpdater.isInstallPendingOrScheduled?.() ||
+    state.status === 'checking' ||
+    state.status === 'downloading' ||
+    (state.status === 'downloaded' && !isManual && !downloadedInstallerMissing)
+  ) {
     return { status: state.status, version: state.availableVersion }
   }
-
-  const autoUpdater = getAutoUpdater()
 
   updateState({
     status: 'checking',
@@ -234,7 +245,7 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
 
 /** Re-verifies, launches the downloaded installer, and schedules clean sidecar shutdown after IPC reply. */
 export async function installUpdateNow(): Promise<void> {
-  if (isStoreManaged() || installInFlight) {
+  if (isExternallyManaged() || installInFlight) {
     return
   }
   installInFlight = true
@@ -243,13 +254,12 @@ export async function installUpdateNow(): Promise<void> {
     const autoUpdater = getAutoUpdater()
     await autoUpdater.quitAndInstall(true, true)
   } catch (err) {
+    installInFlight = false
     const message = err instanceof Error ? err.message : String(err)
     const downloaded = getAutoUpdater().getDownloadedInfo?.()
     if (!downloaded?.installerPath) {
       updateState({ status: 'error', availableVersion: undefined, progress: undefined, error: message })
     }
     throw err
-  } finally {
-    installInFlight = false
   }
 }

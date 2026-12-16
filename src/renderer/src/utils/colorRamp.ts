@@ -19,12 +19,12 @@ const SHADE_LUMINANCE: Record<ShadeKey, number> = {
   200: 0.7,
   300: 0.52,
   400: 0.34,
-  500: 0.23,
-  600: 0.155,
-  700: 0.105,
-  800: 0.07,
-  900: 0.045,
-  950: 0.024
+  500: 0.175,
+  600: 0.125,
+  700: 0.085,
+  800: 0.06,
+  900: 0.04,
+  950: 0.022
 }
 
 export function relativeLuminance(r: number, g: number, b: number): number {
@@ -132,4 +132,18 @@ export function generateShadeRamp(baseHex: string): ShadeRamp {
     ramp[shade] = rgbToHex(rr, gg, bb)
   }
   return ramp
+}
+
+export function generateAnalogousHex(baseHex: string, hueShiftDeg = 28): string {
+  const { h, s } = rgbToHueSaturation(...hexToRgb(baseHex))
+  const shifted = (h + hueShiftDeg + 360) % 360
+  const l = findLightnessForLuminance(shifted, s, SHADE_LUMINANCE[500])
+  const [r, g, b] = hslToRgb(shifted, s, l)
+  return rgbToHex(r, g, b)
+}
+
+/** Red, orange or amber accents: the Companion orb avoids them so it never reads as production or failure. */
+export function isWarmAccent(hex: string): boolean {
+  const { h, s } = rgbToHueSaturation(...hexToRgb(hex))
+  return s > 0.3 && (h < 60 || h >= 330)
 }

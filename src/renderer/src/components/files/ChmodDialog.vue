@@ -6,6 +6,7 @@ import { formatMode, parseMode, toTechnical } from '../../utils/permissions'
 // auto-generated global components.d.ts — deep-import instead of relying on
 // <UCheckbox>/<USwitch> (see FileRow.vue's ContextMenu for the same pattern).
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -68,7 +69,10 @@ function submit(): void {
   >
     <template #body>
       <div class="flex flex-col gap-4">
-        <p class="truncate text-sm text-default">{{ entry?.name }}</p>
+        <div class="flex items-center justify-between gap-2">
+          <p class="truncate text-sm text-default">{{ entry?.name }}</p>
+          <HelpTooltip tooltip-id="chmodMatrix" />
+        </div>
         <table class="w-full text-sm">
           <thead>
             <tr class="text-xs text-muted">
@@ -81,21 +85,21 @@ function submit(): void {
           <tbody>
             <tr>
               <td class="py-1 text-xs text-muted">Owner</td>
-              <td class="text-center"><UCheckbox v-model="owner.read" /></td>
-              <td class="text-center"><UCheckbox v-model="owner.write" /></td>
-              <td class="text-center"><UCheckbox v-model="owner.execute" /></td>
+              <td class="text-center"><UCheckbox v-model="owner.read" aria-label="Owner read" /></td>
+              <td class="text-center"><UCheckbox v-model="owner.write" aria-label="Owner write" /></td>
+              <td class="text-center"><UCheckbox v-model="owner.execute" aria-label="Owner execute" /></td>
             </tr>
             <tr>
               <td class="py-1 text-xs text-muted">Group</td>
-              <td class="text-center"><UCheckbox v-model="group.read" /></td>
-              <td class="text-center"><UCheckbox v-model="group.write" /></td>
-              <td class="text-center"><UCheckbox v-model="group.execute" /></td>
+              <td class="text-center"><UCheckbox v-model="group.read" aria-label="Group read" /></td>
+              <td class="text-center"><UCheckbox v-model="group.write" aria-label="Group write" /></td>
+              <td class="text-center"><UCheckbox v-model="group.execute" aria-label="Group execute" /></td>
             </tr>
             <tr>
               <td class="py-1 text-xs text-muted">Other</td>
-              <td class="text-center"><UCheckbox v-model="other.read" /></td>
-              <td class="text-center"><UCheckbox v-model="other.write" /></td>
-              <td class="text-center"><UCheckbox v-model="other.execute" /></td>
+              <td class="text-center"><UCheckbox v-model="other.read" aria-label="Other read" /></td>
+              <td class="text-center"><UCheckbox v-model="other.write" aria-label="Other write" /></td>
+              <td class="text-center"><UCheckbox v-model="other.execute" aria-label="Other execute" /></td>
             </tr>
           </tbody>
         </table>
@@ -105,18 +109,27 @@ function submit(): void {
         </div>
         <div class="flex gap-3">
           <UFormField label="Owner" hint="Optional" class="flex-1">
+            <template #label>
+              <span class="inline-flex items-center gap-1">
+                <span>Owner</span>
+                <HelpTooltip tooltip-id="chmodOwnerGroup" />
+              </span>
+            </template>
             <UInput v-model="ownerName" placeholder="e.g. deploy" class="w-full" />
           </UFormField>
           <UFormField label="Group" hint="Optional" class="flex-1">
             <UInput v-model="groupName" placeholder="e.g. www-data" class="w-full" />
           </UFormField>
         </div>
-        <UCheckbox
-          v-if="entry?.isDir"
-          v-model="recursive"
-          label="Apply recursively"
-          description="Sets this exact mode on every file and folder inside."
-        />
+        <div v-if="entry?.isDir" class="flex items-start gap-2">
+          <UCheckbox
+            v-model="recursive"
+            label="Apply recursively"
+            description="Sets this exact mode on every file and folder inside."
+            class="flex-1"
+          />
+          <HelpTooltip tooltip-id="chmodRecursive" class="mt-0.5" />
+        </div>
       </div>
     </template>
     <template #footer>

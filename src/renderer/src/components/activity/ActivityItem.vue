@@ -18,12 +18,14 @@ const props = defineProps<{
   now: number
 }>()
 
-const emit = defineEmits<{ cancel: [] }>()
+const emit = defineEmits<{ cancel: []; troubleshoot: [] }>()
 
 const KIND_ICONS: Record<OperationKind, string> = {
   'extract-remote': 'i-lucide-package-open',
   'compress-remote': 'i-lucide-archive',
   'compress-local': 'i-lucide-archive',
+  'copy-local': 'i-lucide-copy',
+  'copy-remote': 'i-lucide-copy',
   'delete-remote': 'i-lucide-trash-2',
   'delete-remote-batch': 'i-lucide-trash-2',
   'chmod-remote': 'i-lucide-shield',
@@ -63,7 +65,7 @@ const statusColor = computed(() => {
     case 'error':
       return 'error' as const
     case 'cancelled':
-      return 'warning' as const
+      return 'neutral' as const
     default:
       return 'primary' as const
   }
@@ -78,7 +80,7 @@ const statusIcon = computed(() => {
     case 'error':
       return { name: 'i-lucide-circle-alert', class: 'text-error' }
     case 'cancelled':
-      return { name: 'i-lucide-ban', class: 'text-warning' }
+      return { name: 'i-lucide-ban', class: 'text-muted' }
     default:
       return null
   }
@@ -92,15 +94,29 @@ const statusIcon = computed(() => {
         <UIcon :name="KIND_ICONS[kind]" class="size-3.5 shrink-0 text-muted" />
         <span class="truncate">{{ label }}</span>
       </span>
-      <UTooltip v-if="cancellable && running" text="Cancel">
-        <UButton aria-label="Cancel" icon="i-lucide-x" color="neutral" variant="ghost" size="xs" @click="emit('cancel')" />
-      </UTooltip>
-      <UIcon v-if="statusIcon" :name="statusIcon.name" class="size-3.5 shrink-0" :class="statusIcon.class" />
+      <div class="flex shrink-0 items-center gap-1">
+        <UTooltip v-if="cancellable && running" text="Cancel">
+          <UButton aria-label="Cancel" icon="i-lucide-x" color="neutral" variant="ghost" size="xs" @click="emit('cancel')" />
+        </UTooltip>
+        <UTooltip v-if="state === 'error'" text="Troubleshoot with Ferry Companion">
+          <UButton
+            aria-label="Troubleshoot operation"
+            icon="i-lucide-sparkles"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :ui="{ leadingIcon: 'text-primary' }"
+            data-troubleshoot-operation
+            @click="emit('troubleshoot')"
+          />
+        </UTooltip>
+        <UIcon v-if="statusIcon" :name="statusIcon.name" class="size-3.5 shrink-0" :class="statusIcon.class" />
+      </div>
     </div>
     <!-- Determinate when the op reports totals; indeterminate (animated) otherwise. -->
     <UProgress v-if="determinate" :model-value="percent" :color="statusColor" size="xs" />
     <UProgress v-else-if="running" :model-value="null" color="primary" size="xs" />
-    <div class="flex items-center justify-between text-2xs text-muted">
+    <div class="flex items-center justify-between text-meta text-toned">
       <span v-if="error" :class="kind === 'sync' ? 'max-h-32 overflow-auto whitespace-pre-wrap break-words' : 'truncate'" class="text-error">{{ error }}</span>
       <span v-else-if="summary">{{ summary }}</span>
       <span v-else-if="progressText">{{ progressText }}</span>

@@ -1,11 +1,14 @@
 import { handle } from './envelope'
 import {
+  failValidation,
   optionalSecretString,
   optionalString,
+  requireBoolean,
   requireEnum,
   requireNonEmptyString,
   requireObject,
   requirePort,
+  requireStringArray,
   validateJumpHosts,
   validateProxyConfig
 } from './validation'
@@ -18,7 +21,7 @@ import {
   type SessionOpenResult
 } from '../../shared/contract'
 import { SessionManager } from '../ssh/SessionManager'
-import { SshError } from '../ssh/errors'
+import { requireJumpProxyForNew } from '../license/gates'
 
 function parseTrustedHostKey(value: unknown, channel: string): SessionOpenRequest['trustedHostKey'] {
   if (value === undefined) return undefined
@@ -73,9 +76,10 @@ export function registerSessionHandlers(): void {
     }
     if (request.quickConnect !== undefined) {
       const qc = validateQuickConnect(request.quickConnect, INVOKE_CHANNELS.sessionOpen)
+      requireJumpProxyForNew(qc)
       return SessionManager.getInstance().openQuickConnect(qc, sessionId, trustedHostKey)
     }
-    throw new SshError('VALIDATION', 'session:open requires siteId or quickConnect')
+    failValidation(INVOKE_CHANNELS.sessionOpen, 'session:open requires siteId or quickConnect')
   })
 
   handle<void>(INVOKE_CHANNELS.sessionClose, (sessionId) => {
@@ -85,15 +89,14 @@ export function registerSessionHandlers(): void {
   handle<void>(INVOKE_CHANNELS.sessionKeyboardInteractiveRespond, (req) => {
     const obj = requireObject(req, INVOKE_CHANNELS.sessionKeyboardInteractiveRespond) as unknown as KeyboardInteractiveRespondRequest
     const requestId = requireNonEmptyString(obj.requestId, 'requestId', INVOKE_CHANNELS.sessionKeyboardInteractiveRespond)
-    if (!Array.isArray(obj.responses) || obj.responses.some((r) => typeof r !== 'string')) {
-      throw new SshError('VALIDATION', 'session:keyboardInteractiveRespond requires responses to be a string array')
-    }
-    SessionManager.getInstance().respondKeyboardInteractive(requestId, obj.responses)
+    const responses = requireStringArray(obj.responses, 'responses', INVOKE_CHANNELS.sessionKeyboardInteractiveRespond)
+    SessionManager.getInstance().respondKeyboardInteractive(requestId, responses)
   })
 
   handle<void>(INVOKE_CHANNELS.sessionHostKeyRespond, (req) => {
     const obj = requireObject(req, INVOKE_CHANNELS.sessionHostKeyRespond) as unknown as HostKeyRespondRequest
     const requestId = requireNonEmptyString(obj.requestId, 'requestId', INVOKE_CHANNELS.sessionHostKeyRespond)
-    SessionManager.getInstance().respondHostKey(requestId, obj.accept === true)
+    const accept = requireBoolean(obj.accept, 'accept', INVOKE_CHANNELS.sessionHostKeyRespond)
+    SessionManager.getInstance().respondHostKey(requestId, accept)
   })
 }

@@ -1,5 +1,6 @@
 node_modules/
 out/
+.cache/
 dist/
 *.log
 *.tmp
@@ -13,3 +14,10 @@ spikes
 .claude
 bin/
 extensions/
+
+test-env/
+docs/product-testing/
+docs/marketing/posters/msstore-assets/
+.superpowers/
+.env
+linux/target/

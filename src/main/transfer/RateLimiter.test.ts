@@ -182,20 +182,27 @@ describe('RateLimiter', () => {
   })
 
   it('bounds catch-up after a stalled timer while preserving FIFO', async () => {
-    const limiter = new RateLimiter()
-    limiter.setLimitKBps(1)
-    await limiter.acquire(1024)
+    const origNow = performance.now.bind(performance)
+    let offset = 0
+    const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => origNow() + offset)
+    try {
+      const limiter = new RateLimiter()
+      limiter.setLimitKBps(1)
+      await limiter.acquire(1024)
 
-    const granted: number[] = []
-    const first = limiter.acquire(1024).then(() => granted.push(1))
-    // setSystemTime models a stalled event loop: time jumps, but timers do not fire.
-    vi.setSystemTime(Date.now() + 60_000)
-    const second = limiter.acquire(1024).then(() => granted.push(2))
-    await first
-    expect(granted).toEqual([1])
-    await vi.advanceTimersByTimeAsync(1000)
-    await second
-    expect(granted).toEqual([1, 2])
+      const granted: number[] = []
+      const first = limiter.acquire(1024).then(() => granted.push(1))
+      // Simulate a stalled event loop: monotonic clock jumps by 60s without timers firing.
+      offset = 60_000
+      const second = limiter.acquire(1024).then(() => granted.push(2))
+      await first
+      expect(granted).toEqual([1])
+      await vi.advanceTimersByTimeAsync(1000)
+      await second
+      expect(granted).toEqual([1, 2])
+    } finally {
+      perfSpy.mockRestore()
+    }
   })
 
   it('does not retain abort listeners or timers after queued cancellation', async () => {
@@ -211,4 +218,20 @@ describe('RateLimiter', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('remains immune to backward Date.now() wall-clock jumps', async () => {
+    const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
+    try {
+      const limiter = new RateLimiter()
+      limiter.setLimitKBps(1)
+      await limiter.acquire(1024)
+      dateSpy.mockReturnValue(1_699_999_000_000)
+      const granted = vi.fn()
+      const next = limiter.acquire(1024).then(granted)
+      await vi.advanceTimersByTimeAsync(1000)
+      await next
+      expect(granted).toHaveBeenCalledTimes(1)
+    } finally {
+      dateSpy.mockRestore()
+    }
+  })
 })

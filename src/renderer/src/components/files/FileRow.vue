@@ -8,7 +8,7 @@ import { invoke } from '../../api'
 import { isNeutralinoRuntime } from '../../bridge/neutralinoApi'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useUiStore } from '../../stores/ui.store'
-import { useNotify } from '../../composables/useNotify'
+import { mapRemotePathToWebUrl, type CopyPathMode } from '../../utils/copyPath'
 import { toFriendlyLabel, toTechnical } from '../../utils/permissions'
 import { isArchive, colorForFile, iconForFile } from '../../utils/fileTypes'
 import { formatBytes, formatDateTime, formatShortDate } from '../../utils/format'
@@ -24,7 +24,12 @@ const props = defineProps<{
   transferIcon?: string
   showTail?: boolean
   allowExtract?: boolean
+  canCompare?: boolean
   renaming?: boolean
+  canPaste?: boolean
+  hasSftpTarget?: boolean
+  webBaseUrl?: string
+  webRootPath?: string
 }>()
 
 const { startDrag, clearDrag } = useDragAndDrop()
@@ -63,8 +68,13 @@ const emit = defineEmits<{
   chmod: [entry: FileEntry]
   edit: [entry: FileEntry]
   'edit-root': [entry: FileEntry]
+  diff: [entry: FileEntry]
   'hover-dir': [path: string]
   'drop-on': [entry: FileEntry, event: DragEvent]
+  copy: [entry: FileEntry]
+  paste: []
+  'copy-path': [mode: CopyPathMode, entry: FileEntry]
+  properties: [entry: FileEntry]
 }>()
 
 const dropHover = ref(false)
@@ -85,16 +95,23 @@ function onRowDrop(event: DragEvent): void {
   }
 }
 
-const notify = useNotify()
-
-async function copyPath(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.entry.path)
-    notify.success('Path copied', props.entry.path)
-  } catch (e) {
-    notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
+const copyPathChildren = computed<ContextMenuItem[]>(() => {
+  const children: ContextMenuItem[] = [
+    { label: 'Copy Full Path', icon: 'i-lucide-file-text', onSelect: () => emit('copy-path', 'full', props.entry) },
+    { label: 'Copy Directory Path', icon: 'i-lucide-folder', onSelect: () => emit('copy-path', 'directory', props.entry) },
+    { label: 'Copy File Name', icon: 'i-lucide-type', onSelect: () => emit('copy-path', 'name', props.entry) }
+  ]
+  if (props.side === 'remote' && props.hasSftpTarget) {
+    children.push({ label: 'Copy sftp:// URI', icon: 'i-lucide-link-2', onSelect: () => emit('copy-path', 'sftp', props.entry) })
   }
-}
+  if (
+    props.side === 'remote' &&
+    mapRemotePathToWebUrl(props.entry.path, props.webBaseUrl, props.webRootPath) !== null
+  ) {
+    children.push({ label: 'Copy Web URL', icon: 'i-lucide-globe', onSelect: () => emit('copy-path', 'web', props.entry) })
+  }
+  return children
+})
 
 const contextMenuItems = computed<ContextMenuItem[]>(() => {
   const items: ContextMenuItem[] = []
@@ -117,10 +134,16 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     if (props.side === 'remote') {
       items.push({ label: 'Edit as root', icon: 'i-lucide-shield-alert', onSelect: () => emit('edit-root', props.entry) })
     }
+    if (props.canCompare && !props.entry.symlinkBroken) {
+      items.push({ label: 'Compare with opposite pane', icon: 'i-lucide-file-diff', onSelect: () => emit('diff', props.entry) })
+    }
   }
   items.push({ label: 'Compress to .zip', icon: 'i-lucide-file-archive', onSelect: () => emit('compress', props.entry) })
+  items.push({ label: 'Copy', icon: 'i-lucide-copy', kbds: ['Ctrl+C'], onSelect: () => emit('copy', props.entry) })
+  items.push({ label: 'Paste', icon: 'i-lucide-clipboard-paste', kbds: ['Ctrl+V'], disabled: !props.canPaste, onSelect: () => emit('paste') })
   items.push({ label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => emit('start-rename', props.entry) })
-  items.push({ label: 'Copy path', icon: 'i-lucide-copy', onSelect: () => void copyPath() })
+  items.push({ label: 'Copy Path', icon: 'i-lucide-link', children: copyPathChildren.value })
+  items.push({ label: 'Properties…', icon: 'i-lucide-info', onSelect: () => emit('properties', props.entry) })
   if (props.side === 'remote' && props.entry.permissions) {
     items.push({ label: 'Permissions…', icon: 'i-lucide-key-round', onSelect: () => emit('chmod', props.entry) })
   }
@@ -129,6 +152,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     label: 'Delete',
     icon: 'i-lucide-trash-2',
     color: 'error',
+    kbds: ['Delete'],
     onSelect: () => emit('remove', props.entry)
   })
   return items
@@ -242,7 +266,7 @@ function onMouseLeave(): void {
       dropHover ? 'ring-2 ring-primary ring-inset' : '',
       selected
         ? active
-          ? [ui.glassUiEnabled ? 'bg-primary/14' : 'bg-primary/25', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-primary)]']
+          ? ['bg-primary/22', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-primary)]']
           : [ui.glassUiEnabled ? 'bg-muted/70' : 'bg-elevated', 'text-highlighted shadow-[inset_2px_0_0_var(--ui-border-accented)]']
         : ['text-default', ui.glassUiEnabled ? 'hover:bg-muted/50' : 'hover:bg-elevated/60']
     ]"
@@ -291,6 +315,7 @@ function onMouseLeave(): void {
         @keydown.stop
         @keyup.enter="submitRename"
         @keyup.esc="onRenameEscape"
+        @blur="cancelRename"
       />
       <div v-else class="flex items-center gap-1.5 overflow-hidden">
         <span
@@ -316,14 +341,14 @@ function onMouseLeave(): void {
     <span role="gridcell" v-if="!ui.columns.hidden.includes('size')" class="w-[var(--col-size)] shrink-0 text-right text-meta tabular-nums text-muted" :class="COLUMN_HIDE[side].size">{{ entry.isDir ? '' : formatBytes(entry.size) }}</span>
     <span role="gridcell" v-if="!ui.columns.hidden.includes('modified')" class="w-[var(--col-modified)] shrink-0 text-right text-meta tabular-nums text-muted" :class="COLUMN_HIDE[side].modified" :title="formatDateTime(entry.modifiedAt)">{{ formatShortDate(entry.modifiedAt) }}</span>
     <div role="gridcell" v-if="showPermissions && !ui.columns.hidden.includes('permissions')" class="flex w-[var(--col-permissions)] shrink-0 justify-end" :class="COLUMN_HIDE.remote.permissions">
-      <UTooltip :text="`Owner permissions: ${technicalPermissions} (${entry.permissions}) — click to edit`">
+      <UTooltip :text="`Owner permissions: ${technicalPermissions} (${entry.permissions}). Click to edit`">
         <button
           type="button"
-          class="max-w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-2xs transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          class="relative inline-flex max-w-full cursor-pointer items-center rounded px-1.5 py-0.5 text-2xs after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           :class="ui.permissionsDisplay === 'technical' ? 'font-mono text-muted' : 'text-muted'"
           @click.stop="emit('chmod', entry)"
         >
-          {{ ui.permissionsDisplay === 'technical' ? technicalPermissions : friendlyPermissions }}
+          <span class="truncate">{{ ui.permissionsDisplay === 'technical' ? technicalPermissions : friendlyPermissions }}</span>
         </button>
       </UTooltip>
     </div>

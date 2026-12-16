@@ -1,4 +1,6 @@
-import type { JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput } from '../../shared/contract'
+import type { JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
+import { SshError } from '../ssh/errors'
+import { validateTunnelRules } from '../ssh/PortForwardingManager'
 
 const AUTH_METHODS = ['password', 'privateKey', 'agent']
 const HOP_AUTH_METHODS = ['password', 'privateKey']
@@ -62,7 +64,43 @@ function parseProxy(raw: unknown): ProxyConfig {
   }
 }
 
-function parseSite(raw: unknown, index: number): SiteInput {
+function parseTunnels(raw: unknown): TunnelRule[] | undefined {
+  if (raw === undefined) {
+    return undefined
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error('"tunnels" must be an array')
+  }
+  const rules: TunnelRule[] = raw.map((item, index) => {
+    if (!isObject(item)) {
+      throw new Error(`Tunnel ${index + 1} is not an object`)
+    }
+    let autoStart: boolean | undefined
+    if (item.autoStart !== undefined) {
+      if (typeof item.autoStart !== 'boolean') {
+        throw new Error('"tunnels.autoStart" must be a boolean')
+      }
+      autoStart = item.autoStart
+    }
+    return {
+      id: str(item.id, 'tunnels.id') ?? '',
+      name: str(item.name, 'tunnels.name'),
+      type: oneOf<'local' | 'remote'>(item.type, ['local', 'remote'], 'tunnels.type'),
+      bindHost: str(item.bindHost, 'tunnels.bindHost'),
+      bindPort: port(item.bindPort, 'tunnels.bindPort'),
+      targetHost: str(item.targetHost, 'tunnels.targetHost', true) as string,
+      targetPort: port(item.targetPort, 'tunnels.targetPort'),
+      ...(autoStart !== undefined ? { autoStart } : {})
+    }
+  })
+  const validated = validateTunnelRules(rules)
+  if (!validated.ok) {
+    throw new Error(validated.error.message)
+  }
+  return validated.data
+}
+
+function parseSite(raw: unknown, _index: number): SiteInput {
   if (!isObject(raw)) {
     throw new Error('not an object')
   }
@@ -80,7 +118,10 @@ function parseSite(raw: unknown, index: number): SiteInput {
     agentPath: str(raw.agentPath, 'agentPath'),
     remoteInitialPath: str(raw.remoteInitialPath, 'remoteInitialPath'),
     localInitialPath: str(raw.localInitialPath, 'localInitialPath'),
+    webBaseUrl: str(raw.webBaseUrl, 'webBaseUrl'),
+    webRootPath: str(raw.webRootPath, 'webRootPath'),
     jumpHosts: raw.jumpHosts ? (raw.jumpHosts as unknown[]).map(parseHop) : undefined,
+    tunnels: parseTunnels(raw.tunnels),
     proxyMode,
     proxy: proxyMode === 'custom' ? parseProxy(raw.proxy) : undefined,
     group: str(raw.group, 'group'),
@@ -93,16 +134,16 @@ export function parseSitesBackup(text: string): SiteInput[] {
   try {
     data = JSON.parse(text)
   } catch {
-    throw new Error('File is not valid JSON')
+    throw new SshError('VALIDATION', 'File is not valid JSON')
   }
   if (!isObject(data) || data.schemaVersion !== 1 || !Array.isArray(data.sites)) {
-    throw new Error('Not a Ferry sites backup (expected schemaVersion 1)')
+    throw new SshError('VALIDATION', 'Not a Ferry sites backup (expected schemaVersion 1)')
   }
   return data.sites.map((raw, index) => {
     try {
       return parseSite(raw, index)
     } catch (e) {
-      throw new Error(`Site ${index + 1}: ${e instanceof Error ? e.message : String(e)}`)
+      throw new SshError('VALIDATION', `Site ${index + 1}: ${e instanceof Error ? e.message : String(e)}`)
     }
   })
 }

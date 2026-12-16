@@ -7,6 +7,8 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     title: 'Everywhere',
     rows: [
       ['Ctrl+K', 'Command palette'],
+      ['Ctrl+B', 'Toggle Sites sidebar'],
+      ['Ctrl+Space', 'Toggle Ferry Companion (outside embedded terminal)'],
       ['?', 'This cheat-sheet'],
       ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous site tab'],
       ['Ctrl+W', 'Close site tab'],
@@ -22,6 +24,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Delete', 'Delete selection'],
       ['F5', 'Upload / download selection'],
       ['F6', 'Switch pane'],
+      ['Ctrl+C / Ctrl+V', 'Copy / paste selected files'],
       ['Ctrl+A', 'Select all'],
       ['Ctrl+R', 'Refresh'],
       ['Ctrl+F', 'Search files'],
@@ -44,6 +47,20 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Up / Down', 'Step selected line in log inspector'],
       ['Esc', 'Close log inspector']
     ]
+  },
+  {
+    title: 'Code editor',
+    rows: [
+      ['Ctrl+S', 'Save file (and upload if remote)'],
+      ['Ctrl+F / Ctrl+H', 'Find / replace'],
+      ['Ctrl+G', 'Go to line'],
+      ['Ctrl+P / Ctrl+Shift+P', 'Quick open file / editor commands'],
+      ['Shift+Alt+F', 'Format document'],
+      ['Ctrl+/', 'Toggle line comment'],
+      ['Ctrl+W', 'Close active editor tab'],
+      ['F11', 'Toggle editor fullscreen'],
+      ['Ctrl+Wheel', 'Zoom font size']
+    ]
   }
 ]
 </script>
@@ -58,7 +75,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     <template #body>
       <div class="flex max-h-[60vh] flex-col gap-4 overflow-y-auto">
         <section v-for="section in SECTIONS" :key="section.title">
-          <h3 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted">{{ section.title }}</h3>
+          <h3 class="mb-1 text-xs font-medium text-muted">{{ section.title }}</h3>
           <table class="w-full text-sm">
             <tbody>
               <tr v-for="[keys, label] in section.rows" :key="keys" class="border-t border-muted first:border-t-0">

@@ -1,18 +1,23 @@
 /**
  * Shared IPC contract — the single source of truth for every channel name,
  * request/response envelope, and push-event payload exchanged between the
- * Electron main process and the renderer.
+ * Node.js sidecar and the renderer.
  *
- * Both `src/preload/index.ts` (whitelist) and the main-process IPC handlers
- * import the channel lists from here, so the two can never silently drift:
- * adding a channel in one place without the other becomes a type error.
+ * Both the renderer bridge (`src/renderer/src/bridge/neutralinoApi.ts`) and
+ * the sidecar IPC handlers import the channel lists from here, so the two
+ * can never silently drift: adding a channel in one place without the other
+ * becomes a type error.
  *
  * Design rules:
  *  - Every `invoke` resolves to an {@link IpcResult} envelope, never a raw value.
- *  - Push events (main → renderer) carry typed payloads keyed by channel.
- *  - No runtime dependencies on Electron or Node here — this module is imported
- *    by the sandboxed renderer too.
+ *  - Push events (sidecar → renderer) carry typed payloads keyed by channel.
+ *  - No runtime dependencies on Node here — this module is imported by the
+ *    renderer too.
  */
+
+import type { LicenseStatus, ProFeatureId } from './license'
+
+export type { LicenseDeactivateResult, LicenseStatus, LicenseTier, LicenseTokenPayload, ProFeatureId } from './license'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Result envelope
@@ -28,11 +33,19 @@ export type IpcErrorCode =
   | 'SSH_TIMEOUT'
   | 'SSH_EXEC'
   | 'SFTP'
+  | 'LOCAL_FS'
   | 'CANCELLED'
   | 'ARCHIVE_TOOL_NOT_FOUND'
   | 'AUTH'
   | 'HOST_KEY_MISMATCH'
   | 'PROXY_CONNECT'
+  | 'INVALID_TARGET'
+  | 'INVALID_PORT'
+  | 'PORT_IN_USE'
+  | 'PERMISSION_DENIED'
+  | 'SSH_FORWARD_FAILED'
+  | 'PRO_REQUIRED'
+  | 'LICENSE_ERROR'
 
 /** Successful response wrapper. */
 export interface IpcOk<T> {
@@ -49,6 +62,7 @@ export interface IpcErr {
    * user-confirmed retry can scope its trust override to that host:port alone instead of every
    * hop in the connection. */
   hostKey?: { host: string; port: number }
+  proFeature?: ProFeatureId
 }
 
 /** Discriminated union returned by every `invoke` channel. */
@@ -60,8 +74,13 @@ export function ok<T>(data: T): IpcOk<T> {
 }
 
 /** Convenience constructor for an error envelope. */
-export function err(code: IpcErrorCode, message: string, hostKey?: { host: string; port: number }): IpcErr {
-  return { ok: false, code, message, hostKey }
+export function err(
+  code: IpcErrorCode,
+  message: string,
+  hostKey?: { host: string; port: number },
+  proFeature?: ProFeatureId
+): IpcErr {
+  return proFeature ? { ok: false, code, message, hostKey, proFeature } : { ok: false, code, message, hostKey }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -141,8 +160,11 @@ export interface Site {
   privateKeyPath?: string
   /** Overrides the platform-default ssh-agent socket/pipe path (agent auth only) — e.g. a custom `SSH_AUTH_SOCK`, or the literal `pageant`. */
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   hasPassword: boolean
   hasPassphrase: boolean
   /** Ordered jump-host chain (hop 0 first) — absent/empty means a direct connection. */
@@ -154,6 +176,7 @@ export interface Site {
   /** Free-text group/folder name for organizing the site list — undefined means ungrouped. */
   group?: string
   environment?: SiteEnvironment
+  tunnels?: TunnelRule[]
   createdAt: string
   updatedAt: string
 }
@@ -167,8 +190,11 @@ export interface SiteInput {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   password?: string
   passphrase?: string
   /** Ordered jump-host chain (hop 0 first) — absent/empty means a direct connection. */
@@ -177,6 +203,76 @@ export interface SiteInput {
   proxy?: ProxyConfig
   group?: string
   environment?: SiteEnvironment
+  tunnels?: TunnelRule[]
+}
+
+export type TunnelType = 'local' | 'remote'
+
+export interface TunnelRule {
+  id: string
+  name?: string
+  type: TunnelType
+  bindHost?: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+  autoStart?: boolean
+}
+
+export type TunnelStatus = 'starting' | 'active' | 'error' | 'stopped'
+
+export type TunnelErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'PORT_IN_USE'
+  | 'PERMISSION_DENIED'
+  | 'SESSION_NOT_CONNECTED'
+  | 'TUNNEL_ALREADY_ACTIVE'
+  | 'TUNNEL_NOT_FOUND'
+  | 'SSH_FORWARD_FAILED'
+  | 'TARGET_UNREACHABLE'
+  | 'UNKNOWN'
+
+export interface TunnelError {
+  code: TunnelErrorCode
+  message: string
+  details?: string
+}
+
+export interface ActiveTunnelInfo {
+  sessionId: string
+  ruleId: string
+  name: string
+  type: TunnelType
+  bindHost: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+  status: TunnelStatus
+  activeConnections: number
+  bytesIn: number
+  bytesOut: number
+  startedAt: number
+  localAddress?: string
+  exposedExternally: boolean
+  lastError?: string
+}
+
+export interface TunnelStatusEvent {
+  sessionId: string
+  ruleId: string
+  status: TunnelStatus
+  tunnel?: ActiveTunnelInfo
+  error?: TunnelError
+}
+
+export interface TunnelStartRequest {
+  sessionId: string
+  rule: TunnelRule
+}
+
+export interface TunnelStopRequest {
+  sessionId: string
+  ruleId: string
 }
 
 /** An ad-hoc (not saved) connection profile used for quick-connect. */
@@ -212,7 +308,7 @@ export interface KeyGenerateResult {
  * after import, same as any other password field.
  */
 export interface ImportedSessionCandidate {
-  source: 'winscp' | 'putty' | 'sshconfig'
+  source: 'winscp' | 'putty' | 'sshconfig' | 'filezilla'
   name: string
   host: string
   port: number
@@ -220,6 +316,22 @@ export interface ImportedSessionCandidate {
   privateKeyPath?: string
   remoteInitialPath?: string
   jumpHosts?: JumpHostConfig[]
+}
+
+export interface FileZillaImportResult {
+  candidates: ImportedSessionCandidate[]
+  skippedNonSftp: number
+}
+
+export interface ExportSshConfigRequest {
+  siteIds?: string[]
+  includeHeader?: boolean
+}
+
+export interface ExportSshConfigResult {
+  content: string
+  exportedCount: number
+  skippedCount: number
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -308,6 +420,9 @@ export interface HostKeyPromptEvent {
   host: string
   port: number
   fingerprint: string
+  algorithm?: string
+  role?: 'jump' | 'target'
+  hopIndex?: number
 }
 
 /** Request payload for `session:host-key-respond`. */
@@ -351,6 +466,14 @@ export interface FileEntry {
   symlinkBroken?: boolean
 }
 
+/** Result of on-demand remote directory size calculation. */
+export interface DirectorySizeResult {
+  totalBytes: number
+  fileCount: number
+  dirCount: number
+  method: 'du' | 'sftp'
+}
+
 /** Result of listing a directory — includes the resolved absolute path. */
 export interface FileListResult {
   path: string
@@ -358,12 +481,22 @@ export interface FileListResult {
 }
 
 /** Result of reading a text file's content for preview — capped, never the full file for huge logs. */
+export type TextLineEnding = 'LF' | 'CRLF' | 'Mixed'
+
 export interface FileReadResult {
   path: string
   content: string
   truncated: boolean
   size: number
+  lineEnding?: TextLineEnding
+  hasBom?: boolean
 }
+
+/** Maximum number of files and directories accepted in one staged OS drop. */
+export const MAX_STAGE_DROP_ENTRIES = 1000
+
+/** Maximum nested directory depth accepted in one staged OS drop. */
+export const MAX_STAGE_DROP_DEPTH = 100
 
 /** One external OS file/folder dropped onto the webview when host filesystem paths aren't exposed directly. */
 export interface StageDropEntryInput {
@@ -414,6 +547,8 @@ export interface TransferEnqueueRequest {
   /** True to recursively transfer a whole directory tree instead of a single file. */
   isDir?: boolean
   createParents?: boolean
+  /** Restricts a single-file download to this selected local destination root. */
+  selectedLocalDownloadRoot?: string
 }
 
 /** Result of enqueueing a transfer. */
@@ -459,6 +594,8 @@ export type OperationKind =
   | 'extract-remote'
   | 'compress-remote'
   | 'compress-local'
+  | 'copy-local'
+  | 'copy-remote'
   | 'delete-remote'
   | 'delete-remote-batch'
   | 'chmod-remote'
@@ -502,6 +639,31 @@ export interface DeleteManyRequest {
 /** Result of `fs:remote:deleteMany` — per-path outcomes so the renderer patches its listing once. */
 export interface DeleteManyResult {
   deletedPaths: string[]
+  failures: { path: string; error: string }[]
+}
+
+/** Request payload for `fs:local:copy`. */
+export interface LocalCopyRequest {
+  sourcePaths: string[]
+  targetDir: string
+}
+
+/** Request payload for `fs:remote:copy`. */
+export interface RemoteCopyRequest {
+  sessionId: string
+  sourcePaths: string[]
+  targetDir: string
+}
+
+/** Single copied item mapping returned by local/remote copy operations. */
+export interface CopyItemResult {
+  sourcePath: string
+  targetPath: string
+}
+
+/** Result of `fs:local:copy` and `fs:remote:copy`. */
+export interface CopyManyResult {
+  copied: CopyItemResult[]
   failures: { path: string; error: string }[]
 }
 
@@ -557,6 +719,7 @@ export interface SyncOptions {
 export interface SyncPlanEntry {
   relPath: string
   size: number
+  action?: 'new' | 'overwrite'
 }
 
 /** Preview of what a sync run would do — shown to the user before they confirm, since `deleteExtras` can remove real destination data with no undo. */
@@ -581,6 +744,58 @@ export interface CompareRow {
   remoteSize?: number
   localMtimeMs?: number
   remoteMtimeMs?: number
+}
+
+export type FileDiffLineKind = 'context' | 'add' | 'remove'
+
+export interface FileDiffLine {
+  kind: FileDiffLineKind
+  text: string
+  /** 1-based line number in the local file, or null for added lines. */
+  localLine: number | null
+  /** 1-based line number in the remote file, or null for removed lines. */
+  remoteLine: number | null
+}
+
+export interface FileDiffHunk {
+  localStart: number
+  localCount: number
+  remoteStart: number
+  remoteCount: number
+  lines: FileDiffLine[]
+}
+
+export type FileDiffSkipReason = 'binary' | 'too-large'
+
+export interface FileDiffRequest {
+  sessionId: string
+  localPath: string
+  remotePath: string
+  /** Optional in-memory local text (e.g. unsaved buffer in EditorDialog). */
+  localContent?: string
+  /** True when the remote file requires passwordless sudo (opened via Edit as root). */
+  viaSudo?: boolean
+}
+
+export interface FileDiffResult {
+  localPath: string
+  remotePath: string
+  localSize: number
+  remoteSize: number
+  maxBytes: number
+  skipped?: {
+    reason: FileDiffSkipReason
+    side: 'local' | 'remote' | 'both'
+    message: string
+  }
+  identical: boolean
+  additions: number
+  deletions: number
+  hunks: FileDiffHunk[]
+  /** True when the edit script exceeded the Myers cap and fell back to a simplified hunk. */
+  simplified?: boolean
+  /** Count of changed lines omitted when `simplified` caps per-side output. */
+  omittedLines?: number
 }
 
 export interface SyncRunRequest {
@@ -619,6 +834,10 @@ export interface TailReadyEvent {
 export interface TailLineEvent {
   tailId: string
   line: string
+  /** Optional batched lines when multiple lines arrive within a flush window. */
+  lines?: string[]
+  /** UTF-8 byte size of the lines in this event; the renderer echoes it back on `tail:ack`. */
+  bytes?: number
 }
 
 /** Payload for the `tail:notice` channel (e.g. remote file truncated/rotated). */
@@ -664,6 +883,10 @@ export interface OpenEditSnapshot {
   dirty: boolean
   /** True if the underlying SSH session has closed — further changes won't be uploaded. */
   sessionClosed: boolean
+  /** True if this edit session has an unresolved remote conflict. */
+  conflict?: boolean
+  /** True if this edit session reads/writes the remote file via sudo. */
+  viaSudo?: boolean
 }
 
 /**
@@ -681,6 +904,8 @@ export interface EditEvent {
   localTempPath: string
   state: 'opened' | 'reuploading' | 'reuploaded' | 'upload-error' | 'remote-changed' | 'session-closed' | 'closed'
   error?: string
+  conflictRevision?: number
+  viaSudo?: boolean
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -721,6 +946,53 @@ export interface MonitorStartRequest {
   intervalMs?: number
 }
 
+/** Disk usage (bytes + optional mount point & inode stats) from `df -Pk` / `df -Pi`. */
+export interface MonitorDiskUsage {
+  totalBytes: number
+  usedBytes: number
+  availableBytes: number
+  mountPoint?: string
+  inodesTotal?: number
+  inodesUsed?: number
+  inodesAvailable?: number
+}
+
+/** Capped recursive local folder scan result for upload pre-flight safety & size checks. */
+export interface LocalUploadScanResult {
+  relativePaths: string[]
+  totalBytes: number
+  truncated: boolean
+}
+
+export type RemoteInitSystem = 'systemd' | 'openrc' | 'sysvinit' | 'launchd' | 'unknown'
+
+/** Automatically probed remote host OS, distro, shell, and init system metadata. */
+export interface RemoteHostInfo {
+  os: string
+  distro?: string
+  kernel?: string
+  arch?: string
+  shell?: string
+  initSystem: RemoteInitSystem
+}
+
+/** Formats a {@link RemoteHostInfo} into a concise diagnostic string for Companion AI context. */
+export function formatRemoteOsLabel(info: RemoteHostInfo): string {
+  const head = info.distro || info.os
+  const meta = [
+    info.distro && info.os && !info.distro.toLowerCase().includes(info.os.toLowerCase()) ? info.os : null,
+    info.arch ?? null,
+    info.initSystem && info.initSystem !== 'unknown' ? `init: ${info.initSystem}` : null
+  ].filter(Boolean)
+  return meta.length > 0 ? `${head} (${meta.join(', ')})` : head
+}
+
+/** Push-event payload for `session:host-info`. */
+export interface SessionHostInfoEvent {
+  sessionId: string
+  info: RemoteHostInfo
+}
+
 /**
  * One remote resource sample (Monitor dock tab). `cpu` is null on the very
  * first tick after a (re)start — CPU% needs two consecutive /proc/stat
@@ -750,11 +1022,7 @@ export interface MonitorSample {
     usedBytes: number
   }
   /** Root filesystem ("/") usage — null if `df` failed/unavailable (not fatal, unlike a missing /proc/stat). */
-  disk: {
-    totalBytes: number
-    usedBytes: number
-    availableBytes: number
-  } | null
+  disk: MonitorDiskUsage | null
   /** Top processes by combined CPU+RAM score, capped at MAX_PROCESSES — see procParse.ts's capProcesses. */
   processes: MonitorProcessSample[]
   /** Full process count before capping, so the UI can show "showing top N of M". */
@@ -768,6 +1036,8 @@ export interface MonitorProcessSample {
   pid: number
   /** comm — process name, truncated to 15 chars by the kernel like `ps`/`top` show. */
   name: string
+  /** Optional truncated `/proc/[pid]/cmdline` for top hot processes. */
+  cmdline?: string
   /** 0–100, on the same scale as MonitorSample.cpu.aggregatePct — null until a second consecutive sample exists for this pid. */
   cpuPct: number | null
   rssBytes: number
@@ -865,6 +1135,8 @@ export interface UpdateState {
   progress?: UpdateProgress
   error?: string
   lastCheckedAt?: string
+  /** Set when an app store owns updates (e.g. "the Mac App Store"); the UI hides update controls. */
+  managedBy?: string
 }
 
 export interface CheckUpdateResult {
@@ -887,7 +1159,7 @@ export interface UpdateDownloadedEvent {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Current version of Ferry's Privacy Policy and Terms of Service. */
-export const LEGAL_POLICY_VERSION = '1.0'
+export const LEGAL_POLICY_VERSION = '1.3'
 
 /** Recorded local acceptance of Ferry's Privacy Policy and Terms of Service. */
 export interface TermsAcceptance {
@@ -983,6 +1255,11 @@ export interface NativeDisplayInfo {
  * `window.api.invoke(channel, …)` and always receives an {@link IpcResult}.
  */
 export const INVOKE_CHANNELS = {
+  licenseGetStatus: 'license:getStatus',
+  licenseStartTrial: 'license:startTrial',
+  licenseActivate: 'license:activate',
+  licenseImportToken: 'license:importToken',
+  licenseDeactivate: 'license:deactivate',
   // saved sites
   sitesList: 'sites:list',
   sitesCreate: 'sites:create',
@@ -990,8 +1267,12 @@ export const INVOKE_CHANNELS = {
   sitesDelete: 'sites:delete',
   sitesDuplicate: 'sites:duplicate',
   sitesImportScan: 'sites:import-scan',
+  sitesImportFileZilla: 'sites:import-filezilla',
   sitesExport: 'sites:export',
+  sitesExportSshConfig: 'sites:exportSshConfig',
   sitesImportJson: 'sites:import-json',
+  sitesExportVault: 'sites:exportVault',
+  sitesImportVault: 'sites:importVault',
   // app settings
   settingsGet: 'settings:get',
   settingsSetOpenTabs: 'settings:setOpenTabs',
@@ -1016,18 +1297,22 @@ export const INVOKE_CHANNELS = {
   fsLocalList: 'fs:local:list',
   fsLocalMkdir: 'fs:local:mkdir',
   fsLocalRename: 'fs:local:rename',
+  fsLocalCopy: 'fs:local:copy',
   fsLocalDelete: 'fs:local:delete',
   fsLocalStageDrop: 'fs:local:stage-drop',
   fsLocalStageDropBegin: 'fs:local:stage-drop-begin',
   fsLocalStageDropFinish: 'fs:local:stage-drop-finish',
   fsLocalStageDropAbort: 'fs:local:stage-drop-abort',
   fsLocalCleanupStagedDrop: 'fs:local:cleanup-staged-drop',
+  fsLocalScanUploadPaths: 'fs:local:scanUploadPaths',
   // remote filesystem (SFTP)
   fsRemoteList: 'fs:remote:list',
+  fsRemoteDiskUsage: 'fs:remote:diskUsage',
   fsRemoteMkdir: 'fs:remote:mkdir',
   fsLocalTouch: 'fs:local:touch',
   fsRemoteTouch: 'fs:remote:touch',
   fsRemoteRename: 'fs:remote:rename',
+  fsRemoteCopy: 'fs:remote:copy',
   fsRemoteDelete: 'fs:remote:delete',
   fsRemoteDeleteMany: 'fs:remote:deleteMany',
   fsRemoteChmod: 'fs:remote:chmod',
@@ -1035,6 +1320,8 @@ export const INVOKE_CHANNELS = {
   fsLocalReadFile: 'fs:local:readFile',
   fsLocalWriteFile: 'fs:local:writeFile',
   fsRemoteReadFile: 'fs:remote:readFile',
+  fsRemoteCalculateSize: 'fs:remote:calculateSize',
+  fsRemoteCancelCalculateSize: 'fs:remote:cancelCalculateSize',
   // transfers
   transferEnqueue: 'transfer:enqueue',
   transferCancel: 'transfer:cancel',
@@ -1060,6 +1347,10 @@ export const INVOKE_CHANNELS = {
   // remote resource monitor
   monitorStart: 'monitor:start',
   monitorStop: 'monitor:stop',
+  // SSH port forwarding tunnels
+  tunnelsList: 'tunnels:list',
+  tunnelsStart: 'tunnels:start',
+  tunnelsStop: 'tunnels:stop',
   // archive creation ("compress to zip")
   archiveCompressLocal: 'archive:compressLocal',
   archiveCompressRemote: 'archive:compressRemote',
@@ -1075,6 +1366,7 @@ export const INVOKE_CHANNELS = {
   syncPreview: 'sync:preview',
   syncRun: 'sync:run',
   syncCompare: 'sync:compare',
+  syncDiffFiles: 'sync:diffFiles',
   // native dialogs
   dialogPickFile: 'dialog:pickFile',
   dialogPickFolder: 'dialog:pickFolder',
@@ -1101,9 +1393,278 @@ export const INVOKE_CHANNELS = {
   updateCheck: 'update:check',
   updateGetStatus: 'update:getStatus',
   updateInstallNow: 'update:installNow',
+  // companion
+  companionGetReleases: 'companion:getReleases',
+  companionAiGetConfig: 'companion:ai:getConfig',
+  companionAiSetConfig: 'companion:ai:setConfig',
+  companionAiTest: 'companion:ai:test',
+  companionAiChat: 'companion:ai:chat',
+  companionAiCancel: 'companion:ai:cancel',
   // profiling
   profileReport: 'profile:report'
 } as const
+
+export type CompanionAiProvider = 'none' | 'ferry-builtin' | 'gemini' | 'ferry-pro'
+export const COMPANION_AI_PROVIDERS: readonly CompanionAiProvider[] = ['none', 'ferry-builtin', 'gemini', 'ferry-pro']
+export type CompanionTier = 'free' | 'pro'
+export type CompanionCommandRisk = 'read_only' | 'mutating' | 'destructive'
+
+export const DEFAULT_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com'
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen'
+export const DEFAULT_BUILTIN_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+export const GEMINI_MODEL_OPTIONS = [
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-argon',
+  'gemini-4-neon',
+  'gemini-4-carbon'
+] as const
+
+/**
+ * Upgrades empty or retired/retiring legacy Gemini models (1.0, 1.5, 2.0, 2.5-pro, 2.5-flash)
+ * to current `gemini-4-hydrogen`, while preserving still-active `gemini-2.5-flash-lite` and all 3.x/4.x models.
+ */
+export function normalizeGeminiModel(raw: string): string {
+  const trimmed = raw.trim()
+  if (
+    !trimmed ||
+    /^gemini-(?:1\.0|1\.5|2\.0)-/i.test(trimmed) ||
+    /^gemini-2\.5-pro(?:$|-)/i.test(trimmed) ||
+    /^gemini-2\.5-flash(?!-lite(?:$|-))(?:$|-)/i.test(trimmed)
+  ) {
+    return DEFAULT_GEMINI_MODEL
+  }
+  return trimmed
+}
+
+export interface CompanionCommandCard {
+  command: string
+  description: string
+  risk: CompanionCommandRisk
+}
+
+export type CompanionUiActionCard =
+  | { kind: 'open-editor'; remotePath: string; label: string }
+  | { kind: 'tail-log'; remotePath: string; label: string }
+  | { kind: 'apply-filter'; mode: 'include' | 'exclude'; pattern: string; label: string }
+
+export interface CompanionStructuredOutput {
+  summary: string
+  rootCause?: string
+  commandCards?: CompanionCommandCard[]
+  uiActionCards?: CompanionUiActionCard[]
+}
+
+/**
+ * Normalizes a shell command for deterministic risk classification:
+ * - Strips single-quoted literal contents (POSIX shells never expand inside `'...'`).
+ * - Strips plain text inside double-quoted strings while preserving `$(...)` and backtick substitutions.
+ * - Unescapes backslash-obfuscated word characters (e.g. `r\m` -> `rm`).
+ */
+function normalizeCommandForRiskCheck(command: string): string {
+  let out = ''
+  let i = 0
+  const len = command.length
+  while (i < len) {
+    const ch = command[i]
+    if (ch === "'") {
+      // Single-quoted literal: preserve quotes as empty literal
+      out += "''"
+      i += 1
+      while (i < len && command[i] !== "'") i += 1
+      if (i < len) i += 1
+      continue
+    }
+    if (ch === '"') {
+      // Double-quoted string: strip inert text, keep $(...) and `...` command substitutions
+      out += '"'
+      i += 1
+      while (i < len && command[i] !== '"') {
+        if (command[i] === '\\' && i + 1 < len) {
+          i += 2
+          continue
+        }
+        if (command[i] === '$' && command[i + 1] === '(') {
+          let depth = 1
+          out += '$('
+          i += 2
+          while (i < len && depth > 0) {
+            if (command[i] === '(') depth += 1
+            else if (command[i] === ')') depth -= 1
+            out += command[i]
+            i += 1
+          }
+          continue
+        }
+        if (command[i] === '`') {
+          out += '`'
+          i += 1
+          while (i < len && command[i] !== '`') {
+            out += command[i]
+            i += 1
+          }
+          if (i < len) {
+            out += '`'
+            i += 1
+          }
+          continue
+        }
+        i += 1
+      }
+      out += '"'
+      if (i < len) i += 1
+      continue
+    }
+    if (ch === '\\' && i + 1 < len && /[A-Za-z0-9_/-]/.test(command[i + 1])) {
+      // Unescape backslash-obfuscated tokens like `r\m -rf /`
+      out += command[i + 1]
+      i += 2
+      continue
+    }
+    out += ch
+    i += 1
+  }
+  return out
+}
+
+const DESTRUCTIVE_COMMAND_RE =
+  /(\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)|\bunlink\b|\bfind\b[^\r\n]*\s-delete\b|\bfind\b[^\r\n]*\s-exec(?:dir)?\b[^\r\n]*\b(?:rm|unlink|shred|truncate|dd|kill|chmod\s+(?:-R\s+)?000|(?:ba|z|da|k)?sh)\b|\bxargs\b[^\r\n]*\b(?:rm|unlink|shred|truncate|kill)\b|\bshred\b|\bwipefs\b|\bmkfs(?:\.\w+)?\b|\bfdisk\b|\bparted\b|\bdd\s+if=|\bshutdown\b|\breboot\b|\bpoweroff\b|\bhalt\b|\binit\s+[06]\b|\bkill\s+(?:-(?:9|KILL|SIGKILL)\b|-s\s*(?:9|KILL|SIGKILL)\b)|\bkillall\b|\bpkill\b|\btruncate\b|\biptables\s+-F\b|\bufw\s+disable\b|\bsystemctl\s+(?:stop|disable|mask)\b|\bservice\s+\S+\s+stop\b|\bdocker\s+(?:rm|rmi|system\s+prune)\b|\bdocker(?:[\s-]+)compose\b[^\r\n]*\bdown\b[^\r\n]*(?:-v\b|--volumes\b)|\bchmod\s+(?:-R\s+)?(?:777|000)\b|\bgit\s+push\b[^\r\n]*(?:--force(?:-with-lease)?\b|-f\b)|\brsync\b[^\r\n]*--delete(?:-(?:before|during|after|delay|excluded))?\b|\bkubectl\s+delete\b|\bterraform\s+destroy\b|\b(?:ba|z|da|k)?sh\s+-[a-zA-Z]*c\b|\beval\b|<\(|\|\s*(?:sudo\s+)?(?:env\s+)?(?:ba|z|da|k)?sh\b|\bcurl\b[^\r\n]*(?:(?:-d|--data(?:-(?:raw|binary|urlencode|ascii))?)\s*@|(?:-F|--form)\s+\S+=@|(?:-T|--upload-file)\s+)|(?:^|[;&|]\s*):\s*>\s*(?!\/dev\/null\b)|\b(?:echo|printf|cat)\b[^\r\n]*>\s*\/(?:dev\/(?!null\b)|etc\/|boot\/|usr\/|bin\/|sbin\/|lib\/|var\/log\/|root\/)|>\s*(?:\/(?:dev\/(?!null\b)|etc\/|boot\/|usr\/|bin\/|sbin\/|lib\/|var\/log\/|root\/)|~\/\.ssh\/)|\bdrop\s+(?:table|database|schema)\b|:\(\)\s*\{)/i
+
+const MUTATING_COMMAND_RE =
+  /(\brm\b|\bmv\b|\bcp\b|\bmkdir\b|\btouch\b|\bchmod\b|\bchown\b|\bchgrp\b|\bln\b|\bsed\s+-i\b|\btee\b|\bcrontab\b|\buseradd\b|\busermod\b|\buserdel\b|\bpasswd\b|\bufw\b|\biptables\b|\bsysctl\s+-w\b|\bkill\s+(?:-\S+\s+)*\d+\b|\bfind\b[^\r\n]*\s-exec(?:dir)?\s+(?!(?:ls|stat|file|du|wc|head|tail|cat|grep|rg|md5sum|sha256sum)\b)|\bsystemctl\s+(?:restart|reload|start|enable)\b|\bservice\s+\S+\s+(?:restart|reload|start)\b|\b(?:apt|apt-get|yum|dnf|apk|pacman|brew|npm|pnpm|yarn|pip)\s+(?:install|remove|purge|update|upgrade|add)\b|\bgit\s+(?:push|reset|clean|checkout|merge|rebase)\b|\bdocker\s+(?:restart|stop|start|run|exec)\b|\btar\s+-[a-zA-Z]*x|\bunzip\b|\$\(|`[^`]+`|(?:^|[^0-9>&])>>?\s*(?!&)(?!\/dev\/null\b)\S+)/i
+
+const RISK_ORDER: Record<CompanionCommandRisk, number> = {
+  read_only: 0,
+  mutating: 1,
+  destructive: 2
+}
+
+/** Classifies a shell command's safety risk deterministically without trusting model labels alone. */
+export function classifyCommandRisk(command: string): CompanionCommandRisk {
+  const normalized = normalizeCommandForRiskCheck(command)
+  if (DESTRUCTIVE_COMMAND_RE.test(normalized)) return 'destructive'
+  if (MUTATING_COMMAND_RE.test(normalized)) return 'mutating'
+  return 'read_only'
+}
+
+/** Strips ANSI CSI escapes and ASCII control chars so hidden newline/control sequences cannot hide inside one command card. */
+export function sanitizeCompanionCommand(raw: string, maxLen = 500): string {
+  return raw
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+}
+
+/** Ensures a reported risk level is never downgraded below the deterministic command classification. */
+export function escalateCommandRisk(reported: CompanionCommandRisk, command: string): CompanionCommandRisk {
+  const floor = classifyCommandRisk(command)
+  return RISK_ORDER[floor] > RISK_ORDER[reported] ? floor : reported
+}
+
+export interface CompanionAiConfigInfo {
+  provider: CompanionAiProvider
+  endpoint: string
+  model: string
+  hasApiKey: boolean
+  /**
+   * Providers this build offers. The Mac App Store build leaves out `ferry-pro`, whose access token
+   * is sold outside Apple's In-App Purchase (App Review Guideline 3.1.1). Absent means all of them.
+   */
+  availableProviders?: CompanionAiProvider[]
+}
+
+export interface CompanionAiConfigInput {
+  provider: CompanionAiProvider
+  endpoint: string
+  model: string
+  /** Omitting preserves any stored encrypted key; empty string clears it. */
+  apiKey?: string
+}
+
+export type CompanionAiIntent = 'chat' | 'command' | 'explain-log' | 'diagnose-spike'
+
+export type CompanionSiteEnvironment = 'prod' | 'staging' | 'dev' | 'other'
+
+export interface CompanionWorkspaceSignal {
+  siteName?: string
+  siteEnvironment?: CompanionSiteEnvironment
+  remoteOs?: string
+  remoteShell?: string
+  remoteCwd?: string
+  terminalTail?: string
+  sftpSummary?: string
+  lastTransferError?: string
+  logBasename?: string
+  logSnippet?: string
+  logPath?: string
+  monitorSummary?: string
+}
+
+export interface CompanionAiChatRequest {
+  requestId?: string
+  prompt: string
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>
+  intent?: CompanionAiIntent
+  workspaceSignal?: CompanionWorkspaceSignal
+  context: {
+    appVersion: string
+    isConnected: boolean
+    theme: string
+  }
+}
+
+export interface CompanionAiCancelRequest {
+  requestId?: string
+}
+
+export interface CompanionAiCancelResult {
+  cancelled: boolean
+}
+
+export interface CompanionAiStreamEvent {
+  requestId: string
+  /** Full accumulated clean summary text so far. */
+  summaryText: string
+}
+
+export interface CompanionAiChatResult {
+  ok: boolean
+  text?: string
+  structured?: CompanionStructuredOutput
+  provider?: CompanionAiProvider
+  error?: string
+  rateLimited?: boolean
+}
+
+export interface CompanionReleaseHighlight {
+  version: string
+  publishedAt: string | null
+  title: string
+  highlights: string[]
+  url: string
+  source: 'github' | 'bundled'
+}
+
+export interface CompanionReleasesResult {
+  releases: CompanionReleaseHighlight[]
+  source: 'github' | 'bundled'
+  fetchedAt: string | null
+  offlineFallback: boolean
+  error?: string
+}
+
+export interface LicenseStartTrialRequest {
+  email: string
+}
+export interface LicenseActivateRequest {
+  licenseKey: string
+}
+export interface LicenseImportTokenRequest {
+  token: string
+}
+export type LicenseStatusEvent = LicenseStatus
 
 /** Union of every valid invoke channel string. */
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[keyof typeof INVOKE_CHANNELS]
@@ -1134,14 +1695,17 @@ export const HOST_INVOKE_CHANNELS: readonly InvokeChannel[] = [
 
 /** Channels the main process pushes to the renderer via `webContents.send`. */
 export const EVENT_CHANNELS = {
+  licenseStatusChanged: 'license:status-change',
   sessionStatus: 'session:status-change',
   sessionProgress: 'session:progress',
+  sessionHostInfo: 'session:host-info',
   keyboardInteractivePrompt: 'session:keyboard-interactive-prompt',
   hostKeyPrompt: 'session:host-key-prompt',
   transferEvent: 'transfer:event',
   operationEvent: 'operation:event',
   monitorSample: 'monitor:sample',
   monitorStatus: 'monitor:status',
+  tunnelsStatus: 'tunnels:status',
   tailReady: 'tail:ready',
   tailLine: 'tail:line',
   tailNotice: 'tail:notice',
@@ -1152,10 +1716,14 @@ export const EVENT_CHANNELS = {
   windowStateChange: 'window:state-change',
   updateAvailable: 'update:available',
   updateDownloaded: 'update:downloaded',
-  updateStatus: 'update:status'
+  updateStatus: 'update:status',
+  companionAiStream: 'companion:ai:stream',
+  sidecarDisconnected: 'sidecar:disconnected',
+  sidecarReady: 'sidecar:ready'
 } as const
 
 export const SEND_CHANNELS = {
+  tailAck: 'tail:ack',
   terminalAck: 'terminal:ack',
   terminalInput: 'terminal:input',
   terminalResize: 'terminal:resize'
@@ -1166,6 +1734,11 @@ export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]
 
 export interface TerminalAckEvent {
   terminalId: string
+  bytes: number
+}
+
+export interface TailAckEvent {
+  tailId: string
   bytes: number
 }
 
@@ -1190,6 +1763,11 @@ export interface SessionStatusEvent {
   message?: string
 }
 
+/** Payload for the local `sidecar:disconnected` bridge lifecycle event. */
+export interface SidecarDisconnectedEvent {
+  reason: string
+}
+
 /** Payload for the `profile:report` channel. */
 export interface ProfileReportPayload {
   preloadStart: number
@@ -1200,4 +1778,3 @@ export interface ProfileReportPayload {
   firstPaint: number
   rendererMountTimeOrigin: number
 }
-

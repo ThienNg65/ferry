@@ -1,5 +1,5 @@
 import { handle } from './envelope'
-import { requireNonEmptyString, requireObject } from './validation'
+import { optionalBoolean, requireNonEmptyString, requireObject } from './validation'
 import { INVOKE_CHANNELS, type EditOpenRemoteRequest, type EditOpenResult, type OpenEditSnapshot } from '../../shared/contract'
 import { EditSessionManager } from '../edit/EditSessionManager'
 
@@ -13,7 +13,9 @@ export function registerEditHandlers(): void {
     const obj = requireObject(req, INVOKE_CHANNELS.editOpenRemote) as unknown as EditOpenRemoteRequest
     const sessionId = requireNonEmptyString(obj.sessionId, 'sessionId', INVOKE_CHANNELS.editOpenRemote)
     const remotePath = requireNonEmptyString(obj.path, 'path', INVOKE_CHANNELS.editOpenRemote)
-    return EditSessionManager.getInstance().openRemote(sessionId, remotePath, obj.builtin === true, Boolean(obj.viaSudo))
+    const builtin = optionalBoolean(obj.builtin, 'builtin', INVOKE_CHANNELS.editOpenRemote) ?? false
+    const viaSudo = optionalBoolean(obj.viaSudo, 'viaSudo', INVOKE_CHANNELS.editOpenRemote) ?? false
+    return EditSessionManager.getInstance().openRemote(sessionId, remotePath, builtin, viaSudo)
   })
 
   handle<void>(INVOKE_CHANNELS.editOpenExternal, async (req) => {

@@ -16,8 +16,13 @@ import { registerOperationsHandlers } from './operations.ipc'
 import { registerMonitorHandlers } from './monitor.ipc'
 import { registerUpdateHandlers } from './update.ipc'
 import { registerWindowHandlers } from './window.ipc'
+import { registerCompanionHandlers } from './companion.ipc'
+import { registerTunnelsHandlers } from './tunnels.ipc'
+import { registerLicenseHandlers } from './license.ipc'
+import { registerSessionTeardown } from '../ssh/registerSessionTeardown'
 
 export function registerSidecarHandlers(): void {
+  registerSessionTeardown()
   registerSitesHandlers()
   registerSettingsHandlers()
   registerSessionHandlers()
@@ -36,4 +41,7 @@ export function registerSidecarHandlers(): void {
   registerMonitorHandlers()
   registerUpdateHandlers()
   registerWindowHandlers()
+  registerCompanionHandlers()
+  registerTunnelsHandlers()
+  registerLicenseHandlers()
 }

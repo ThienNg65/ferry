@@ -50,52 +50,20 @@ const statusLabel = computed(() => {
             : isStreaming
               ? tailControls.autoScroll
                 ? 'border-success/30 bg-success/10 text-success hover:bg-success/15'
-                : 'border-warning/30 bg-warning/10 text-warning hover:bg-warning/20'
+                : 'border-warning/30 bg-warning/10 text-default hover:bg-warning/20'
               : status === 'error'
                 ? 'border-error/30 bg-error/10 text-error'
                 : 'border-default bg-muted text-muted'
         ]"
         @click="tailControls.toggleAutoScroll()"
       >
-        <UIcon v-if="isConnecting" name="i-lucide-loader-2" class="size-3 animate-spin" />
-        <span v-else-if="isStreaming && tailControls.autoScroll" class="relative flex size-2">
-          <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
-          <span class="relative inline-flex size-2 rounded-full bg-success" />
-        </span>
+        <UIcon v-if="isConnecting" name="i-lucide-loader-2" class="size-3.5 animate-spin" />
+        <span v-else-if="isStreaming && tailControls.autoScroll" class="inline-flex size-2 rounded-full bg-success" aria-hidden="true" />
         <span v-else-if="isStreaming" class="inline-flex size-2 rounded-full bg-warning" />
         <span v-else-if="status === 'error'" class="inline-flex size-2 rounded-full bg-error" />
         <span v-else class="inline-flex size-2 rounded-full bg-accented" />
         {{ statusLabel }}
       </button>
-    </UTooltip>
-
-    <span
-      v-if="isStreaming"
-      class="hidden font-mono text-3xs tabular-nums text-muted sm:inline"
-      :class="{ 'opacity-50': tailControls.linesPerSec === 0 }"
-    >
-      {{ tailControls.linesPerSec.toLocaleString() }}/s
-    </span>
-
-    <UTooltip
-      :text="`Rolling buffer: ${tailControls.totalCount.toLocaleString()} / ${tailControls.maxLines.toLocaleString()} lines (${tailControls.bufferPct}%)`"
-    >
-      <div class="flex items-center gap-1.5 font-mono text-3xs tabular-nums text-muted">
-        <span>
-          <span class="font-semibold text-default">{{ tailControls.visibleCount.toLocaleString() }}</span>
-          <span v-if="tailControls.visibleCount !== tailControls.totalCount">
-            / {{ tailControls.totalCount.toLocaleString() }}
-          </span>
-          lines
-        </span>
-        <div class="h-1.5 w-12 overflow-hidden rounded-full bg-muted">
-          <div
-            class="h-full rounded-full transition-all duration-300"
-            :class="tailControls.bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-            :style="{ width: `${tailControls.bufferPct}%` }"
-          />
-        </div>
-      </div>
     </UTooltip>
 
     <UButton
@@ -110,7 +78,9 @@ const statusLabel = computed(() => {
     />
 
     <UDropdownMenu :items="tailControls.menuItems as never" :content="{ align: 'end' }">
-      <UButton aria-label="More log actions" icon="i-lucide-ellipsis" size="xs" color="neutral" variant="ghost" />
+      <UTooltip text="More log actions">
+        <UButton aria-label="More log actions" icon="i-lucide-ellipsis" size="xs" color="neutral" variant="ghost" />
+      </UTooltip>
     </UDropdownMenu>
   </div>
 </template>

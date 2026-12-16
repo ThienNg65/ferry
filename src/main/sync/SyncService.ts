@@ -2,7 +2,8 @@ import * as path from 'path'
 import { rmdir as rmdirLocal } from 'fs/promises'
 import { SessionManager } from '../ssh/SessionManager'
 import { SshError } from '../ssh/errors'
-import { listRecursive, mkdirRecursive as mkdirLocalRecursive, remove as removeLocal } from '../fs/LocalFsService'
+import { listRecursive, remove as removeLocal } from '../fs/LocalFsService'
+import { assertSafeLocalDownloadParent, ensureSafeLocalDownloadDirectory, prepareSafeLocalDownloadRoot } from '../transfer/safeLocalDownload'
 import { TransferQueue } from '../transfer/TransferQueue'
 import type { CompareRequest, CompareRow, CompareStatus, SyncOptions, SyncPlan, SyncRunResult } from '../../shared/contract'
 
@@ -52,7 +53,7 @@ export function computePlan(sourceTree: TreeItem[], destTree: TreeItem[], delete
       dest.size !== src.size ||
       (src.mtimeMs !== undefined && dest.mtimeMs !== undefined && src.mtimeMs - dest.mtimeMs > MTIME_TOLERANCE_MS)
     if (changed) {
-      toTransfer.push({ relPath: src.relPath, size: src.size })
+      toTransfer.push({ relPath: src.relPath, size: src.size, action: dest ? 'overwrite' : 'new' })
       totalBytes += src.size
     }
   }
@@ -177,10 +178,10 @@ export async function previewSync(options: SyncOptions): Promise<SyncPlan> {
 }
 
 function matchesApproval(plan: SyncPlan, approved: SyncPlan): boolean {
-  const transfers = new Map(approved.toTransfer.map(({ relPath, size }) => [relPath, size]))
+  const transfers = new Map(approved.toTransfer.map(({ relPath, size, action }) => [relPath, `${size}:${action ?? ''}`]))
   const deletions = new Set(approved.toDelete)
   return transfers.size === plan.toTransfer.length && deletions.size === plan.toDelete.length
-    && plan.toTransfer.every(({ relPath, size }) => transfers.get(relPath) === size)
+    && plan.toTransfer.every(({ relPath, size, action }) => transfers.get(relPath) === `${size}:${action ?? ''}`)
     && plan.toDelete.every((relPath) => deletions.has(relPath))
 }
 
@@ -212,13 +213,13 @@ export async function runSync(
       throw new SshError('VALIDATION', 'The folders changed. Preview again and review the updated plan.')
     }
 
+    const safeLocalRoot = isPush ? undefined : await prepareSafeLocalDownloadRoot(options.localPath)
     if (isPush) await shell.mkdirRecursive(options.remotePath)
-    else await mkdirLocalRecursive(options.localPath)
 
     for (const dir of sourceTree.filter((e) => e.isDir)) {
       checkCancellation()
       if (isPush) await shell.mkdirRecursive(joinRemote(options.remotePath, dir.relPath))
-      else await mkdirLocalRecursive(joinLocal(options.localPath, dir.relPath))
+      else await ensureSafeLocalDownloadDirectory(safeLocalRoot!, joinLocal(safeLocalRoot!, dir.relPath))
     }
 
     const approvedPaths = new Set(plan.toDelete)
@@ -230,15 +231,18 @@ export async function runSync(
       checkCancellation()
       const target = isPush
         ? joinRemote(options.remotePath, item.relPath)
-        : joinLocal(options.localPath, item.relPath)
+        : joinLocal(safeLocalRoot!, item.relPath)
       try {
         if (isPush) {
           if (item.isDir) await shell.rmdir(target)
           else await shell.unlink(target)
-        } else if (item.isDir) {
-          await rmdirLocal(target)
         } else {
-          await removeLocal(target, false)
+          await assertSafeLocalDownloadParent(safeLocalRoot!, target)
+          if (item.isDir) {
+            await rmdirLocal(target)
+          } else {
+            await removeLocal(target, false)
+          }
         }
       } catch (e) {
         throw new Error(`Could not confirm deletion of "${target}": ${e instanceof Error ? e.message : String(e)}`)
@@ -250,10 +254,15 @@ export async function runSync(
 
     for (const item of plan.toTransfer) {
       checkCancellation()
-      const localFile = joinLocal(options.localPath, item.relPath)
+      const localFile = joinLocal(isPush ? options.localPath : safeLocalRoot!, item.relPath)
       const remoteFile = joinRemote(options.remotePath, item.relPath)
       const transferId = TransferQueue.getInstance().enqueue(
-        options.sessionId, isPush ? 'upload' : 'download', localFile, remoteFile
+        options.sessionId,
+        isPush ? 'upload' : 'download',
+        localFile,
+        remoteFile,
+        undefined,
+        safeLocalRoot
       )
       queuedPaths.push(isPush ? remoteFile : localFile)
       result.queuedTransferIds.push(transferId)

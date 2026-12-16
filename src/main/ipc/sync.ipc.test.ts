@@ -5,12 +5,20 @@ import type { IpcResult } from '../../shared/contract'
 const registered = handlers as unknown as Map<string, (...args: unknown[]) => Promise<unknown>>
 
 const syncServiceMock = {
+  compareTrees: vi.fn(),
   previewSync: vi.fn(),
   runSync: vi.fn(),
   summarizeSync: vi.fn()
 }
 
+vi.mock('../license/LicenseService', () => ({ requirePro: vi.fn() }))
 vi.mock('../sync/SyncService', () => syncServiceMock)
+
+const fileDiffServiceMock = {
+  diffLocalAndRemote: vi.fn()
+}
+
+vi.mock('../diff/FileDiffService', () => fileDiffServiceMock)
 
 const operationRegistryMock = {
   run: vi.fn((_meta: unknown, fn: (ctx: unknown) => unknown) => fn({ signal: new AbortController().signal }))
@@ -66,6 +74,83 @@ describe('sync.ipc', () => {
       })
       expect(result).toMatchObject({ ok: false, code: 'UNKNOWN', message: 'listing failed' })
     })
+
+    it('rejects malformed options with VALIDATION', async () => {
+      expect(await invoke('sync:preview', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:preview', {
+          sessionId: 's1',
+          localPath: 'a',
+          remotePath: 'b',
+          direction: 'sideways',
+          deleteExtras: false
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:preview', {
+          sessionId: 's1',
+          localPath: 'a',
+          remotePath: 'b',
+          direction: 'push',
+          deleteExtras: 'no'
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(syncServiceMock.previewSync).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('sync:compare', () => {
+    it('forwards valid compare requests to compareTrees', async () => {
+      syncServiceMock.compareTrees.mockResolvedValueOnce([])
+      const req = { sessionId: 's1', localPath: 'C:\\local', remotePath: '/remote' }
+      const result = await invoke('sync:compare', req)
+      expect(syncServiceMock.compareTrees).toHaveBeenCalledWith(req)
+      expect(result).toEqual({ ok: true, data: [] })
+    })
+
+    it('rejects malformed compare requests with VALIDATION', async () => {
+      expect(await invoke('sync:compare', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('sync:compare', { sessionId: '', localPath: 'a', remotePath: '/b' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(syncServiceMock.compareTrees).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('sync:diffFiles', () => {
+    it('forwards valid diff requests including empty localContent', async () => {
+      const diffResult = {
+        localPath: 'C:\\local\\a.txt',
+        remotePath: '/srv/a.txt',
+        localSize: 0,
+        remoteSize: 0,
+        maxBytes: 1_048_576,
+        identical: true,
+        additions: 0,
+        deletions: 0,
+        hunks: []
+      }
+      fileDiffServiceMock.diffLocalAndRemote.mockResolvedValueOnce(diffResult)
+      const req = { sessionId: 's1', localPath: 'C:\\local\\a.txt', remotePath: '/srv/a.txt', localContent: '', viaSudo: true }
+      const result = await invoke('sync:diffFiles', req)
+      expect(fileDiffServiceMock.diffLocalAndRemote).toHaveBeenCalledWith(req)
+      expect(result).toEqual({ ok: true, data: diffResult })
+    })
+
+    it('rejects malformed diff requests with VALIDATION', async () => {
+      expect(await invoke('sync:diffFiles', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:diffFiles', { sessionId: 's1', localPath: 'a', remotePath: '' })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:diffFiles', { sessionId: 's1', localPath: 'a', remotePath: '/b', localContent: 123 })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:diffFiles', { sessionId: 's1', localPath: 'a', remotePath: '/b', viaSudo: 'yes' })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(fileDiffServiceMock.diffLocalAndRemote).not.toHaveBeenCalled()
+    })
   })
 
   describe('sync:run', () => {
@@ -75,6 +160,24 @@ describe('sync.ipc', () => {
     it('rejects requests without approval before registering work', async () => {
       const result = await invoke('sync:run', { sessionId: 's1', deleteExtras: true })
       expect(result).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(operationRegistryMock.run).not.toHaveBeenCalled()
+    })
+
+    it('rejects malformed options or plan arrays with VALIDATION before registering work', async () => {
+      expect(
+        await invoke('sync:run', {
+          requestId,
+          approvedPlan,
+          options: { sessionId: 's1', localPath: 'a', remotePath: 'b', direction: 'invalid', deleteExtras: false }
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(
+        await invoke('sync:run', {
+          requestId,
+          approvedPlan: { toTransfer: 'not-array', toDelete: [] },
+          options: { sessionId: 's1', localPath: 'a', remotePath: 'b', direction: 'push', deleteExtras: false }
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
       expect(operationRegistryMock.run).not.toHaveBeenCalled()
     })
 

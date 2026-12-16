@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { clearDirtyUiPrefs } from '../../../utils/uiPref'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -40,6 +41,7 @@ vi.mock('@nuxt/ui/components/Switch.vue', () => ({
   }
 }))
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@nuxt/ui/components/Checkbox.vue', () => ({ default: { template: '<input type="checkbox" />' } }))
 vi.mock('@nuxt/ui/components/CommandPalette.vue', () => ({ default: { template: '<div />' } }))
 
 const { mockSettingsResponse, invokeMock } = vi.hoisted(() => {
@@ -59,6 +61,7 @@ const { mockSettingsResponse, invokeMock } = vi.hoisted(() => {
       case 'edit:list':
       case 'operations:list':
       case 'transfer:list':
+      case 'tunnels:list':
         return []
       default:
         if (channel.startsWith('update:')) {
@@ -89,6 +92,7 @@ vi.mock('../../../bridge/neutralinoApi', () => ({
 }))
 
 vi.mock('../../../composables/useNotify', () => ({
+  NOTIFY_LIVE_REGION_ID: 'ferry-notify-live',
   useNotify: () => notifyMock
 }))
 
@@ -101,6 +105,10 @@ vi.mock('../../../utils/windowBounds', () => ({
 }))
 
 const commonStubs = {
+  UAlert: {
+    props: ['title', 'description', 'actions', 'color', 'variant', 'icon'],
+    template: '<div role="alert"><span>{{ title }}</span><span>{{ description }}</span></div>'
+  },
   UApp: {
     props: ['tooltip', 'toaster', 'locale'],
     template:
@@ -128,6 +136,7 @@ const commonStubs = {
   HistoryDialog: { template: '<div />' },
   ShortcutsDialog: { template: '<div />' },
   LegalConsentDialog: { template: '<div />' },
+  LayoutPickerDialog: { template: '<div />' },
   CommandPalette: { template: '<div />' },
   ConnectionModals: { template: '<div />' },
   FilePane: { template: '<div />' },
@@ -175,7 +184,8 @@ describe('Modern Glass UI rollout', () => {
     }
   })
 
-  it('SettingsDialog renders Modern Glass UI switch with In Development badge and updates store + root class', async () => {
+  it('SettingsDialog renders a Reduce transparency switch (Glass is the default) and updates store + root class', async () => {
+    localStorage.setItem('ferry:ui:glassUi', 'false')
     const ui = useUiStore()
     const w = trackMount(
       mount(SettingsDialog, {
@@ -185,8 +195,8 @@ describe('Modern Glass UI rollout', () => {
     )
 
     const panel = w.get('#settings-panel-appearance')
-    expect(panel.text()).toContain('Modern Glass UI')
-    expect(panel.text()).toContain('In Development')
+    expect(panel.text()).toContain('Reduce transparency')
+    expect(panel.text()).not.toContain('In Development')
 
     const logo = trackMount(mount(FerryLogo))
     const image = logo.get('img[data-ferry-logo]')
@@ -194,13 +204,12 @@ describe('Modern Glass UI rollout', () => {
     expect(image.attributes('src')).toBe('./ferry-classic.svg')
     expect(image.attributes('alt')).toBe('Ferry')
 
-    const toggle = panel.get('[aria-label="Modern Glass UI (In Development)"]')
+    const toggle = panel.get('[aria-label="Reduce transparency"]')
     expect(ui.glassUiEnabled).toBe(false)
     expect(document.documentElement.classList.contains('ferry-glass')).toBe(false)
 
     await toggle.trigger('click')
     expect(ui.glassUiEnabled).toBe(true)
-    expect(ui.glassUiPromoDismissed).toBe(true)
     expect(document.documentElement.classList.contains('ferry-glass')).toBe(true)
     expect(localStorage.getItem('ferry:ui:glassUi')).toBe('true')
     expect(image.attributes('data-ferry-logo')).toBe('glass')
@@ -209,12 +218,13 @@ describe('Modern Glass UI rollout', () => {
     expect(image.attributes('alt')).toBe('')
   })
 
-  it('App.vue keeps Classic UI untouched by default and mounts .ferry-ambient-canvas only when enabled', async () => {
+  it('App.vue renders the opaque Classic variant when Glass is turned off and mounts .ferry-ambient-canvas only when enabled', async () => {
+    localStorage.setItem('ferry:ui:glassUi', 'false')
     const w = trackMount(mount(App, { global: { stubs: commonStubs } }))
     const ui = useUiStore()
 
     expect(w.find('.ferry-ambient-canvas').exists()).toBe(false)
-    expect(w.html()).toContain('bg-default')
+    expect(w.html()).toContain('bg-[var(--ferry-tray-base)]')
 
     ui.setGlassUiEnabled(true)
     await nextTick()
@@ -234,45 +244,24 @@ describe('Modern Glass UI rollout', () => {
     expect(document.documentElement.classList.contains('ferry-glass')).toBe(true)
     expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'dark',
-      captionColor: 0x160d09
+      captionColor: 0x0d0a09
     })
   })
 
-  it('App.vue gates discovery toast behind legal consent and supports Try Glass UI & close dismissal', async () => {
+  it('App.vue defaults to Glass and shows no Glass promo toast after consent and onboarding', async () => {
     const settings = useSettingsStore()
     settings.loaded = true
-    settings.termsAcceptance = null
+    settings.termsAcceptance = { version: LEGAL_POLICY_VERSION, acceptedAt: '2026-11-18T00:00:00.000Z' }
 
     trackMount(mount(App, { global: { stubs: commonStubs } }))
     const ui = useUiStore()
+    const { useCompanionStore } = await import('../../../stores/companion.store')
+    useCompanionStore().onboarded = true
     await nextTick()
 
-    // Held while needsLegalConsent is true
-    expect(toastMock.add).not.toHaveBeenCalled()
-
-    // Fires once user accepts current legal policy
-    settings.termsAcceptance = { version: LEGAL_POLICY_VERSION, acceptedAt: '2026-11-18T00:00:00.000Z' }
-    await nextTick()
-
-    expect(toastMock.add).toHaveBeenCalledTimes(1)
-    const promo = toastCalls[0]
-    expect(promo.title).toBe('Modern Glass UI (In Development)')
-    expect(promo.icon).toBe('i-lucide-sparkles')
-    expect(promo.duration).toBe(0)
-
-    // Clicking "Try Glass UI" enables Glass UI and dismisses promo
-    const actions = promo.actions as Array<{ label: string; onClick: () => void }>
-    actions.find((a) => a.label === 'Try Glass UI')!.onClick()
     expect(ui.glassUiEnabled).toBe(true)
-    expect(ui.glassUiPromoDismissed).toBe(true)
-    expect(toastMock.remove).toHaveBeenCalledWith(promo.id)
-
-    // Reset and test closing via onUpdate:open(false)
-    ui.setGlassUiEnabled(false)
-    ui.glassUiPromoDismissed = false
-    const onUpdateOpen = promo['onUpdate:open'] as (open: boolean) => void
-    onUpdateOpen(false)
-    expect(ui.glassUiPromoDismissed).toBe(true)
+    expect(document.documentElement.classList.contains('ferry-glass')).toBe(true)
+    expect(toastMock.add).not.toHaveBeenCalled()
   })
 
   it('deleteAllLocalData resets glassUiEnabled and removes .ferry-glass from documentElement', async () => {
@@ -309,18 +298,26 @@ describe('Modern Glass UI rollout', () => {
     expect(toastMock.add).not.toHaveBeenCalled()
   })
 
-  it('SiteTabBar uses floating pill tabs with inset indicator and hides FerryLogo in Glass mode (outside fullscreen)', async () => {
+  it('SiteTabBar uses inset indicator without pinched border-t-2 and hides FerryLogo outside fullscreen in both modes', async () => {
+    localStorage.setItem('ferry:ui:glassUi', 'false')
     const ui = useUiStore()
     const sessions = useSessionsStore()
     const w = trackMount(mount(SiteTabBar, { global: { stubs: commonStubs } }))
 
-    // Classic mode: folder tab + FerryLogo visible
-    expect(w.find('[data-ferry-logo]').exists()).toBe(true)
+    ui.applyLayoutPreset('classic')
+    await nextTick()
+    expect(w.find('[data-ferry-logo]').exists()).toBe(false)
+    expect(w.find('[data-site-tab-indicator]').exists()).toBe(true)
     const classicTab = w.get('.ferry-site-tab')
     expect(classicTab.classes()).toContain('rounded-t-md')
-    expect(classicTab.classes()).toContain('border-t-2')
+    expect(classicTab.classes()).not.toContain('border-t-2')
 
-    // Glass mode: centered floating pill tab, no pinched border-t-2, inset bottom indicator, FerryLogo hidden
+    ui.applyLayoutPreset('workbench')
+    await nextTick()
+    const workbenchOpaqueTab = w.get('.ferry-site-tab')
+    expect(workbenchOpaqueTab.classes()).toContain('rounded-lg')
+    expect(workbenchOpaqueTab.classes()).toContain('ferry-tab-active')
+
     ui.setGlassUiEnabled(true)
     await nextTick()
 
@@ -335,21 +332,28 @@ describe('Modern Glass UI rollout', () => {
     expect(glassTab.classes()).toContain('rounded-lg')
     expect(glassTab.classes()).toContain('ferry-glass-active-tab')
     expect(glassTab.classes()).not.toContain('border-t-2')
-    const indicator = glassTab.find('span.h-0\\.5.rounded-full.bg-primary')
+    expect(glassTab.attributes('data-active')).toBe('true')
+    expect(glassTab.find('span.h-0\\.5').exists()).toBe(false)
+    const indicator = nav.find('[data-site-tab-indicator]')
     expect(indicator.exists()).toBe(true)
-    expect(indicator.classes()).toContain('scale-x-100')
+    expect(indicator.classes()).toContain('h-0.5')
+    expect(indicator.classes()).toContain('rounded-full')
+    expect(indicator.classes()).toContain('bg-primary')
 
-    // Opening a second tab keeps both indicators mounted so scale-x transitions cleanly
     sessions.openNewTab()
     await nextTick()
     const tabs = w.findAll('.ferry-site-tab')
     expect(tabs).toHaveLength(2)
-    expect(tabs[0].find('span.h-0\\.5.rounded-full.bg-primary').classes()).toContain('scale-x-0')
-    expect(tabs[1].find('span.h-0\\.5.rounded-full.bg-primary').classes()).toContain('scale-x-100')
+    expect(nav.findAll('[data-site-tab-indicator]')).toHaveLength(1)
+    expect(tabs[0].attributes('data-active')).toBe('false')
+    expect(tabs[1].attributes('data-active')).toBe('true')
+    expect(tabs[0].find('span.h-0\\.5').exists()).toBe(false)
+    expect(tabs[1].find('span.h-0\\.5').exists()).toBe(false)
   })
 
   it('captures Ctrl+W before nested handlers but does not intercept other shortcuts or terminal input', async () => {
     const sessions = useSessionsStore()
+    useUiStore().setLayoutPickerSeen(true)
     const close = vi.spyOn(sessions, 'closeTab').mockResolvedValue(undefined)
     sessions.openNewTab()
     const activeId = sessions.activeTabId
@@ -416,6 +420,7 @@ describe('Modern Glass UI rollout', () => {
   })
 
   it('does not re-hydrate or overwrite Glass UI edits on subsequent settings.fetch() after initial load', async () => {
+    clearDirtyUiPrefs()
     const ui = useUiStore()
     const settings = useSettingsStore()
 
@@ -431,11 +436,29 @@ describe('Modern Glass UI rollout', () => {
     expect(localStorage.getItem('ferry:ui:glassUi')).toBe('true')
   })
 
-  it('main.css separates menu surface tokens and disables nested backdrop-filter over open dialogs', () => {
+  it('main.css keeps Layer 1 panels free of backdrop-filter, caps overlay blur, and disables nested blur over dialogs and Companion panels', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/renderer/src/assets/main.css'), 'utf8')
-    expect(css).toContain('--ferry-glass-menu-bg:')
+    expect(css).toContain('.ferry-panel {')
+    expect(css).toContain('.ferry-panel-soft {')
+    expect(css).toContain('--ferry-panel-glass-bg:')
+    expect(css).not.toContain('--ferry-panel-bevel')
+    expect(css).not.toContain('--ferry-panel-specular')
+    expect(css).not.toContain('.ferry-panel::before')
+    expect(css).toContain('--ferry-panel-sheen:')
+    expect(css).toContain('--ferry-overlay-bg: rgba(255, 255, 255, 0.90);')
+    expect(css).toContain('--ferry-overlay-bg: rgba(20, 23, 31, 0.89);')
+    expect(css).toContain('--ferry-overlay-blur: blur(24px) saturate(180%);')
+    expect(css).toContain('--ferry-glass-chrome-blur: none;')
+    expect(css).toContain('--ferry-glass-menu-bg: rgba(255, 255, 255, 0.95);')
+    expect(css).toContain('--ferry-glass-menu-bg: rgba(20, 23, 31, 0.94);')
     expect(css).toContain('--ferry-glass-menu-nested-bg:')
+    expect(css).toContain('backdrop-filter: blur(8px);')
+    expect(css).not.toMatch(/backdrop-filter:[^;]+;\s*-webkit-backdrop-filter:/)
     expect(css).toContain('html.ferry-glass [role="listbox"]')
-    expect(css).toContain('html.ferry-glass:has([role="dialog"])')
+    expect(css).toContain(':has([role="dialog"])')
+    expect(css).toContain(':has([data-companion-panel])')
+    expect(css).toContain('--ferry-surface-elevated: #ffffff;')
+    expect(css).toContain('--ferry-surface-elevated: #22252d;')
+    expect(css).toContain("html.dark.ferry-glass [data-companion-panel][data-companion-mode='overlay']")
   })
 })

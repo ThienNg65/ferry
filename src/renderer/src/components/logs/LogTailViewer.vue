@@ -3,6 +3,7 @@ import { ref as moduleRef } from 'vue'
 
 const FONT_SIZE_KEY = 'ferry:tail:fontSize'
 const WRAP_LINES_KEY = 'ferry:tail:wrapLines'
+const RAW_FORMAT_KEY = 'ferry:tail:rawFormat'
 type TailFontSize = 'sm' | 'md' | 'lg'
 
 function loadFontSize(): TailFontSize {
@@ -22,29 +23,47 @@ function loadWrapLines(): boolean {
   }
 }
 
+function loadRawFormat(): boolean {
+  try {
+    return localStorage.getItem(RAW_FORMAT_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 const fontSize = moduleRef<TailFontSize>(loadFontSize())
 const wrapLines = moduleRef<boolean>(loadWrapLines())
+const rawFormat = moduleRef<boolean>(loadRawFormat())
 </script>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { MAX_TAIL_LINES, useTailStreamsStore } from '../../stores/tailStreams.store'
+import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import {
   buildSafeSearchRegex,
   extractJsonPayload,
   getLogLevelStyles,
+  logDateKey,
+  parseLogLevel,
+  parseTimestampPrefix,
+  timestampDisplayTokens,
   tokenizeLogLine
 } from '../../utils/logParser'
-import { reconcileTailLines, type TailLineCache } from '../../utils/tailLineCache'
+import { reconcileTailLines, type ParsedTailLine, type TailLineCache } from '../../utils/tailLineCache'
 import LogSearchBar from './LogSearchBar.vue'
 import LogLineInspector from './LogLineInspector.vue'
 import LogRail from './LogRail.vue'
 import { tailControls } from '../../composables/useTailControls'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { KEYWORD_CLASSES, buildKeywordRegex } from '../../utils/keywordHighlight'
+import { formatCount } from '../../utils/format'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const MAX_REGEX_LINE_LENGTH = 16_384
 const MAX_MATCHES_PER_LINE = 200
@@ -54,6 +73,7 @@ const props = withDefaults(defineProps<{ tailId: string; active?: boolean }>(), 
 const isActive = computed(() => props.active)
 
 const tailStreams = useTailStreamsStore()
+const companion = useCompanionStore()
 const sessions = useSessionsStore()
 const notify = useNotify()
 
@@ -82,8 +102,22 @@ const autoScroll = ref(true)
 const newLinesCount = ref(0)
 const restarting = ref(false)
 const levelFilter = ref<'all' | 'error' | 'warn' | 'info' | 'debug'>('all')
+const levelFilterRef = ref<HTMLElement | null>(null)
+const levelFilterIndicator = useTravelingIndicator({
+  containerRef: levelFilterRef,
+  activeSelector: 'button[aria-pressed="true"]',
+  watchSource: [levelFilter, rawFormat],
+  axis: 'x',
+  mode: 'pill',
+  pillRadius: '4px'
+})
 const pinnedOnly = ref(false)
 const selectedOriginalIndex = ref<number | null>(null)
+const droppedCount = computed(() => tailStreams.droppedCountMap[props.tailId] || 0)
+
+function lineOriginalIndex(item: ParsedTailLine): number {
+  return item.sequence - droppedCount.value
+}
 
 function setFontSize(size: TailFontSize): void {
   fontSize.value = size
@@ -103,14 +137,30 @@ function toggleWrap(): void {
   }
 }
 
+async function toggleRawFormat(): Promise<void> {
+  rawFormat.value = !rawFormat.value
+  if (rawFormat.value) {
+    levelFilter.value = 'all'
+  }
+  try {
+    localStorage.setItem(RAW_FORMAT_KEY, String(rawFormat.value))
+  } catch {
+  }
+  dividerMeasuredKeys.clear()
+  await nextTick()
+  if (isUnmounted || !isActive.value) return
+  rowVirtualizer.value.measure()
+  if (autoScroll.value) scheduleScrollToBottom()
+}
+
 const fontSizeClass = computed(() => {
   switch (fontSize.value) {
     case 'sm':
-      return 'text-3xs'
+      return 'text-2xs leading-[19px]'
     case 'lg':
-      return 'text-row'
+      return 'text-sm leading-6'
     default:
-      return 'text-2xs'
+      return 'text-row leading-[22px]'
   }
 })
 
@@ -119,7 +169,7 @@ const rowEstimateSize = computed(() => {
     case 'sm':
       return 19
     case 'lg':
-      return 25
+      return 24
     default:
       return 22
   }
@@ -167,11 +217,14 @@ let cachedTailId: string | null = null
 const parsedLines = computed(() => {
   const tailId = props.tailId
   // Hidden tabs skip re-parsing (and don't track the line buffer); they catch up on activation.
-  if (!isActive.value && parsedCache && cachedTailId === tailId) return parsedCache.items
+  if (!isActive.value && parsedCache && cachedTailId === tailId && parsedCache.rawFormat === rawFormat.value) {
+    return parsedCache.items
+  }
   parsedCache = reconcileTailLines(
     lines.value,
     tailStreams.droppedCountMap[tailId] || 0,
-    cachedTailId === tailId ? parsedCache : null
+    cachedTailId === tailId ? parsedCache : null,
+    rawFormat.value
   )
   cachedTailId = tailId
   return parsedCache.items
@@ -179,6 +232,9 @@ const parsedLines = computed(() => {
 
 // Counts per level
 const levelCounts = computed(() => {
+  if (rawFormat.value) {
+    return { errors: 0, warns: 0, infos: 0, debugs: 0 }
+  }
   let errors = 0
   let warns = 0
   let infos = 0
@@ -202,23 +258,25 @@ const searchRegex = computed<RegExp | null>(() => {
 // Filtered Lines according to selected level, pins, and search filter mode
 const filteredLines = computed(() => {
   let all = parsedLines.value
-  switch (levelFilter.value) {
-    case 'error':
-      all = all.filter((l) => l.level === 'error')
-      break
-    case 'warn':
-      all = all.filter((l) => l.level === 'error' || l.level === 'warn')
-      break
-    case 'info':
-      all = all.filter((l) => l.level === 'info')
-      break
-    case 'debug':
-      all = all.filter((l) => l.level === 'debug')
-      break
+  if (!rawFormat.value) {
+    switch (levelFilter.value) {
+      case 'error':
+        all = all.filter((l) => l.level === 'error')
+        break
+      case 'warn':
+        all = all.filter((l) => l.level === 'error' || l.level === 'warn')
+        break
+      case 'info':
+        all = all.filter((l) => l.level === 'info')
+        break
+      case 'debug':
+        all = all.filter((l) => l.level === 'debug')
+        break
+    }
   }
 
   if (pinnedOnly.value && pinnedSet.value.size > 0) {
-    all = all.filter((l) => pinnedSet.value.has(l.originalIndex))
+    all = all.filter((l) => pinnedSet.value.has(lineOriginalIndex(l)))
   }
 
   if (filterOnly.value && searchRegex.value) {
@@ -231,6 +289,34 @@ const filteredLines = computed(() => {
   }
 
   return all
+})
+
+// A date divider sits above the first visible line of each day (keyed by sequence, which is stable across evictions).
+const dateKeyCache = new Map<number, { text: string; key: string | null }>()
+const dateDividers = computed<Array<string | null>>(() => {
+  if (rawFormat.value) return []
+  let previous: string | null = null
+  const live = new Set<number>()
+  const out = filteredLines.value.map((l) => {
+    live.add(l.sequence)
+    let hit = dateKeyCache.get(l.sequence)
+    // Sequence numbers restart after Clear, so a cached key is only valid for the same line text.
+    if (!hit || hit.text !== l.text) {
+      const ts = parseTimestampPrefix(l.text).timestamp
+      hit = { text: l.text, key: ts ? logDateKey(ts) : null }
+      dateKeyCache.set(l.sequence, hit)
+    }
+    const key = hit.key
+    if (key && key !== previous) {
+      previous = key
+      return key
+    }
+    return null
+  })
+  if (dateKeyCache.size > live.size * 2 + 1000) {
+    for (const k of dateKeyCache.keys()) if (!live.has(k)) dateKeyCache.delete(k)
+  }
+  return out
 })
 
 // Filter pills configuration (every count matches its exact filter predicate)
@@ -382,8 +468,20 @@ const rowVirtualizer = useVirtualizer(
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
 
-function measureRow(el: Element | ComponentPublicInstance | null): void {
-  if (el instanceof Element) {
+const dividerMeasuredKeys = new Set<number>()
+
+function measureRow(el: Element | ComponentPublicInstance | null, sequence: number, hasDivider: boolean): void {
+  if (!(el instanceof Element)) return
+  if (wrapLines.value) {
+    rowVirtualizer.value.measureElement(el)
+    return
+  }
+  if (hasDivider) {
+    dividerMeasuredKeys.add(sequence)
+    rowVirtualizer.value.measureElement(el)
+    return
+  }
+  if (dividerMeasuredKeys.delete(sequence)) {
     rowVirtualizer.value.measureElement(el)
   }
 }
@@ -392,14 +490,14 @@ function measureRow(el: Element | ComponentPublicInstance | null): void {
 watch([fontSize, wrapLines], async () => {
   await nextTick()
   rowVirtualizer.value.measure()
-  if (autoScroll.value) scrollToBottom()
+  if (autoScroll.value) scheduleScrollToBottom()
 })
 
 // Selected Line & Inspector
 const selectedFilteredIndex = computed(() =>
   selectedOriginalIndex.value === null
     ? -1
-    : filteredLines.value.findIndex((l) => l.originalIndex === selectedOriginalIndex.value)
+    : filteredLines.value.findIndex((l) => lineOriginalIndex(l) === selectedOriginalIndex.value)
 )
 const selectedItem = computed(() =>
   selectedFilteredIndex.value >= 0 ? filteredLines.value[selectedFilteredIndex.value] : null
@@ -415,7 +513,7 @@ function stepSelectedLine(delta: -1 | 1): void {
   if (idx === -1) return
   const nextIdx = idx + delta
   if (nextIdx < 0 || nextIdx >= filteredLines.value.length) return
-  selectedOriginalIndex.value = filteredLines.value[nextIdx].originalIndex
+  selectedOriginalIndex.value = lineOriginalIndex(filteredLines.value[nextIdx])
   autoScroll.value = false
   rowVirtualizer.value.scrollToIndex(nextIdx, { align: 'auto' })
 }
@@ -457,6 +555,25 @@ function toggleAutoScroll(): void {
   }
 }
 
+let scrollRafId: number | null = null
+let thumbRafId: number | null = null
+
+function scheduleThumbUpdate(): void {
+  if (thumbRafId !== null) return
+  thumbRafId = requestAnimationFrame(() => {
+    thumbRafId = null
+    if (!isUnmounted && isActive.value) updateThumb()
+  })
+}
+
+function scheduleScrollToBottom(): void {
+  if (scrollRafId !== null) return
+  scrollRafId = requestAnimationFrame(() => {
+    scrollRafId = null
+    if (!isUnmounted && isActive.value && autoScroll.value) scrollToBottom()
+  })
+}
+
 // The rolling buffer length stays capped; count actual arrivals rather than growth.
 watch(
   () => tailStreams.receivedCountMap[props.tailId] || 0,
@@ -466,9 +583,7 @@ watch(
       newLinesCount.value = 0
     } else if (added > 0 && autoScroll.value) {
       if (isActive.value) {
-        void nextTick(() => {
-          if (autoScroll.value && isActive.value) scrollToBottom()
-        })
+        scheduleScrollToBottom()
       }
     } else if (added > 0) {
       newLinesCount.value += added
@@ -477,8 +592,20 @@ watch(
 )
 
 watch(isActive, async (active) => {
-  if (!active) return
+  if (!active) {
+    if (scrollRafId !== null) {
+      cancelAnimationFrame(scrollRafId)
+      scrollRafId = null
+    }
+    if (thumbRafId !== null) {
+      cancelAnimationFrame(thumbRafId)
+      thumbRafId = null
+    }
+    return
+  }
   await nextTick()
+  if (isUnmounted || !isActive.value) return
+  dividerMeasuredKeys.clear()
   rowVirtualizer.value.measure()
   if (autoScroll.value) {
     scrollToBottom()
@@ -509,7 +636,8 @@ async function onRestart(): Promise<void> {
   if (restarting.value) return
   restarting.value = true
   try {
-    await tailStreams.restart(props.tailId)
+    const restarted = await tailStreams.restart(props.tailId)
+    if (!restarted) return
     autoScroll.value = true
     newLinesCount.value = 0
     selectedOriginalIndex.value = null
@@ -521,19 +649,31 @@ async function onRestart(): Promise<void> {
   }
 }
 
-async function copyText(text: string, title: string, description?: string): Promise<void> {
+async function copyText(text: string, title: string, description?: string, copyKey?: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    notify.success(title, description)
+    notify.success(title, description, { log: false, copyKey })
   } catch (e) {
     notify.error('Copy failed', e instanceof Error ? e.message : String(e))
   }
 }
 
+function explainLogEntry(originalIndex: number, lineText: string): void {
+  const contextLines = parsedLines.value
+    .filter((l) => Math.abs(lineOriginalIndex(l) - originalIndex) <= 3)
+    .map((l) => l.text)
+  void companion.explainLogLine({
+    remotePath: currentTab.value?.remotePath ?? '',
+    lineText,
+    lineNumber: originalIndex + 1,
+    contextLines
+  })
+}
+
 async function onCopyAll(): Promise<void> {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to copy', 'Log view is empty')
+    notify.error('Nothing to copy', 'Log view is empty', { transient: true })
     return
   }
   await copyText(text, 'Copied to clipboard', `${filteredLines.value.length.toLocaleString()} lines copied`)
@@ -548,7 +688,7 @@ async function onCopyPath(): Promise<void> {
 function onExport(): void {
   const text = filteredLines.value.map((l) => l.text).join('\n')
   if (!text) {
-    notify.error('Nothing to export', 'Log view is empty')
+    notify.error('Nothing to export', 'Log view is empty', { transient: true })
     return
   }
   const filename = currentTab.value ? currentTab.value.remotePath.split(/[\\/]/).pop() || 'log' : 'tail'
@@ -565,10 +705,21 @@ function onExport(): void {
   notify.success('Log exported', `${filteredLines.value.length.toLocaleString()} lines saved`)
 }
 
-function hasJsonLine(text: string): boolean {
-  if (text.length > MAX_JSON_LINE_LENGTH) return false
-  if (!text.includes('{') && !text.trimStart().startsWith('[')) return false
-  return extractJsonPayload(text) !== null
+const jsonLineCache = new Map<number, { text: string; isJson: boolean }>()
+
+function hasJsonLine(sequence: number, text: string): boolean {
+  if (rawFormat.value) return false
+  const hit = jsonLineCache.get(sequence)
+  if (hit && hit.text === text) return hit.isJson
+  let isJson = false
+  if (text.length <= MAX_JSON_LINE_LENGTH && (text.includes('{') || text.trimStart().startsWith('['))) {
+    isJson = extractJsonPayload(text) !== null
+  }
+  if (jsonLineCache.size > MAX_TAIL_LINES * 2) {
+    jsonLineCache.clear()
+  }
+  jsonLineCache.set(sequence, { text, isJson })
+  return isJson
 }
 
 // Keyboard shortcuts
@@ -640,7 +791,9 @@ function onWindowKeydown(e: KeyboardEvent): void {
   }
 }
 
-watch(totalSize, () => void nextTick(updateThumb))
+watch(totalSize, () => {
+  if (isActive.value) scheduleThumbUpdate()
+})
 
 let scrollObserver: ResizeObserver | null = null
 let lastScrollWidth = 0
@@ -672,8 +825,15 @@ onMounted(() => {
     }
   })
   lastReceived = tailStreams.receivedCountMap[props.tailId] || 0
+  let initialSettled = lastReceived > 0
   rateTimer = setInterval(() => {
     const received = tailStreams.receivedCountMap[props.tailId] || 0
+    if (!initialSettled) {
+      initialSettled = true
+      lastReceived = received
+      linesPerSec.value = 0
+      return
+    }
     linesPerSec.value = Math.max(0, received - lastReceived)
     lastReceived = received
   }, 1000)
@@ -685,6 +845,8 @@ function releaseControls(): void {
 
 onUnmounted(() => {
   isUnmounted = true
+  if (scrollRafId !== null) cancelAnimationFrame(scrollRafId)
+  if (thumbRafId !== null) cancelAnimationFrame(thumbRafId)
   window.removeEventListener('keydown', onWindowKeydown)
   scrollObserver?.disconnect()
   clearInterval(rateTimer)
@@ -703,6 +865,11 @@ const menuItems = computed(() => [
       label: wrapLines.value ? 'Turn off line wrap' : 'Wrap long lines',
       icon: 'i-lucide-wrap-text',
       onSelect: toggleWrap
+    },
+    {
+      label: rawFormat.value ? 'Enable log formatting' : 'Raw log format',
+      icon: rawFormat.value ? 'i-lucide-check' : 'i-lucide-file-text',
+      onSelect: () => void toggleRawFormat()
     },
     { label: 'Copy visible lines', icon: 'i-lucide-copy', onSelect: onCopyAll },
     { label: 'Copy file path', icon: 'i-lucide-link', onSelect: onCopyPath },
@@ -759,16 +926,29 @@ watchEffect(() => {
       @close="closeSearch"
     >
       <div class="ml-auto flex max-w-full flex-wrap items-center gap-2">
-        <div role="group" aria-label="Filter by log level" class="flex flex-wrap items-center rounded-md bg-muted/60 p-0.5">
+        <div
+          v-if="!rawFormat"
+          ref="levelFilterRef"
+          role="group"
+          aria-label="Filter by log level"
+          class="relative flex flex-wrap items-center rounded-md bg-muted/60 p-0.5"
+          @keydown="levelFilterIndicator.onKeydown($event)"
+        >
+          <span
+            aria-hidden="true"
+            data-log-level-indicator
+            class="pointer-events-none absolute border border-default bg-default shadow-xs ring-1 ring-primary/40"
+            :style="levelFilterIndicator.indicatorStyle.value"
+          />
           <button
             v-for="opt in filterOptions"
             :key="opt.id"
             type="button"
             :aria-pressed="levelFilter === opt.id"
-            class="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 font-mono text-2xs transition-colors"
+            class="relative z-10 flex cursor-pointer items-center gap-1 rounded border border-transparent px-2.5 py-1 text-xs transition-colors"
             :class="
               levelFilter === opt.id
-                ? 'border border-default/30 bg-default font-semibold text-default shadow-xs'
+                ? 'font-semibold text-highlighted'
                 : 'text-muted hover:bg-muted/40 hover:text-default'
             "
             @click="levelFilter = opt.id"
@@ -781,16 +961,35 @@ watchEffect(() => {
                 opt.id === 'error'
                   ? 'bg-error/20 text-error'
                   : opt.id === 'warn'
-                    ? 'bg-warning/20 text-warning'
+                    ? 'bg-warning/20 text-default'
                     : 'bg-default/80 text-default/80 ring-1 ring-muted'
               "
+              :title="opt.count.toLocaleString()"
             >
-              {{ opt.count }}
+              {{ formatCount(opt.count) }}
             </span>
           </button>
         </div>
 
-        <UTooltip v-if="pinnedCount > 0" text="Show pinned lines only">
+        <UTooltip :text="rawFormat ? 'Show formatted log (colors & levels)' : 'Show raw original log (no color formatting)'">
+          <button
+            type="button"
+            aria-label="Raw log format"
+            :aria-pressed="rawFormat"
+            class="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors"
+            :class="
+              rawFormat
+                ? 'border-primary/40 bg-primary/15 font-semibold text-primary'
+                : 'border-transparent bg-muted/60 text-muted hover:text-default'
+            "
+            @click="toggleRawFormat"
+          >
+            <UIcon name="i-lucide-file-text" class="size-3.5" />
+            <span>Raw</span>
+          </button>
+        </UTooltip>
+
+        <FeatureTooltip v-if="pinnedCount > 0" tooltip-id="logPinnedOnly">
           <button
             type="button"
             aria-label="Show pinned lines only"
@@ -803,10 +1002,10 @@ watchEffect(() => {
             "
             @click="pinnedOnly = !pinnedOnly"
           >
-            <UIcon name="i-lucide-bookmark" class="size-3" />
-            <span class="font-bold tabular-nums">{{ pinnedCount }}</span>
+            <UIcon name="i-lucide-bookmark" class="size-3.5" />
+            <span class="font-bold tabular-nums" :title="pinnedCount.toLocaleString()">{{ formatCount(pinnedCount) }}</span>
           </button>
-        </UTooltip>
+        </FeatureTooltip>
       </div>
     </LogSearchBar>
 
@@ -819,7 +1018,7 @@ watchEffect(() => {
           role="listbox"
           aria-label="Log output"
           tabindex="0"
-          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          class="relative min-h-0 min-w-0 flex-1 overflow-auto bg-transparent font-mono outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           :class="fontSizeClass"
           @scroll="onScroll"
         >
@@ -834,21 +1033,24 @@ watchEffect(() => {
           <div
             v-for="virtualRow in virtualRows"
             :key="String(virtualRow.key)"
-            :ref="measureRow"
+            :ref="(el) => measureRow(el, filteredLines[virtualRow.index]?.sequence ?? -1, !rawFormat && Boolean(dateDividers[virtualRow.index]))"
             v-memo="[
               virtualRow.start,
               virtualRow.index,
               filteredLines[virtualRow.index],
-              selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex,
-              pinnedSet.has(filteredLines[virtualRow.index].originalIndex),
+              lineOriginalIndex(filteredLines[virtualRow.index]),
+              selectedOriginalIndex === lineOriginalIndex(filteredLines[virtualRow.index]),
+              pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index])),
               searchIndex.lineMatchStarts[virtualRow.index],
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? activeMatchIndex : -1,
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
               keywordRegex,
-              wrapLines
+              wrapLines,
+              rawFormat,
+              rawFormat ? null : dateDividers[virtualRow.index]
             ]"
             role="option"
-            :aria-selected="selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex"
+            :aria-selected="selectedOriginalIndex === lineOriginalIndex(filteredLines[virtualRow.index])"
             :data-index="virtualRow.index"
             :style="{
               position: 'absolute',
@@ -858,35 +1060,83 @@ watchEffect(() => {
               minWidth: '100%',
               transform: `translateY(${virtualRow.start}px)`
             }"
-            class="group flex items-start cursor-pointer transition-colors"
-            :class="[
-              selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
-                ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
-                : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
-            ]"
-            @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
+            class="group"
           >
+            <div
+              v-if="!rawFormat && dateDividers[virtualRow.index]"
+              class="flex h-5 items-center gap-2 px-3 text-2xs font-medium text-muted select-none"
+            >
+              <span class="tabular-nums">{{ dateDividers[virtualRow.index] }}</span>
+              <span class="h-px flex-1 bg-[var(--ui-border)]" />
+            </div>
+            <div
+              class="flex items-start cursor-pointer transition-colors"
+              :class="[
+                selectedOriginalIndex === lineOriginalIndex(filteredLines[virtualRow.index])
+                  ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
+                  : rawFormat
+                    ? 'hover:bg-muted/40'
+                    : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
+              ]"
+              @click="selectLine(lineOriginalIndex(filteredLines[virtualRow.index]))"
+            >
             <!-- Left border color accent bar -->
             <div
               class="self-stretch w-1 shrink-0"
-              :class="getLogLevelStyles(filteredLines[virtualRow.index].level).borderClass"
+              :class="rawFormat ? 'border-l-2 border-transparent' : getLogLevelStyles(filteredLines[virtualRow.index].level).borderClass"
             />
 
             <!-- Line number gutter -->
             <div
-              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-3xs tabular-nums text-muted border-r border-default/20"
+              class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-2xs leading-[inherit] tabular-nums text-muted border-r border-default/20"
             >
-              {{ filteredLines[virtualRow.index].originalIndex + 1 }}
+              {{ lineOriginalIndex(filteredLines[virtualRow.index]) + 1 }}
             </div>
 
             <!-- Log line content area -->
             <div
               class="flex-1 min-w-0 pl-2 pr-14"
               :class="[
-                wrapLines ? 'whitespace-pre-wrap break-all' : 'whitespace-pre',
-                getLogLevelStyles(filteredLines[virtualRow.index].level).textClass
+                wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
+                rawFormat ? 'text-default' : getLogLevelStyles(filteredLines[virtualRow.index].level).textClass
               ]"
             >
+              <template v-if="rawFormat">
+                <span v-if="!(searchIndex.lineMatchStarts[virtualRow.index] >= 0) && !keywordRegex">{{ filteredLines[virtualRow.index].text }}</span>
+                <template
+                  v-else
+                  v-for="tokenized in [
+                    tokenizeLogLine(
+                      filteredLines[virtualRow.index].text,
+                      searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
+                      keywordRegex,
+                      searchIndex.lineMatchStarts[virtualRow.index],
+                      activeMatchIndex,
+                      true
+                    )
+                  ]"
+                  :key="'raw-tok'"
+                >
+                  <template v-for="(rTok, rIdx) in tokenized.restTokens" :key="rIdx">
+                    <mark
+                      v-if="rTok.isMatch"
+                      :data-active-match="rTok.isActiveMatch ? 'true' : undefined"
+                      :class="
+                        rTok.isActiveMatch
+                          ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                          : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
+                      "
+                    >{{ rTok.text }}</mark>
+                    <mark
+                      v-else-if="rTok.keywordGroup !== null"
+                      class="rounded-xs px-0.5 text-inherit"
+                      :class="KEYWORD_CLASSES[rTok.keywordGroup]"
+                    >{{ rTok.text }}</mark>
+                    <span v-else>{{ rTok.text }}</span>
+                  </template>
+                </template>
+              </template>
+              <template v-else>
               <!-- Log Level Badge -->
               <span
                 v-if="getLogLevelStyles(filteredLines[virtualRow.index].level).badgeText"
@@ -904,8 +1154,8 @@ watchEffect(() => {
 
               <!-- JSON Indicator Chip -->
               <span
-                v-if="hasJsonLine(filteredLines[virtualRow.index].text)"
-                class="inline-block rounded bg-primary/10 px-1 py-0.2 mr-1.5 font-mono text-3xs leading-none font-semibold text-primary ring-1 ring-primary/20 align-middle select-none"
+                v-if="hasJsonLine(filteredLines[virtualRow.index].sequence, filteredLines[virtualRow.index].text)"
+                class="inline-block rounded bg-primary/10 px-1 py-0.2 mr-1.5 font-mono text-2xs leading-none font-semibold text-primary ring-1 ring-primary/20 align-middle select-none"
               >
                 JSON
               </span>
@@ -923,14 +1173,14 @@ watchEffect(() => {
                 ]"
                 :key="'tok'"
               >
-                <span v-if="tokenized.timestamp" class="text-muted text-3xs font-mono mr-1.5 select-text tracking-tight inline-block">
-                  <template v-for="(tTok, tIdx) in tokenized.timestampTokens" :key="tIdx">
+                <span v-if="tokenized.timestamp" :title="tokenized.timestamp" class="text-muted text-2xs font-mono mr-1.5 select-text tracking-tight inline-block">
+                  <template v-for="(tTok, tIdx) in timestampDisplayTokens(tokenized.timestampTokens, tokenized.timestamp)" :key="tIdx">
                     <mark
                       v-if="tTok.isMatch"
                       :data-active-match="tTok.isActiveMatch ? 'true' : undefined"
                       :class="
                         tTok.isActiveMatch
-                          ? 'bg-warning text-inverted font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                          ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
                           : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
                       "
                     >{{ tTok.text }}</mark>
@@ -944,55 +1194,57 @@ watchEffect(() => {
                     :data-active-match="rTok.isActiveMatch ? 'true' : undefined"
                     :class="
                       rTok.isActiveMatch
-                        ? 'bg-warning text-inverted font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                        ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
                         : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
                     "
                   >{{ rTok.text }}</mark>
                   <mark
                     v-else-if="rTok.keywordGroup !== null"
                     class="rounded-xs px-0.5 text-inherit"
-                    :class="KEYWORD_CLASSES[rTok.keywordGroup]"
+                    :class="[KEYWORD_CLASSES[rTok.keywordGroup], rTok.dim ? 'opacity-60' : '']"
                   >{{ rTok.text }}</mark>
-                  <span v-else>{{ rTok.text }}</span>
+                  <span v-else :class="rTok.dim ? 'opacity-60' : ''">{{ rTok.text }}</span>
                 </template>
+              </template>
               </template>
             </div>
 
             <!-- Row Quick Hover Actions (sticky right) -->
             <div
-              class="sticky right-1.5 ml-auto flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
+              class="sticky right-1.5 ml-auto -my-1 flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
               :class="
-                pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
+                pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index]))
                   ? 'opacity-100'
                   : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
               "
               @click.stop
             >
-              <UTooltip :text="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'">
+              <UTooltip :text="pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index])) ? 'Unpin line' : 'Pin line'">
                 <button
                   type="button"
-                  :aria-label="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'"
-                  class="rounded p-0.5 transition-colors cursor-pointer"
+                  :aria-label="pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index])) ? 'Unpin line' : 'Pin line'"
+                  class="inline-flex size-6 items-center justify-center rounded transition-colors cursor-pointer"
                   :class="
-                    pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
+                    pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index]))
                       ? 'text-primary hover:bg-primary/10'
                       : 'text-muted hover:text-default hover:bg-muted'
                   "
-                  @click="tailStreams.togglePin(tailId, filteredLines[virtualRow.index].originalIndex)"
+                  @click="tailStreams.togglePin(tailId, lineOriginalIndex(filteredLines[virtualRow.index]))"
                 >
-                  <UIcon name="i-lucide-bookmark" class="size-3" />
+                  <UIcon name="i-lucide-bookmark" class="size-3.5" />
                 </button>
               </UTooltip>
               <UTooltip text="Copy line">
                 <button
                   type="button"
                   aria-label="Copy line"
-                  class="rounded p-0.5 text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
-                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied')"
+                  class="inline-flex size-6 items-center justify-center rounded text-muted hover:text-default hover:bg-muted transition-colors cursor-pointer"
+                  @click="copyText(filteredLines[virtualRow.index].text, 'Line copied', undefined, `line-${tailId}-${filteredLines[virtualRow.index].sequence}`)"
                 >
-                  <UIcon name="i-lucide-copy" class="size-3" />
+                  <CopyIcon :copy-key="`line-${tailId}-${filteredLines[virtualRow.index].sequence}`" />
                 </button>
               </UTooltip>
+            </div>
             </div>
           </div>
         </div>
@@ -1010,7 +1262,7 @@ watchEffect(() => {
             <UIcon v-else-if="streamStatus === 'connecting'" name="i-lucide-loader-2" class="size-6 animate-spin text-primary" />
             <UIcon v-else name="i-lucide-scroll-text" class="size-6 text-muted" />
             <p class="text-xs text-muted">
-              <template v-if="error">Unable to stream this file — see error below</template>
+              <template v-if="error">Can't stream this file. See the error below.</template>
               <template v-else-if="ended">Stream ended with no output</template>
               <template v-else-if="streamStatus === 'connecting'">Connecting to remote log stream…</template>
               <template v-else>Waiting for output…</template>
@@ -1027,6 +1279,7 @@ watchEffect(() => {
           :items="filteredLines"
           :matched-indices="matchedIndices"
           :pinned="pinnedSet"
+          :dropped="droppedCount"
           :thumb-top="thumb.top"
           :thumb-height="thumb.height"
           @jump="jumpToIndex"
@@ -1037,7 +1290,7 @@ watchEffect(() => {
           <button
             v-if="!autoScroll && lines.length > 0 && !selectedItem"
             type="button"
-            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-all hover:scale-105 active:scale-95 cursor-pointer"
+            class="absolute bottom-3 right-5 z-20 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg ring-1 ring-primary/40 bg-primary text-inverted transition-[transform,opacity,background-color] hover:scale-105 active:scale-95 cursor-pointer"
             @click="scrollToBottom"
           >
             <UIcon name="i-lucide-arrow-down" class="size-3.5" />
@@ -1050,18 +1303,58 @@ watchEffect(() => {
       <Transition name="slide-right">
         <LogLineInspector
           v-if="selectedItem"
-          :line-number="selectedItem.originalIndex + 1"
+          :line-number="lineOriginalIndex(selectedItem) + 1"
           :text="selectedItem.text"
-          :level="selectedItem.level"
-          :pinned="pinnedSet.has(selectedItem.originalIndex)"
+          :level="rawFormat ? parseLogLevel(selectedItem.text) : selectedItem.level"
+          :pinned="pinnedSet.has(lineOriginalIndex(selectedItem))"
           :has-prev="selectedFilteredIndex > 0"
           :has-next="selectedFilteredIndex < filteredLines.length - 1"
           @prev="stepSelectedLine(-1)"
           @next="stepSelectedLine(1)"
-          @toggle-pin="tailStreams.togglePin(tailId, selectedItem.originalIndex)"
+          @toggle-pin="tailStreams.togglePin(tailId, lineOriginalIndex(selectedItem))"
+          @explain="explainLogEntry(lineOriginalIndex(selectedItem), selectedItem.text)"
           @close="selectedOriginalIndex = null"
         />
       </Transition>
+    </div>
+
+    <!-- Footer: stream stats, or a clear Paused bar while following is off -->
+    <div
+      v-if="lines.length > 0"
+      role="status"
+      aria-live="polite"
+      class="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-muted px-2.5 text-2xs tabular-nums select-none"
+      :class="!autoScroll && streamStatus === 'streaming' ? 'bg-primary/10 text-primary' : 'text-muted'"
+    >
+      <template v-if="!autoScroll && streamStatus === 'streaming'">
+        <span class="font-medium">
+          Paused<template v-if="newLinesCount > 0"> · {{ formatCount(newLinesCount) }} new {{ newLinesCount === 1 ? 'line' : 'lines' }}</template>
+        </span>
+        <button
+          type="button"
+          class="cursor-pointer rounded px-1.5 py-0.5 font-semibold hover:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary"
+          @click="toggleAutoScroll"
+        >
+          Resume (Space)
+        </button>
+      </template>
+      <template v-else>
+        <span>
+          <template v-if="streamStatus === 'streaming'">{{ linesPerSec.toLocaleString() }}/s · </template>
+          <span class="font-semibold text-default" :title="filteredLines.length.toLocaleString()">{{ formatCount(filteredLines.length) }}</span>
+          <template v-if="filteredLines.length !== lines.length"> of <span :title="lines.length.toLocaleString()">{{ formatCount(lines.length) }}</span></template>
+          lines
+        </span>
+        <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
+          <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+            <div
+              class="h-full w-full origin-left transition-[transform,background-color] duration-[var(--ferry-motion-standard)]"
+              :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
+              :style="{ transform: `scaleX(${bufferPct / 100})` }"
+            />
+          </div>
+        </UTooltip>
+      </template>
     </div>
 
     <!-- Error Banner if Stream Failed -->
@@ -1071,19 +1364,22 @@ watchEffect(() => {
       class="flex items-center justify-between gap-2 border-t border-muted bg-error/10 px-3 py-1.5 text-xs text-error"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <UIcon name="i-lucide-alert-circle" class="size-4 shrink-0 text-error" />
+        <UIcon name="i-lucide-alert-circle" class="size-3.5 shrink-0 text-error" />
         <span class="truncate" :title="error">{{ error }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <UTooltip text="Copy error">
           <UButton
             aria-label="Copy error"
-            icon="i-lucide-copy"
             size="xs"
             color="error"
             variant="ghost"
-            @click="copyText(error, 'Error copied')"
-          />
+            @click="copyText(error, 'Error copied', undefined, 'tail-error')"
+          >
+            <template #leading>
+              <CopyIcon copy-key="tail-error" icon-class="size-4" />
+            </template>
+          </UButton>
         </UTooltip>
         <UButton
           label="Restart stream"

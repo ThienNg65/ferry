@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
 import { MONITOR_INTERVAL_OPTIONS, useMonitorStore } from '../../stores/monitor.store'
+import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
-import { useDockState } from '../../composables/useDockState'
+import { useTailStreamsStore } from '../../stores/tailStreams.store'
+import { useLicenseStore } from '../../stores/license.store'
+import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import { DOCK_HEADER_SLOTS_KEY } from '../../composables/useDockHeaderSlots'
 import { formatBytes, formatElapsed, formatUptime } from '../../utils/format'
 import {
   buildSparklineGeometry,
@@ -12,11 +17,32 @@ import {
   type MonitorTone
 } from '../../utils/monitorHelpers'
 import ProcessTable from './ProcessTable.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
+import ProBadge from '../shell/ProBadge.vue'
 
 const monitor = useMonitorStore()
+const companion = useCompanionStore()
 const sessions = useSessionsStore()
-const { isMaximized, toggleMaximize } = useDockState()
+const tailStreams = useTailStreamsStore()
+const license = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
 const cpuGradId = useId()
+const headerSlots = inject(DOCK_HEADER_SLOTS_KEY, null)
+const useEmbeddedHeader = computed(() =>
+  Boolean(headerSlots?.active.value && headerSlots.statusEl.value && headerSlots.actionsEl.value)
+)
+
+const PREVIEW_PROCESS_ROWS = [
+  { pid: 1042, name: 'nginx: worker process', cpu: '12.4%', mem: '4.1%', rss: '168 MB' },
+  { pid: 1894, name: 'postgres: main cluster', cpu: '8.7%', mem: '14.2%', rss: '584 MB' },
+  { pid: 2210, name: 'node /srv/api/server.js', cpu: '6.3%', mem: '9.8%', rss: '402 MB' },
+  { pid: 3108, name: 'redis-server *:6379', cpu: '2.1%', mem: '3.4%', rss: '140 MB' },
+  { pid: 4512, name: 'systemd-journald', cpu: '0.9%', mem: '1.2%', rss: '49 MB' }
+]
+const hasActiveTailForSession = computed(() =>
+  Boolean(sessions.activeSessionId && tailStreams.tabs.some((t) => t.sessionId === sessions.activeSessionId))
+)
 
 /** Caps the per-core bar strip in the summary card — beyond this a "+N" badge stands in for the rest. */
 const MAX_CORE_BARS = 24
@@ -44,6 +70,16 @@ watch(
       void switchTo(sessionId, previousSessionId ?? null)
     } else if (status === 'connected' && prevStatus !== 'connected') {
       void switchTo(sessionId, null)
+    }
+  }
+)
+
+watch(
+  () => license.isPro,
+  () => {
+    const sessionId = sessions.activeSessionId
+    if (sessionId && sessions.status === 'connected' && !monitor.bySession[sessionId]?.paused) {
+      void monitor.start(sessionId)
     }
   }
 )
@@ -79,6 +115,16 @@ const selectedInterval = computed({
   set: (ms: number) => void monitor.setIntervalMs(sessions.activeSessionId, ms)
 })
 
+function onCorrelateSpike(): void {
+  if (!license.guard('resource_monitor')) return
+  if (monitor.latest) void companion.correlateSpikeAndLogs(monitor.latest)
+}
+
+function onDiagnoseSpike(): void {
+  if (!license.guard('resource_monitor')) return
+  if (monitor.latest) void companion.diagnoseMonitorSpike(monitor.latest)
+}
+
 function togglePause(): void {
   const sessionId = sessions.activeSessionId
   if (!sessionId) return
@@ -100,6 +146,7 @@ function toneBgClass(tone: MonitorTone): string {
   if (tone === 'warning') return 'bg-warning'
   return 'bg-primary'
 }
+
 
 const memPercent = computed(() => {
   const mem = monitor.latest?.memory
@@ -167,97 +214,176 @@ const sampleAgeLabel = computed(() => {
   const diff = now.value - monitor.latest.timestamp
   return diff < 2500 ? 'just now' : `${formatElapsed(diff)} ago`
 })
+
+const hasSpikeAlert = computed(() => {
+  const s = monitor.latest
+  if (!s) return false
+  return (
+    (s.cpu?.aggregatePct ?? 0) >= 80 ||
+    memPercent.value >= 85 ||
+    diskPercent.value >= 90 ||
+    currentLoadTone.value !== 'primary'
+  )
+})
+
+const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
+  const s = monitor.latest
+  if (!s) return 'neutral'
+  if ((s.cpu?.aggregatePct ?? 0) >= 90 || memPercent.value >= 95 || diskPercent.value >= 95) {
+    return 'error'
+  }
+  return hasSpikeAlert.value ? 'warning' : 'neutral'
+})
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col overflow-hidden">
-    <!-- Top Toolbar -->
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-muted bg-muted/30 px-3 py-1">
-      <div class="flex items-center gap-3 text-xs">
-        <div class="flex items-center gap-1.5">
-          <span
-            class="size-2 shrink-0 rounded-full"
-            :class="
-              monitor.status === 'error'
-                ? 'bg-error'
-                : monitor.paused
-                  ? 'bg-warning'
-                  : monitor.latest
-                    ? 'bg-success animate-pulse'
-                    : 'bg-primary animate-pulse'
-            "
-          />
-          <span class="font-medium text-default">
-            {{
-              monitor.status === 'error'
-                ? 'Error'
-                : monitor.status === 'unsupported'
-                  ? 'Unsupported'
+    <div
+      v-show="!useEmbeddedHeader"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-muted bg-muted/30 px-3 py-1"
+    >
+      <Teleport :to="headerSlots?.statusEl.value" :disabled="!useEmbeddedHeader">
+        <div class="flex min-w-0 items-center gap-2.5 text-xs">
+          <div class="flex shrink-0 items-center gap-1.5">
+            <span
+              class="size-2 shrink-0 rounded-full"
+              :class="
+                monitor.status === 'error'
+                  ? 'bg-error'
                   : monitor.paused
-                    ? 'Paused'
+                    ? 'bg-warning'
                     : monitor.latest
-                      ? 'Live'
-                      : 'Connecting…'
-            }}
-          </span>
-          <span v-if="sampleAgeLabel" class="text-2xs text-muted tabular-nums">
-            · {{ sampleAgeLabel }}
-          </span>
-        </div>
-
-        <template v-if="monitor.latest">
-          <span class="hidden h-3 w-px bg-default/40 sm:inline-block" />
-          <UTooltip text="System load average (1m / 5m / 15m) compared against CPU core count">
-            <div class="hidden items-center gap-1.5 text-2xs sm:flex">
-              <span class="text-muted">Load</span>
-              <span class="font-mono font-medium tabular-nums" :class="toneTextClass(currentLoadTone)">
-                {{ monitor.latest.loadAvg.map((n) => n.toFixed(2)).join(' / ') }}
-              </span>
-            </div>
-          </UTooltip>
-          <span class="hidden h-3 w-px bg-default/40 md:inline-block" />
-          <div class="hidden items-center gap-1 text-2xs md:flex">
-            <UIcon name="i-lucide-clock" class="size-3 text-muted" />
-            <span class="text-muted">Up</span>
-            <span class="font-mono text-default tabular-nums">{{ formatUptime(monitor.latest.uptimeSec) }}</span>
+                      ? 'bg-success'
+                      : 'bg-primary'
+              "
+            />
+            <span class="font-medium text-default">
+              {{
+                monitor.status === 'error'
+                  ? 'Error'
+                  : monitor.status === 'unsupported'
+                    ? 'Unsupported'
+                    : monitor.paused
+                      ? 'Paused'
+                      : monitor.latest
+                        ? 'Live'
+                        : 'Connecting…'
+              }}
+            </span>
+            <span v-if="sampleAgeLabel" class="hidden text-2xs text-muted tabular-nums @[520px]:inline">
+              {{ sampleAgeLabel }}
+            </span>
           </div>
-        </template>
-      </div>
 
-      <div class="flex items-center gap-1">
-        <UTooltip text="Polling interval">
-          <USelect
-            v-model="selectedInterval"
-            :items="intervalItems"
-            value-key="value"
-            size="xs"
-            class="w-16"
-            aria-label="Polling interval"
-            :disabled="!sessions.activeSessionId || sessions.status !== 'connected' || monitor.status === 'unsupported'"
-          />
-        </UTooltip>
-        <UTooltip :text="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'">
-          <UButton
-            :icon="monitor.paused ? 'i-lucide-play' : 'i-lucide-pause'"
-            :color="monitor.paused ? 'primary' : 'neutral'"
-            :variant="monitor.paused ? 'soft' : 'ghost'"
-            size="xs"
-            :aria-label="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'"
-            :disabled="!sessions.activeSessionId || monitor.status === 'unsupported'"
-            @click="togglePause"
-          />
-        </UTooltip>
-        <UTooltip :text="isMaximized ? 'Restore dock size' : 'Maximize dock'">
-          <UButton
-            :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            :aria-label="isMaximized ? 'Restore dock size' : 'Maximize dock'"
-            @click="toggleMaximize"
-          />
-        </UTooltip>
-      </div>
+          <template v-if="monitor.latest">
+            <span
+              class="hidden h-3 w-px shrink-0 bg-[var(--ferry-panel-border)]"
+              :class="useEmbeddedHeader ? '@[640px]:inline-block' : 'sm:inline-block'"
+            />
+            <FeatureTooltip tooltip-id="monitorLoadAvg">
+              <div
+                class="hidden items-center gap-1.5 text-2xs"
+                :class="useEmbeddedHeader ? '@[640px]:flex' : 'sm:flex'"
+              >
+                <span class="text-muted">Load</span>
+                <span class="font-mono font-medium tabular-nums" :class="toneTextClass(currentLoadTone)">
+                  {{ monitor.latest.loadAvg.map((n) => n.toFixed(2)).join(' / ') }}
+                </span>
+              </div>
+            </FeatureTooltip>
+            <span
+              class="hidden h-3 w-px shrink-0 bg-[var(--ferry-panel-border)]"
+              :class="useEmbeddedHeader ? '@[760px]:inline-block' : 'md:inline-block'"
+            />
+            <div
+              class="hidden items-center gap-1 text-2xs"
+              :class="useEmbeddedHeader ? '@[760px]:flex' : 'md:flex'"
+            >
+              <UIcon name="i-lucide-clock" class="size-3.5 text-muted" />
+              <span class="text-muted">Up</span>
+              <span class="font-mono text-default tabular-nums">{{ formatUptime(monitor.latest.uptimeSec) }}</span>
+            </div>
+          </template>
+        </div>
+      </Teleport>
+
+      <Teleport :to="headerSlots?.actionsEl.value" :disabled="!useEmbeddedHeader">
+        <div class="flex shrink-0 items-center gap-1">
+          <FeatureTooltip
+            v-if="monitor.latest && hasActiveTailForSession"
+            tooltip-id="monitorCorrelate"
+          >
+            <UButton
+              icon="i-lucide-git-compare-arrows"
+              :color="hasSpikeAlert ? spikeAlertColor : 'neutral'"
+              :variant="hasSpikeAlert ? 'soft' : 'ghost'"
+              size="xs"
+              class="min-h-6 min-w-6"
+              aria-label="Correlate Spike and Logs"
+              data-correlate-spike-logs
+              @click="onCorrelateSpike"
+            >
+              <span :class="useEmbeddedHeader ? 'hidden @[720px]:inline' : ''">Correlate Spike + Logs</span>
+              <template v-if="!license.isPro" #trailing><ProBadge /></template>
+            </UButton>
+          </FeatureTooltip>
+          <FeatureTooltip v-if="monitor.latest" tooltip-id="monitorDiagnose">
+            <UButton
+              icon="i-lucide-sparkles"
+              :color="spikeAlertColor"
+              :variant="hasSpikeAlert ? 'soft' : 'ghost'"
+              size="xs"
+              class="min-h-6 min-w-6"
+              aria-label="Diagnose Spike"
+              data-diagnose-spike
+              @click="onDiagnoseSpike"
+            >
+              <span :class="useEmbeddedHeader ? 'hidden @[720px]:inline' : ''">Diagnose Spike</span>
+              <template v-if="!license.isPro" #trailing><ProBadge /></template>
+            </UButton>
+          </FeatureTooltip>
+          <UTooltip
+            v-if="!license.isPro"
+            :text="`Free refreshes every ${FREE_MONITOR_INTERVAL_MS / 1000}s. Upgrade to Pro for faster live polling.`"
+          >
+            <UButton
+              :label="`${FREE_MONITOR_INTERVAL_MS / 1000}s`"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              class="min-h-6 min-w-6"
+              data-monitor-free-interval
+              aria-label="Free 30s polling interval, upgrade to Pro for faster refresh"
+              @click="upgradeDialog.open('resource_monitor')"
+            >
+              <template #trailing><ProBadge /></template>
+            </UButton>
+          </UTooltip>
+          <UTooltip v-else text="Polling interval">
+            <USelect
+              v-model="selectedInterval"
+              :items="intervalItems"
+              value-key="value"
+              size="xs"
+              class="w-16"
+              aria-label="Polling interval"
+              :disabled="!sessions.activeSessionId || sessions.status !== 'connected' || monitor.status === 'unsupported'"
+            />
+          </UTooltip>
+          <UTooltip :text="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'">
+            <UButton
+              :icon="monitor.paused ? 'i-lucide-play' : 'i-lucide-pause'"
+              :color="monitor.paused ? 'primary' : 'neutral'"
+              :variant="monitor.paused ? 'soft' : 'ghost'"
+              size="xs"
+              class="min-h-6 min-w-6"
+              :aria-label="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'"
+              :disabled="!sessions.activeSessionId || monitor.status === 'unsupported'"
+              @click="togglePause"
+            />
+          </UTooltip>
+        </div>
+      </Teleport>
     </div>
 
     <!-- Empty / Error / Loading States -->
@@ -299,14 +425,14 @@ const sampleAgeLabel = computed(() => {
       class="flex flex-1 flex-col items-center justify-center gap-2 px-3 py-6 text-center select-none"
     >
       <div class="rounded-full bg-muted/60 p-3 ring-1 ring-default/20">
-        <UIcon name="i-lucide-activity" class="size-6 text-primary animate-pulse" />
+        <UIcon name="i-lucide-activity" class="size-6 text-primary" aria-hidden="true" />
       </div>
       <p class="text-xs font-semibold text-default">Gathering resource samples…</p>
       <p class="text-2xs text-muted">Reading CPU, memory, disk, and active processes from the remote host.</p>
     </div>
 
     <!-- Main Monitor Dashboard -->
-    <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div v-else class="@container flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         v-if="monitor.status === 'error'"
         role="alert"
@@ -314,7 +440,7 @@ const sampleAgeLabel = computed(() => {
       >
         <div class="flex min-w-0 items-center gap-1.5">
           <UIcon name="i-lucide-circle-alert" class="size-3.5 shrink-0" />
-          <span class="truncate">{{ monitor.statusMessage || 'Resource monitoring failed — showing last known sample.' }}</span>
+          <span class="truncate">{{ monitor.statusMessage || 'Resource monitoring failed. Showing the last known sample.' }}</span>
         </div>
         <UButton
           label="Retry"
@@ -325,9 +451,9 @@ const sampleAgeLabel = computed(() => {
           @click="sessions.activeSessionId && monitor.start(sessions.activeSessionId)"
         />
       </div>
-      <div class="grid shrink-0 grid-cols-1 gap-2 px-2.5 py-1.5 md:grid-cols-3">
+      <div class="grid shrink-0 grid-cols-1 gap-2 px-3 py-2 @[720px]:grid-cols-3">
         <!-- CPU Card -->
-        <div class="flex flex-col justify-between gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+        <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-cpu" class="size-3.5 text-muted" />
@@ -413,7 +539,7 @@ const sampleAgeLabel = computed(() => {
                   />
                 </div>
               </UTooltip>
-              <span v-if="hiddenCoreCount > 0" class="ml-0.5 text-3xs text-muted tabular-nums">
+              <span v-if="hiddenCoreCount > 0" class="ml-0.5 text-2xs text-muted tabular-nums">
                 +{{ hiddenCoreCount }}
               </span>
             </div>
@@ -421,11 +547,12 @@ const sampleAgeLabel = computed(() => {
         </div>
 
         <!-- Memory & Swap Card -->
-        <div class="flex flex-col justify-between gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+        <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-memory-stick" class="size-3.5 text-muted" />
               <span class="text-xs font-semibold text-default">Memory</span>
+              <HelpTooltip tooltip-id="monitorMemory" />
             </div>
             <div class="flex items-baseline gap-1.5">
               <span class="text-2xs text-muted tabular-nums">
@@ -460,7 +587,7 @@ const sampleAgeLabel = computed(() => {
                 />
               </UTooltip>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-3xs text-muted tabular-nums">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-2xs text-muted tabular-nums">
               <span class="flex items-center gap-1">
                 <span class="size-1.5 rounded-full" :class="toneBgClass(usageTone(memPercent))" />
                 Used {{ formatBytes(monitor.latest.memory.usedBytes) }}
@@ -487,7 +614,7 @@ const sampleAgeLabel = computed(() => {
         </div>
 
         <!-- Storage (/) Card -->
-        <div class="flex flex-col justify-between gap-1 rounded-md border border-muted bg-muted/20 px-2.5 py-1.5">
+        <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
               <UIcon name="i-lucide-hard-drive" class="size-3.5 text-muted" />
@@ -518,7 +645,58 @@ const sampleAgeLabel = computed(() => {
         </div>
       </div>
 
-      <ProcessTable class="min-h-0 flex-1 border-t border-muted" />
+      <ProcessTable v-if="license.isPro" class="min-h-0 flex-1 border-t border-muted" />
+      <div
+        v-else
+        class="relative min-h-0 flex-1 overflow-hidden border-t border-muted"
+        data-monitor-pro-blur
+      >
+        <div
+          aria-hidden="true"
+          class="pointer-events-none flex h-full flex-col select-none blur-[4px] opacity-60"
+        >
+          <div class="flex items-center gap-3 border-b border-muted bg-muted/40 px-3 py-1.5 text-2xs font-medium text-muted">
+            <span class="w-14">PID</span>
+            <span class="flex-1">Process</span>
+            <span class="w-14 text-right">CPU</span>
+            <span class="w-14 text-right">RAM</span>
+            <span class="w-16 text-right">RSS</span>
+          </div>
+          <div class="flex flex-col divide-y divide-muted/60">
+            <div
+              v-for="row in PREVIEW_PROCESS_ROWS"
+              :key="row.pid"
+              class="flex items-center gap-3 px-3 py-2 font-mono text-xs text-default"
+            >
+              <span class="w-14 text-muted tabular-nums">{{ row.pid }}</span>
+              <span class="flex-1 truncate">{{ row.name }}</span>
+              <span class="w-14 text-right tabular-nums">{{ row.cpu }}</span>
+              <span class="w-14 text-right tabular-nums">{{ row.mem }}</span>
+              <span class="w-16 text-right text-muted tabular-nums">{{ row.rss }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="absolute inset-0 flex items-center justify-center bg-[var(--ferry-panel-bg)]/85 p-4">
+          <div class="flex max-w-sm flex-col items-center gap-2 rounded-lg border border-default bg-default/95 px-4 py-3 text-center shadow-sm">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-highlighted">
+              <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
+              <span>Upgrade to Pro to view process details</span>
+            </div>
+            <p class="text-2xs text-muted">
+              Free refreshes CPU, Memory, and Storage every 30s. Pro unlocks live 1s to 10s polling, top processes, and spike diagnostics.
+            </p>
+            <UButton
+              size="xs"
+              color="primary"
+              icon="i-lucide-crown"
+              data-monitor-upgrade-btn
+              @click="upgradeDialog.open('resource_monitor')"
+            >
+              Upgrade to Pro
+            </UButton>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>

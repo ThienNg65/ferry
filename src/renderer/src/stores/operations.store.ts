@@ -2,6 +2,9 @@ import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { OperationEvent, OperationKind, OperationState } from '@shared/contract'
 import { invoke, onEvent } from '../api'
+import { useNotify } from '../composables/useNotify'
+import { useCompanionStore } from './companion.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 
 /** How long a successfully-finished row lingers in the Activity list before auto-dropping. */
 const DONE_ROW_TTL_MS = 10_000
@@ -26,6 +29,7 @@ export interface OperationItemState {
 interface OperationsState {
   items: Map<string, OperationItemState>
   unsubscribe: (() => void) | null
+  unsubscribeSidecarDisconnected: (() => void) | null
 }
 
 /**
@@ -41,7 +45,8 @@ interface OperationsState {
 export const useOperationsStore = defineStore('operations', {
   state: (): OperationsState => ({
     items: new Map(),
-    unsubscribe: null
+    unsubscribe: null,
+    unsubscribeSidecarDisconnected: null
   }),
 
   getters: {
@@ -66,6 +71,20 @@ export const useOperationsStore = defineStore('operations', {
 
   actions: {
     ensureSubscription(): void {
+      if (!this.unsubscribeSidecarDisconnected) {
+        this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+          for (const item of this.items.values()) {
+            if (RUNNING_STATES.has(item.state)) {
+              item.state = 'error'
+              item.error = 'Background service disconnected'
+            }
+          }
+        })
+      }
       if (this.unsubscribe) {
         return
       }
@@ -85,6 +104,25 @@ export const useOperationsStore = defineStore('operations', {
           error: evt.error,
           ...(evt.summary ? { summary: evt.summary } : {})
         })
+        if (evt.state === 'error' && existing?.state !== 'error') {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+        }
+        if (evt.state === 'error' && existing?.state !== 'error' && evt.error) {
+          try {
+            useCompanionStore().notifyWorkspaceError({
+              scopeKey: evt.sessionId ?? '__global__',
+              category: 'operation',
+              operationKind: evt.kind,
+              label: evt.label,
+              error: evt.error
+            })
+          } catch {
+            // Non-fatal in isolated store tests.
+          }
+        }
         if (evt.state === 'done') {
           // Successful rows self-clean; error/cancelled rows stay until
           // clearFinished() so the user can read what happened.
@@ -98,7 +136,11 @@ export const useOperationsStore = defineStore('operations', {
     },
 
     async cancel(operationId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.operationCancel, operationId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.operationCancel, operationId)
+      } catch (err) {
+        useNotify().error('Cancel operation failed', err instanceof Error ? err.message : String(err))
+      }
     },
 
     clearFinished(): void {

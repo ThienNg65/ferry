@@ -56,7 +56,8 @@ describe('logParser', () => {
       { text: '2026-11-13T10:00:00Z', isMatch: false, isActiveMatch: false, keywordGroup: null }
     ])
     expect(result.restTokens).toEqual([
-      { text: 'ERROR ', isMatch: false, isActiveMatch: false, keywordGroup: null },
+      { text: 'ERROR', isMatch: false, isActiveMatch: false, keywordGroup: null, dim: true },
+      { text: ' ', isMatch: false, isActiveMatch: false, keywordGroup: null },
       { text: 'timeout', isMatch: true, isActiveMatch: true, keywordGroup: null },
       { text: ' connecting to ', isMatch: false, isActiveMatch: false, keywordGroup: null },
       { text: 'db', isMatch: false, isActiveMatch: false, keywordGroup: 0 }

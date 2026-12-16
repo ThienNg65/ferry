@@ -9,6 +9,7 @@ vi.mock('../fs/LocalFsService', () => ({
   mkdir: vi.fn(),
   touch: vi.fn(),
   rename: vi.fn(),
+  copyLocal: vi.fn(),
   remove: vi.fn(),
   readFileText: vi.fn(),
   writeFileText: vi.fn(),
@@ -22,7 +23,10 @@ vi.mock('../fs/LocalFsService', () => ({
 vi.mock('../fs/RemoteFsService', () => ({
   listRemote: vi.fn(),
   mkdirRemote: vi.fn(),
+  touchRemote: vi.fn(),
   renameRemote: vi.fn(),
+  copyRemote: vi.fn(),
+  adminRemote: vi.fn(),
   chmodRemote: vi.fn(),
   readFile: vi.fn(),
   removeRemote: vi.fn()
@@ -78,9 +82,10 @@ describe('fs.ipc', () => {
     expect(LocalFs.rename).toHaveBeenCalledWith('/tmp/a', '/tmp/b')
   })
 
-  it('fs:local:delete forwards path and isDir as a boolean', async () => {
-    await invoke('fs:local:delete', '/tmp/a', 1)
+  it('fs:local:delete forwards path and strict boolean isDir', async () => {
+    await invoke('fs:local:delete', '/tmp/a', true)
     expect(LocalFs.remove).toHaveBeenCalledWith('/tmp/a', true)
+    expect(await invoke('fs:local:delete', '/tmp/a', 1)).toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
   it('fs:local:readFile forwards the path', async () => {
@@ -97,6 +102,12 @@ describe('fs.ipc', () => {
   it('fs:local:writeFile forwards the request object', async () => {
     await invoke('fs:local:writeFile', { path: '/tmp/a.txt', content: 'hello' })
     expect(LocalFs.writeFileText).toHaveBeenCalledWith('/tmp/a.txt', 'hello')
+  })
+
+  it('fs:local:writeFile allows empty string content', async () => {
+    const result = await invoke('fs:local:writeFile', { path: '/tmp/empty.txt', content: '' })
+    expect(LocalFs.writeFileText).toHaveBeenCalledWith('/tmp/empty.txt', '')
+    expect(result).toEqual({ ok: true, data: undefined })
   })
 
   it('fs:local:stage-drop forwards staged entries to LocalFsService', async () => {
@@ -177,10 +188,10 @@ describe('fs.ipc', () => {
       })
     })
 
-    it('reports an error result when every path fails', async () => {
+    it('reports an SFTP error result when every path fails', async () => {
       vi.mocked(RemoteFs.removeRemote).mockRejectedValue(new Error('nope'))
       const result = await invoke('fs:remote:deleteMany', { sessionId: 'sess-1', paths: ['/root/a'] })
-      expect(result).toMatchObject({ ok: false })
+      expect(result).toMatchObject({ ok: false, code: 'SFTP' })
     })
   })
 
@@ -188,5 +199,144 @@ describe('fs.ipc', () => {
     vi.mocked(LocalFs.list).mockRejectedValueOnce(new Error('ENOENT'))
     const result = await invoke('fs:local:list', '/missing')
     expect(result).toMatchObject({ ok: false, code: 'UNKNOWN', message: 'ENOENT' })
+  })
+
+  describe('runtime payload validation', () => {
+    it('rejects malformed local fs payloads with VALIDATION', async () => {
+      expect(await invoke('fs:local:list', 123)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:touch', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:mkdir', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:rename', '/tmp/a', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:rename', '/tmp/a', '/tmp/b', 'yes')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:delete', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:readFile', 42)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:writeFile', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:writeFile', { path: '/tmp/a.txt', content: 123 })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(await invoke('fs:local:stage-drop', { entries: 'not-array' })).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:stage-drop', { entries: [{ relativePath: '', isDir: false }] })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(
+        await invoke('fs:local:stage-drop', { entries: [{ relativePath: 'a.txt', isDir: false, data: 'not-bytes' }] })
+      ).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(await invoke('fs:local:stage-drop-begin', { dirs: [123] })).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:stage-drop-finish', {})).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:stage-drop-abort', null)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:cleanup-staged-drop', { paths: 'bad' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(LocalFs.touch).not.toHaveBeenCalled()
+      expect(LocalFs.writeFileText).not.toHaveBeenCalled()
+    })
+
+    it('rejects malformed remote fs payloads with VALIDATION before calling services or OperationRegistry', async () => {
+      expect(await invoke('fs:remote:list', '', '/root')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:list', 'sess-1', 123)).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:mkdir', 'sess-1', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:touch', '', '/root/a')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:rename', 'sess-1', '/root/a', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:delete', 'sess-1', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:deleteMany', { sessionId: 'sess-1', paths: 'bad' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(await invoke('fs:remote:admin', { sessionId: '', path: '/root/a' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(await invoke('fs:remote:chmod', 'sess-1', '/root/a', '')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:remote:readFile', '', '/root/a')).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(await invoke('fs:local:copy', { sourcePaths: 'bad', targetDir: '/tmp' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(await invoke('fs:remote:copy', { sessionId: '', sourcePaths: ['/a'], targetDir: '/b' })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION'
+      })
+      expect(LocalFs.copyLocal).not.toHaveBeenCalled()
+      expect(RemoteFs.copyRemote).not.toHaveBeenCalled()
+      expect(RemoteFs.removeRemote).not.toHaveBeenCalled()
+      expect(RemoteFs.adminRemote).not.toHaveBeenCalled()
+      expect(operationRegistryMock.run).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('fs:local:copy & fs:remote:copy', () => {
+    it('forwards local copy through OperationRegistry and surfaces all-failed errors', async () => {
+      vi.mocked(LocalFs.copyLocal).mockResolvedValueOnce({
+        copied: [{ sourcePath: '/tmp/a.txt', targetPath: '/tmp/dest/a.txt' }],
+        failures: []
+      })
+      const okRes = await invoke('fs:local:copy', { sourcePaths: ['/tmp/a.txt'], targetDir: '/tmp/dest' })
+      expect(okRes).toEqual({
+        ok: true,
+        data: { copied: [{ sourcePath: '/tmp/a.txt', targetPath: '/tmp/dest/a.txt' }], failures: [] }
+      })
+      expect(operationRegistryMock.run).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'copy-local', cancellable: true }),
+        expect.any(Function)
+      )
+
+      vi.mocked(LocalFs.copyLocal).mockResolvedValueOnce({
+        copied: [],
+        failures: [{ path: '/tmp/missing.txt', error: 'ENOENT' }]
+      })
+      const errRes = await invoke('fs:local:copy', { sourcePaths: ['/tmp/missing.txt'], targetDir: '/tmp/dest' })
+      expect(errRes).toMatchObject({ ok: false, code: 'LOCAL_FS', message: 'Could not copy: ENOENT' })
+    })
+
+    it('forwards remote copy through OperationRegistry and surfaces all-failed errors', async () => {
+      vi.mocked(RemoteFs.copyRemote).mockResolvedValueOnce({
+        copied: [{ sourcePath: '/srv/a.txt', targetPath: '/srv/b/a.txt' }],
+        failures: []
+      })
+      const okRes = await invoke('fs:remote:copy', {
+        sessionId: 'sess-1',
+        sourcePaths: ['/srv/a.txt'],
+        targetDir: '/srv/b'
+      })
+      expect(okRes).toEqual({
+        ok: true,
+        data: { copied: [{ sourcePath: '/srv/a.txt', targetPath: '/srv/b/a.txt' }], failures: [] }
+      })
+      expect(operationRegistryMock.run).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'copy-remote', sessionId: 'sess-1', cancellable: true }),
+        expect.any(Function)
+      )
+
+      vi.mocked(RemoteFs.copyRemote).mockResolvedValueOnce({
+        copied: [],
+        failures: [{ path: '/srv/bad', error: 'Permission denied' }]
+      })
+      const errRes = await invoke('fs:remote:copy', {
+        sessionId: 'sess-1',
+        sourcePaths: ['/srv/bad'],
+        targetDir: '/srv/b'
+      })
+      expect(errRes).toMatchObject({ ok: false, code: 'SFTP', message: 'Could not copy: Permission denied' })
+
+      const { dispatchInvoke } = await import('../../sidecar/protocol')
+      vi.mocked(RemoteFs.copyRemote).mockResolvedValueOnce({
+        copied: [],
+        failures: [{ path: '/srv/bad', error: 'Permission denied' }]
+      })
+      const protocolRes = await dispatchInvoke('fs:remote:copy', [
+        { sessionId: 'sess-1', sourcePaths: ['/srv/bad'], targetDir: '/srv/b' }
+      ])
+      expect(protocolRes).toMatchObject({
+        ok: false,
+        code: 'SFTP',
+        message: 'Could not copy: Permission denied'
+      })
+    })
   })
 })

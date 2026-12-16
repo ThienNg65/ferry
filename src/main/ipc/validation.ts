@@ -1,6 +1,7 @@
 import { SshError } from '../ssh/errors'
 import { logSecurityEvent } from '../host/securityLog'
-import type { AuthMethod, JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput } from '../../shared/contract'
+import type { AuthMethod, JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
+import { validateTunnelRules } from '../ssh/PortForwardingManager'
 
 const AUTH_METHODS: readonly AuthMethod[] = ['password', 'privateKey', 'agent']
 const HOP_AUTH_METHODS = ['password', 'privateKey'] as const
@@ -8,9 +9,21 @@ const PROXY_MODES = ['inherit', 'none', 'custom'] as const
 const PROXY_TYPES = ['socks5', 'http'] as const
 const SITE_ENVIRONMENTS: readonly SiteEnvironment[] = ['prod', 'staging', 'dev']
 
-function failValidation(channel: string, message: string): never {
+export function failValidation(channel: string, message: string): never {
   logSecurityEvent('ipc.validation_rejected', { channel, message })
   throw new SshError('VALIDATION', message)
+}
+
+export function optionalBoolean(value: unknown, field: string, channel: string): boolean | undefined {
+  if (value === undefined) return undefined
+  return requireBoolean(value, field, channel)
+}
+
+export function requireStringArray(value: unknown, field: string, channel: string): string[] {
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+    failValidation(channel, `${channel} requires "${field}" to be a string array`)
+  }
+  return value
 }
 
 export function requireObject(value: unknown, channel: string): Record<string, unknown> {
@@ -25,6 +38,44 @@ export function requireNonEmptyString(value: unknown, field: string, channel: st
     failValidation(channel, `${channel} requires a non-empty "${field}"`)
   }
   return value
+}
+
+export function requireString(value: unknown, field: string, channel: string): string {
+  if (typeof value !== 'string') {
+    failValidation(channel, `${channel} requires "${field}" to be a string`)
+  }
+  return value
+}
+
+export function requireBoolean(value: unknown, field: string, channel: string): boolean {
+  if (typeof value !== 'boolean') {
+    failValidation(channel, `${channel} requires "${field}" to be a boolean`)
+  }
+  return value
+}
+
+export function requireArray(value: unknown, field: string, channel: string): unknown[] {
+  if (!Array.isArray(value)) {
+    failValidation(channel, `${channel} requires "${field}" to be an array`)
+  }
+  return value
+}
+
+function validateOptionalWebUrl(value: unknown, field: string, channel: string): string | undefined {
+  const raw = optionalString(value, field, channel)
+  if (raw === undefined) return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    failValidation(channel, `${channel} requires "${field}" to be a valid http:// or https:// URL`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    failValidation(channel, `${channel} requires "${field}" to use http:// or https://`)
+  }
+  return trimmed
 }
 
 export function optionalString(value: unknown, field: string, channel: string): string | undefined {
@@ -97,6 +148,33 @@ export function validateJumpHosts(value: unknown, channel: string): JumpHostConf
   })
 }
 
+export function validateTunnels(value: unknown, channel: string): TunnelRule[] | undefined {
+  if (value === undefined) {
+    return undefined
+  }
+  if (!Array.isArray(value)) {
+    failValidation(channel, `${channel} requires "tunnels" to be an array`)
+  }
+  const rawRules: TunnelRule[] = value.map((item) => {
+    const r = requireObject(item, channel)
+    return {
+      id: requireNonEmptyString(r.id, 'tunnels.id', channel),
+      name: optionalString(r.name, 'tunnels.name', channel),
+      type: requireEnum(r.type, ['local', 'remote'] as const, 'tunnels.type', channel),
+      bindHost: optionalString(r.bindHost, 'tunnels.bindHost', channel),
+      bindPort: requirePort(r.bindPort, 'tunnels.bindPort', channel),
+      targetHost: requireNonEmptyString(r.targetHost, 'tunnels.targetHost', channel),
+      targetPort: requirePort(r.targetPort, 'tunnels.targetPort', channel),
+      autoStart: optionalBoolean(r.autoStart, 'tunnels.autoStart', channel)
+    }
+  })
+  const validated = validateTunnelRules(rawRules)
+  if (!validated.ok) {
+    failValidation(channel, `${channel}: ${validated.error.message}`)
+  }
+  return validated.data
+}
+
 export function validateSiteInput(value: unknown, channel: string): SiteInput {
   const obj = requireObject(value, channel)
   const host = requireNonEmptyString(obj.host, 'host', channel)
@@ -107,6 +185,8 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
   const proxyMode =
     obj.proxyMode === undefined ? undefined : requireEnum(obj.proxyMode, PROXY_MODES, 'proxyMode', channel)
   const jumpHosts = validateJumpHosts(obj.jumpHosts, channel)
+  const tunnels = validateTunnels(obj.tunnels, channel)
+  const forwardAgent = optionalBoolean(obj.forwardAgent, 'forwardAgent', channel)
   const environment =
     obj.environment === undefined || obj.environment === null || obj.environment === ''
       ? undefined
@@ -120,14 +200,18 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     authMethod,
     privateKeyPath: optionalString(obj.privateKeyPath, 'privateKeyPath', channel),
     agentPath: optionalString(obj.agentPath, 'agentPath', channel),
+    ...(forwardAgent !== undefined ? { forwardAgent } : {}),
     remoteInitialPath: optionalString(obj.remoteInitialPath, 'remoteInitialPath', channel),
     localInitialPath: optionalString(obj.localInitialPath, 'localInitialPath', channel),
+    webBaseUrl: validateOptionalWebUrl(obj.webBaseUrl, 'webBaseUrl', channel),
+    webRootPath: optionalString(obj.webRootPath, 'webRootPath', channel),
     password: optionalSecretString(obj.password, 'password', channel),
     passphrase: optionalSecretString(obj.passphrase, 'passphrase', channel),
     group: optionalString(obj.group, 'group', channel),
     ...(environment !== undefined ? { environment } : {}),
     ...(proxyMode !== undefined ? { proxyMode } : {}),
-    ...(jumpHosts !== undefined ? { jumpHosts } : {})
+    ...(jumpHosts !== undefined ? { jumpHosts } : {}),
+    ...(tunnels !== undefined ? { tunnels } : {})
   }
   if (proxyMode === 'custom' && obj.proxy !== undefined) {
     out.proxy = validateProxyConfig(obj.proxy, channel)

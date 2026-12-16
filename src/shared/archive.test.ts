@@ -59,4 +59,15 @@ describe('archiveBaseName', () => {
     expect(archiveBaseName('.zip')).toBe('.zip')
     expect(archiveBaseName('.tar.gz')).toBe('.tar.gz')
   })
+
+  it('never returns ., .., path separators, or control characters', () => {
+    expect(archiveBaseName('..zip')).toBe('..zip')
+    expect(archiveBaseName('...zip')).toBe('...zip')
+    expect(archiveBaseName('...tar.gz')).toBe('...tar.gz')
+    expect(archiveBaseName('.')).toBe('extracted')
+    expect(archiveBaseName('..')).toBe('extracted')
+    expect(archiveBaseName('   .zip')).toBe('   .zip'.trim())
+    expect(archiveBaseName('../dir/archive.zip')).toBe('archive')
+    expect(archiveBaseName('a\x00b.tar.gz')).toBe('ab')
+  })
 })

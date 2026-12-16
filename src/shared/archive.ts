@@ -39,7 +39,15 @@ export function isArchive(name: string): boolean {
 
 /** Strips the recognized archive suffix, e.g. `report.tar.gz` -> `report` — used to name the extraction target folder. */
 export function archiveBaseName(name: string): string {
-  const match = matchSuffix(name)
-  const stripped = match ? name.slice(0, name.length - match.suffix.length) : name
-  return stripped || name
+  const leaf = name.replace(/[\x00-\x1f\x7f]/g, '').split(/[/\\]/).filter(Boolean).pop() ?? ''
+  const match = matchSuffix(leaf)
+  const stripped = (match ? leaf.slice(0, leaf.length - match.suffix.length) : leaf).trim()
+  if (stripped && stripped !== '.' && stripped !== '..') {
+    return stripped
+  }
+  const safeLeaf = leaf.trim()
+  if (safeLeaf && safeLeaf !== '.' && safeLeaf !== '..') {
+    return safeLeaf
+  }
+  return 'extracted'
 }

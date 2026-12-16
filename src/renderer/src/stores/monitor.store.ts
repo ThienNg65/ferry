@@ -1,22 +1,26 @@
 import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
 import type { MonitorSample, MonitorStatus, MonitorStatusEvent } from '@shared/contract'
-import { invoke, onEvent } from '../api'
+import { IpcError, invoke, onEvent } from '../api'
+import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
+import { useNotify } from '../composables/useNotify'
 import { useSessionsStore } from './sessions.store'
+import { useLicenseStore } from './license.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
+import { useDockState } from '../composables/useDockState'
+import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
 
 /** ~3 minutes of history at the default 2s tick. */
 const HISTORY_LENGTH = 90
-const INTERVAL_KEY = 'ferry:monitor:intervalMs'
+const INTERVAL_KEY = 'ferry:ui:monitorIntervalMs'
+const LEGACY_INTERVAL_KEY = 'ferry:monitor:intervalMs'
 export const MONITOR_INTERVAL_OPTIONS = [1000, 2000, 5000, 10000, 30000] as const
 const DEFAULT_INTERVAL_MS = 2000
 
 function loadIntervalMs(): number {
-  try {
-    const raw = Number(localStorage.getItem(INTERVAL_KEY))
-    return (MONITOR_INTERVAL_OPTIONS as readonly number[]).includes(raw) ? raw : DEFAULT_INTERVAL_MS
-  } catch {
-    return DEFAULT_INTERVAL_MS
-  }
+  migrateLegacyPref(LEGACY_INTERVAL_KEY, INTERVAL_KEY)
+  const raw = Number(readStored(INTERVAL_KEY))
+  return (MONITOR_INTERVAL_OPTIONS as readonly number[]).includes(raw) ? raw : DEFAULT_INTERVAL_MS
 }
 
 /** Only lightweight points are needed for CPU history, not past process snapshots. */
@@ -93,12 +97,22 @@ export const useMonitorStore = defineStore('monitor', {
       const sampleUnsub = onEvent<MonitorSample>(EVENT_CHANNELS.monitorSample, (sample) => {
         const bucket = this.bySession[sample.sessionId]
         if (!bucket) return
-        bucket.latest = sample
+        // Preserve the last known CPU reading across the first delta-less tick after tab re-open.
+        const prevCpu = bucket.latest?.cpu ?? null
+        bucket.latest = sample.cpu === null && prevCpu ? { ...sample, cpu: prevCpu } : sample
         bucket.status = 'started'
         bucket.statusMessage = null
         bucket.history.push({ timestamp: sample.timestamp, cpuPct: sample.cpu?.aggregatePct ?? null })
         if (bucket.history.length > HISTORY_LENGTH) {
           bucket.history.shift()
+        }
+        if (useSessionsStore().activeSessionId === sample.sessionId) {
+          const dock = useDockState()
+          const monitorVisible = !dock.collapsed.value && dock.tab.value === 'monitor'
+          try {
+            useReviewPromptStore().recordMonitorSample(monitorVisible)
+          } catch {
+          }
         }
       })
       const statusUnsub = onEvent<MonitorStatusEvent>(EVENT_CHANNELS.monitorStatus, (evt) => {
@@ -109,10 +123,29 @@ export const useMonitorStore = defineStore('monitor', {
         }
         bucket.status = evt.state
         bucket.statusMessage = evt.message ?? null
+        if (evt.state === 'error') {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+        }
+      })
+      const disconnectUnsub = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+        try {
+          useReviewPromptStore().recordTechnicalError()
+        } catch {
+        }
+        for (const bucket of Object.values(this.bySession)) {
+          if (bucket.status === 'started') {
+            bucket.status = 'error'
+            bucket.statusMessage = 'Background service disconnected'
+          }
+        }
       })
       this.unsubscribe = (): void => {
         sampleUnsub()
         statusUnsub()
+        disconnectUnsub()
       }
     },
 
@@ -120,11 +153,30 @@ export const useMonitorStore = defineStore('monitor', {
       this.ensureSubscription()
       const bucket = this.ensureBucket(sessionId)
       bucket.paused = false
-      await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: this.intervalMs })
+      const effectiveIntervalMs = useLicenseStore().isPro ? this.intervalMs : FREE_MONITOR_INTERVAL_MS
+      try {
+        await invoke<void>(INVOKE_CHANNELS.monitorStart, { sessionId, intervalMs: effectiveIntervalMs })
+      } catch (err) {
+        if (err instanceof IpcError && err.code === 'PRO_REQUIRED') {
+          return
+        }
+        const message = err instanceof Error ? err.message : String(err)
+        bucket.status = 'error'
+        bucket.statusMessage = message
+        useNotify().error('Monitor start failed', message)
+      }
     },
 
     async stop(sessionId: string): Promise<void> {
-      await invoke<void>(INVOKE_CHANNELS.monitorStop, sessionId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.monitorStop, sessionId)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        const bucket = this.ensureBucket(sessionId)
+        bucket.status = 'error'
+        bucket.statusMessage = message
+        useNotify().error('Monitor stop failed', message)
+      }
     },
 
     async pause(sessionId: string): Promise<void> {
@@ -137,16 +189,20 @@ export const useMonitorStore = defineStore('monitor', {
       await this.start(sessionId)
     },
 
+    reloadIntervalMs(): void {
+      this.intervalMs = loadIntervalMs()
+    },
+
     async setIntervalMs(sessionId: string | null, ms: number): Promise<void> {
       if (!(MONITOR_INTERVAL_OPTIONS as readonly number[]).includes(ms)) {
         return
       }
-      this.intervalMs = ms
-      try {
-        localStorage.setItem(INTERVAL_KEY, String(ms))
-      } catch {
-        // Ignore storage errors (e.g. private browsing quota)
+      if (!useLicenseStore().isPro && ms !== FREE_MONITOR_INTERVAL_MS) {
+        useLicenseStore().guard('resource_monitor')
+        return
       }
+      this.intervalMs = ms
+      writeStored(INTERVAL_KEY, String(ms))
       if (sessionId && useSessionsStore().status === 'connected' && !this.ensureBucket(sessionId).paused) {
         await this.start(sessionId)
       }

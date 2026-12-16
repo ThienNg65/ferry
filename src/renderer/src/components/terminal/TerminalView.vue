@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import '@xterm/xterm/css/xterm.css'
+import { useCompanionStore } from '../../stores/companion.store'
 import { useSessionsStore } from '../../stores/sessions.store'
-import { useTerminalStreamsStore } from '../../stores/terminalStreams.store'
+import {
+  TERMINAL_QUICK_BAR_EVENT,
+  TERMINAL_SEARCH_EVENT,
+  useTerminalStreamsStore
+} from '../../stores/terminalStreams.store'
 import { useUiStore } from '../../stores/ui.store'
-import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import LogSearchBar from '../logs/LogSearchBar.vue'
+import TerminalCommandBar from './TerminalCommandBar.vue'
 
 /**
  * `active` is true only when the Terminal dock tab is the one currently
@@ -15,9 +20,49 @@ import LogSearchBar from '../logs/LogSearchBar.vue'
  */
 const props = defineProps<{ active: boolean }>()
 
+const companion = useCompanionStore()
 const sessions = useSessionsStore()
 const terminalStreams = useTerminalStreamsStore()
 const ui = useUiStore()
+
+const quickBarOpen = ref(false)
+const quickBarInitialPrompt = ref('')
+
+function openQuickBar(initialPrompt = ''): void {
+  if (!props.active || !sessions.activeSessionId) return
+  quickBarInitialPrompt.value = initialPrompt
+  quickBarOpen.value = true
+}
+
+function closeQuickBar(): void {
+  quickBarOpen.value = false
+  quickBarInitialPrompt.value = ''
+  if (sessions.activeSessionId) {
+    terminalStreams.focus(sessions.activeSessionId)
+  }
+}
+
+function onTerminalQuickBarEvent(): void {
+  if (!props.active) return
+  if (quickBarOpen.value) {
+    closeQuickBar()
+  } else {
+    openQuickBar()
+  }
+}
+
+function onFixLastCommand(): void {
+  const sid = sessions.activeSessionId
+  if (!sid) return
+  const err = terminalStreams.lastErrorBySession[sid]
+  terminalStreams.dismissLastError(sid)
+  companion.openPanel('chat')
+  void companion.ask(
+    err?.exitCode
+      ? `Fix my last terminal command (exited with code ${err.exitCode}).`
+      : 'Fix my last failed terminal command.'
+  )
+}
 
 watch(
   () => JSON.stringify(ui.terminalAppearance),
@@ -27,7 +72,8 @@ watch(
     if (props.active && sessionId) {
       void nextTick(() => fitAndResize(sessionId))
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch(
@@ -41,7 +87,11 @@ watch(
 const attachedSessions = new Set<string>()
 
 function attachContainer(sessionId: string, el: Element | null): void {
-  if (!el || attachedSessions.has(sessionId)) {
+  if (!el) {
+    attachedSessions.delete(sessionId)
+    return
+  }
+  if (attachedSessions.has(sessionId)) {
     return
   }
   const inst = terminalStreams.getInstance(sessionId)
@@ -189,6 +239,7 @@ function onWindowResize(): void {
 }
 
 const searchOpen = ref(false)
+const searchBarRef = ref<InstanceType<typeof LogSearchBar> | null>(null)
 const searchQuery = ref('')
 const caseSensitive = ref(false)
 const isRegex = ref(false)
@@ -239,9 +290,19 @@ function openSearch(): void {
   resultsSub?.dispose()
   resultsSub = inst.search.onDidChangeResults(({ resultIndex, resultCount }) => {
     matchCount.value = resultCount
-    currentMatch.value = resultIndex + 1
+    currentMatch.value = resultCount > 0 && resultIndex >= 0 ? resultIndex + 1 : 0
   })
   runSearch(true)
+  searchBarRef.value?.focusInput()
+}
+
+function onTerminalSearchEvent(event: Event): void {
+  const detail = event instanceof CustomEvent ? (event.detail as { toggle?: boolean } | undefined) : undefined
+  if (detail?.toggle && searchOpen.value) {
+    closeSearch()
+    return
+  }
+  openSearch()
 }
 
 function closeSearch(): void {
@@ -275,7 +336,7 @@ watch(
     }
     resultsSub = nextInst.search.onDidChangeResults(({ resultIndex, resultCount }) => {
       matchCount.value = resultCount
-      currentMatch.value = resultIndex + 1
+      currentMatch.value = resultCount > 0 && resultIndex >= 0 ? resultIndex + 1 : 0
     })
     runSearch(true)
   }
@@ -293,7 +354,8 @@ let resizeRaf = 0
 
 onMounted(() => {
   window.addEventListener('resize', onWindowResize)
-  window.addEventListener(TERMINAL_SEARCH_EVENT, openSearch)
+  window.addEventListener(TERMINAL_SEARCH_EVENT, onTerminalSearchEvent)
+  window.addEventListener(TERMINAL_QUICK_BAR_EVENT, onTerminalQuickBarEvent)
   
   resizeObserver = new ResizeObserver(() => {
     if (resizeRaf) cancelAnimationFrame(resizeRaf)
@@ -309,8 +371,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unmounted = true
+  attachedSessions.clear()
   window.removeEventListener('resize', onWindowResize)
-  window.removeEventListener(TERMINAL_SEARCH_EVENT, openSearch)
+  window.removeEventListener(TERMINAL_SEARCH_EVENT, onTerminalSearchEvent)
+  window.removeEventListener(TERMINAL_QUICK_BAR_EVENT, onTerminalQuickBarEvent)
   resultsSub?.dispose()
   resizeObserver?.disconnect()
   if (resizeRaf) {
@@ -330,6 +394,43 @@ onBeforeUnmount(() => {
   <div class="flex h-full w-full flex-col">
     <div ref="containerRef" class="relative min-h-0 flex-1">
       <div
+        v-if="
+          sessions.activeSessionId &&
+          !companion.quietMode &&
+          !quickBarOpen &&
+          terminalStreams.lastErrorBySession[sessions.activeSessionId] &&
+          !terminalStreams.exitedSessionIds.includes(sessions.activeSessionId)
+        "
+        data-fix-last-command-chip
+        class="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-[var(--ferry-panel-border)] bg-default p-0.5 pl-2 shadow-md"
+      >
+        <UButton
+          icon="i-lucide-sparkles"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :ui="{ leadingIcon: 'text-primary' }"
+          @click="onFixLastCommand"
+        >
+          Fix last command
+        </UButton>
+        <UTooltip text="Dismiss suggestion">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Dismiss error suggestion"
+            @click="terminalStreams.dismissLastError(sessions.activeSessionId)"
+          />
+        </UTooltip>
+      </div>
+      <TerminalCommandBar
+        :open="quickBarOpen"
+        :initial-prompt="quickBarInitialPrompt"
+        @close="closeQuickBar"
+      />
+      <div
         v-if="sessions.activeSessionId && terminalStreams.exitedSessionIds.includes(sessions.activeSessionId)"
         class="absolute bottom-3 right-3 z-10"
       >
@@ -339,11 +440,14 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="searchOpen" class="absolute right-3 top-1 z-10 rounded-md border border-muted bg-default shadow-md">
         <LogSearchBar
+          ref="searchBarRef"
           v-model="searchQuery"
           v-model:case-sensitive="caseSensitive"
           v-model:is-regex="isRegex"
           :match-count="matchCount"
           :current-match="currentMatch"
+          :show-log-controls="false"
+          :show-close="true"
           placeholder="Find in terminal…"
           @next="runSearch(true)"
           @prev="runSearch(false)"
@@ -363,10 +467,14 @@ onBeforeUnmount(() => {
         v-for="sessionId in terminalStreams.knownSessionIds"
         :key="sessionId"
         v-show="sessionId === sessions.activeSessionId"
-        class="h-full w-full px-1.5 py-0.5"
+        class="h-full w-full px-4 py-3"
         :style="{ backgroundColor: ui.terminalAppearance.theme.background }"
-        :ref="(el) => attachContainer(sessionId, el as Element | null)"
-      />
+      >
+        <div
+          class="h-full w-full"
+          :ref="(el) => attachContainer(sessionId, el as Element | null)"
+        />
+      </div>
     </div>
   </div>
 </template>

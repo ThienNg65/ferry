@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { rename, stat, unlink } from 'fs/promises'
+import { lstat, rename, stat, unlink, utimes } from 'fs/promises'
 import * as path from 'path'
 import { host } from '../host/host'
 import { SessionManager } from '../ssh/SessionManager'
@@ -7,6 +7,7 @@ import type { RemoteShell } from '../ssh/RemoteShell'
 import { SshError } from '../ssh/errors'
 import { commitRemoteFile } from '../fs/RemoteFsService'
 import { cleanupStagedDropPath, listRecursive, mkdirRecursive as mkdirLocalRecursive } from '../fs/LocalFsService'
+import { assertSafeLocalDownloadHandle, assertSafeLocalDownloadPath, ensureSafeLocalDownloadDirectory, prepareSafeLocalDownloadRoot } from './safeLocalDownload'
 import { runConcurrent } from '../util/concurrency'
 import { transferPipelined } from './sftpPipeline'
 import { EVENT_CHANNELS, type TransferEvent, type TransferKind, type TransferState } from '../../shared/contract'
@@ -22,6 +23,10 @@ export interface TransferJob {
   kind: TransferKind
   localPath: string
   remotePath: string
+  /** Explicit download containment root selected by the caller (e.g. SyncService pull). */
+  selectedLocalDownloadRoot?: string
+  /** Canonical root for a download; retained to guard resume and cleanup paths. */
+  localDownloadRoot?: string
   controller: AbortController
   /** True when this job moves a whole directory tree rather than a single file. */
   isTree: boolean
@@ -36,6 +41,9 @@ export interface TransferJob {
   completedFiles?: Set<string>
   /** Per-file source stamps (`size:mtime`) for validating `.part` resume in tree transfers. */
   sourceStamps?: Map<string, string>
+  /** Set when cancel() is called on an active job so pause() unwind still ends in 'cancelled'. */
+  cancelRequested?: boolean
+  teardownShell?: { unlink(remotePath: string): Promise<void> }
 }
 
 /**
@@ -68,6 +76,7 @@ const TREE_ITEM_CONCURRENCY = 4
 /** Minimum gap between progress broadcasts for a single transfer. */
 const PROGRESS_THROTTLE_MS = 200
 const MAX_RETRYABLE = 200
+const MAX_PENDING_REMOTE_CLEANUP = 500
 const PAUSE_REASON = 'pause'
 
 class TransferRestartRequired extends SshError {
@@ -100,8 +109,12 @@ export class RateLimiter {
 
   setLimitKBps(limitKBps: number | null): void {
     this.limitBytesPerSec = limitKBps && limitKBps > 0 ? limitKBps * 1024 : null
-    this.nextAvailableAt = Date.now()
+    this.nextAvailableAt = performance.now()
     this.schedule()
+  }
+
+  reset(): void {
+    this.nextAvailableAt = performance.now()
   }
 
   /** Only granted requests reserve time; cancellation removes queued work immediately. */
@@ -112,9 +125,10 @@ export class RateLimiter {
     if (!this.limitBytesPerSec) {
       return Promise.resolve()
     }
-    // Start a new burst at wall time after an actual idle period; do not bank unlimited bandwidth.
-    if (this.pending.length === 0 && this.nextAvailableAt < Date.now() - MAX_BANDWIDTH_CATCH_UP_MS) {
-      this.nextAvailableAt = Date.now()
+    // Start a new burst at monotonic time after an actual idle period; do not bank unlimited bandwidth.
+    const now = performance.now()
+    if (this.pending.length === 0 && this.nextAvailableAt < now) {
+      this.nextAvailableAt = now
     }
     return new Promise<void>((resolve, reject) => {
       const entry = {
@@ -144,16 +158,17 @@ export class RateLimiter {
     }
     // Clamp once per scheduling pass, not once per grant. Preserving fractional
     // deadlines within the loop avoids losing sub-ms credit after late timers.
-    this.nextAvailableAt = Math.max(this.nextAvailableAt, Date.now() - MAX_BANDWIDTH_CATCH_UP_MS)
+    this.nextAvailableAt = Math.max(this.nextAvailableAt, performance.now() - MAX_BANDWIDTH_CATCH_UP_MS)
     while (this.pending.length > 0) {
       const limit = this.limitBytesPerSec
-      const now = Date.now()
+      const now = performance.now()
       const waitMs = limit ? Math.max(0, this.nextAvailableAt - now) : 0
       if (waitMs > 0) {
         this.timer = setTimeout(() => {
           this.timer = null
           this.schedule()
         }, waitMs)
+        this.timer.unref?.()
         return
       }
       const entry = this.pending.shift()!
@@ -177,9 +192,13 @@ export class TransferQueue {
   private static instance: TransferQueue | null = null
   private readonly pending: TransferJob[] = []
   private readonly active = new Map<string, TransferJob>()
+  private readonly activeRuns = new Map<string, Promise<void>>()
+  private readonly cleanupTasks = new Set<Promise<void>>()
   private readonly retryable = new Map<string, TransferJob>()
   private readonly paused = new Set<string>()
+  private readonly pendingRemoteCleanup = new Map<string, { sessionId: string; identity?: string; paths: Set<string> }>()
   private readonly rateLimiter = new RateLimiter()
+  private stopping = false
   /** Additive side-channel for terminal (done/error/cancelled) events — currently just HistoryRecorder. Never allowed to affect a transfer's own outcome (see `notifyTerminal`). */
   private readonly terminalListeners: Array<(job: TransferJob, evt: TransferEvent) => void> = []
 
@@ -211,6 +230,7 @@ export class TransferQueue {
     const queue = TransferQueue.instance
     if (!queue) return
     const sessions = SessionManager.getInstance()
+    queue.drainRemoteCleanup()
     for (const job of queue.retryable.values()) {
       const reconnectRequired = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity) === null
       if (job.reconnectRequired === reconnectRequired) continue
@@ -225,8 +245,15 @@ export class TransferQueue {
   }
 
   /** Queues a single-file transfer and returns its id immediately; work happens in the background. */
-  enqueue(sessionId: string, kind: TransferKind, localPath: string, remotePath: string, createParents?: boolean): string {
-    return this.push(sessionId, kind, localPath, remotePath, false, createParents)
+  enqueue(
+    sessionId: string,
+    kind: TransferKind,
+    localPath: string,
+    remotePath: string,
+    createParents?: boolean,
+    localDownloadRoot?: string
+  ): string {
+    return this.push(sessionId, kind, localPath, remotePath, false, createParents, localDownloadRoot)
   }
 
   /**
@@ -238,7 +265,15 @@ export class TransferQueue {
     return this.push(sessionId, kind, localPath, remotePath, true)
   }
 
-  private push(sessionId: string, kind: TransferKind, localPath: string, remotePath: string, isTree: boolean, createParents?: boolean): string {
+  private push(
+    sessionId: string,
+    kind: TransferKind,
+    localPath: string,
+    remotePath: string,
+    isTree: boolean,
+    createParents?: boolean,
+    localDownloadRoot?: string
+  ): string {
     const transferId = randomUUID()
     const job: TransferJob = {
       transferId,
@@ -247,6 +282,7 @@ export class TransferQueue {
       kind,
       localPath,
       remotePath,
+      selectedLocalDownloadRoot: kind === 'download' ? localDownloadRoot : undefined,
       controller: new AbortController(),
       isTree,
       createParents,
@@ -273,6 +309,9 @@ export class TransferQueue {
     }
     this.retryable.delete(transferId)
     this.paused.delete(transferId)
+    if (this.active.size === 0) {
+      this.rateLimiter.reset()
+    }
     const job: TransferJob = {
       ...old,
       sessionId,
@@ -281,10 +320,12 @@ export class TransferQueue {
       resume: !restart,
       retryError: undefined,
       restartRequired: undefined,
-      reconnectRequired: undefined
+      reconnectRequired: undefined,
+      cancelRequested: undefined
     }
     if (restart) {
       this.cleanupStaging(job)
+      job.localDownloadRoot = undefined
       job.sourceStamp = undefined
       job.completedFiles = undefined
       job.sourceStamps = undefined
@@ -320,6 +361,9 @@ export class TransferQueue {
     const activeJob = this.active.get(transferId)
     if (activeJob) {
       activeJob.controller.abort(PAUSE_REASON)
+      if (this.active.size <= 1) {
+        this.rateLimiter.reset()
+      }
       return
     }
     const idx = this.pending.findIndex((j) => j.transferId === transferId)
@@ -327,6 +371,9 @@ export class TransferQueue {
       const [job] = this.pending.splice(idx, 1)
       this.rememberRetryable(job)
       this.paused.add(transferId)
+      if (this.active.size === 0) {
+        this.rateLimiter.reset()
+      }
       this.broadcast(this.retryEvent(job))
     }
   }
@@ -338,21 +385,76 @@ export class TransferQueue {
     this.cleanupStaging(job)
   }
 
-  private cleanupStaging(job: TransferJob): void {
+  private cleanupStaging(job: TransferJob): Promise<void> {
+    const cleanups: Promise<unknown>[] = []
+    const teardownShell = job.teardownShell
+    job.teardownShell = undefined
     for (const part of job.staging?.values() ?? []) {
       try {
         const sessions = SessionManager.getInstance()
-        const sessionId = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        const sessionId =
+          job.kind === 'upload' && !teardownShell
+            ? sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+            : null
+        const remoteShell = teardownShell ?? (sessionId ? sessions.shell(sessionId) : null)
+        if (job.kind === 'upload' && !remoteShell) {
+          this.deferRemoteCleanup(job, part.path)
+          continue
+        }
         const op = job.kind === 'upload'
-          ? sessionId && sessions.shell(sessionId).unlink(part.path)
-          : unlink(part.path)
-        if (!op) continue
-        void op.catch(() => undefined)
+          ? remoteShell!.unlink(part.path)
+          : job.localDownloadRoot
+            ? assertSafeLocalDownloadPath(job.localDownloadRoot, part.path).then(() => unlink(part.path))
+            : unlink(part.path)
+        cleanups.push(Promise.resolve(op).catch(() => undefined))
       } catch {
-        // The session may already be closed.
+        this.deferRemoteCleanup(job, part.path)
       }
     }
     job.staging?.clear()
+    const cleanup = cleanups.length > 0 ? Promise.all(cleanups).then(() => undefined) : Promise.resolve()
+    this.cleanupTasks.add(cleanup)
+    void cleanup.then(
+      () => this.cleanupTasks.delete(cleanup),
+      () => this.cleanupTasks.delete(cleanup)
+    )
+    return cleanup
+  }
+
+  private cancelPendingJob(job: TransferJob): Promise<void> {
+    job.restartRequired = true
+    job.retryError = undefined
+    this.rememberRetryable(job)
+    const cleanup = this.cleanupStaging(job)
+    const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
+    this.broadcast(evt)
+    this.notifyTerminal(job, evt)
+    return cleanup
+  }
+
+  private deferRemoteCleanup(job: TransferJob, partPath: string): void {
+    if (job.kind !== 'upload') return
+    const key = job.connectionIdentity ?? `session:${job.sessionId}`
+    const entry = this.pendingRemoteCleanup.get(key) ?? { sessionId: job.sessionId, identity: job.connectionIdentity, paths: new Set<string>() }
+    if (entry.paths.size < MAX_PENDING_REMOTE_CLEANUP) entry.paths.add(partPath)
+    this.pendingRemoteCleanup.set(key, entry)
+  }
+
+  private drainRemoteCleanup(): void {
+    if (this.pendingRemoteCleanup.size === 0) return
+    const sessions = SessionManager.getInstance()
+    for (const [key, entry] of [...this.pendingRemoteCleanup]) {
+      const sessionId = sessions.connectedTransferSession(entry.sessionId, entry.identity)
+      if (!sessionId) continue
+      let shell: RemoteShell
+      try {
+        shell = sessions.shell(sessionId)
+      } catch {
+        continue
+      }
+      this.pendingRemoteCleanup.delete(key)
+      for (const partPath of entry.paths) void shell.unlink(partPath).catch(() => undefined)
+    }
   }
 
   /** Cancels a transfer, whether still queued or actively streaming. */
@@ -364,40 +466,154 @@ export class TransferQueue {
       return
     }
     if (pausedJob) {
-      this.retryable.delete(transferId)
       this.paused.delete(transferId)
-      const evt = this.jobEvent(pausedJob, 'cancelled')
+      pausedJob.restartRequired = true
+      pausedJob.retryError = undefined
+      this.rememberRetryable(pausedJob)
+      this.cleanupStaging(pausedJob)
+      const evt = this.jobEvent(pausedJob, 'cancelled', { restartRequired: true })
       this.broadcast(evt)
       this.notifyTerminal(pausedJob, evt)
-      this.cleanupJobArtifacts(pausedJob)
       return
     }
     const activeJob = this.active.get(transferId)
     if (activeJob) {
+      activeJob.cancelRequested = true
       activeJob.controller.abort()
       return
     }
     const idx = this.pending.findIndex((j) => j.transferId === transferId)
     if (idx !== -1) {
       const [job] = this.pending.splice(idx, 1)
-      const evt = this.jobEvent(job, 'cancelled')
-      this.broadcast(evt)
-      this.notifyTerminal(job, evt)
-      this.cleanupJobArtifacts(job)
+      void this.cancelPendingJob(job)
+    }
+  }
+
+  cancelAllForSession(sessionId: string, opts?: { skipRemoteKill?: boolean }): Promise<void> | undefined {
+    const cleanups: Promise<unknown>[] = []
+    const toCancel: TransferJob[] = []
+    for (let i = 0; i < this.pending.length; ) {
+      if (this.pending[i].sessionId === sessionId) {
+        toCancel.push(this.pending.splice(i, 1)[0])
+      } else {
+        i += 1
+      }
+    }
+    for (const job of toCancel) {
+      cleanups.push(this.cancelPendingJob(job))
+    }
+    const sessions = SessionManager.getInstance()
+    for (const [transferId, job] of this.retryable.entries()) {
+      if (job.sessionId !== sessionId) continue
+      this.retryable.delete(transferId)
+      const wasPaused = this.paused.delete(transferId)
+      if (wasPaused) {
+        const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
+        this.broadcast(evt)
+        this.notifyTerminal(job, evt)
+      }
+      if (job.kind === 'upload' && !opts?.skipRemoteKill) {
+        const validSid = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        if (validSid) {
+          job.teardownShell = sessions.shell(validSid)
+        }
+      }
+      cleanups.push(this.cleanupStaging(job))
+      if (job.kind === 'upload') {
+        cleanups.push(Promise.resolve(cleanupStagedDropPath(job.localPath)).catch(() => undefined))
+      }
+    }
+    for (const [transferId, job] of this.active.entries()) {
+      if (job.sessionId !== sessionId) continue
+      if (job.kind === 'upload' && !opts?.skipRemoteKill) {
+        const validSid = sessions.connectedTransferSession(job.sessionId, job.connectionIdentity)
+        if (validSid) {
+          job.teardownShell = sessions.shell(validSid)
+        }
+      }
+      job.cancelRequested = true
+      job.controller.abort()
+      const runPromise = this.activeRuns.get(transferId)
+      const activeCleanup = (runPromise ?? Promise.resolve()).finally(async () => {
+        if (this.retryable.get(transferId) === job) {
+          this.retryable.delete(transferId)
+        }
+        if (job.kind === 'upload') {
+          await Promise.resolve(cleanupStagedDropPath(job.localPath)).catch(() => undefined)
+        }
+      })
+      cleanups.push(activeCleanup)
+    }
+    if (cleanups.length === 0) {
+      return undefined
+    }
+    return Promise.allSettled(cleanups).then(() => undefined)
+  }
+
+  async stopAll(): Promise<void> {
+    this.stopping = true
+    try {
+      const cleanups: Promise<unknown>[] = []
+      while (this.pending.length > 0) {
+        const job = this.pending.shift()!
+        cleanups.push(this.cancelPendingJob(job))
+      }
+      for (const [transferId, job] of this.retryable.entries()) {
+        cleanups.push(this.cleanupStaging(job))
+        this.retryable.delete(transferId)
+        const wasPaused = this.paused.delete(transferId)
+        if (wasPaused) {
+          const evt = this.jobEvent(job, 'cancelled', { restartRequired: true })
+          this.broadcast(evt)
+          this.notifyTerminal(job, evt)
+        }
+      }
+      cleanups.push(...this.cleanupTasks)
+      for (const [transferId, job] of this.active.entries()) {
+        job.cancelRequested = true
+        job.controller.abort()
+        const runPromise = this.activeRuns.get(transferId)
+        if (runPromise) {
+          cleanups.push(runPromise)
+        }
+      }
+      if (cleanups.length > 0) {
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const deadline = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 1_500)
+          timer.unref?.()
+        })
+        await Promise.race([Promise.allSettled(cleanups).then(() => undefined), deadline]).finally(() => {
+          if (timer) clearTimeout(timer)
+        })
+      }
+    } finally {
+      this.stopping = false
     }
   }
 
   private pump(): void {
+    if (this.stopping) {
+      return
+    }
     while (this.active.size < MAX_CONCURRENT && this.pending.length > 0) {
       const job = this.pending.shift()
       if (!job) {
         break
       }
       this.active.set(job.transferId, job)
-      void this.run(job).finally(() => {
-        this.active.delete(job.transferId)
-        this.pump()
+      const runPromise = this.run(job).finally(() => {
+        if (this.active.get(job.transferId) === job) {
+          this.active.delete(job.transferId)
+        }
+        if (this.activeRuns.get(job.transferId) === runPromise) {
+          this.activeRuns.delete(job.transferId)
+        }
+        if (!this.stopping) {
+          this.pump()
+        }
       })
+      this.activeRuns.set(job.transferId, runPromise)
     }
   }
 
@@ -412,7 +628,8 @@ export class TransferQueue {
 
     try {
       const shell = SessionManager.getInstance().shell(job.sessionId)
-      const source = kind === 'upload' ? await stat(job.localPath) : await shell.stat(job.remotePath)
+      const source =
+        kind === 'upload' ? await stat(job.localPath) : await shell.stat(job.remotePath, { signal: job.controller.signal })
       const totalBytes = source.size ?? 0
       const stamp = `${totalBytes}:${kind === 'upload' ? (source as { mtimeMs: number }).mtimeMs : source.mtime}`
       if (job.resume && job.sourceStamp !== undefined && job.sourceStamp !== stamp) {
@@ -421,7 +638,7 @@ export class TransferQueue {
       job.sourceStamp = stamp
 
       const startedAt = Date.now()
-      let lastEmit = 0
+      let lastEmit = startedAt
       const emitProgress = (bytesTransferred: number, offset: number): void => {
         const now = Date.now()
         if (now - lastEmit < PROGRESS_THROTTLE_MS && bytesTransferred < totalBytes) {
@@ -434,12 +651,28 @@ export class TransferQueue {
         this.broadcast({ transferId, kind, state: 'progress', bytesTransferred, totalBytes, bytesPerSec, etaMs, filesDone: 0, filesTotal: 1 })
       }
 
+      const localDownloadRoot = kind === 'download'
+        ? (job.localDownloadRoot ?? (job.selectedLocalDownloadRoot ? await prepareSafeLocalDownloadRoot(job.selectedLocalDownloadRoot) : undefined))
+        : undefined
+      if (localDownloadRoot) {
+        job.localDownloadRoot = localDownloadRoot
+      }
+
       if (job.createParents) {
         if (job.controller.signal.aborted) throw new SshError('CANCELLED', 'Transfer cancelled')
-        if (kind === 'upload') await shell.mkdirRecursive(path.posix.dirname(job.remotePath))
-        else await mkdirLocalRecursive(path.dirname(job.localPath))
+        if (kind === 'upload') {
+          await shell.mkdirRecursive(path.posix.dirname(job.remotePath))
+        } else if (localDownloadRoot) {
+          await ensureSafeLocalDownloadDirectory(localDownloadRoot, path.dirname(job.localPath))
+        } else {
+          await mkdirLocalRecursive(path.dirname(job.localPath))
+        }
       }
       job.staging ??= new Map()
+      const remoteMtime =
+        kind === 'download' && 'mtime' in source && typeof source.mtime === 'number' && Number.isFinite(source.mtime) && source.mtime > 0
+          ? new Date(source.mtime * 1000)
+          : undefined
       await this.runFile({
         shell,
         kind,
@@ -448,6 +681,8 @@ export class TransferQueue {
         signal: job.controller.signal,
         size: totalBytes,
         resume: job.resume === true,
+        remoteMtime,
+        localDownloadRoot,
         staging: job.staging,
         onProgress: emitProgress
       })
@@ -459,7 +694,7 @@ export class TransferQueue {
       this.broadcast(doneEvt)
       this.notifyTerminal(job, doneEvt)
     } catch (e) {
-      this.handleRunFailure(job, e)
+      await this.handleRunFailure(job, e)
     }
   }
 
@@ -476,15 +711,24 @@ export class TransferQueue {
     signal: AbortSignal
     size: number
     resume: boolean
+    remoteMtime?: Date
+    localDownloadRoot?: string
     staging: NonNullable<TransferJob['staging']>
     onProgress: (bytesTransferred: number, offset: number) => void
   }): Promise<void> {
     const sftp = await opts.shell.sftp()
     const destPath = opts.kind === 'upload' ? opts.remotePath : opts.localPath
     let part = opts.staging.get(destPath)
+    const localDownloadRoot = opts.kind === 'download' ? opts.localDownloadRoot : undefined
+    if (localDownloadRoot) {
+      await assertSafeLocalDownloadPath(localDownloadRoot, destPath)
+    }
+    if (part && localDownloadRoot) {
+      await assertSafeLocalDownloadPath(localDownloadRoot, part.path)
+    }
     let offset = 0
     if (part && opts.resume && part.offset > 0) {
-      const partSize = await (opts.kind === 'upload' ? opts.shell.stat(part.path) : stat(part.path))
+      const partSize = await (opts.kind === 'upload' ? opts.shell.stat(part.path) : lstat(part.path))
         .then((info) => info.size)
         .catch((error: unknown) => {
           const code = (error as NodeJS.ErrnoException | undefined)?.code
@@ -516,21 +760,38 @@ export class TransferQueue {
       // Display the contiguous prefix the next attempt can actually reuse.
       onProgress: (_bytesMoved, startOffset) => opts.onProgress(staging.offset, startOffset),
       onContigOffset: (contig) => { staging.offset = contig },
+      beforeLocalOpen: localDownloadRoot ? () => assertSafeLocalDownloadPath(localDownloadRoot, staging.path) : undefined,
+      afterLocalOpen: localDownloadRoot
+        ? (handle) => assertSafeLocalDownloadHandle(localDownloadRoot, staging.path, handle)
+        : undefined,
       onDestinationCreated: fresh ? () => { opts.staging.set(destPath, staging) } : undefined
     })
     if (opts.signal.aborted) throw new SshError('CANCELLED', 'Transfer cancelled')
     if (opts.kind === 'upload') {
       await commitRemoteFile(opts.shell, staging.path, destPath)
     } else {
+      if (localDownloadRoot) {
+        await assertSafeLocalDownloadPath(localDownloadRoot, staging.path)
+        await assertSafeLocalDownloadPath(localDownloadRoot, destPath)
+      }
       await rename(staging.path, destPath)
+      if (localDownloadRoot) {
+        await assertSafeLocalDownloadPath(localDownloadRoot, destPath)
+      }
+      if (opts.remoteMtime) {
+        await utimes(destPath, opts.remoteMtime, opts.remoteMtime).catch(() => undefined)
+      }
     }
     opts.staging.delete(destPath)
   }
 
-  private async removePart(opts: { shell: RemoteShell; kind: TransferKind }, partPath: string): Promise<void> {
+  private async removePart(opts: { shell: RemoteShell; kind: TransferKind; localDownloadRoot?: string }, partPath: string): Promise<void> {
     if (opts.kind === 'upload') {
       await opts.shell.unlink(partPath).catch(() => undefined)
     } else {
+      if (opts.localDownloadRoot) {
+        await assertSafeLocalDownloadPath(opts.localDownloadRoot, partPath)
+      }
       await unlink(partPath).catch(() => undefined)
     }
   }
@@ -550,7 +811,6 @@ export class TransferQueue {
     try {
       const shell = SessionManager.getInstance().shell(job.sessionId)
       const tree = kind === 'upload' ? await listRecursive(job.localPath) : await shell.readdirRecursive(job.remotePath)
-
       const files = tree.filter((e) => !e.isDir)
       const stampFor = (file: (typeof files)[number]): string => `${file.size}:${file.mtimeMs ?? ''}`
       if (job.resume && job.sourceStamps?.size) {
@@ -561,10 +821,16 @@ export class TransferQueue {
           }
         }
       }
+
+      const localDownloadRoot = kind === 'download'
+        ? job.localDownloadRoot ?? await prepareSafeLocalDownloadRoot(job.localPath)
+        : undefined
+      if (localDownloadRoot) {
+        job.localDownloadRoot = localDownloadRoot
+        await ensureSafeLocalDownloadDirectory(localDownloadRoot, localDownloadRoot)
+      }
       if (kind === 'upload') {
         await shell.mkdirRecursive(job.remotePath)
-      } else {
-        await mkdirLocalRecursive(job.localPath)
       }
 
       const dirs = tree.filter((e) => e.isDir)
@@ -576,7 +842,10 @@ export class TransferQueue {
         if (kind === 'upload') {
           await shell.mkdirRecursive(joinRemote(job.remotePath, dir.relPath))
         } else {
-          await mkdirLocalRecursive(joinLocal(job.localPath, dir.relPath))
+          if (!localDownloadRoot) {
+            throw new SshError('VALIDATION', 'The local download folder could not be resolved safely.')
+          }
+          await ensureSafeLocalDownloadDirectory(localDownloadRoot, joinLocal(localDownloadRoot, dir.relPath))
         }
       })
 
@@ -585,6 +854,13 @@ export class TransferQueue {
       job.sourceStamps ??= new Map()
 
       const completedSet = job.completedFiles
+      if (localDownloadRoot && job.resume) {
+        await runConcurrent(
+          files.filter((file) => completedSet.has(file.relPath)),
+          TREE_ITEM_CONCURRENCY,
+          async (file) => assertSafeLocalDownloadPath(localDownloadRoot, joinLocal(localDownloadRoot, file.relPath))
+        )
+      }
       const totalBytes = files.reduce((sum, f) => sum + f.size, 0)
       let doneBytes = 0
       let filesDone = 0
@@ -602,7 +878,7 @@ export class TransferQueue {
       // (fully-finished files) plus whatever each still-in-flight file has moved.
       const inFlightBytes = new Map<number, number>()
       const startedAt = Date.now()
-      let lastEmit = 0
+      let lastEmit = startedAt
       const emitProgress = (): void => {
         const now = Date.now()
         let inFlightTotal = 0
@@ -633,11 +909,16 @@ export class TransferQueue {
           await this.runFile({
             shell,
             kind,
-            localPath: joinLocal(job.localPath, file.relPath),
+            localPath: joinLocal(localDownloadRoot ?? job.localPath, file.relPath),
+            localDownloadRoot,
             remotePath: joinRemote(job.remotePath, file.relPath),
             signal: job.controller.signal,
             size: file.size,
             resume: job.resume === true,
+            remoteMtime:
+              kind === 'download' && typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs) && file.mtimeMs > 0
+                ? new Date(file.mtimeMs)
+                : undefined,
             staging: job.staging!,
             onProgress: (bytesTransferred) => {
               inFlightBytes.set(index, bytesTransferred)
@@ -661,21 +942,23 @@ export class TransferQueue {
       this.broadcast(doneEvt)
       this.notifyTerminal(job, doneEvt)
     } catch (e) {
-      this.handleRunFailure(job, e)
+      await this.handleRunFailure(job, e)
     }
   }
 
-  private handleRunFailure(job: TransferJob, error: unknown): void {
+  private async handleRunFailure(job: TransferJob, error: unknown): Promise<void> {
     const cancelled = (error instanceof SshError && error.code === 'CANCELLED') || job.controller.signal.aborted
-    const paused = cancelled && job.controller.signal.reason === PAUSE_REASON
+    const paused = cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON
     if (paused) this.paused.add(job.transferId)
     job.retryError = cancelled ? undefined : error instanceof Error ? error.message : String(error)
-    job.restartRequired = error instanceof TransferRestartRequired
-    if (!cancelled || paused) this.rememberRetryable(job)
-    if (cancelled && !paused) this.cleanupJobArtifacts(job)
-    const event = paused || !cancelled ? this.retryEvent(job) : this.jobEvent(job, 'cancelled')
+    job.restartRequired = (cancelled && !paused) || error instanceof TransferRestartRequired
+    this.rememberRetryable(job)
+    const cleanupPromise = cancelled && !paused ? this.cleanupStaging(job) : Promise.resolve()
+    const event =
+      paused || !cancelled ? this.retryEvent(job) : this.jobEvent(job, 'cancelled', { restartRequired: true })
     this.broadcast(event)
     if (!paused) this.notifyTerminal(job, event)
+    await cleanupPromise
   }
 
   private jobEvent(

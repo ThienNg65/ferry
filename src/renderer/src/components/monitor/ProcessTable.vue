@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useMonitorStore } from '../../stores/monitor.store'
+import { useUiStore } from '../../stores/ui.store'
+import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { formatBytes } from '../../utils/format'
 import {
@@ -12,6 +14,7 @@ import {
 } from '../../utils/monitorHelpers'
 
 const monitor = useMonitorStore()
+const ui = useUiStore()
 const notify = useNotify()
 
 const searchQuery = ref('')
@@ -76,10 +79,10 @@ function selectRow(pid: number): void {
   selectedPid.value = selectedPid.value === pid ? null : pid
 }
 
-async function copyText(label: string, value: string): Promise<void> {
+async function copyText(label: string, value: string, copyKey: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(value)
-    notify.success(`Copied ${label}`, value)
+    notify.success(`Copied ${label}`, value, { log: false, copyKey })
   } catch {
     notify.error(`Failed to copy ${label}`)
   }
@@ -87,7 +90,7 @@ async function copyText(label: string, value: string): Promise<void> {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div class="@container flex min-h-0 flex-1 flex-col">
     <!-- Filter & Count Toolbar -->
     <div class="flex shrink-0 items-center justify-between gap-2 border-b border-muted bg-muted/20 px-3 py-0.5">
       <div class="flex items-center gap-1.5">
@@ -99,15 +102,16 @@ async function copyText(label: string, value: string): Promise<void> {
           class="w-56"
           aria-label="Filter processes"
         />
-        <UButton
-          v-if="searchQuery"
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="Clear process filter"
-          @click="searchQuery = ''"
-        />
+        <UTooltip v-if="searchQuery" text="Clear process filter">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Clear process filter"
+            @click="searchQuery = ''"
+          />
+        </UTooltip>
       </div>
       <span class="text-2xs text-muted tabular-nums">
         <template v-if="searchQuery.trim()">
@@ -124,43 +128,51 @@ async function copyText(label: string, value: string): Promise<void> {
 
     <!-- Sortable Table Header -->
     <div
-      class="flex shrink-0 items-center gap-2 border-b border-muted px-3 py-0.5 text-3xs font-medium uppercase tracking-wide text-muted select-none"
+      class="flex shrink-0 items-center gap-2 border-b border-default px-3 py-0.5 text-meta font-medium text-muted select-none"
+      :class="ui.glassUiEnabled ? 'bg-muted/60' : 'bg-muted/20'"
     >
       <button
         type="button"
-        class="flex flex-1 items-center gap-1 truncate text-left transition-colors hover:text-highlighted"
+        class="flex min-w-28 flex-1 items-center gap-1 truncate text-left transition-colors hover:text-highlighted"
         :class="sortKey === 'name' ? 'text-highlighted' : ''"
         @click="toggleSort('name')"
       >
         <span>Process</span>
-        <UIcon v-if="sortIcon('name')" :name="sortIcon('name')" class="size-3 text-primary" />
+        <UIcon v-if="sortIcon('name')" :name="sortIcon('name')" class="size-3.5 text-primary" />
       </button>
       <button
         type="button"
-        class="flex w-20 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted"
+        class="flex w-14 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted @[480px]:w-20"
         :class="sortKey === 'pid' ? 'text-highlighted' : ''"
         @click="toggleSort('pid')"
       >
-        <UIcon v-if="sortIcon('pid')" :name="sortIcon('pid')" class="size-3 text-primary" />
+        <UIcon v-if="sortIcon('pid')" :name="sortIcon('pid')" class="size-3.5 text-primary" />
         <span>PID</span>
       </button>
       <button
         type="button"
-        class="flex w-40 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted"
+        class="flex w-20 shrink-0 items-center justify-end gap-1.5 transition-colors hover:text-highlighted @[480px]:w-32 @[620px]:w-40"
         :class="sortKey === 'rssBytes' ? 'text-highlighted' : ''"
         @click="toggleSort('rssBytes')"
       >
-        <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3 text-primary" />
-        <span>RAM</span>
+        <span class="flex items-center gap-0.5">
+          <UIcon v-if="sortIcon('rssBytes')" :name="sortIcon('rssBytes')" class="size-3.5 text-primary" aria-hidden="true" />
+          <span>RAM</span>
+        </span>
+        <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right @[480px]:inline" aria-hidden="true">%</span>
+        <span class="hidden w-8 shrink-0 @[620px]:inline" aria-hidden="true" />
       </button>
       <button
         type="button"
-        class="flex w-24 shrink-0 items-center justify-end gap-0.5 transition-colors hover:text-highlighted"
+        class="flex w-16 shrink-0 items-center justify-end gap-1.5 transition-colors hover:text-highlighted @[480px]:w-24"
         :class="sortKey === 'cpuPct' ? 'text-highlighted' : ''"
         @click="toggleSort('cpuPct')"
       >
-        <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3 text-primary" />
-        <span>CPU%</span>
+        <span class="flex items-center gap-0.5">
+          <UIcon v-if="sortIcon('cpuPct')" :name="sortIcon('cpuPct')" class="size-3.5 text-primary" aria-hidden="true" />
+          <span>CPU%</span>
+        </span>
+        <span class="hidden w-8 shrink-0 @[480px]:inline" aria-hidden="true" />
       </button>
     </div>
 
@@ -190,9 +202,19 @@ async function copyText(label: string, value: string): Promise<void> {
           @keydown.enter="selectRow(sortedProcesses[virtualRow.index].pid)"
           @keydown.space.prevent="selectRow(sortedProcesses[virtualRow.index].pid)"
         >
-          <div class="flex min-w-0 flex-1 items-center gap-1.5">
-            <span class="truncate font-medium" :title="sortedProcesses[virtualRow.index].name">
+          <div class="flex min-w-28 flex-1 items-center gap-1.5 overflow-hidden">
+            <span
+              class="shrink-0 truncate font-medium"
+              :title="sortedProcesses[virtualRow.index].cmdline || sortedProcesses[virtualRow.index].name"
+            >
               {{ sortedProcesses[virtualRow.index].name }}
+            </span>
+            <span
+              v-if="sortedProcesses[virtualRow.index].cmdline && sortedProcesses[virtualRow.index].cmdline !== sortedProcesses[virtualRow.index].name"
+              class="hidden min-w-0 flex-1 truncate font-mono text-2xs text-muted @[620px]:inline"
+              :title="sortedProcesses[virtualRow.index].cmdline"
+            >
+              {{ sortedProcesses[virtualRow.index].cmdline }}
             </span>
             <div
               class="flex shrink-0 items-center gap-0.5 transition-opacity"
@@ -205,39 +227,45 @@ async function copyText(label: string, value: string): Promise<void> {
             >
               <UTooltip text="Copy PID">
                 <UButton
-                  icon="i-lucide-hash"
                   color="neutral"
                   variant="ghost"
                   size="xs"
                   aria-label="Copy PID"
-                  @click="copyText('PID', String(sortedProcesses[virtualRow.index].pid))"
-                />
+                  @click="copyText('PID', String(sortedProcesses[virtualRow.index].pid), `pid-${sortedProcesses[virtualRow.index].pid}`)"
+                >
+                  <template #leading>
+                    <CopyIcon :copy-key="`pid-${sortedProcesses[virtualRow.index].pid}`" icon="i-lucide-hash" icon-class="size-4" />
+                  </template>
+                </UButton>
               </UTooltip>
               <UTooltip text="Copy process name">
                 <UButton
-                  icon="i-lucide-copy"
                   color="neutral"
                   variant="ghost"
                   size="xs"
                   aria-label="Copy process name"
-                  @click="copyText('process name', sortedProcesses[virtualRow.index].name)"
-                />
+                  @click="copyText('process name', sortedProcesses[virtualRow.index].name, `name-${sortedProcesses[virtualRow.index].pid}`)"
+                >
+                  <template #leading>
+                    <CopyIcon :copy-key="`name-${sortedProcesses[virtualRow.index].pid}`" icon-class="size-4" />
+                  </template>
+                </UButton>
               </UTooltip>
             </div>
           </div>
 
-          <span class="w-20 shrink-0 text-right font-mono text-muted tabular-nums">
+          <span class="w-14 shrink-0 text-right font-mono text-muted tabular-nums @[480px]:w-20">
             {{ sortedProcesses[virtualRow.index].pid }}
           </span>
 
-          <div class="flex w-40 shrink-0 items-center justify-end gap-1.5 tabular-nums">
+          <div class="flex w-20 shrink-0 items-center justify-end gap-1.5 tabular-nums @[480px]:w-32 @[620px]:w-40">
             <span class="shrink-0 whitespace-nowrap font-mono text-default">
               {{ formatBytes(sortedProcesses[virtualRow.index].rssBytes) }}
             </span>
-            <span v-if="totalMemBytes > 0" class="w-10 shrink-0 text-right font-mono text-3xs text-muted">
+            <span v-if="totalMemBytes > 0" class="hidden w-10 shrink-0 text-right font-mono text-2xs text-muted @[480px]:inline">
               {{ ramPercent(sortedProcesses[virtualRow.index].rssBytes).toFixed(1) }}%
             </span>
-            <div class="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated">
+            <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[620px]:block">
               <div
                 class="h-full w-full origin-left transform-gpu rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none"
                 :class="barToneClass(ramPercent(sortedProcesses[virtualRow.index].rssBytes))"
@@ -246,7 +274,7 @@ async function copyText(label: string, value: string): Promise<void> {
             </div>
           </div>
 
-          <div class="flex w-24 shrink-0 items-center justify-end gap-1.5 tabular-nums">
+          <div class="flex w-16 shrink-0 items-center justify-end gap-1.5 tabular-nums @[480px]:w-24">
             <span class="font-mono">
               {{
                 sortedProcesses[virtualRow.index].cpuPct === null
@@ -254,7 +282,7 @@ async function copyText(label: string, value: string): Promise<void> {
                   : `${sortedProcesses[virtualRow.index].cpuPct?.toFixed(1)}%`
               }}
             </span>
-            <div class="h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated">
+            <div class="hidden h-1.5 w-8 shrink-0 overflow-hidden rounded-full bg-elevated @[620px]:block">
               <div
                 v-if="sortedProcesses[virtualRow.index].cpuPct !== null"
                 class="h-full w-full origin-left transform-gpu rounded-full transition-transform duration-500 ease-out motion-reduce:transition-none"

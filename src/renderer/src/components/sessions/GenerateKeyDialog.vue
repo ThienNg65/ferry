@@ -103,7 +103,7 @@ async function copyPublicKey(): Promise<void> {
   try {
     await navigator.clipboard.writeText(result.value.publicKey)
     copied.value = true
-    notify.success('Public key copied')
+    notify.success('Public key copied', undefined, { log: false, copyKey: 'public-key' })
   } catch (e) {
     notify.error('Could not copy public key', e instanceof Error ? e.message : String(e))
   }
@@ -128,7 +128,7 @@ function close(): void {
           <UButton color="neutral" variant="outline" aria-label="Browse key save path" @click="browseSavePath">Browse</UButton>
         </div>
       </UFormField>
-      <UFormField label="Passphrase" hint="Optional — requires system ssh-keygen">
+      <UFormField label="Passphrase" hint="Optional. Requires system ssh-keygen">
         <PasswordInput
           v-model="passphrase"
           label="passphrase"

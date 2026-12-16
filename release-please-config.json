@@ -10,6 +10,11 @@
           "type": "json",
           "path": "neutralino.config.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "linux/Cargo.toml",
+          "jsonpath": "$.package.version"
         }
       ],
       "changelog-sections": [

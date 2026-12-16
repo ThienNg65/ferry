@@ -1,21 +1,90 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
-    runs-on: windows-latest
+  changes:
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      macos: ${{ steps.filter.outputs.macos }}
+      windows: ${{ steps.filter.outputs.windows }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            macos:
+              - 'macos/**'
+              - 'build/mas/**'
+              - 'src/renderer/src/bridge/**'
+              - 'src/renderer/src/main.ts'
+              - 'scripts/pack-macos.mjs'
+              - 'scripts/smoke-macos-external-url.mjs'
+              - 'src/sidecar/nodeHost.ts'
+              - 'src/sidecar/nodeHost.test.ts'
+              - 'scripts/smoke-macos-package.mjs'
+              - '.github/workflows/ci.yml'
+            windows:
+              - 'src/main/host/**'
+              - 'src/main/fs/**'
+              - 'scripts/pack-neutralino.mjs'
+              - 'scripts/smoke-neutralino-package.mjs'
+              - 'build/neutralino-installer.nsi'
+              - 'neutralino.config.json'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.github/actions/setup-node-deps/**'
+
+  verify-macos-external-links:
+    needs: changes
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:')) && (needs.changes.outputs.macos == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:macos'))
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Cache standalone Node binaries for macOS packaging
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/node
+          key: macos-node-24.22.3
+
+      - name: Verify platform opener and macOS Launch Services
+        run: npm test -- src/sidecar/nodeHost.test.ts
+
+      - name: Build isolated ad-hoc macOS app with development hooks
+        run: node scripts/pack-macos.mjs --dev-hooks
+
+      - name: Smoke test packaged renderer and sidecar RPC
+        run: node scripts/smoke-macos-package.mjs
+
+      - name: Smoke test external HTTPS URL through Launch Services
+        run: node scripts/smoke-macos-external-url.mjs
+
+  checks:
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-node-deps
 
@@ -26,8 +95,42 @@ jobs:
         run: npm test
 
       - name: Test repository automation scripts
-        shell: bash
         run: node --test .github/scripts/*.test.mjs
+
+      - name: Build renderer and sidecar
+        run: npm run build
+
+      # The in-process SSH server needs no Docker. Linux has no secret-tool, so the master key falls
+      # back to a key file (src/main/host/masterKey.ts), which is opt-in and meant for this CI case.
+      - name: Smoke test bundled sidecar
+        env:
+          FERRY_ALLOW_INSECURE_KEYFILE: '1'
+        run: npm run smoke:sidecar
+
+  release-pr-checks:
+    if: github.event.pull_request.draft == false && startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+
+      - name: Test release automation scripts
+        run: node --test .github/scripts/*.test.mjs
+
+  verify:
+    needs: changes
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:')) && (needs.changes.outputs.windows == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:full'))
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-node-deps
+
+      - name: Run Windows DPAPI tests
+        run: npm test -- src/main/host/dpapiKey.test.ts
 
       - name: Build Neutralino & Sidecar
         run: npm run build
@@ -65,10 +168,91 @@ jobs:
             echo "::error::Unexpected legacy Ferry-Neutralino-* artifacts found: ${legacy_nl[*]}"
             exit 1
           fi
-          if [ -e dist/ferry-neutralino-win_x64/resources/app.asar ] || [ -e dist/ferry-neutralino-win_x64/chrome_100_percent.pak ]; then
-            echo "::error::Unexpected Electron runtime files in packaged Neutralino distribution."
-            exit 1
-          fi
 
       - name: Smoke test Neutralino package
         run: npm run smoke:neutralino
+
+  remote-shell-integration:
+    if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --registry=https://registry.npmjs.org
+
+      - name: Install ksh93 for shell portability verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ksh
+          version="$(ksh --version 2>&1 || true)"
+          printf '%s\n' "$version"
+          printf '%s\n' "$version" | grep -q '93u+m'
+
+      - name: Verify ksh93 printf path decoding
+        env:
+          FERRY_REQUIRE_KSH93: '1'
+        run: npm test -- src/main/ssh/RemoteShell.test.ts
+
+      - name: Start disposable OpenSSH/SFTP server
+        run: |
+          docker run -d --name ferry-test-sftp \
+            -p 2299:2222 \
+            -e PUID=1000 \
+            -e PGID=1000 \
+            -e TZ=Etc/UTC \
+            -e PASSWORD_ACCESS=true \
+            -e USER_NAME=ferrytest \
+            -e USER_PASSWORD=ferrytest123 \
+            -e SUDO_ACCESS=false \
+            lscr.io/linuxserver/openssh-server@sha256:c8431b8982e7eb3935ebf9c46607d19c6417e39c12ce884cc66945df2e9334e8
+
+      - name: Wait for SSH server
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            if timeout 1 bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/2299' 2>/dev/null; then
+              echo "SSH/SFTP server is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ferry-test-sftp
+          exit 1
+
+      - name: Wait for SSH test account
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            if docker exec ferry-test-sftp id ferrytest >/dev/null 2>&1; then
+              echo "SSH test account is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs ferry-test-sftp
+          exit 1
+
+      - name: Prepare isolated test directory
+        run: docker exec ferry-test-sftp sh -c 'mkdir -p /config/ferry-test && chown ferrytest:"$(id -gn ferrytest)" /config/ferry-test'
+
+      - name: Run required real SSH/SFTP integration suite
+        env:
+          FERRY_REQUIRE_SSH_INTEGRATION: '1'
+        run: npm test -- src/main/ssh/RemoteShell.integration.test.ts
+
+      - name: Run required real SSH/SFTP read integration suite
+        env:
+          FERRY_REQUIRE_SSH_INTEGRATION: '1'
+        run: npm test -- src/main/ssh/RemoteShell.read.integration.test.ts
+
+      - name: Remove disposable SSH/SFTP server
+        if: always()
+        run: docker rm --force ferry-test-sftp || true

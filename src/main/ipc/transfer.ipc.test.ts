@@ -44,6 +44,46 @@ describe('transfer.ipc', () => {
       expect(result).toEqual({ ok: true, data: { transferId: 't-1' } })
     })
 
+    it('forwards the selected download root to single-file queue jobs', async () => {
+      transferQueueMock.enqueue.mockReturnValueOnce('t-root')
+      const result = await invoke('transfer:enqueue', {
+        sessionId: 's1',
+        kind: 'download',
+        localPath: '/local/root/nested/file.txt',
+        remotePath: '/remote/nested/file.txt',
+        createParents: true,
+        selectedLocalDownloadRoot: '/local/root'
+      })
+
+      expect(transferQueueMock.enqueue).toHaveBeenCalledWith(
+        's1',
+        'download',
+        '/local/root/nested/file.txt',
+        '/remote/nested/file.txt',
+        true,
+        '/local/root'
+      )
+      expect(result).toEqual({ ok: true, data: { transferId: 't-root' } })
+    })
+
+    it.each([
+      { kind: 'upload', isDir: false },
+      { kind: 'download', isDir: true }
+    ])('rejects selected download roots for unsupported transfer types: $kind (directory: $isDir)', async ({ kind, isDir }) => {
+      const result = await invoke('transfer:enqueue', {
+        sessionId: 's1',
+        kind,
+        localPath: '/local/path',
+        remotePath: '/remote/path',
+        isDir,
+        selectedLocalDownloadRoot: '/local'
+      })
+
+      expect(result).toMatchObject({ ok: false, code: 'VALIDATION' })
+      expect(transferQueueMock.enqueue).not.toHaveBeenCalled()
+      expect(transferQueueMock.enqueueTree).not.toHaveBeenCalled()
+    })
+
     it('uses TransferQueue.enqueueTree when isDir is true', async () => {
       transferQueueMock.enqueueTree.mockReturnValueOnce('t-2')
       const result = await invoke('transfer:enqueue', {

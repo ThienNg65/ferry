@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteInput } from '@shared/contract'
+import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteInput, TunnelRule, TunnelType } from '@shared/contract'
 import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
+import { useLicenseStore } from '../../stores/license.store'
+import ProBadge from '../shell/ProBadge.vue'
 import { useConfirm } from '../../composables/useConfirm'
+import { useNotify } from '../../composables/useNotify'
+import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
+import { onTablistKeydown } from '../../utils/tablistKeys'
 // Not yet used elsewhere in the app, so not in the auto-generated global
 // components.d.ts yet — deep-import instead of relying on <USwitch>/<UCollapsible>
 // (see FileRow.vue's ContextMenu for the same pattern).
@@ -15,6 +20,7 @@ import PasswordInput from '../shell/PasswordInput.vue'
 import { shouldExpandAdvanced } from '../../utils/advancedSiteOptions'
 import JumpHostHopEditor, { type JumpHopForm } from './JumpHostHopEditor.vue'
 import GenerateKeyDialog from './GenerateKeyDialog.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -29,6 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const sites = useSitesStore()
+const license = useLicenseStore()
 const confirm = useConfirm()
 const generatingKey = ref(false)
 const generateKeyOpen = ref(false)
@@ -53,8 +60,11 @@ const form = reactive<SiteInput>({
   authMethod: 'password',
   privateKeyPath: '',
   agentPath: '',
+  forwardAgent: false,
   remoteInitialPath: '',
   localInitialPath: '',
+  webBaseUrl: '',
+  webRootPath: '',
   password: '',
   passphrase: '',
   group: ''
@@ -72,6 +82,65 @@ function emptyHop(): JumpHopForm {
     password: '',
     passphrase: ''
   }
+}
+
+interface TunnelRuleForm {
+  id: string
+  name: string
+  type: TunnelType
+  bindHost: string
+  bindPort: number
+  targetHost: string
+  targetPort: number
+  autoStart: boolean
+}
+
+const activeTab = ref<'general' | 'tunnels'>('general')
+const tunnelRules = ref<TunnelRuleForm[]>([])
+const sectionTablistRef = ref<HTMLElement | null>(null)
+const sectionTabIndicator = useTravelingIndicator({
+  containerRef: sectionTablistRef,
+  activeSelector: '[role="tab"][aria-selected="true"]',
+  watchSource: [activeTab, () => props.open, () => tunnelRules.value.length],
+  axis: 'x',
+  mode: 'bar',
+  inset: 6,
+  disabled: () => !props.open
+})
+
+function onSectionTablistKeydown(event: KeyboardEvent): void {
+  sectionTabIndicator.onKeydown(event)
+  onTablistKeydown(event, true)
+}
+const tunnelTypeOptions: { label: string; value: TunnelType }[] = [
+  { label: 'Local (-L)', value: 'local' },
+  { label: 'Remote (-R)', value: 'remote' }
+]
+
+function emptyTunnelRule(): TunnelRuleForm {
+  return {
+    id: crypto.randomUUID(),
+    name: '',
+    type: 'local',
+    bindHost: '127.0.0.1',
+    bindPort: 5432,
+    targetHost: '127.0.0.1',
+    targetPort: 5432,
+    autoStart: false
+  }
+}
+
+function addTunnelRule(): void {
+  tunnelRules.value.push(emptyTunnelRule())
+}
+
+function removeTunnelRule(index: number): void {
+  tunnelRules.value.splice(index, 1)
+}
+
+function isExposedHost(rawHost: string): boolean {
+  const normalized = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  return normalized !== '' && !['127.0.0.1', 'localhost', '::1'].includes(normalized)
 }
 
 const useJumpHost = ref(false)
@@ -100,11 +169,22 @@ function moveHop(index: number, direction: -1 | 1): void {
 
 watch(useJumpHost, (enabled) => {
   if (enabled && jumpHops.value.length === 0) {
+    if (!license.guard('jump_host')) {
+      useJumpHost.value = false
+      return
+    }
     addHop()
   }
 })
 
 const proxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+const seedProxyMode = ref<'inherit' | 'none' | 'custom'>('inherit')
+
+watch(proxyMode, (mode, prev) => {
+  if (mode === 'custom' && prev !== 'custom' && mode !== seedProxyMode.value && !license.guard('proxy_profile')) {
+    proxyMode.value = prev
+  }
+})
 const proxyType = ref<ProxyType>('socks5')
 const proxyHost = ref('')
 const proxyPort = ref(1080)
@@ -134,22 +214,29 @@ function currentSnapshot(): string {
     proxyHost: proxyHost.value,
     proxyPort: proxyPort.value,
     proxyUsername: proxyUsername.value,
-    proxyPassword: proxyPassword.value
+    proxyPassword: proxyPassword.value,
+    tunnelRules: tunnelRules.value
   })
 }
 
 const isDirty = computed(() => props.open && initialSnapshot.value !== '' && currentSnapshot() !== initialSnapshot.value)
 
+const dirty = reactive({ host: false, port: false, username: false, privateKeyPath: false, proxyHost: false, proxyPort: false })
+
 function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   form.name = seed?.name ?? ''
   form.host = seed?.host ?? ''
   form.port = seed?.port ?? 22
+  portInput.value = String(form.port)
   form.username = seed?.username ?? ''
   form.authMethod = seed?.authMethod ?? 'password'
   form.privateKeyPath = seed?.privateKeyPath ?? ''
   form.agentPath = seed?.agentPath ?? ''
+  form.forwardAgent = Boolean(seed?.forwardAgent)
   form.remoteInitialPath = seed?.remoteInitialPath ?? ''
   form.localInitialPath = seed?.localInitialPath ?? ''
+  form.webBaseUrl = seed?.webBaseUrl ?? ''
+  form.webRootPath = seed?.webRootPath ?? ''
   form.password = ''
   form.passphrase = ''
   form.group = seed?.group ?? ''
@@ -166,12 +253,24 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
     password: '',
     passphrase: ''
   }))
-  proxyMode.value = seed?.proxyMode ?? 'inherit'
+  seedProxyMode.value = seed?.proxyMode ?? 'inherit'
+  proxyMode.value = seedProxyMode.value
   proxyType.value = seed?.proxy?.type ?? 'socks5'
   proxyHost.value = seed?.proxy?.host ?? ''
   proxyPort.value = seed?.proxy?.port ?? 1080
   proxyUsername.value = seed?.proxy?.username ?? ''
   proxyPassword.value = ''
+  activeTab.value = 'general'
+  tunnelRules.value = (seed?.tunnels ?? []).map((rule) => ({
+    id: rule.id || crypto.randomUUID(),
+    name: rule.name ?? '',
+    type: rule.type,
+    bindHost: rule.bindHost ?? '127.0.0.1',
+    bindPort: rule.bindPort,
+    targetHost: rule.targetHost,
+    targetPort: rule.targetPort,
+    autoStart: Boolean(rule.autoStart)
+  }))
   advancedOpen.value = shouldExpandAdvanced(
     seed ? { jumpHosts: seed.jumpHosts as Site['jumpHosts'], proxyMode: seed.proxyMode } : null
   )
@@ -182,6 +281,12 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   touched.privateKeyPath = false
   touched.proxyHost = false
   touched.proxyPort = false
+  dirty.host = false
+  dirty.port = false
+  dirty.username = false
+  dirty.privateKeyPath = false
+  dirty.proxyHost = false
+  dirty.proxyPort = false
   generateKeyOpen.value = false
   error.value = null
   initialSnapshot.value = currentSnapshot()
@@ -227,7 +332,7 @@ const privateKeyError = computed(() =>
 )
 const portError = computed(() => {
   if (!touched.port && !showValidation.value) return ''
-  return isValidPort(form.port) ? '' : 'Port must be 1–65535'
+  return isValidPort(form.port) ? '' : 'Port must be between 1 and 65535'
 })
 const proxyHostError = computed(() =>
   proxyMode.value === 'custom' && (touched.proxyHost || showValidation.value) && !proxyHost.value.trim()
@@ -236,7 +341,7 @@ const proxyHostError = computed(() =>
 )
 const proxyPortError = computed(() => {
   if (proxyMode.value !== 'custom' || (!touched.proxyPort && !showValidation.value)) return ''
-  return !isValidPort(proxyPort.value) ? 'Port must be 1–65535' : ''
+  return !isValidPort(proxyPort.value) ? 'Port must be between 1 and 65535' : ''
 })
 const canSave = computed(
   () =>
@@ -253,7 +358,22 @@ const canSave = computed(
           (hop.authMethod !== 'privateKey' || hop.privateKeyPath.trim().length > 0)
       )) &&
     (proxyMode.value !== 'custom' ||
-      (proxyHost.value.trim().length > 0 && isValidPort(proxyPort.value)))
+      (proxyHost.value.trim().length > 0 && isValidPort(proxyPort.value))) &&
+    tunnelRules.value.every(
+      (rule) =>
+        rule.targetHost.trim().length > 0 &&
+        isValidPort(rule.bindPort) &&
+        isValidPort(rule.targetPort)
+    )
+)
+
+const tunnelsIncomplete = computed(() =>
+  tunnelRules.value.some(
+    (rule) =>
+      rule.targetHost.trim().length === 0 ||
+      !isValidPort(rule.bindPort) ||
+      !isValidPort(rule.targetPort)
+  )
 )
 
 /** True while an incomplete jump host is the reason Save is disabled — used to force the Advanced section open so the offending fields are never hidden. */
@@ -278,6 +398,37 @@ const authOptions: { label: string; value: AuthMethod }[] = [
   { label: 'Private key', value: 'privateKey' },
   { label: 'SSH agent', value: 'agent' }
 ]
+const authMethodIndex = computed(() => {
+  const idx = authOptions.findIndex((o) => o.value === form.authMethod)
+  return idx >= 0 ? idx : 0
+})
+const portInput = ref(String(form.port))
+type InputFieldRef = { inputRef?: HTMLInputElement; $el?: HTMLElement }
+const hostInputRef = ref<InputFieldRef | null>(null)
+const portInputRef = ref<InputFieldRef | null>(null)
+const usernameInputRef = ref<InputFieldRef | null>(null)
+const privateKeyInputRef = ref<InputFieldRef | null>(null)
+
+watch(portInput, (val) => {
+  const trimmed = val.trim()
+  form.port = /^\d+$/.test(trimmed) ? Number(trimmed) : 0
+})
+
+function focusFieldRef(fieldRef: InputFieldRef | null): void {
+  const target =
+    fieldRef?.inputRef ??
+    (fieldRef?.$el instanceof HTMLInputElement ? fieldRef.$el : fieldRef?.$el?.querySelector('input'))
+  target?.focus()
+}
+
+function focusFirstInvalidField(): void {
+  void nextTick(() => {
+    if (hostError.value) focusFieldRef(hostInputRef.value)
+    else if (portError.value) focusFieldRef(portInputRef.value)
+    else if (usernameError.value) focusFieldRef(usernameInputRef.value)
+    else if (privateKeyError.value) focusFieldRef(privateKeyInputRef.value)
+  })
+}
 
 /** Looks up the matching saved hop's hasPassword/hasPassphrase via its original `sourceIndex` so reordering hops keeps accurate hints. */
 function savedHopFor(hop: JumpHopForm): { hasPassword: boolean; hasPassphrase: boolean } | undefined {
@@ -289,10 +440,15 @@ const proxyPasswordPlaceholder = computed(() =>
   props.site?.proxy?.hasPassword ? 'Leave blank to keep current password' : 'Password (optional)'
 )
 
+const notify = useNotify()
+
 async function browsePrivateKey(): Promise<void> {
   const path = await invoke<string | null>(INVOKE_CHANNELS.dialogPickFile)
   if (path) {
     form.privateKeyPath = path
+    dirty.privateKeyPath = true
+  } else if (!(window as { NL_ARGS?: unknown }).NL_ARGS) {
+    notify.error('Native picker unavailable', 'Type or paste the private key path in browser mode.', { transient: true })
   }
 }
 
@@ -306,6 +462,17 @@ async function browseLocalPath(): Promise<void> {
 function onKeyGenerated(result: KeyGenerateResult): void {
   form.privateKeyPath = result.privateKeyPath
   form.authMethod = 'privateKey'
+}
+
+function onModalEscapeKeyDown(event: KeyboardEvent): void {
+  const hasInteractiveOpenPopper = Boolean(
+    document.querySelector(
+      '[role="listbox"][data-state="open"], [role="menu"][data-state="open"], .ferry-toggletip-trigger[aria-expanded="true"]'
+    )
+  )
+  if (hasInteractiveOpenPopper) {
+    event.preventDefault()
+  }
 }
 
 async function requestClose(): Promise<void> {
@@ -331,7 +498,13 @@ async function save(andConnect = false): Promise<void> {
   showValidation.value = true
   if (!canSave.value) {
     if (jumpHostIncomplete.value || proxyIncomplete.value) {
+      activeTab.value = 'general'
       advancedOpen.value = true
+    } else if (tunnelsIncomplete.value) {
+      activeTab.value = 'tunnels'
+    } else {
+      activeTab.value = 'general'
+      focusFirstInvalidField()
     }
     return
   }
@@ -368,15 +541,33 @@ async function save(andConnect = false): Promise<void> {
     authMethod: form.authMethod,
     privateKeyPath: form.authMethod === 'privateKey' ? form.privateKeyPath?.trim() || undefined : undefined,
     agentPath: form.authMethod === 'agent' ? form.agentPath?.trim() || undefined : undefined,
+    forwardAgent: form.forwardAgent ? true : undefined,
     remoteInitialPath: form.remoteInitialPath?.trim() || undefined,
     localInitialPath: form.localInitialPath?.trim() || undefined,
+    webBaseUrl: form.webBaseUrl?.trim() || undefined,
+    webRootPath: form.webRootPath?.trim() || undefined,
     password: form.password ? form.password : undefined,
     passphrase: form.passphrase ? form.passphrase : undefined,
     jumpHosts,
     proxyMode: proxyMode.value,
     proxy,
     group: (form.group ?? '').trim() || undefined,
-    environment: environment.value === 'none' ? undefined : environment.value
+    environment: environment.value === 'none' ? undefined : environment.value,
+    tunnels:
+      tunnelRules.value.length > 0
+        ? tunnelRules.value.map(
+            (rule): TunnelRule => ({
+              id: rule.id,
+              name: rule.name.trim() || undefined,
+              type: rule.type,
+              bindHost: rule.bindHost.trim() || '127.0.0.1',
+              bindPort: Number(rule.bindPort),
+              targetHost: rule.targetHost.trim(),
+              targetPort: Number(rule.targetPort),
+              autoStart: rule.autoStart
+            })
+          )
+        : undefined
   }
   try {
     const saved = props.site
@@ -408,6 +599,7 @@ async function save(andConnect = false): Promise<void> {
         : 'Saved sites appear in the connect list for one-click access.'
     "
     :ui="{ footer: 'flex-wrap justify-end' }"
+    :content="{ onEscapeKeyDown: onModalEscapeKeyDown }"
     @update:open="(v: boolean) => { if (!v) void requestClose() }"
   >
     <template #body>
@@ -420,7 +612,49 @@ async function save(andConnect = false): Promise<void> {
         @update:generating="(v: boolean) => { generatingKey = v }"
         @generated="onKeyGenerated"
       />
-      <form v-else id="ferry-site-form" class="flex flex-col gap-3" @submit.prevent="save(false)">
+      <form v-else id="ferry-site-form" novalidate class="flex flex-col gap-3" @submit.prevent="save(false)">
+        <div ref="sectionTablistRef" role="tablist" aria-label="Site settings sections" class="relative flex gap-1 border-b border-default pb-2" @keydown="onSectionTablistKeydown">
+          <UButton
+            type="button"
+            role="tab"
+            size="xs"
+            icon="i-lucide-server"
+            class="max-md:min-h-11 max-md:px-3"
+            :color="activeTab === 'general' ? 'primary' : 'neutral'"
+            :variant="activeTab === 'general' ? 'soft' : 'ghost'"
+            :aria-selected="activeTab === 'general'"
+            @click="activeTab = 'general'"
+          >
+            General
+          </UButton>
+          <UButton
+            type="button"
+            role="tab"
+            size="xs"
+            icon="i-lucide-network"
+            class="max-md:min-h-11 max-md:px-3"
+            :color="activeTab === 'tunnels' ? 'primary' : 'neutral'"
+            :variant="activeTab === 'tunnels' ? 'soft' : 'ghost'"
+            :aria-selected="activeTab === 'tunnels'"
+            @click="activeTab = 'tunnels'"
+          >
+            Tunnels
+            <span
+              v-if="tunnelRules.length > 0"
+              class="ml-1 rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-3xs font-semibold tabular-nums text-primary"
+            >
+              {{ tunnelRules.length }}
+            </span>
+          </UButton>
+          <span
+            aria-hidden="true"
+            data-site-form-tab-indicator
+            class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full bg-primary"
+            :style="sectionTabIndicator.indicatorStyle.value"
+          />
+        </div>
+
+        <template v-if="activeTab === 'general'">
         <div class="flex flex-col gap-3 sm:flex-row">
           <UFormField label="Name" hint="Optional" class="flex-1">
             <UInput v-model="form.name" :placeholder="form.host || 'Defaults to hostname'" class="w-full" />
@@ -432,7 +666,7 @@ async function save(andConnect = false): Promise<void> {
                 v-for="name in sites.groupNames"
                 :key="name"
                 type="button"
-                class="rounded bg-muted px-2 py-1 text-xs text-muted transition-colors hover:bg-accented hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+                class="rounded bg-muted px-2 py-1 text-xs text-muted transition-colors hover:bg-accented hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-11 max-md:px-3"
                 @click="form.group = name"
               >
                 {{ name }}
@@ -440,44 +674,89 @@ async function save(andConnect = false): Promise<void> {
             </div>
           </UFormField>
         </div>
-        <UFormField label="Environment" hint="Optional — colors the tab">
+        <UFormField label="Environment" hint="Optional. Colors the tab">
+          <template #label>
+            <span class="inline-flex items-center gap-1">
+              <span>Environment</span>
+              <HelpTooltip tooltip-id="siteEnvironment" />
+            </span>
+          </template>
           <USelect v-model="environment" :items="ENVIRONMENT_OPTIONS" class="w-full" />
         </UFormField>
-        <div class="flex flex-col gap-3 sm:flex-row">
-          <UFormField label="Host" required :error="hostError || undefined" class="flex-1">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_6.5rem]">
+          <UFormField label="Host" required :error="hostError || undefined">
             <UInput
+              ref="hostInputRef"
               v-model="form.host"
               placeholder="example.com"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              :ui="{ base: 'font-mono' }"
               class="w-full"
-              @blur="touched.host = true"
+              @input="dirty.host = true"
+              @blur="dirty.host && (touched.host = true)"
             />
           </UFormField>
-          <UFormField label="Port" required :error="portError || undefined" class="w-full sm:w-28" :ui="{ error: 'text-xs leading-tight' }">
+          <UFormField label="Port" required :error="portError || undefined" :ui="{ error: 'text-xs leading-tight' }">
             <UInput
-              v-model.number="form.port"
-              type="number"
-              min="1"
-              max="65535"
+              ref="portInputRef"
+              v-model="portInput"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              :ui="{ base: 'font-mono tabular-nums' }"
               class="w-full"
-              @blur="touched.port = true"
+              @input="dirty.port = true"
+              @blur="dirty.port && (touched.port = true)"
             />
           </UFormField>
         </div>
         <UFormField label="Username" required :error="usernameError || undefined">
           <UInput
+            ref="usernameInputRef"
             v-model="form.username"
             placeholder="e.g. root"
+            autocomplete="username"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
             class="w-full"
-            @blur="touched.username = true"
+            @input="dirty.username = true"
+            @blur="dirty.username && (touched.username = true)"
           />
         </UFormField>
-        <UFormField label="Authentication">
-          <URadioGroup
-            v-model="form.authMethod"
-            :items="authOptions"
-            orientation="horizontal"
-            :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-          />
+        <UFormField>
+          <template #label>
+            <span id="site-form-auth-label" class="inline-flex items-center gap-1">
+              <span>Authentication</span>
+              <HelpTooltip tooltip-id="siteAuthMethod" />
+            </span>
+          </template>
+          <div class="ferry-segmented-track" role="radiogroup" aria-labelledby="site-form-auth-label">
+            <span
+              aria-hidden="true"
+              class="ferry-segmented-indicator"
+              :style="{ transform: `translate3d(calc(${authMethodIndex} * 100%), 0, 0)` }"
+            />
+            <label
+              v-for="opt in authOptions"
+              :key="opt.value"
+              class="ferry-segmented-label max-md:min-h-11"
+              :data-checked="form.authMethod === opt.value ? 'true' : 'false'"
+            >
+              <input
+                type="radio"
+                name="site-form-auth-method"
+                :value="opt.value"
+                :checked="form.authMethod === opt.value"
+                class="sr-only"
+                @change="form.authMethod = opt.value"
+              />
+              <span>{{ opt.label }}</span>
+            </label>
+          </div>
         </UFormField>
         <UFormField v-if="form.authMethod === 'password'" label="Password">
           <PasswordInput
@@ -491,16 +770,22 @@ async function save(andConnect = false): Promise<void> {
           <UFormField label="Private key file" required :error="privateKeyError || undefined">
             <div class="flex flex-col gap-2 sm:flex-row">
               <UInput
+                ref="privateKeyInputRef"
                 v-model="form.privateKeyPath"
                 placeholder="Path to private key"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                :ui="{ base: 'font-mono' }"
                 class="w-full flex-1"
-                @blur="touched.privateKeyPath = true"
+                @input="dirty.privateKeyPath = true"
+                @blur="dirty.privateKeyPath && (touched.privateKeyPath = true)"
               />
               <div class="flex gap-2">
-                <UButton color="neutral" variant="outline" aria-label="Browse private key file" @click="browsePrivateKey">
+                <UButton color="neutral" variant="outline" aria-label="Browse private key file" class="max-md:min-h-11" @click="browsePrivateKey">
                   Browse
                 </UButton>
-                <UButton color="neutral" variant="outline" icon="i-lucide-key-round" @click="generateKeyOpen = true">
+                <UButton color="neutral" variant="outline" icon="i-lucide-key-round" class="max-md:min-h-11" @click="generateKeyOpen = true">
                   Generate
                 </UButton>
               </div>
@@ -530,17 +815,25 @@ async function save(andConnect = false): Promise<void> {
           <UFormField label="Local start path" hint="Optional" class="flex-1">
             <div class="flex gap-2">
               <UInput v-model="form.localInitialPath" placeholder="Default folder" class="w-full flex-1" />
-              <UButton color="neutral" variant="outline" aria-label="Browse local start path" @click="browseLocalPath">
+              <UButton color="neutral" variant="outline" aria-label="Browse local start path" class="max-md:min-h-11" @click="browseLocalPath">
                 Browse
               </UButton>
             </div>
+          </UFormField>
+        </div>
+        <div class="flex flex-col gap-3 sm:flex-row">
+          <UFormField label="Base web URL" hint="Optional" class="flex-1">
+            <UInput v-model="form.webBaseUrl" placeholder="https://example.com" class="w-full" />
+          </UFormField>
+          <UFormField label="Web root path" hint="Optional" class="flex-1">
+            <UInput v-model="form.webRootPath" placeholder="/var/www/html" class="w-full" />
           </UFormField>
         </div>
 
         <UCollapsible :open="advancedOpen || jumpHostIncomplete" @update:open="(value) => (advancedOpen = value)">
           <button
             type="button"
-            class="flex w-full items-center justify-between rounded-md border border-default px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary"
+            class="flex w-full items-center justify-between rounded-md border border-default px-3 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-11"
           >
             <div>
               <div class="text-sm font-medium text-highlighted">Advanced connection options</div>
@@ -554,9 +847,21 @@ async function save(andConnect = false): Promise<void> {
           </button>
           <template #content>
             <div class="flex flex-col gap-3 pt-3">
+              <div class="flex items-center justify-between gap-3 rounded-md border border-default px-3 py-2">
+                <div>
+                  <div class="text-sm font-medium text-highlighted">Allow SSH Agent Forwarding</div>
+                  <div class="text-xs text-muted">Forwards your local SSH agent to this host. Enable only on trusted servers — remote root users can access your forwarded agent.</div>
+                </div>
+                <USwitch v-model="form.forwardAgent" aria-label="Allow SSH Agent Forwarding" />
+              </div>
+
               <div class="flex items-center justify-between rounded-md border border-default px-3 py-2">
                 <div>
-                  <div class="text-sm font-medium text-highlighted">Connect through a jump host</div>
+                  <div class="flex items-center gap-1 text-sm font-medium text-highlighted">
+                    <span>Connect through a jump host</span>
+                    <ProBadge />
+                    <HelpTooltip tooltip-id="siteJumpHost" />
+                  </div>
                   <div class="text-xs text-muted">Tunnels the connection through one or more bastion hosts first.</div>
                 </div>
                 <USwitch v-model="useJumpHost" aria-label="Connect through a jump host" />
@@ -582,12 +887,25 @@ async function save(andConnect = false): Promise<void> {
               </template>
 
               <UFormField label="Proxy">
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Proxy</span>
+                    <HelpTooltip tooltip-id="siteProxy" />
+                  </span>
+                </template>
                 <URadioGroup
                   v-model="proxyMode"
                   :items="proxyModeOptions"
                   orientation="horizontal"
                   :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                />
+                >
+                  <template #label="{ item }">
+                    <span class="inline-flex items-center gap-1">
+                      {{ item.label }}
+                      <ProBadge v-if="item.value === 'custom'" />
+                    </span>
+                  </template>
+                </URadioGroup>
               </UFormField>
               <template v-if="proxyMode === 'custom'">
                 <URadioGroup
@@ -602,7 +920,8 @@ async function save(andConnect = false): Promise<void> {
                       v-model="proxyHost"
                       placeholder="proxy.example.com"
                       class="w-full"
-                      @blur="touched.proxyHost = true"
+                      @input="dirty.proxyHost = true"
+                      @blur="dirty.proxyHost && (touched.proxyHost = true)"
                     />
                   </UFormField>
                   <UFormField label="Port" required :error="proxyPortError || undefined" class="w-full sm:w-28" :ui="{ error: 'text-xs leading-tight' }">
@@ -612,7 +931,8 @@ async function save(andConnect = false): Promise<void> {
                       min="1"
                       max="65535"
                       class="w-full"
-                      @blur="touched.proxyPort = true"
+                      @input="dirty.proxyPort = true"
+                      @blur="dirty.proxyPort && (touched.proxyPort = true)"
                     />
                   </UFormField>
                 </div>
@@ -633,24 +953,153 @@ async function save(andConnect = false): Promise<void> {
             </div>
           </template>
         </UCollapsible>
+        </template>
+
+        <div v-else class="flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex min-w-0 flex-1 items-center gap-1.5">
+              <p class="text-xs text-muted">
+                Define Local (-L) or Remote (-R) SSH port-forwarding rules for this site.
+              </p>
+              <HelpTooltip tooltip-id="siteTunnels" class="shrink-0" />
+            </div>
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              icon="i-lucide-plus"
+              class="shrink-0 whitespace-nowrap max-md:min-h-11 max-md:px-3"
+              @click="addTunnelRule"
+            >
+              Add tunnel
+            </UButton>
+          </div>
+
+          <div
+            v-if="tunnelRules.length === 0"
+            class="flex flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-default px-4 py-6 text-center"
+          >
+            <UIcon name="i-lucide-network" class="size-8 text-muted" />
+            <p class="text-xs font-medium text-default">No tunnels configured</p>
+            <p class="text-2xs text-muted">Add a rule to forward local or remote ports when connected.</p>
+          </div>
+
+          <div
+            v-for="(rule, index) in tunnelRules"
+            :key="rule.id"
+            class="flex flex-col gap-2.5 rounded-md border border-default p-3"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <UInput
+                v-model="rule.name"
+                placeholder="Rule name (e.g. Postgres)"
+                size="sm"
+                class="flex-1"
+              />
+              <USelect
+                v-model="rule.type"
+                :items="tunnelTypeOptions"
+                size="sm"
+                class="w-32"
+              />
+              <UTooltip text="Remove tunnel rule">
+                <UButton
+                  type="button"
+                  icon="i-lucide-trash-2"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+                  aria-label="Remove tunnel rule"
+                  @click="removeTunnelRule(index)"
+                />
+              </UTooltip>
+            </div>
+
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="flex gap-2">
+                <UFormField label="Bind host" class="flex-1">
+                  <template #label>
+                    <span class="inline-flex items-center gap-1">
+                      <span>Bind host</span>
+                      <HelpTooltip tooltip-id="tunnelBindHost" />
+                    </span>
+                  </template>
+                  <UInput v-model="rule.bindHost" placeholder="127.0.0.1" size="sm" class="w-full" />
+                </UFormField>
+                <UFormField
+                  label="Bind port"
+                  required
+                  :error="showValidation && !isValidPort(rule.bindPort) ? '1-65535' : undefined"
+                  class="w-24"
+                >
+                  <UInput v-model.number="rule.bindPort" type="number" min="1" max="65535" size="sm" class="w-full" />
+                </UFormField>
+              </div>
+              <div class="flex gap-2">
+                <UFormField
+                  label="Target host"
+                  required
+                  :error="showValidation && !rule.targetHost.trim() ? 'Required' : undefined"
+                  class="flex-1"
+                >
+                  <template #label>
+                    <span class="inline-flex items-center gap-1">
+                      <span>Target host</span>
+                      <HelpTooltip tooltip-id="tunnelTargetHost" />
+                    </span>
+                  </template>
+                  <UInput v-model="rule.targetHost" placeholder="127.0.0.1" size="sm" class="w-full" />
+                </UFormField>
+                <UFormField
+                  label="Target port"
+                  required
+                  :error="showValidation && !isValidPort(rule.targetPort) ? '1-65535' : undefined"
+                  class="w-24"
+                >
+                  <UInput v-model.number="rule.targetPort" type="number" min="1" max="65535" size="sm" class="w-full" />
+                </UFormField>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <USwitch v-model="rule.autoStart" :aria-label="`Auto-start ${rule.name || 'tunnel'}`" />
+                <span class="text-xs text-muted">Auto-start when connected</span>
+                <ProBadge />
+                <span v-if="!license.isPro" class="text-2xs text-warning">Auto-start needs Ferry Pro</span>
+                <HelpTooltip tooltip-id="tunnelAutoStart" />
+              </div>
+              <span
+                v-if="isExposedHost(rule.bindHost)"
+                class="inline-flex items-center gap-1 text-2xs text-warning"
+              >
+                <UIcon name="i-lucide-shield-alert" class="size-3.5 shrink-0" />
+                Exposes port beyond localhost
+              </span>
+            </div>
+          </div>
+        </div>
 
         <UAlert v-if="error" role="alert" color="error" variant="soft" :title="error" />
       </form>
     </template>
 
     <template v-if="!generateKeyOpen" #footer>
-      <UButton color="neutral" variant="outline" :disabled="saving" @click="requestClose">Cancel</UButton>
+      <UButton color="neutral" variant="outline" class="max-md:min-h-11" :disabled="saving" @click="requestClose">Cancel</UButton>
       <UButton
         color="neutral"
         variant="soft"
         icon="i-lucide-play"
+        class="max-md:min-h-11"
         :loading="saving && savingAndConnect"
         :disabled="saving"
         @click="save(true)"
       >
         Save &amp; Connect
       </UButton>
-      <UButton type="submit" form="ferry-site-form" :loading="saving && !savingAndConnect" :disabled="saving">
+      <UButton type="submit" form="ferry-site-form" class="max-md:min-h-11" :loading="saving && !savingAndConnect" :disabled="saving">
         {{ isEdit ? 'Save' : 'Add site' }}
       </UButton>
     </template>

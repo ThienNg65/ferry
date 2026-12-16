@@ -1,6 +1,8 @@
-import Conf from 'conf'
+import type Conf from 'conf'
 import { randomUUID } from 'crypto'
+import { logAppEvent } from '../host/appLog'
 import { host } from '../host/host'
+import { openSafeConf } from '../host/storeHelpers'
 import type { HistoryEntry, HistoryQuery } from '../../shared/contract'
 
 /** Ring-buffer cap — oldest entries are dropped once exceeded, so this file never grows unbounded for a heavy user. */
@@ -8,7 +10,7 @@ const MAX_HISTORY_ENTRIES = 2000
 
 /**
  * How long to wait after the last `record()` call before actually writing to
- * disk. `electron-store`/`conf` writes synchronously (`fs.writeFileSync`) on
+ * disk. `conf` writes synchronously (`fs.writeFileSync`) on
  * every `.set()` — without this debounce, a bulk sync enqueueing hundreds or
  * thousands of individual file transfers would trigger that many blocking
  * full-file rewrites on the main process in quick succession. Batching them
@@ -20,7 +22,8 @@ const MAX_HISTORY_ENTRIES = 2000
  */
 const FLUSH_DEBOUNCE_MS = 1000
 
-interface StoreSchema {
+type StoreSchema = {
+  schemaVersion?: number
   entries: HistoryEntry[]
 }
 
@@ -38,10 +41,11 @@ export class HistoryStore {
 
   private get store(): Conf<StoreSchema> {
     if (!this._store) {
-      this._store = new Conf<StoreSchema>({
+      this._store = openSafeConf<StoreSchema>({
         cwd: host().dataDir,
         configName: 'history',
-        defaults: { entries: [] }
+        schemaVersion: 1,
+        defaults: { schemaVersion: 1, entries: [] }
       })
     }
     return this._store
@@ -95,9 +99,15 @@ export class HistoryStore {
   }
 
   clear(): void {
+    const previous = [...this.entries]
     this.entries = []
-    // Immediate, not debounced — a deliberate, rare user action, not a burst.
-    this.flush()
+    try {
+      // Immediate, not debounced — a deliberate, rare user action, not a burst.
+      this.flush(true)
+    } catch (err) {
+      this.entries = previous
+      throw err
+    }
   }
 
   /** Drops history entries older than `retentionDays` (no-op when `retentionDays` is null or <= 0). */
@@ -116,26 +126,40 @@ export class HistoryStore {
     return removed
   }
 
+  private writeEntries(rethrow = false): void {
+    if (this._entries === null) {
+      return
+    }
+    try {
+      this.store.set('entries', this._entries)
+    } catch (err) {
+      logAppEvent('error', 'history.flush_failed', {
+        entryCount: this._entries.length,
+        message: err instanceof Error ? err.message : String(err)
+      })
+      if (rethrow) {
+        throw err
+      }
+    }
+  }
+
   private scheduleFlush(): void {
     if (this.flushTimer) {
       return
     }
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
-      if (this._entries !== null) {
-        this.store.set('entries', this._entries)
-      }
+      this.writeEntries()
     }, FLUSH_DEBOUNCE_MS)
+    this.flushTimer.unref?.()
   }
 
   /** Forces any pending debounced write to disk immediately — call before app quit so a just-recorded burst isn't silently lost. */
-  flush(): void {
+  flush(rethrow = false): void {
     if (this.flushTimer) {
       clearTimeout(this.flushTimer)
       this.flushTimer = null
     }
-    if (this._entries !== null) {
-      this.store.set('entries', this._entries)
-    }
+    this.writeEntries(rethrow)
   }
 }

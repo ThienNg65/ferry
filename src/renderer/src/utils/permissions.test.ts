@@ -36,11 +36,20 @@ describe('toTechnical / toFriendlyLabel (existing behavior, unchanged by the par
   })
 
   it('still renders the owner-scoped friendly label', () => {
-    expect(toFriendlyLabel('0644')).toBe('Read & Write')
+    expect(toFriendlyLabel('0644')).toBe('Read & write')
   })
 
   it('pads short octal strings to 3 digits', () => {
     expect(toTechnical('64')).toBe('---rw-r--')
     expect(toFriendlyLabel('64')).toBe('No access')
+  })
+
+  it('uses short owner-scoped labels', () => {
+    expect(toFriendlyLabel('0755')).toBe('Full')
+    expect(toFriendlyLabel('0444')).toBe('Read only')
+    expect(toFriendlyLabel('0500')).toBe('Read & run')
+    expect(toFriendlyLabel('0200')).toBe('Write only')
+    expect(toFriendlyLabel('0100')).toBe('Run only')
+    expect(toFriendlyLabel('0300')).toBe('Write & run')
   })
 })

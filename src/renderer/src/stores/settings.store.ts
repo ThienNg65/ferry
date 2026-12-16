@@ -2,7 +2,12 @@ import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { AppSettings, KnownHostEntry, ProxyConfig, ProxyInfo, TermsAcceptance } from '@shared/contract'
 import { invoke } from '../api'
+import { useCompanionStore } from './companion.store'
 import { useUiStore } from './ui.store'
+import { useMonitorStore } from './monitor.store'
+import { useSessionsStore } from './sessions.store'
+import { useDockState } from '../composables/useDockState'
+import { REVIEW_PROMPT_PREF_KEY, useReviewPromptStore } from './reviewPrompt.store'
 
 interface SettingsState {
   bandwidthLimitKBps: number | null
@@ -11,6 +16,7 @@ interface SettingsState {
   historyRetentionDays: number | null
   termsAcceptance: TermsAcceptance | null
   loaded: boolean
+  loadError: string | null
   inFlightFetch: Promise<void> | null
 }
 
@@ -23,6 +29,7 @@ export const useSettingsStore = defineStore('settings', {
     historyRetentionDays: 90,
     termsAcceptance: null,
     loaded: false,
+    loadError: null,
     inFlightFetch: null
   }),
 
@@ -34,6 +41,7 @@ export const useSettingsStore = defineStore('settings', {
         }
         await this.inFlightFetch.catch(() => {})
       }
+      this.loadError = null
       this.inFlightFetch = (async () => {
         try {
           const settings = await invoke<AppSettings>(INVOKE_CHANNELS.settingsGet)
@@ -44,9 +52,22 @@ export const useSettingsStore = defineStore('settings', {
           this.historyRetentionDays = settings.historyRetentionDays === undefined ? 90 : settings.historyRetentionDays
           this.termsAcceptance = settings.termsAcceptance ?? null
           if (!this.loaded) {
-            useUiStore().hydrateFromPrefs(settings.uiPrefs ?? {})
+            const prefs = settings.uiPrefs ?? {}
+            useUiStore().hydrateFromPrefs(prefs)
+            useCompanionStore().hydrateFromPrefs(prefs)
+            useDockState().reloadCollapsed()
+            useMonitorStore().reloadIntervalMs()
+            useSessionsStore().reloadRecentQuickConnects()
+            try {
+              useReviewPromptStore().hydrateAndRecordLaunch(prefs[REVIEW_PROMPT_PREF_KEY])
+            } catch {
+            }
           }
           this.loaded = true
+          this.loadError = null
+        } catch (err) {
+          this.loadError = err instanceof Error ? err.message : String(err)
+          throw err
         } finally {
           this.inFlightFetch = null
         }
@@ -101,6 +122,11 @@ export const useSettingsStore = defineStore('settings', {
       await invoke<void>(INVOKE_CHANNELS.privacyDeleteAllData)
       localStorage.clear()
       useUiStore().resetGlassUi()
+      useCompanionStore().reset()
+      try {
+        useReviewPromptStore().reset()
+      } catch {
+      }
       await this.fetch()
     }
   }

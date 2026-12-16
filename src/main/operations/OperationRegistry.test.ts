@@ -71,6 +71,30 @@ describe('OperationRegistry', () => {
     expect(() => OperationRegistry.getInstance().cancel('nope')).not.toThrow()
   })
 
+  it('cancel() ignores non-cancellable operations while cancelAllForSession() still aborts them', async () => {
+    const registry = OperationRegistry.getInstance()
+    let aborted = false
+    let release!: () => void
+    const opPromise = registry.run(
+      { ...META, sessionId: 's-noncancel', cancellable: false },
+      ({ signal }) =>
+        new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => {
+            aborted = true
+            resolve()
+          })
+          release = resolve
+        })
+    )
+    const startedId = events()[0].operationId
+    registry.cancel(startedId)
+    expect(aborted).toBe(false)
+    registry.cancelAllForSession('s-noncancel')
+    expect(aborted).toBe(true)
+    release()
+    await opPromise
+  })
+
   it('cancelAllForSession aborts only matching operations', async () => {
     const registry = OperationRegistry.getInstance()
     const hang = (signal: AbortSignal): Promise<void> =>

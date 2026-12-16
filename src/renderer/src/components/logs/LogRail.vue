@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { buildRailMarks, railPositionToIndex } from '../../utils/logRail'
+import { buildRailMarks, railMarkClass, railPositionToIndex, RAIL_PIN_CLASS } from '../../utils/logRail'
 import type { ParsedTailLine } from '../../utils/tailLineCache'
 
 const props = defineProps<{
   items: readonly ParsedTailLine[]
   matchedIndices: ReadonlySet<number>
   pinned: ReadonlySet<number>
+  dropped?: number
   /** Visible window as 0..1 ratios of the whole scroll height. */
   thumbTop: number
   thumbHeight: number
@@ -31,7 +32,7 @@ onUnmounted(() => observer?.disconnect())
 
 const bucketCount = computed(() => Math.max(1, Math.floor(height.value / BUCKET_PX)))
 const marks = computed(() =>
-  buildRailMarks(props.items, props.matchedIndices, props.pinned, bucketCount.value)
+  buildRailMarks(props.items, props.matchedIndices, props.pinned, bucketCount.value, props.dropped ?? 0)
 )
 
 function jumpFromEvent(e: PointerEvent): void {
@@ -61,12 +62,12 @@ function onPointerMove(e: PointerEvent): void {
     <div class="absolute inset-0 flex flex-col">
       <div v-for="(m, i) in marks" :key="i" class="relative min-h-0 flex-1">
         <span
-          v-if="m.error || m.warn"
+          v-if="railMarkClass(m)"
           class="absolute inset-0"
-          :class="m.error ? 'bg-rose-500 dark:bg-rose-400' : 'bg-amber-500 dark:bg-amber-400'"
+          :class="railMarkClass(m)"
         />
         <span v-if="m.match" class="absolute inset-y-0 left-0 w-1/2 bg-primary" />
-        <span v-if="m.pinned" class="absolute inset-y-0 right-0 w-1/2 bg-sky-500 dark:bg-sky-400" />
+        <span v-if="m.pinned" class="absolute inset-y-0 right-0 w-1/2" :class="RAIL_PIN_CLASS" />
       </div>
     </div>
     <div

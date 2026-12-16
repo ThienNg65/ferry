@@ -5,17 +5,34 @@ import PasswordInput from '../shell/PasswordInput.vue'
 
 const sessions = useSessionsStore()
 
-const keyboardAnswers = ref<string[]>([])
-watch(
-  () => sessions.pendingKeyboardPrompt,
-  (prompt) => {
-    keyboardAnswers.value = prompt ? prompt.prompts.map(() => '') : []
+const copiedFingerprint = ref(false)
+async function copyFingerprint(): Promise<void> {
+  const fp = sessions.pendingHostKeyPrompt?.fingerprint
+  if (!fp) return
+  try {
+    await navigator.clipboard.writeText(fp)
+    copiedFingerprint.value = true
+    setTimeout(() => { copiedFingerprint.value = false }, 1500)
+  } catch {
+    // Clipboard unavailable in headless environments.
   }
-)
+}
 
+const hostKeySubmitting = ref(false)
+const keyboardSubmitting = ref(false)
+const keyboardAnswers = ref<string[]>([])
 /** Template refs for each prompt's input, keyed by prompt index — lets Enter on a non-last
  * prompt (e.g. password before an OTP prompt) move focus forward instead of submitting early. */
 const keyboardPromptInputs = ref<({ inputRef?: HTMLInputElement } | null)[]>([])
+
+watch(
+  () => sessions.pendingKeyboardPrompt,
+  (prompt) => {
+    keyboardPromptInputs.value = []
+    keyboardAnswers.value = prompt ? prompt.prompts.map(() => '') : []
+  },
+  { immediate: true }
+)
 
 function onKeyboardPromptEnter(index: number): void {
   const promptCount = sessions.pendingKeyboardPrompt?.prompts.length ?? 0
@@ -26,8 +43,37 @@ function onKeyboardPromptEnter(index: number): void {
   keyboardPromptInputs.value[index + 1]?.inputRef?.focus()
 }
 
+async function onHostKeyRespond(accept: boolean): Promise<void> {
+  const requestId = sessions.pendingHostKeyPrompt?.requestId
+  if (!requestId || hostKeySubmitting.value) return
+  hostKeySubmitting.value = true
+  try {
+    await sessions.respondHostKey(requestId, accept)
+  } finally {
+    hostKeySubmitting.value = false
+  }
+}
+
 async function submitKeyboardAnswers(): Promise<void> {
-  await sessions.respondKeyboardInteractive([...keyboardAnswers.value])
+  const requestId = sessions.pendingKeyboardPrompt?.requestId
+  if (!requestId || keyboardSubmitting.value) return
+  keyboardSubmitting.value = true
+  try {
+    await sessions.respondKeyboardInteractive(requestId, [...keyboardAnswers.value])
+  } finally {
+    keyboardSubmitting.value = false
+  }
+}
+
+async function onKeyboardCancel(): Promise<void> {
+  const requestId = sessions.pendingKeyboardPrompt?.requestId
+  if (!requestId || keyboardSubmitting.value) return
+  keyboardSubmitting.value = true
+  try {
+    await sessions.cancelKeyboardInteractive(requestId)
+  } finally {
+    keyboardSubmitting.value = false
+  }
 }
 </script>
 
@@ -35,7 +81,7 @@ async function submitKeyboardAnswers(): Promise<void> {
   <UModal
     :open="Boolean(sessions.pendingHostKeyMismatch)"
     title="Host key changed"
-    :ui="{ footer: 'flex-wrap justify-end' }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55]', footer: 'flex-wrap justify-end' }"
     @update:open="(v: boolean) => { if (!v) sessions.dismissHostKeyMismatch(sessions.activeTabId) }"
   >
     <template #body>
@@ -53,7 +99,7 @@ async function submitKeyboardAnswers(): Promise<void> {
         />
         <p class="break-words [overflow-wrap:anywhere] text-sm text-default">{{ sessions.pendingHostKeyMismatch?.message }}</p>
         <p class="text-xs text-muted">
-          Only continue if you're certain the change is legitimate — e.g. the server was reinstalled or its key was
+          Only continue if you're certain the change is legitimate, for example if the server was reinstalled or its key was
           deliberately rotated.
         </p>
       </div>
@@ -75,33 +121,72 @@ async function submitKeyboardAnswers(): Promise<void> {
   <UModal
     :open="Boolean(sessions.pendingHostKeyPrompt)"
     title="Trust this server?"
-    :ui="{ footer: 'flex-wrap justify-end' }"
-    @update:open="(v: boolean) => { if (!v) sessions.respondHostKey(false) }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55]', footer: 'flex-wrap justify-end' }"
+    @update:open="(v: boolean) => { if (!v) void onHostKeyRespond(false) }"
   >
     <template #body>
       <div class="flex flex-col gap-3">
-        <div v-if="sessions.pendingHostKeyPromptTab?.label" class="text-xs text-muted">
-          Tab: <span class="font-medium text-highlighted">{{ sessions.pendingHostKeyPromptTab.label }}</span>
+        <div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <UBadge
+            v-if="sessions.pendingHostKeyPrompt?.role === 'jump'"
+            color="warning"
+            variant="subtle"
+            size="xs"
+          >
+            Jump host{{ typeof sessions.pendingHostKeyPrompt.hopIndex === 'number' ? ` #${sessions.pendingHostKeyPrompt.hopIndex + 1}` : '' }}
+          </UBadge>
+          <UBadge
+            v-else-if="sessions.pendingHostKeyPrompt?.role === 'target'"
+            color="primary"
+            variant="subtle"
+            size="xs"
+          >
+            Target host
+          </UBadge>
+          <UBadge
+            v-if="sessions.pendingHostKeyPrompt?.algorithm"
+            color="neutral"
+            variant="outline"
+            size="xs"
+            class="font-mono"
+          >
+            {{ sessions.pendingHostKeyPrompt.algorithm }}
+          </UBadge>
+          <span v-if="sessions.pendingHostKeyPromptTab?.label">
+            Tab: <span class="font-medium text-highlighted">{{ sessions.pendingHostKeyPromptTab.label }}</span>
+          </span>
         </div>
         <p class="text-sm text-default">
           First connection to
           <span class="font-medium">{{ sessions.pendingHostKeyPrompt?.host }}:{{ sessions.pendingHostKeyPrompt?.port }}</span>.
           Check that this fingerprint matches the one your server administrator gave you.
         </p>
-        <code class="break-all rounded-md bg-muted p-2 font-mono text-xs text-highlighted">{{ sessions.pendingHostKeyPrompt?.fingerprint }}</code>
+        <div class="flex items-start gap-2 rounded-md bg-muted p-2">
+          <code class="min-w-0 flex-1 break-all font-mono text-xs text-highlighted">{{ sessions.pendingHostKeyPrompt?.fingerprint }}</code>
+          <UTooltip :text="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="copiedFingerprint ? 'i-lucide-check' : 'i-lucide-copy'"
+              :aria-label="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'"
+              @click="copyFingerprint"
+            />
+          </UTooltip>
+        </div>
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" autofocus @click="sessions.respondHostKey(false)">Cancel</UButton>
-      <UButton color="primary" @click="sessions.respondHostKey(true)">Trust &amp; connect</UButton>
+      <UButton color="neutral" variant="outline" autofocus :disabled="hostKeySubmitting" @click="onHostKeyRespond(false)">Cancel</UButton>
+      <UButton color="primary" :loading="hostKeySubmitting" :disabled="hostKeySubmitting" @click="onHostKeyRespond(true)">Trust &amp; connect</UButton>
     </template>
   </UModal>
 
   <UModal
     :open="Boolean(sessions.pendingKeyboardPrompt)"
     title="Authentication required"
-    :ui="{ footer: 'flex-wrap justify-end' }"
-    @update:open="(v: boolean) => { if (!v) sessions.cancelKeyboardInteractive() }"
+    :ui="{ overlay: 'z-[55]', content: 'z-[55]', footer: 'flex-wrap justify-end' }"
+    @update:open="(v: boolean) => { if (!v) void onKeyboardCancel() }"
   >
     <template #body>
       <div class="flex flex-col gap-3">
@@ -144,8 +229,8 @@ async function submitKeyboardAnswers(): Promise<void> {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" @click="sessions.cancelKeyboardInteractive">Cancel</UButton>
-      <UButton @click="submitKeyboardAnswers">Submit</UButton>
+      <UButton color="neutral" variant="outline" :disabled="keyboardSubmitting" @click="onKeyboardCancel">Cancel</UButton>
+      <UButton :loading="keyboardSubmitting" :disabled="keyboardSubmitting" @click="submitKeyboardAnswers">Submit</UButton>
     </template>
   </UModal>
 </template>
