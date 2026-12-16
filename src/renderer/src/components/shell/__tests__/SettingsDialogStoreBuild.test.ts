@@ -2,7 +2,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '../../../api'
 import { useLicenseStore } from '../../../stores/license.store'
 import { useSettingsDialog } from '../../../composables/useSettingsDialog'
@@ -57,15 +57,19 @@ describe('SettingsDialog Mac App Store licensing visibility', () => {
     }))
     vi.mocked(invoke).mockImplementation(async (channel) => {
       if (channel === INVOKE_CHANNELS.settingsGet) {
-        return { openTabSiteIds: [], bandwidthLimitKBps: null, defaultProxy: null, autoCheckUpdates: true, historyRetentionDays: 90 }
+        return { openTabSiteIds: [], bandwidthLimitKBps: null, defaultProxy: null, autoCheckUpdates: true, historyRetentionDays: 90 } as never
       }
-      if (channel === INVOKE_CHANNELS.knownHostsList) return []
-      if (channel === INVOKE_CHANNELS.companionAiGetConfig) return { provider: 'none', endpoint: '', model: '', hasApiKey: false }
+      if (channel === INVOKE_CHANNELS.knownHostsList) return [] as never
+      if (channel === INVOKE_CHANNELS.companionAiGetConfig) return { provider: 'none', endpoint: '', model: '', hasApiKey: false } as never
       if (channel === INVOKE_CHANNELS.updateGetStatus) {
-        return { status: 'idle', currentVersion: '1.9.1', availableVersion: null, progress: null, error: null, lastCheckedAt: null, managedBy: null }
+        return { status: 'idle', currentVersion: '1.9.1', availableVersion: null, progress: null, error: null, lastCheckedAt: null, managedBy: null } as never
       }
-      return undefined
+      return undefined as never
     })
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('falls back to Appearance and never renders License & Plan when a hidden license tab is requested', async () => {
