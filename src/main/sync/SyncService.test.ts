@@ -359,4 +359,9 @@ describe('exclude patterns and symlink policy', () => {
       await rm(work, { recursive: true, force: true })
     }
   })
+
+  it('collapses repeated globstars in exclude patterns to avoid regex backtracking', () => {
+    expect(normalizeExcludePatterns(['a/**/**/**/**/**/b.ts', '****/dist'])).toEqual(['a/**/b.ts', '**/dist'])
+    expect(matchesExcludePattern('a/x/y/b.ts', normalizeExcludePatterns(['a/**/**/**/b.ts']))).toBe(true)
+  })
 })

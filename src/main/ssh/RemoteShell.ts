@@ -961,6 +961,11 @@ export class RemoteShell {
   ): Promise<{ relPath: string; isDir: boolean; isSymlink?: true; size: number; mtimeMs?: number }[]> {
     const results: { relPath: string; isDir: boolean; isSymlink?: true; size: number; mtimeMs?: number }[] = []
     const maxSymlinkDepth = 32
+    const visitedRealDirs = new Set<string>()
+    if (followSymlinks) {
+      const rootReal = await this.realpath(remotePath).catch(() => remotePath)
+      visitedRealDirs.add(rootReal)
+    }
 
     const walk = async (currentPath: string, relBase: string, depth: number): Promise<void> => {
       const entries = await this.readdir(currentPath)
@@ -985,6 +990,9 @@ export class RemoteShell {
             const stats = await this.stat(childPath).catch(() => null)
             if (!stats) continue
             if (stats.isDirectory()) {
+              const realTarget = await this.realpath(childPath).catch(() => null)
+              if (!realTarget || visitedRealDirs.has(realTarget)) continue
+              visitedRealDirs.add(realTarget)
               results.push({ relPath, isDir: true, size: 0 })
               await walk(childPath, relPath, depth + 1)
             } else if (stats.isFile()) {
@@ -996,6 +1004,11 @@ export class RemoteShell {
           continue
         }
         if (entry.isDirectory) {
+          if (followSymlinks) {
+            const realDir = await this.realpath(childPath).catch(() => childPath)
+            if (visitedRealDirs.has(realDir)) continue
+            visitedRealDirs.add(realDir)
+          }
           results.push({ relPath, isDir: true, size: 0 })
           await walk(childPath, relPath, depth + 1)
         } else {

@@ -321,6 +321,11 @@ export async function listRecursive(
       const relPath = relBase ? `${relBase}/${dirent.name}` : dirent.name
       const fullPath = path.join(currentPath, dirent.name)
       if (dirent.isDirectory()) {
+        if (followSymlinks) {
+          const realDir = await fs.realpath(fullPath).catch(() => fullPath)
+          if (visitedRealDirs.has(realDir)) continue
+          visitedRealDirs.add(realDir)
+        }
         results.push({ relPath, isDir: true, size: 0 })
         await walk(fullPath, relPath)
       } else if (dirent.isFile()) {

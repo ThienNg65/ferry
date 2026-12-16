@@ -46,6 +46,8 @@ function normalizePattern(raw: string): string {
     .replace(/^\.\/+/, '')
     .replace(/^\/+/, '')
     .replace(/\/+$/, '')
+    .replace(/\*{3,}/g, '**')
+    .replace(/(?:\*\*\/){2,}/g, '**/')
 }
 
 export function normalizeExcludePatterns(patterns?: string[]): string[] {
