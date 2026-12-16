@@ -18,12 +18,14 @@ import {
 import type { RemoteShell, SftpEntry } from '../ssh/RemoteShell'
 import type {
   CopyManyResult,
+  DirectorySizeResult,
   FileEntry,
   FileListResult,
   FileReadResult,
   MonitorDiskUsage,
   RemoteAdminRequest
 } from '../../shared/contract'
+import { calculateRemoteDirectorySize } from './directorySize'
 import { parseDiskUsage, splitSections } from '../monitor/procParse'
 import { pickUniqueName } from '../../shared/uniqueName'
 import { buildChmodCommand, buildChownCommand } from './permissionCommands'
@@ -1143,5 +1145,35 @@ export async function diskUsageRemote(sessionId: string, targetPath: string): Pr
     return parsed
   } catch {
     return null
+  }
+}
+
+const activeDirSizeControllers = new Map<string, AbortController>()
+
+export async function calculateDirectorySizeRemote(
+  sessionId: string,
+  dirPath: string,
+  requestId?: string
+): Promise<DirectorySizeResult> {
+  const shell = SessionManager.getInstance().shell(sessionId)
+  const controller = new AbortController()
+  if (requestId) {
+    activeDirSizeControllers.get(requestId)?.abort()
+    activeDirSizeControllers.set(requestId, controller)
+  }
+  try {
+    return await calculateRemoteDirectorySize(shell, dirPath, controller.signal)
+  } finally {
+    if (requestId && activeDirSizeControllers.get(requestId) === controller) {
+      activeDirSizeControllers.delete(requestId)
+    }
+  }
+}
+
+export function cancelCalculateDirectorySizeRemote(requestId: string): void {
+  const controller = activeDirSizeControllers.get(requestId)
+  if (controller) {
+    activeDirSizeControllers.delete(requestId)
+    controller.abort()
   }
 }

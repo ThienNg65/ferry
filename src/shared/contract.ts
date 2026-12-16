@@ -466,6 +466,14 @@ export interface FileEntry {
   symlinkBroken?: boolean
 }
 
+/** Result of on-demand remote directory size calculation. */
+export interface DirectorySizeResult {
+  totalBytes: number
+  fileCount: number
+  dirCount: number
+  method: 'du' | 'sftp'
+}
+
 /** Result of listing a directory — includes the resolved absolute path. */
 export interface FileListResult {
   path: string
@@ -1308,6 +1316,8 @@ export const INVOKE_CHANNELS = {
   fsLocalReadFile: 'fs:local:readFile',
   fsLocalWriteFile: 'fs:local:writeFile',
   fsRemoteReadFile: 'fs:remote:readFile',
+  fsRemoteCalculateSize: 'fs:remote:calculateSize',
+  fsRemoteCancelCalculateSize: 'fs:remote:cancelCalculateSize',
   // transfers
   transferEnqueue: 'transfer:enqueue',
   transferCancel: 'transfer:cancel',
