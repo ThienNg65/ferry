@@ -20,6 +20,7 @@ import {
   type LocalUploadScanResult,
   type MonitorDiskUsage,
   type RemoteAdminRequest,
+  type RemoteCreateSymlinkRequest,
   type StageDropBeginRequest,
   type StageDropBeginResult,
   type StageDropRequest
@@ -310,6 +311,21 @@ export function registerFsHandlers(): void {
       },
       () => RemoteFs.adminRemote(request)
     )
+  })
+  handle<void>(INVOKE_CHANNELS.fsRemoteCreateSymlink, (req) => {
+    const channel = INVOKE_CHANNELS.fsRemoteCreateSymlink
+    const obj = requireObject(req, channel)
+    const sessionId = requireNonEmptyString(obj.sessionId, 'sessionId', channel)
+    const targetPath = requireNonEmptyString(obj.targetPath, 'targetPath', channel)
+    const linkPath = requireNonEmptyString(obj.linkPath, 'linkPath', channel)
+    const overwrite = optionalBoolean(obj.overwrite, 'overwrite', channel)
+    const request: RemoteCreateSymlinkRequest = {
+      sessionId,
+      targetPath,
+      linkPath,
+      ...(overwrite !== undefined ? { overwrite } : {})
+    }
+    return RemoteFs.createSymlinkRemote(request)
   })
   handle<void>(INVOKE_CHANNELS.fsRemoteChmod, (sessionId, targetPath, mode) => {
     const channel = INVOKE_CHANNELS.fsRemoteChmod

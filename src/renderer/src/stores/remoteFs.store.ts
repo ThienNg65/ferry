@@ -498,6 +498,20 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       }
     },
 
+    async createSymlink(targetPath: string, linkPath: string, overwrite = false): Promise<void> {
+      const sessionId = this.activeSessionId()
+      const bucket = this.ensureBucket(sessionId)
+      const dirPath = bucket.currentPath
+      await invoke<void>(INVOKE_CHANNELS.fsRemoteCreateSymlink, { sessionId, targetPath, linkPath, overwrite })
+      bucket.dirCache.delete(normalizeDirPath(dirPath))
+      const parentIdx = linkPath.lastIndexOf('/')
+      const linkParent = parentIdx > 0 ? linkPath.slice(0, parentIdx) : '/'
+      bucket.dirCache.delete(normalizeDirPath(linkParent))
+      if (this.bySession[sessionId] === bucket && bucket.currentPath === dirPath) {
+        await this.loadForSession(sessionId, dirPath, { forceRefresh: true })
+      }
+    },
+
     async admin(entry: FileEntry, options: { mode?: string; owner?: string; group?: string; recursive?: boolean }): Promise<void> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)

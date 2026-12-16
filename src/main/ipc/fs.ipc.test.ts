@@ -23,6 +23,7 @@ vi.mock('../fs/LocalFsService', () => ({
 vi.mock('../fs/RemoteFsService', () => ({
   listRemote: vi.fn(),
   mkdirRemote: vi.fn(),
+  createSymlinkRemote: vi.fn(),
   touchRemote: vi.fn(),
   renameRemote: vi.fn(),
   copyRemote: vi.fn(),
@@ -337,6 +338,57 @@ describe('fs.ipc', () => {
         code: 'SFTP',
         message: 'Could not copy: Permission denied'
       })
+    })
+  })
+
+  describe('fs:remote:createSymlink', () => {
+    it('forwards validated symlink creation requests to createSymlinkRemote', async () => {
+      vi.mocked(RemoteFs.createSymlinkRemote).mockResolvedValueOnce(undefined)
+      const res = await invoke('fs:remote:createSymlink', {
+        sessionId: 'sess-1',
+        targetPath: '/var/www/releases/v2',
+        linkPath: '/var/www/current',
+        overwrite: true
+      })
+      expect(RemoteFs.createSymlinkRemote).toHaveBeenCalledWith({
+        sessionId: 'sess-1',
+        targetPath: '/var/www/releases/v2',
+        linkPath: '/var/www/current',
+        overwrite: true
+      })
+      expect(res).toEqual({ ok: true, data: undefined })
+    })
+
+    it('rejects missing paths or non-boolean overwrite values', async () => {
+      expect(
+        await invoke('fs:remote:createSymlink', {
+          sessionId: 'sess-1',
+          targetPath: '',
+          linkPath: '/var/www/current'
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+
+      expect(
+        await invoke('fs:remote:createSymlink', {
+          sessionId: 'sess-1',
+          targetPath: '/var/www/releases/v2',
+          linkPath: '/var/www/current',
+          overwrite: 'yes'
+        })
+      ).toMatchObject({ ok: false, code: 'VALIDATION' })
+    })
+
+    it('surfaces ALREADY_EXISTS errors when linkPath exists without overwrite', async () => {
+      const { SshError } = await import('../ssh/errors')
+      vi.mocked(RemoteFs.createSymlinkRemote).mockRejectedValueOnce(
+        new SshError('ALREADY_EXISTS', '"/var/www/current" already exists')
+      )
+      const res = await invoke('fs:remote:createSymlink', {
+        sessionId: 'sess-1',
+        targetPath: '/var/www/releases/v2',
+        linkPath: '/var/www/current'
+      })
+      expect(res).toMatchObject({ ok: false, code: 'ALREADY_EXISTS' })
     })
   })
 })

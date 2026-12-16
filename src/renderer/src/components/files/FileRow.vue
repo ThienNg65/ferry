@@ -66,6 +66,7 @@ const emit = defineEmits<{
   'cancel-rename': []
   'start-rename': [entry: FileEntry]
   chmod: [entry: FileEntry]
+  'create-symlink': [entry: FileEntry]
   edit: [entry: FileEntry]
   'edit-root': [entry: FileEntry]
   diff: [entry: FileEntry]
@@ -144,6 +145,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
   items.push({ label: 'Copy Path', icon: 'i-lucide-link', children: copyPathChildren.value })
   if (props.side === 'remote' && props.entry.permissions) {
     items.push({ label: 'Permissions…', icon: 'i-lucide-key-round', onSelect: () => emit('chmod', props.entry) })
+    items.push({ label: 'Create Symlink…', icon: 'i-lucide-symlink', onSelect: () => emit('create-symlink', props.entry) })
   }
   items.push({ type: 'separator' })
   items.push({

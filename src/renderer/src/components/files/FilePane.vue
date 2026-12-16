@@ -58,6 +58,7 @@ import TransferConflictDialog from './TransferConflictDialog.vue'
 
 const FilePreviewDialog = defineAsyncComponent(() => import('./FilePreviewDialog.vue'))
 const ChmodDialog = defineAsyncComponent(() => import('./ChmodDialog.vue'))
+const CreateSymlinkDialog = defineAsyncComponent(() => import('./CreateSymlinkDialog.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./SyncDialog.vue'))
 const CompareDialog = defineAsyncComponent(() => import('./CompareDialog.vue'))
 const FileDiffModal = defineAsyncComponent(() => import('./FileDiffModal.vue'))
@@ -217,6 +218,8 @@ const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
 const chmodTarget = ref<FileEntry | null>(null)
+const symlinkOpen = ref(false)
+const symlinkTarget = ref<FileEntry | null>(null)
 const editorDialog = useEditorDialog()
 const diffOpen = ref(false)
 const diffState = ref<{ sessionId: string; localPath: string; remotePath: string } | null>(null)
@@ -1328,6 +1331,11 @@ async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
   })
 }
 
+function onOpenCreateSymlink(entry: FileEntry): void {
+  symlinkTarget.value = entry
+  symlinkOpen.value = true
+}
+
 function onOpenChmod(entry: FileEntry): void {
   chmodTarget.value = entry
   chmodOpen.value = true
@@ -1605,6 +1613,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @extract="onExtract"
         @compress="onCompress"
         @chmod="onOpenChmod"
+        @create-symlink="onOpenCreateSymlink"
         @edit="onEdit"
         @hover-dir="onHoverDir"
         @drop-on="onDropOnFolder"
@@ -1680,6 +1689,12 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @edit="onEdit"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />
+      <CreateSymlinkDialog
+        v-if="side === 'remote'"
+        v-model:open="symlinkOpen"
+        :entry="symlinkTarget"
+        :current-path="remoteFs.currentPath"
+      />
       <CompareDialog
         v-if="side === 'remote'"
         v-model:open="compareDialogOpen"
