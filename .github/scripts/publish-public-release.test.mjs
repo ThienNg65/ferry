@@ -88,8 +88,8 @@ test('formatPublicReleaseBody lists Microsoft Store, Windows, Linux x64/arm64, a
   assert.match(body, /`ferry-1\.3\.2-1\.aarch64\.rpm`/)
   assert.match(body, /`Ferry-1\.3\.2-linux-arm64\.tar\.gz`/)
   assert.match(body, /curl -fsSL https:\/\/www\.ferryssh\.com\/install\.sh \| sh/)
-  assert.match(body, /`Ferry-1\.3\.2-arm64\.dmg`/)
-  assert.match(body, /`Ferry-1\.3\.2-x86_64\.dmg`/)
+  assert.match(body, /`Ferry-1\.3\.2-arm64\.dmg` under \*\*Assets\*\* \(Beta, Unsigned\)/)
+  assert.match(body, /`Ferry-1\.3\.2-x86_64\.dmg` under \*\*Assets\*\* \(Beta, Unsigned\)/)
 })
 
 test('buildPublicFileAdditions includes modified text and binary assets and skips unchanged files', () => {

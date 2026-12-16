@@ -419,7 +419,7 @@ jobs:
         run: |
           set -euo pipefail
           body=$(gh release view "$TAG" --repo "$PUBLIC_REPO" --json body --jq '.body')
-          if printf '%s\n' "$body" | grep -Fq "Ferry-${VERSION}-arm64.dmg"; then
+          if grep -Fq "Ferry-${VERSION}-arm64.dmg" <<< "$body"; then
             echo "Public release notes for $TAG already include macOS downloads."
             exit 0
           fi

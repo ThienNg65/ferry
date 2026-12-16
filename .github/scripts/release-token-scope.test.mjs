@@ -236,6 +236,17 @@ test('publish-linux-arm64 build steps receive no publishing credentials and uplo
 })
 
 test('macos-direct build steps receive no publishing credentials and publish steps keep GH_TOKEN step-scoped', () => {
+  const preflightJob = job('preflight', macosLines)
+  for (const name of [
+    'Check release target and signing credentials',
+    'Verify public publishing access',
+    'Decide macOS Direct build and publish state'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(preflightJob, name)), `macos-direct.preflight.${name}`)
+  }
+  const detectPreflight = step(preflightJob, 'Detect published macOS Direct assets')
+  assert.match(stepEnv(detectPreflight).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+
   const buildJob = job('build-direct', macosLines)
   for (const name of [
     'Verify checked-out release tag commit',
@@ -253,6 +264,7 @@ test('macos-direct build steps receive no publishing credentials and publish ste
     'Generate and verify macOS Direct update manifests',
     'Sign macOS Direct update manifests',
     'Generate Casks/ferry.rb and SHA256SUMS-macos',
+    'Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured',
     'Trigger website rebuild after macOS Direct publish'
   ]) {
     assertNoReleaseCredentials(stepEnv(step(publishJob, name)), `macos-direct.publish-and-update-cask.${name}`)
