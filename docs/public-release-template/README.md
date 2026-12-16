@@ -6,6 +6,8 @@ Ferry is a local-first SSH/SFTP desktop workspace for developers, sysadmins, and
 
 > **Website:** [www.ferryssh.com](https://www.ferryssh.com) · **Install from:** [Microsoft Store](https://apps.microsoft.com/detail/9PJPWK568P53) · [GitHub Releases](../../releases/latest)
 
+![Ferry workspace demo](assets/demo.gif)
+
 ## Features
 
 - **1-Click Migration:** Import existing saved sessions from **WinSCP**, **PuTTY**, **FileZilla** (`sitemanager.xml`), and **`~/.ssh/config`** (passwords are never imported), or export saved sites to standard OpenSSH config.
