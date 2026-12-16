@@ -186,6 +186,7 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     obj.proxyMode === undefined ? undefined : requireEnum(obj.proxyMode, PROXY_MODES, 'proxyMode', channel)
   const jumpHosts = validateJumpHosts(obj.jumpHosts, channel)
   const tunnels = validateTunnels(obj.tunnels, channel)
+  const forwardAgent = optionalBoolean(obj.forwardAgent, 'forwardAgent', channel)
   const environment =
     obj.environment === undefined || obj.environment === null || obj.environment === ''
       ? undefined
@@ -199,6 +200,7 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     authMethod,
     privateKeyPath: optionalString(obj.privateKeyPath, 'privateKeyPath', channel),
     agentPath: optionalString(obj.agentPath, 'agentPath', channel),
+    ...(forwardAgent !== undefined ? { forwardAgent } : {}),
     remoteInitialPath: optionalString(obj.remoteInitialPath, 'remoteInitialPath', channel),
     localInitialPath: optionalString(obj.localInitialPath, 'localInitialPath', channel),
     webBaseUrl: validateOptionalWebUrl(obj.webBaseUrl, 'webBaseUrl', channel),
