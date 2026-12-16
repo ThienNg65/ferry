@@ -191,183 +191,221 @@ function notarizeAndStaple(dmgPath, appPath) {
   return true
 }
 
-if (process.platform !== 'darwin') throw new Error('pack-macos must run on macOS')
-if (isDirect && !Object.hasOwn(SWIFT_TRIPLES, targetArch)) {
-  throw new Error(`Unsupported --arch for --direct: ${targetArch} (expected arm64 or x86_64)`)
-}
-if (!isDirect && profilePath && !existsSync(profilePath)) throw new Error(`FERRY_MAS_PROFILE not found: ${profilePath}`)
-if (!isDirect && profilePath && adHoc) {
-  throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
-}
-if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks is forbidden for signed release builds')
-// A reused Swift build has no trustworthy record of the compiler flags used to produce it.
-if (skipBuild) throw new Error('--skip-build is forbidden because the cached Swift binaries have no verifiable development-hook provenance')
-
-const buildTriples = isDirect ? [SWIFT_TRIPLES[targetArch]] : ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']
-
-if (!skipBuild) {
-  const buildEnv = { ...process.env }
-  if (isDirect) {
-    delete buildEnv.FERRY_MAS_BUILD
-    delete buildEnv.FERRY_DISTRIBUTION
-  } else {
-    buildEnv.FERRY_MAS_BUILD = '1'
+export async function createDmgWithRetry(dmgStage, dmgPath, opts = {}) {
+  const {
+    maxAttempts = 5,
+    baseDelayMs = 3000,
+    exec = execFileSync,
+    remove = rmSync,
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+    stdout = process.stdout,
+    stderr = process.stderr
+  } = opts
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    remove(dmgPath, { force: true })
+    try {
+      const output = exec(
+        'hdiutil',
+        ['create', '-volname', 'Ferry', '-srcfolder', dmgStage, '-ov', '-format', 'UDZO', dmgPath],
+        { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+      )
+      if (output) stdout.write(output)
+      return
+    } catch (err) {
+      if (err?.stdout) stdout.write(err.stdout)
+      if (err?.stderr) stderr.write(err.stderr)
+      const detail = `${err?.stderr ?? ''}\n${err?.stdout ?? ''}\n${err?.message ?? ''}`
+      const isBusy = /resource busy|temporarily unavailable/i.test(detail)
+      if (!isBusy || attempt === maxAttempts) throw err
+      const delayMs = baseDelayMs * attempt
+      console.warn(`hdiutil create failed with transient busy error (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms`)
+      await sleep(delayMs)
+    }
   }
-  run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
-  run('npm', ['run', 'build'], { env: buildEnv })
-  // One build per architecture (works with just the Command Line Tools), merged with lipo when packaging universal MAS builds.
-  for (const triple of buildTriples) {
-    const swiftFlags = enableDevHooks ? ['-Xswiftc', '-DFERRY_ENABLE_DEV_HOOKS'] : []
-    run('swift', ['build', '-c', 'release', '--triple', triple, ...swiftFlags], { cwd: join(root, 'macos') })
+}
+
+async function main() {
+  if (process.platform !== 'darwin') throw new Error('pack-macos must run on macOS')
+  if (isDirect && !Object.hasOwn(SWIFT_TRIPLES, targetArch)) {
+    throw new Error(`Unsupported --arch for --direct: ${targetArch} (expected arm64 or x86_64)`)
   }
-}
+  if (!isDirect && profilePath && !existsSync(profilePath)) throw new Error(`FERRY_MAS_PROFILE not found: ${profilePath}`)
+  if (!isDirect && profilePath && adHoc) {
+    throw new Error('A provisioning profile needs a real app identity; ad-hoc signatures cannot carry one')
+  }
+  if (devHooksRequested && (!adHoc || profilePath)) throw new Error('--dev-hooks is forbidden for signed release builds')
+  // A reused Swift build has no trustworthy record of the compiler flags used to produce it.
+  if (skipBuild) throw new Error('--skip-build is forbidden because the cached Swift binaries have no verifiable development-hook provenance')
 
-mkdirSync(outDir, { recursive: true })
-const app = join(outDir, 'Ferry.app')
-rmSync(app, { recursive: true, force: true })
-const macos = join(app, 'Contents', 'MacOS')
-const resources = join(app, 'Contents', 'Resources')
-mkdirSync(macos, { recursive: true })
-mkdirSync(resources, { recursive: true })
+  const buildTriples = isDirect ? [SWIFT_TRIPLES[targetArch]] : ['arm64-apple-macosx13.5', 'x86_64-apple-macosx13.5']
 
-if (isDirect) {
-  const swiftArchDir = targetArch === 'arm64' ? 'arm64-apple-macosx' : 'x86_64-apple-macosx'
-  cpSync(join(root, 'macos', '.build', swiftArchDir, 'release', 'Ferry'), join(macos, 'Ferry'))
-} else {
-  const universalBin = join(outDir, 'Ferry-universal')
-  run('lipo', [
-    '-create',
-    join(root, 'macos', '.build', 'arm64-apple-macosx', 'release', 'Ferry'),
-    join(root, 'macos', '.build', 'x86_64-apple-macosx', 'release', 'Ferry'),
-    '-output',
-    universalBin
-  ])
-  cpSync(universalBin, join(macos, 'Ferry'))
-  rmSync(universalBin)
-}
-const shellBin = join(macos, 'Ferry')
-verifyDevHookPolicy(shellBin, enableDevHooks)
-chmodSync(shellBin, 0o755)
+  if (!skipBuild) {
+    const buildEnv = { ...process.env }
+    if (isDirect) {
+      delete buildEnv.FERRY_MAS_BUILD
+      delete buildEnv.FERRY_DISTRIBUTION
+    } else {
+      buildEnv.FERRY_MAS_BUILD = '1'
+    }
+    run('swift', ['package', 'clean'], { cwd: join(root, 'macos') })
+    run('npm', ['run', 'build'], { env: buildEnv })
+    // One build per architecture (works with just the Command Line Tools), merged with lipo when packaging universal MAS builds.
+    for (const triple of buildTriples) {
+      const swiftFlags = enableDevHooks ? ['-Xswiftc', '-DFERRY_ENABLE_DEV_HOOKS'] : []
+      run('swift', ['build', '-c', 'release', '--triple', triple, ...swiftFlags], { cwd: join(root, 'macos') })
+    }
+  }
 
-cpSync(join(root, 'out', 'renderer'), join(resources, 'renderer'), { recursive: true })
-cpSync(join(root, 'out', 'sidecar', 'index.cjs'), join(resources, 'sidecar.cjs'))
-
-const nodeOut = join(resources, 'node')
-if (isDirect) {
-  const singleNode = await nodeBinary(targetArch)
-  copyFileSync(singleNode, nodeOut)
-} else {
-  const arm = await nodeBinary('arm64')
-  const x64 = await nodeBinary('x64')
-  run('lipo', ['-create', arm, x64, '-output', nodeOut])
-}
-chmodSync(nodeOut, 0o755)
-assertNoWin32Koffi(app)
-
-buildIcns(join(resources, 'Ferry.icns'))
-
-const plist = readFileSync(join(root, 'build', 'mas', 'Info.plist.template'), 'utf8')
-  .replaceAll('{{VERSION}}', version)
-  .replaceAll('{{BUILD}}', buildNumber)
-writeFileSync(join(app, 'Contents', 'Info.plist'), plist)
-
-const keychainArgs = keychain ? ['--keychain', keychain] : []
-const work = mkdtempSync(join(tmpdir(), isDirect ? 'ferry-direct-' : 'ferry-mas-'))
-
-try {
-  const nested = collectNestedBinaries(join(app, 'Contents'), nodeOut)
+  mkdirSync(outDir, { recursive: true })
+  const app = join(outDir, 'Ferry.app')
+  rmSync(app, { recursive: true, force: true })
+  const macos = join(app, 'Contents', 'MacOS')
+  const resources = join(app, 'Contents', 'Resources')
+  mkdirSync(macos, { recursive: true })
+  mkdirSync(resources, { recursive: true })
 
   if (isDirect) {
-    const nodeEntitlements = join(root, 'build', 'macos-direct', 'node.entitlements')
-    const runtimeArgs = adHoc ? ['--timestamp=none'] : ['--options', 'runtime', '--timestamp']
-    for (const file of nested) {
-      run('codesign', ['--force', '--sign', identity, ...keychainArgs, ...runtimeArgs, '--entitlements', nodeEntitlements, file])
-    }
-    run('codesign', ['--force', '--sign', identity, ...keychainArgs, ...runtimeArgs, app])
-    run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
-
-    const dmgName = `Ferry-${version}-${targetArch}.dmg`
-    const dmgPath = join(outDir, dmgName)
-    const dmgStage = join(work, 'dmg-stage')
-    mkdirSync(dmgStage, { recursive: true })
-    cpSync(app, join(dmgStage, 'Ferry.app'), { recursive: true })
-    symlinkSync('/Applications', join(dmgStage, 'Applications'))
-    rmSync(dmgPath, { force: true })
-    run('hdiutil', ['create', '-volname', 'Ferry', '-srcfolder', dmgStage, '-ov', '-format', 'UDZO', dmgPath])
-
-    if (!adHoc) {
-      run('codesign', ['--force', '--sign', identity, ...keychainArgs, '--timestamp', dmgPath])
-    }
-
-    const notarized = !adHoc && !skipNotarize ? notarizeAndStaple(dmgPath, app) : false
-    const dmgSha = sha256File(dmgPath)
-    writeFileSync(join(outDir, `SHA256SUMS-macos-${targetArch}.txt`), `${dmgSha}  ${dmgName}\n`)
-
-    console.log(`\nBuilt Direct macOS artifact: ${dmgPath}`)
-    console.log(`  version ${version} (${buildNumber}), arch ${targetArch}`)
-    console.log(`  signed:    ${adHoc ? 'ad-hoc identity' : identity}`)
-    console.log(`  notarized: ${notarized ? 'yes (stapled)' : 'no'}`)
-    console.log(`  sha256:    ${dmgSha}`)
+    const swiftArchDir = targetArch === 'arm64' ? 'arm64-apple-macosx' : 'x86_64-apple-macosx'
+    cpSync(join(root, 'macos', '.build', swiftArchDir, 'release', 'Ferry'), join(macos, 'Ferry'))
   } else {
-    const parentEntitlements = join(root, 'build', 'mas', 'parent.entitlements')
-    const childEntitlements = join(root, 'build', 'mas', 'child.entitlements')
-    let signingEntitlements = parentEntitlements
-    if (profilePath) {
-      copyFileSync(profilePath, join(app, 'Contents', 'embedded.provisionprofile'))
-      const decoded = join(work, 'profile.plist')
-      writeFileSync(decoded, out('security', ['cms', '-D', '-i', profilePath]))
-      const escapeKey = (key) => key.replace(/\./g, '\\.')
-      const profileValue = (key) => out('plutil', ['-extract', `Entitlements.${escapeKey(key)}`, 'raw', '-o', '-', decoded])
-      signingEntitlements = join(work, 'parent.entitlements')
-      copyFileSync(parentEntitlements, signingEntitlements)
-      for (const key of ['com.apple.application-identifier', 'com.apple.developer.team-identifier']) {
-        run('plutil', ['-insert', escapeKey(key), '-string', profileValue(key), signingEntitlements])
-      }
-    }
-
-    const sign = (target, entitlements) =>
-      run('codesign', [
-        '--force',
-        '--sign',
-        identity,
-        ...keychainArgs,
-        ...(adHoc ? ['--timestamp=none'] : []),
-        '--entitlements',
-        entitlements,
-        target
-      ])
-    for (const file of nested) sign(file, childEntitlements)
-    sign(app, signingEntitlements)
-    run('codesign', ['--verify', '--strict', '--verbose=2', app])
-
-    const pkgPath = join(outDir, installerIdentity ? 'Ferry.pkg' : 'Ferry-unsigned.pkg')
-    rmSync(pkgPath, { force: true })
-    run('productbuild', [
-      '--component',
-      app,
-      '/Applications',
-      ...(installerIdentity ? ['--sign', installerIdentity, ...keychainArgs] : []),
-      pkgPath
+    const universalBin = join(outDir, 'Ferry-universal')
+    run('lipo', [
+      '-create',
+      join(root, 'macos', '.build', 'arm64-apple-macosx', 'release', 'Ferry'),
+      join(root, 'macos', '.build', 'x86_64-apple-macosx', 'release', 'Ferry'),
+      '-output',
+      universalBin
     ])
-    if (!out('pkgutil', ['--payload-files', pkgPath]).includes('Ferry.app/Contents/MacOS/Ferry')) {
-      throw new Error('Ferry.app is missing from the .pkg payload')
-    }
-    if (installerIdentity) run('pkgutil', ['--check-signature', pkgPath])
-    if (profilePath) {
-      const ents = out('codesign', ['-d', '--entitlements', '-', '--xml', app])
-      for (const key of ['com.apple.application-identifier', 'com.apple.developer.team-identifier']) {
-        if (!ents.includes(key)) throw new Error(`Signed app is missing entitlement ${key}`)
-      }
-    }
-
-    console.log(`\nBuilt ${app}`)
-    console.log(`  version ${version} (${buildNumber}), signed with ${adHoc ? 'ad-hoc identity (not uploadable)' : identity}`)
-    console.log(`  shell:  ${out('lipo', ['-archs', join(macos, 'Ferry')])}`)
-    console.log(`  node:   ${out('lipo', ['-archs', nodeOut])}`)
-    console.log(`  nested code signed with child entitlements: ${nested.length}`)
-    console.log(`  provisioning profile: ${profilePath ? 'embedded' : 'none'}`)
-    console.log(`  package: ${pkgPath} (${installerIdentity ? 'installer signed' : 'unsigned, not uploadable'})`)
+    cpSync(universalBin, join(macos, 'Ferry'))
+    rmSync(universalBin)
   }
-} finally {
-  rmSync(work, { recursive: true, force: true })
+  const shellBin = join(macos, 'Ferry')
+  verifyDevHookPolicy(shellBin, enableDevHooks)
+  chmodSync(shellBin, 0o755)
+
+  cpSync(join(root, 'out', 'renderer'), join(resources, 'renderer'), { recursive: true })
+  cpSync(join(root, 'out', 'sidecar', 'index.cjs'), join(resources, 'sidecar.cjs'))
+
+  const nodeOut = join(resources, 'node')
+  if (isDirect) {
+    const singleNode = await nodeBinary(targetArch)
+    copyFileSync(singleNode, nodeOut)
+  } else {
+    const arm = await nodeBinary('arm64')
+    const x64 = await nodeBinary('x64')
+    run('lipo', ['-create', arm, x64, '-output', nodeOut])
+  }
+  chmodSync(nodeOut, 0o755)
+  assertNoWin32Koffi(app)
+
+  buildIcns(join(resources, 'Ferry.icns'))
+
+  const plist = readFileSync(join(root, 'build', 'mas', 'Info.plist.template'), 'utf8')
+    .replaceAll('{{VERSION}}', version)
+    .replaceAll('{{BUILD}}', buildNumber)
+  writeFileSync(join(app, 'Contents', 'Info.plist'), plist)
+
+  const keychainArgs = keychain ? ['--keychain', keychain] : []
+  const work = mkdtempSync(join(tmpdir(), isDirect ? 'ferry-direct-' : 'ferry-mas-'))
+
+  try {
+    const nested = collectNestedBinaries(join(app, 'Contents'), nodeOut)
+
+    if (isDirect) {
+      const nodeEntitlements = join(root, 'build', 'macos-direct', 'node.entitlements')
+      const runtimeArgs = adHoc ? ['--timestamp=none'] : ['--options', 'runtime', '--timestamp']
+      for (const file of nested) {
+        run('codesign', ['--force', '--sign', identity, ...keychainArgs, ...runtimeArgs, '--entitlements', nodeEntitlements, file])
+      }
+      run('codesign', ['--force', '--sign', identity, ...keychainArgs, ...runtimeArgs, app])
+      run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
+
+      const dmgName = `Ferry-${version}-${targetArch}.dmg`
+      const dmgPath = join(outDir, dmgName)
+      const dmgStage = join(work, 'dmg-stage')
+      mkdirSync(dmgStage, { recursive: true })
+      cpSync(app, join(dmgStage, 'Ferry.app'), { recursive: true })
+      symlinkSync('/Applications', join(dmgStage, 'Applications'))
+      await createDmgWithRetry(dmgStage, dmgPath)
+
+      if (!adHoc) {
+        run('codesign', ['--force', '--sign', identity, ...keychainArgs, '--timestamp', dmgPath])
+      }
+
+      const notarized = !adHoc && !skipNotarize ? notarizeAndStaple(dmgPath, app) : false
+      const dmgSha = sha256File(dmgPath)
+      writeFileSync(join(outDir, `SHA256SUMS-macos-${targetArch}.txt`), `${dmgSha}  ${dmgName}\n`)
+
+      console.log(`\nBuilt Direct macOS artifact: ${dmgPath}`)
+      console.log(`  version ${version} (${buildNumber}), arch ${targetArch}`)
+      console.log(`  signed:    ${adHoc ? 'ad-hoc identity' : identity}`)
+      console.log(`  notarized: ${notarized ? 'yes (stapled)' : 'no'}`)
+      console.log(`  sha256:    ${dmgSha}`)
+    } else {
+      const parentEntitlements = join(root, 'build', 'mas', 'parent.entitlements')
+      const childEntitlements = join(root, 'build', 'mas', 'child.entitlements')
+      let signingEntitlements = parentEntitlements
+      if (profilePath) {
+        copyFileSync(profilePath, join(app, 'Contents', 'embedded.provisionprofile'))
+        const decoded = join(work, 'profile.plist')
+        writeFileSync(decoded, out('security', ['cms', '-D', '-i', profilePath]))
+        const escapeKey = (key) => key.replace(/\./g, '\\.')
+        const profileValue = (key) => out('plutil', ['-extract', `Entitlements.${escapeKey(key)}`, 'raw', '-o', '-', decoded])
+        signingEntitlements = join(work, 'parent.entitlements')
+        copyFileSync(parentEntitlements, signingEntitlements)
+        for (const key of ['com.apple.application-identifier', 'com.apple.developer.team-identifier']) {
+          run('plutil', ['-insert', escapeKey(key), '-string', profileValue(key), signingEntitlements])
+        }
+      }
+
+      const sign = (target, entitlements) =>
+        run('codesign', [
+          '--force',
+          '--sign',
+          identity,
+          ...keychainArgs,
+          ...(adHoc ? ['--timestamp=none'] : []),
+          '--entitlements',
+          entitlements,
+          target
+        ])
+      for (const file of nested) sign(file, childEntitlements)
+      sign(app, signingEntitlements)
+      run('codesign', ['--verify', '--strict', '--verbose=2', app])
+
+      const pkgPath = join(outDir, installerIdentity ? 'Ferry.pkg' : 'Ferry-unsigned.pkg')
+      rmSync(pkgPath, { force: true })
+      run('productbuild', [
+        '--component',
+        app,
+        '/Applications',
+        ...(installerIdentity ? ['--sign', installerIdentity, ...keychainArgs] : []),
+        pkgPath
+      ])
+      if (!out('pkgutil', ['--payload-files', pkgPath]).includes('Ferry.app/Contents/MacOS/Ferry')) {
+        throw new Error('Ferry.app is missing from the .pkg payload')
+      }
+      if (installerIdentity) run('pkgutil', ['--check-signature', pkgPath])
+      if (profilePath) {
+        const ents = out('codesign', ['-d', '--entitlements', '-', '--xml', app])
+        for (const key of ['com.apple.application-identifier', 'com.apple.developer.team-identifier']) {
+          if (!ents.includes(key)) throw new Error(`Signed app is missing entitlement ${key}`)
+        }
+      }
+
+      console.log(`\nBuilt ${app}`)
+      console.log(`  version ${version} (${buildNumber}), signed with ${adHoc ? 'ad-hoc identity (not uploadable)' : identity}`)
+      console.log(`  shell:  ${out('lipo', ['-archs', join(macos, 'Ferry')])}`)
+      console.log(`  node:   ${out('lipo', ['-archs', nodeOut])}`)
+      console.log(`  nested code signed with child entitlements: ${nested.length}`)
+      console.log(`  provisioning profile: ${profilePath ? 'embedded' : 'none'}`)
+      console.log(`  package: ${pkgPath} (${installerIdentity ? 'installer signed' : 'unsigned, not uploadable'})`)
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main()
 }
