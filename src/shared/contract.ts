@@ -160,8 +160,11 @@ export interface Site {
   privateKeyPath?: string
   /** Overrides the platform-default ssh-agent socket/pipe path (agent auth only) — e.g. a custom `SSH_AUTH_SOCK`, or the literal `pageant`. */
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   hasPassword: boolean
   hasPassphrase: boolean
   /** Ordered jump-host chain (hop 0 first) — absent/empty means a direct connection. */
@@ -187,8 +190,11 @@ export interface SiteInput {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   password?: string
   passphrase?: string
   /** Ordered jump-host chain (hop 0 first) — absent/empty means a direct connection. */
@@ -302,7 +308,7 @@ export interface KeyGenerateResult {
  * after import, same as any other password field.
  */
 export interface ImportedSessionCandidate {
-  source: 'winscp' | 'putty' | 'sshconfig'
+  source: 'winscp' | 'putty' | 'sshconfig' | 'filezilla'
   name: string
   host: string
   port: number
@@ -310,6 +316,11 @@ export interface ImportedSessionCandidate {
   privateKeyPath?: string
   remoteInitialPath?: string
   jumpHosts?: JumpHostConfig[]
+}
+
+export interface FileZillaImportResult {
+  candidates: ImportedSessionCandidate[]
+  skippedNonSftp: number
 }
 
 export interface ExportSshConfigRequest {
@@ -1244,6 +1255,7 @@ export const INVOKE_CHANNELS = {
   sitesDelete: 'sites:delete',
   sitesDuplicate: 'sites:duplicate',
   sitesImportScan: 'sites:import-scan',
+  sitesImportFileZilla: 'sites:import-filezilla',
   sitesExport: 'sites:export',
   sitesExportSshConfig: 'sites:exportSshConfig',
   sitesImportJson: 'sites:import-json',

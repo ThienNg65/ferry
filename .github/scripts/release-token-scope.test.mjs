@@ -234,3 +234,44 @@ test('publish-linux-arm64 build steps receive no publishing credentials and uplo
   const upload = step(linuxArm64Job, 'Upload Linux ARM64 assets to public GitHub Release')
   assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
 })
+
+test('macos-direct build steps receive no publishing credentials and publish steps keep GH_TOKEN step-scoped', () => {
+  const preflightJob = job('preflight', macosLines)
+  for (const name of [
+    'Check release target and signing credentials',
+    'Verify public publishing access',
+    'Decide macOS Direct build and publish state'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(preflightJob, name)), `macos-direct.preflight.${name}`)
+  }
+  const detectPreflight = step(preflightJob, 'Detect published macOS Direct assets')
+  assert.match(stepEnv(detectPreflight).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+
+  const buildJob = job('build-direct', macosLines)
+  for (const name of [
+    'Verify checked-out release tag commit',
+    'Prepare Developer ID keychain and notarization key',
+    'Build Direct DMG (${{ matrix.arch }})',
+    'Run macOS Direct Release Gate (${{ matrix.arch }})',
+    'Clean up temporary signing credentials'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(buildJob, name)), `macos-direct.build-direct.${name}`)
+  }
+
+  const publishJob = job('publish-and-update-cask', macosLines)
+  for (const name of [
+    'Verify public publishing access',
+    'Generate and verify macOS Direct update manifests',
+    'Sign macOS Direct update manifests',
+    'Generate Casks/ferry.rb and SHA256SUMS-macos',
+    'Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured',
+    'Trigger website rebuild after macOS Direct publish'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(publishJob, name)), `macos-direct.publish-and-update-cask.${name}`)
+  }
+
+  const upload = step(publishJob, 'Upload macOS Direct assets to public GitHub Release')
+  assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+  const notes = step(publishJob, 'Update public release notes with macOS downloads')
+  assert.match(stepEnv(notes).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+})
