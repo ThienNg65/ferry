@@ -153,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
     closeRequested = true
     bridge.emit("windowClose", json: Data("null".utf8))
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self, weak sender] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak sender] in
       guard let self, let sender, !self.terminateRequested else { return }
       sender.close()
     }
@@ -192,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     closeRequested = true
     awaitingTerminateReply = true
     bridge.emit("windowClose", json: Data("null".utf8))
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
       _ = self?.handleAppExit()
     }
     return .terminateLater
