@@ -568,7 +568,7 @@ async function onSave(): Promise<void> {
       buf.lineEnding = submittedLineEnding
       buf.savedLineEnding = submittedLineEnding
       buf.savedHasBom = submittedHasBom
-      buf.fileSize = submittedContent.length
+      buf.fileSize = new TextEncoder().encode(submittedContent).byteLength
       notify.success('Saved', wasLocal ? 'Changes saved to disk.' : 'Changes saved and uploading...')
     }
     if (wasLocal) {
@@ -691,6 +691,7 @@ async function onOverwriteServer(): Promise<void> {
       buf.lineEnding = submittedLineEnding
       buf.savedLineEnding = submittedLineEnding
       buf.savedHasBom = submittedHasBom
+      buf.fileSize = new TextEncoder().encode(submittedContent).byteLength
     }
     await invoke<void>(INVOKE_CHANNELS.editForceReupload, editId)
     if (token === buf.loadToken && activeTab.value?.key === tab.key) {
