@@ -1336,7 +1336,7 @@ async function onJumpToLinkTarget(entry: FileEntry): Promise<void> {
       ? await invoke<SymlinkTargetInfo>(INVOKE_CHANNELS.fsLocalResolveSymlink, entry.path)
       : await invoke<SymlinkTargetInfo>(INVOKE_CHANNELS.fsRemoteResolveSymlink, sessions.activeSessionId, entry.path)
     if (info.broken) {
-      notify.warn('Broken symlink', `Target not found: ${info.targetPath}`)
+      notify.error('Broken symlink', `Target not found: ${info.targetPath}`, { transient: true })
       return
     }
     if (info.isDir) {
