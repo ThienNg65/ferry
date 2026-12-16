@@ -4,6 +4,7 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -235,7 +236,12 @@ impl Bridge {
                 self.reply(id, Value::Null, None);
             }
             "window.isMinimized" => {
-                self.reply(id, json!(!self.window.is_visible()), None);
+                let minimized = self
+                    .window
+                    .surface()
+                    .and_then(|surface| surface.downcast::<gdk::Toplevel>().ok())
+                    .is_some_and(|toplevel| is_minimized_state(toplevel.state()));
+                self.reply(id, json!(minimized), None);
             }
             "window.maximize" => {
                 self.window.maximize();
@@ -506,6 +512,10 @@ pub fn is_current_generation(current: u64, captured: u64) -> bool {
     current == captured
 }
 
+pub fn is_minimized_state(state: gdk::ToplevelState) -> bool {
+    state.contains(gdk::ToplevelState::MINIMIZED)
+}
+
 pub fn is_trusted_app_origin(uri: &str) -> bool {
     uri == "ferry://app" || uri.starts_with("ferry://app/")
 }
@@ -550,6 +560,16 @@ fn open_external_https_checked(url: &str) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_minimized_toplevel_state() {
+        assert!(is_minimized_state(gdk::ToplevelState::MINIMIZED));
+        assert!(is_minimized_state(
+            gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::FOCUSED
+        ));
+        assert!(!is_minimized_state(gdk::ToplevelState::FOCUSED));
+        assert!(!is_minimized_state(gdk::ToplevelState::empty()));
+    }
 
     #[test]
     fn validates_app_origin() {
