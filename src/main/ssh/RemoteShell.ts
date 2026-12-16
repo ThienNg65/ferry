@@ -897,6 +897,45 @@ export class RemoteShell {
     })
   }
 
+  async createSymlink(targetPath: string, linkPath: string, overwrite = false): Promise<void> {
+    if (!targetPath.trim() || targetPath.includes('\0')) {
+      throw new SshError('VALIDATION', 'Target path must be a non-empty valid path')
+    }
+    if (!linkPath.trim() || linkPath.includes('\0')) {
+      throw new SshError('VALIDATION', 'Link path must be a non-empty valid path')
+    }
+
+    let existing: Stats | null = null
+    try {
+      existing = await this.lstat(linkPath)
+    } catch (e) {
+      if (!(e instanceof SshError && e.code === 'NOT_FOUND')) {
+        throw e
+      }
+    }
+
+    if (existing) {
+      if (existing.isDirectory()) {
+        throw new SshError('INVALID_TARGET', `Cannot overwrite directory "${linkPath}" with a symbolic link`)
+      }
+      if (!overwrite) {
+        throw new SshError('ALREADY_EXISTS', `"${linkPath}" already exists`)
+      }
+      await this.unlink(linkPath)
+    }
+
+    const sftp = await this.sftp()
+    return this.withSftpTimeout<void>(`SFTP symlink "${linkPath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
+      sftp.symlink(targetPath, linkPath, (symErr) => {
+        if (symErr) {
+          reject(new SshError('SFTP', `Failed to create symlink "${linkPath}": ${symErr.message}`))
+          return
+        }
+        resolve()
+      })
+    })
+  }
+
   /** Removes a remote (empty) directory. */
   async rmdir(remotePath: string): Promise<void> {
     const sftp = await this.sftp()

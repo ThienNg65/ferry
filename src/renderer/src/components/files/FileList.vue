@@ -115,6 +115,7 @@ const emit = defineEmits<{
   'cancel-rename': []
   'start-rename': [entry: FileEntry]
   chmod: [entry: FileEntry]
+  'create-symlink': [entry: FileEntry]
   edit: [entry: FileEntry]
   'edit-root': [entry: FileEntry]
   diff: [entry: FileEntry]
@@ -418,6 +419,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               @cancel-rename="emit('cancel-rename')"
               @start-rename="emit('start-rename', $event)"
               @chmod="emit('chmod', $event)"
+              @create-symlink="emit('create-symlink', $event)"
               @edit="emit('edit', $event)"
               @edit-root="emit('edit-root', $event)"
               @diff="emit('diff', $event)"

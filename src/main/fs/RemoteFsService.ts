@@ -22,7 +22,8 @@ import type {
   FileListResult,
   FileReadResult,
   MonitorDiskUsage,
-  RemoteAdminRequest
+  RemoteAdminRequest,
+  RemoteCreateSymlinkRequest
 } from '../../shared/contract'
 import { parseDiskUsage, splitSections } from '../monitor/procParse'
 import { pickUniqueName } from '../../shared/uniqueName'
@@ -136,6 +137,14 @@ export async function listRemote(
 /** Creates a remote directory. */
 export async function mkdirRemote(sessionId: string, dirPath: string): Promise<void> {
   await SessionManager.getInstance().shell(sessionId).mkdir(dirPath)
+}
+
+export async function createSymlinkRemote(req: RemoteCreateSymlinkRequest): Promise<void> {
+  await SessionManager.getInstance().shell(req.sessionId).createSymlink(
+    req.targetPath,
+    req.linkPath,
+    Boolean(req.overwrite)
+  )
 }
 
 export async function adminRemote(req: RemoteAdminRequest): Promise<void> {

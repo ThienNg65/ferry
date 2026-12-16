@@ -569,6 +569,13 @@ export interface TransferEvent {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Request payload for `fs:remote:admin` - recursive chmod and/or chown via exec. */
+export interface RemoteCreateSymlinkRequest {
+  sessionId: string
+  targetPath: string
+  linkPath: string
+  overwrite?: boolean
+}
+
 export interface RemoteAdminRequest {
   sessionId: string
   path: string
@@ -1305,6 +1312,7 @@ export const INVOKE_CHANNELS = {
   fsRemoteDeleteMany: 'fs:remote:deleteMany',
   fsRemoteChmod: 'fs:remote:chmod',
   fsRemoteAdmin: 'fs:remote:admin',
+  fsRemoteCreateSymlink: 'fs:remote:createSymlink',
   fsLocalReadFile: 'fs:local:readFile',
   fsLocalWriteFile: 'fs:local:writeFile',
   fsRemoteReadFile: 'fs:remote:readFile',
