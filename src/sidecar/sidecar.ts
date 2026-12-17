@@ -25,6 +25,7 @@ import { encodeLine, serve, type WriteLine } from './protocol'
 import { createStageDropHttpHandler } from './wsExtension'
 
 export const SHUTDOWN_DEADLINE_MS = 5_000
+const STAGE_DROP_CLOSE_TIMEOUT_MS = 1_000
 
 export function initSidecarServices(): void {
   registerUpdaterExitHandler(requestSidecarShutdown)
@@ -144,10 +145,20 @@ export function startSidecar(
       return
     }
     await new Promise<void>((resolve) => {
-      try {
-        srv.close(() => resolve())
-      } catch {
+      let settled = false
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
         resolve()
+      }
+      const timer = setTimeout(finish, STAGE_DROP_CLOSE_TIMEOUT_MS)
+      timer.unref?.()
+      try {
+        srv.close(finish)
+        srv.closeAllConnections?.()
+      } catch {
+        finish()
       }
     })
   }
@@ -158,6 +169,8 @@ export function startSidecar(
     const srv = createHttpServer((req, res) => {
       void handler(req, res)
     })
+    srv.requestTimeout = 0
+    srv.headersTimeout = 15_000
     stageDropServer = srv
     srv.on('error', (err) => {
       logAppEvent('warn', 'sidecar.stage_drop_server_error', {

@@ -112,7 +112,14 @@ export function createNativeWebKitTransport(bridge?: NativeBridge): NeutralinoTr
         const record = detail as { channel?: unknown; payload?: unknown }
         if (record.channel === 'sidecar:directEndpoint' && record.payload && typeof record.payload === 'object') {
           const ep = record.payload as { port?: unknown; token?: unknown }
-          if (typeof ep.port === 'number' && typeof ep.token === 'string') {
+          if (
+            typeof ep.port === 'number' &&
+            Number.isInteger(ep.port) &&
+            ep.port > 0 &&
+            ep.port <= 65535 &&
+            typeof ep.token === 'string' &&
+            ep.token.length > 0
+          ) {
             directEndpointLatch.resolve({ port: ep.port, token: ep.token })
             return
           }

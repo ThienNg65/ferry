@@ -68,6 +68,7 @@ function quarantineCorruptFile(cwd: string, configName: string, filePath: string
     seq += 1
   }
   renameSync(filePath, candidate)
+  enforcePosixPrivatePermissions(candidate)
   pruneCorruptBackups(cwd, configName)
   return candidate
 }
