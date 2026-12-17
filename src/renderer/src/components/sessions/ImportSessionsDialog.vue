@@ -238,7 +238,7 @@ async function importSelected(): Promise<void> {
         <div v-else-if="scanned.length === 0" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
           No WinSCP, PuTTY, FileZilla or ~/.ssh/config sessions found on this machine.
         </div>
-        <template v-else>
+        <template v-if="!loading">
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
             <span role="status" aria-live="polite" class="inline-flex items-center gap-1">
               <span>{{ selected.size }} of {{ selectableCount }} ready to import</span>
@@ -277,6 +277,7 @@ async function importSelected(): Promise<void> {
               </div>
             </li>
           </ul>
+        </template>
         </template>
 
         <UAlert v-if="error" role="alert" color="error" variant="soft" :title="error" />
