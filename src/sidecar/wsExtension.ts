@@ -46,6 +46,9 @@ function isAllowedLocalOrigin(origin: string | undefined, nlPort: string): boole
   if (origin === undefined) {
     return true
   }
+  if (!nlPort) {
+    return origin === 'ferry://app' || origin === 'null'
+  }
   return origin === `http://localhost:${nlPort}` || origin === `http://127.0.0.1:${nlPort}`
 }
 
@@ -184,15 +187,22 @@ export function createStageDropHttpHandler(
   }
 }
 
-export function defaultFerryDataDir(): string {
-  if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', 'Ferry')
+export function defaultFerryDataDir(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  if (env.FERRY_DATA_DIR && env.FERRY_DATA_DIR.trim().length > 0) {
+    return env.FERRY_DATA_DIR
   }
-  if (process.platform !== 'win32') {
-    const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config')
-    return path.join(xdg, 'Ferry')
+  const posixHome = env.HOME || os.homedir()
+  if (platform === 'darwin') {
+    return path.join(posixHome, 'Library', 'Application Support', 'Ferry')
   }
-  const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+  if (platform !== 'win32') {
+    const xdg = env.XDG_DATA_HOME || path.join(posixHome, '.local', 'share')
+    return path.join(xdg, 'ferry')
+  }
+  const appData = env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
   return path.join(appData, 'Ferry')
 }
 
