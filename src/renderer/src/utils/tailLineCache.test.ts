@@ -10,13 +10,20 @@ describe('reconcileTailLines', () => {
     expect(second.items[1]).toBe(first.items[1])
   })
 
-  it('preserves stable virtual keys when the rolling window evicts lines', () => {
+  it('preserves stable virtual keys and object identity when the rolling window evicts lines', () => {
     const first = reconcileTailLines(['INFO one', 'WARN two', 'ERROR three'], 0, null)
     const second = reconcileTailLines(['WARN two', 'ERROR three', 'DEBUG four'], 1, first)
-    expect(second.items.map((line) => [line.originalIndex, line.sequence])).toEqual([
-      [0, 1], [1, 2], [2, 3]
-    ])
+    expect(second.items.map((line) => line.sequence)).toEqual([1, 2, 3])
+    expect(second.items[0]).toBe(first.items[1])
+    expect(second.items[1]).toBe(first.items[2])
     expect(second.items.map((line) => line.text)).toEqual(['WARN two', 'ERROR three', 'DEBUG four'])
+  })
+
+  it('skips level parsing in rawFormat mode and rebuilds when rawFormat is disabled', () => {
+    const raw = reconcileTailLines(['ERROR failed', 'WARN slow'], 0, null, true)
+    expect(raw.items.map((line) => line.level)).toEqual(['default', 'default'])
+    const formatted = reconcileTailLines(['ERROR failed', 'WARN slow'], 0, raw, false)
+    expect(formatted.items.map((line) => line.level)).toEqual(['error', 'warn'])
   })
 
   it('rebuilds correctly after clearing the stream or replacing the buffer', () => {
@@ -24,7 +31,7 @@ describe('reconcileTailLines', () => {
     const cleared = reconcileTailLines([], 0, first)
     const restarted = reconcileTailLines(['INFO fresh'], 0, cleared)
     expect(restarted.items).toEqual([
-      { originalIndex: 0, sequence: 0, text: 'INFO fresh', level: 'info' }
+      { sequence: 0, text: 'INFO fresh', level: 'info' }
     ])
     const replaced = reconcileTailLines(['WARN replaced'], 0, restarted)
     expect(replaced.items[0].level).toBe('warn')
@@ -33,6 +40,6 @@ describe('reconcileTailLines', () => {
   it('handles batches larger than the retained window', () => {
     const before = reconcileTailLines(['INFO old'], 0, null)
     const after = reconcileTailLines(['ERROR latest'], 10, before)
-    expect(after.items[0]).toMatchObject({ sequence: 10, originalIndex: 0, level: 'error' })
+    expect(after.items[0]).toMatchObject({ sequence: 10, level: 'error' })
   })
 })

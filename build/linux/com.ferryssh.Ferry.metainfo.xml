@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.ferryssh.Ferry</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://www.ferryssh.com/terms</project_license>
+  <name>Ferry</name>
+  <summary>Fast native SSH, SFTP, and terminal workspace</summary>
+  <developer id="com.ferryssh">
+    <name>Ferry</name>
+  </developer>
+  <description>
+    <p>
+      Ferry is a native SSH, SFTP, and terminal client with encrypted vaults,
+      port forwarding, snippet automation, and multi-tab workspaces.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.ferryssh.Ferry.desktop</launchable>
+  <url type="homepage">https://www.ferryssh.com</url>
+  <url type="help">https://www.ferryssh.com/docs</url>
+  <url type="bugtracker">https://github.com/ThienNg65/ferry-release/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Dual-pane SFTP and integrated SSH terminal</caption>
+      <image>https://raw.githubusercontent.com/ThienNg65/ferry-release/main/assets/files.jpg</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.12.0" date="2026-12-13" />
+  </releases>
+</component>

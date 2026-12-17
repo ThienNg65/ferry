@@ -131,10 +131,13 @@ export interface StopSessionOptions {
 
 export interface PortForwardingManagerOptions {
   unforwardTimeoutMs?: number
+  remoteConnectTimeoutMs?: number
+  createConnection?: typeof net.createConnection
 }
 
 const DEFAULT_BIND_HOST = '127.0.0.1'
 const DEFAULT_UNFORWARD_TIMEOUT_MS = 3_000
+const DEFAULT_REMOTE_CONNECT_TIMEOUT_MS = 10_000
 const INVALID_HOST_PUNCTUATION_RE = /[\s"'`$;\\[\]]/
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '*'])
@@ -433,9 +436,13 @@ export class PortForwardingManager {
   private readonly sessions = new Map<string, SessionTunnelState>()
   private readonly listeners = new Set<(event: TunnelStatusEvent) => void>()
   private readonly unforwardTimeoutMs: number
+  private readonly remoteConnectTimeoutMs: number
+  private readonly createConnection: typeof net.createConnection
 
   constructor(options: PortForwardingManagerOptions = {}) {
     this.unforwardTimeoutMs = options.unforwardTimeoutMs ?? DEFAULT_UNFORWARD_TIMEOUT_MS
+    this.remoteConnectTimeoutMs = options.remoteConnectTimeoutMs ?? DEFAULT_REMOTE_CONNECT_TIMEOUT_MS
+    this.createConnection = options.createConnection ?? net.createConnection
   }
 
   static getInstance(): PortForwardingManager {
@@ -982,20 +989,29 @@ export class PortForwardingManager {
     channel.pause()
     matched.activeChannels.add(channel)
 
-    const localSocket = net.createConnection({
+    const localSocket = this.createConnection({
       host: matched.rule.targetHost,
       port: matched.rule.targetPort
     })
     matched.activeSockets.add(localSocket)
 
     let connected = false
+    let connectTimer: NodeJS.Timeout | undefined
+    const clearConnectTimer = (): void => {
+      if (connectTimer) {
+        clearTimeout(connectTimer)
+        connectTimer = undefined
+      }
+    }
     const onPreConnectChannelClose = (): void => {
+      clearConnectTimer()
       matched.activeChannels.delete(channel)
       if (!connected && !localSocket.destroyed) {
         localSocket.destroy()
       }
     }
     const onPreConnectSocketClose = (): void => {
+      clearConnectTimer()
       matched.activeSockets.delete(localSocket)
       if (!connected && !channel.destroyed) {
         channel.destroy()
@@ -1006,7 +1022,31 @@ export class PortForwardingManager {
     channel.on('error', onPreConnectChannelClose)
     localSocket.once('close', onPreConnectSocketClose)
 
+    connectTimer = setTimeout(() => {
+      connectTimer = undefined
+      if (connected) {
+        return
+      }
+      connected = true
+      channel.removeListener('close', onPreConnectChannelClose)
+      channel.removeListener('error', onPreConnectChannelClose)
+      localSocket.removeListener('close', onPreConnectSocketClose)
+      matched.activeSockets.delete(localSocket)
+      matched.activeChannels.delete(channel)
+      matched.lastError = `Target ${matched.rule.targetHost}:${matched.rule.targetPort} timed out after ${this.remoteConnectTimeoutMs}ms`
+      channel.destroy()
+      localSocket.destroy()
+      this.emit({
+        sessionId: state.sessionId,
+        ruleId: matched.rule.id,
+        status: matched.status,
+        tunnel: this.toPublicInfo(matched)
+      })
+    }, this.remoteConnectTimeoutMs)
+    connectTimer.unref?.()
+
     localSocket.once('connect', () => {
+      clearConnectTimer()
       connected = true
       channel.removeListener('close', onPreConnectChannelClose)
       channel.removeListener('error', onPreConnectChannelClose)
@@ -1025,6 +1065,7 @@ export class PortForwardingManager {
     })
 
     localSocket.on('error', (err) => {
+      clearConnectTimer()
       if (!connected) {
         channel.removeListener('close', onPreConnectChannelClose)
         channel.removeListener('error', onPreConnectChannelClose)
