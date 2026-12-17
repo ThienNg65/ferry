@@ -140,17 +140,21 @@ export async function mkdirRemote(sessionId: string, dirPath: string): Promise<v
   await SessionManager.getInstance().shell(sessionId).mkdir(dirPath)
 }
 
-export async function adminRemote(req: RemoteAdminRequest): Promise<void> {
+export async function adminRemote(req: RemoteAdminRequest, signal?: AbortSignal): Promise<void> {
   const shell = SessionManager.getInstance().shell(req.sessionId)
+  const scope = req.recursiveScope ?? 'all'
   const commands: string[] = []
   if (req.mode) {
-    commands.push(buildChmodCommand(req.path, req.mode, Boolean(req.recursive)))
+    commands.push(buildChmodCommand(req.path, req.mode, Boolean(req.recursive), scope))
   }
   if (req.owner || req.group) {
-    commands.push(buildChownCommand(req.path, req.owner ?? '', req.group ?? '', Boolean(req.recursive)))
+    commands.push(buildChownCommand(req.path, req.owner ?? '', req.group ?? '', Boolean(req.recursive), scope))
   }
   for (const command of commands) {
-    const result = await shell.exec(command)
+    if (signal?.aborted) {
+      throw new SshError('CANCELLED', `Permission change on "${req.path}" was cancelled`)
+    }
+    const result = await shell.exec(command, signal ? { signal } : undefined)
     if (result.code !== 0) {
       throw new SshError('SSH_EXEC', result.stderr.trim() || `Command exited with code ${result.code}`)
     }
