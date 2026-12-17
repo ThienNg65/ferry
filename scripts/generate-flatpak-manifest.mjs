@@ -1,10 +1,11 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const APP_ID = 'com.ferryssh.Ferry'
 const RELEASE_URL = 'https://github.com/ThienNg65/ferry-release/releases/download'
-const DEFAULT_OUTPUT = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'flatpak', `${APP_ID}.yml`)
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const DEFAULT_OUTPUT = resolve(REPO_ROOT, 'dist', 'flatpak', `${APP_ID}.yml`)
 
 function assertSha256(value, label) {
   if (!/^[a-f0-9]{64}$/i.test(value ?? '')) {
@@ -34,7 +35,7 @@ export function renderFlatpakManifest({ version, x64Sha256, arm64Sha256 }) {
     '  - --device=dri',
     '  - --socket=ssh-auth',
     '  - --talk-name=org.freedesktop.secrets',
-    '  - --filesystem=home',
+    '  - --filesystem=~/.ssh:ro',
     '',
     'modules:',
     '  - name: ferry',
@@ -78,8 +79,14 @@ export async function generateFlatpakManifest({
 }) {
   const manifest = renderFlatpakManifest({ version, x64Sha256, arm64Sha256 })
   const target = resolve(outputPath)
-  await mkdir(dirname(target), { recursive: true })
+  const outDir = dirname(target)
+  await mkdir(outDir, { recursive: true })
   await writeFile(target, manifest, 'utf8')
+  await Promise.all([
+    copyFile(resolve(REPO_ROOT, 'build', 'linux', `${APP_ID}.desktop`), resolve(outDir, `${APP_ID}.desktop`)),
+    copyFile(resolve(REPO_ROOT, 'build', 'linux', `${APP_ID}.metainfo.xml`), resolve(outDir, `${APP_ID}.metainfo.xml`)),
+    copyFile(resolve(REPO_ROOT, 'resources', 'ferry.png'), resolve(outDir, `${APP_ID}.png`))
+  ])
   return target
 }
 
