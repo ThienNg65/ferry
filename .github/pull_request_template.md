@@ -13,6 +13,7 @@
 
 - [ ] Tests
 - [ ] Typecheck / build
+- [ ] Touches Windows packaging/native behavior outside the filtered paths? Add the `ci:full` label.
 - [ ] Independent review (when required)
 
 ## Approval checkpoint

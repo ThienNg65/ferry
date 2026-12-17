@@ -18,12 +18,14 @@ import {
 import type { RemoteShell, SftpEntry } from '../ssh/RemoteShell'
 import type {
   CopyManyResult,
+  DirectorySizeResult,
   FileEntry,
   FileListResult,
   FileReadResult,
   MonitorDiskUsage,
   RemoteAdminRequest
 } from '../../shared/contract'
+import { calculateRemoteDirectorySize } from './directorySize'
 import { parseDiskUsage, splitSections } from '../monitor/procParse'
 import { pickUniqueName } from '../../shared/uniqueName'
 import { buildChmodCommand, buildChownCommand } from './permissionCommands'
@@ -378,7 +380,49 @@ export async function statRemoteForEdit(sessionId: string, remotePath: string): 
   }
 }
 
-function writeRemoteFile(sftp: SFTPWrapper, localPath: string, remotePath: string): Promise<void> {
+function watchUploadLiveness(
+  source: NodeJS.ReadableStream,
+  timeouts: SftpReadStreamTimeouts,
+  onTimeout: (error: SshError) => void
+): () => void {
+  const idleTimeoutMs = timeouts.idleTimeoutMs ?? DEFAULT_SFTP_READ_IDLE_TIMEOUT_MS
+  const timeoutMs = timeouts.timeoutMs ?? DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  let deadlineTimer: ReturnType<typeof setTimeout> | null = null
+  const stop = (): void => {
+    if (idleTimer) clearTimeout(idleTimer)
+    if (deadlineTimer) clearTimeout(deadlineTimer)
+    idleTimer = null
+    deadlineTimer = null
+    source.removeListener('data', armIdle)
+  }
+  function armIdle(): void {
+    if (idleTimeoutMs <= 0) return
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      stop()
+      onTimeout(new SshError('SSH_TIMEOUT', `Upload stalled: no data accepted for ${idleTimeoutMs}ms`, true))
+    }, idleTimeoutMs)
+    idleTimer.unref?.()
+  }
+  if (timeoutMs > 0) {
+    deadlineTimer = setTimeout(() => {
+      stop()
+      onTimeout(new SshError('SSH_TIMEOUT', `Upload exceeded ${timeoutMs}ms`, true))
+    }, timeoutMs)
+    deadlineTimer.unref?.()
+  }
+  source.on('data', armIdle)
+  armIdle()
+  return stop
+}
+
+function writeRemoteFile(
+  sftp: SFTPWrapper,
+  localPath: string,
+  remotePath: string,
+  timeouts: SftpReadStreamTimeouts = {}
+): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     // ssh2's automatic close destroys the writable in _final, suppressing
     // Node's finish event. Close it explicitly after the writes finish.
@@ -386,11 +430,14 @@ function writeRemoteFile(sftp: SFTPWrapper, localPath: string, remotePath: strin
     const readStream = createReadStream(localPath)
     let settled = false
     let finished = false
+    const stopWatching = watchUploadLiveness(readStream, timeouts, (error) => fail(error))
     const fail = (error: SshError): void => {
       if (settled) return
       settled = true
+      stopWatching()
       readStream.unpipe(writeStream)
       readStream.destroy()
+      writeStream.on('error', () => undefined)
       writeStream.destroy()
       reject(error)
     }
@@ -411,6 +458,7 @@ function writeRemoteFile(sftp: SFTPWrapper, localPath: string, remotePath: strin
         return
       }
       settled = true
+      stopWatching()
       resolve()
     })
     readStream.pipe(writeStream)
@@ -612,24 +660,42 @@ const SUDO_UPLOAD_SCRIPT = [
   'trap - EXIT INT TERM'
 ].join('\n')
 
-export async function uploadForEditSudo(sessionId: string, localPath: string, remotePath: string): Promise<void> {
+export async function uploadForEditSudo(
+  sessionId: string,
+  localPath: string,
+  remotePath: string,
+  timeouts: SftpReadStreamTimeouts = {}
+): Promise<void> {
   const shell = SessionManager.getInstance().shell(sessionId)
   const stdinStream = createReadStream(localPath)
   const cmd = `sudo -n sh -c ${shellEscape(SUDO_UPLOAD_SCRIPT)} sh ${shellEscape(remotePath)}`
-  const res = await shell.execStream(cmd, { stdinStream })
-  if (res.code !== 0) {
-    throwSudoError(res.code, res.stderr)
+  const stopWatching = watchUploadLiveness(stdinStream, timeouts, (error) => stdinStream.destroy(error))
+  try {
+    const res = await shell.execStream(cmd, {
+      stdinStream,
+      timeoutMs: timeouts.timeoutMs ?? DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS
+    })
+    if (res.code !== 0) {
+      throwSudoError(res.code, res.stderr)
+    }
+  } finally {
+    stopWatching()
   }
 }
 
-export async function uploadForEdit(sessionId: string, localPath: string, remotePath: string): Promise<void> {
+export async function uploadForEdit(
+  sessionId: string,
+  localPath: string,
+  remotePath: string,
+  timeouts: SftpReadStreamTimeouts = {}
+): Promise<void> {
   const shell = SessionManager.getInstance().shell(sessionId)
   const sftp = await shell.sftp()
   const target = await resolveRemotePath(sftp, remotePath)
   const existing = await statRemoteForEdit(sessionId, target)
   const tempPath = `${target}.ferry-tmp-${randomBytes(4).toString('hex')}`
   try {
-    await writeRemoteFile(sftp, localPath, tempPath)
+    await writeRemoteFile(sftp, localPath, tempPath, timeouts)
     if (existing.kind === 'ok' && existing.mode !== null && existing.mode !== undefined) {
       await shell.chmod(tempPath, existing.mode.toString(8).padStart(4, '0')).catch(() => undefined)
     }
@@ -1079,5 +1145,35 @@ export async function diskUsageRemote(sessionId: string, targetPath: string): Pr
     return parsed
   } catch {
     return null
+  }
+}
+
+const activeDirSizeControllers = new Map<string, AbortController>()
+
+export async function calculateDirectorySizeRemote(
+  sessionId: string,
+  dirPath: string,
+  requestId?: string
+): Promise<DirectorySizeResult> {
+  const shell = SessionManager.getInstance().shell(sessionId)
+  const controller = new AbortController()
+  if (requestId) {
+    activeDirSizeControllers.get(requestId)?.abort()
+    activeDirSizeControllers.set(requestId, controller)
+  }
+  try {
+    return await calculateRemoteDirectorySize(shell, dirPath, controller.signal)
+  } finally {
+    if (requestId && activeDirSizeControllers.get(requestId) === controller) {
+      activeDirSizeControllers.delete(requestId)
+    }
+  }
+}
+
+export function cancelCalculateDirectorySizeRemote(requestId: string): void {
+  const controller = activeDirSizeControllers.get(requestId)
+  if (controller) {
+    activeDirSizeControllers.delete(requestId)
+    controller.abort()
   }
 }

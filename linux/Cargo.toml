@@ -1,0 +1,21 @@
+[package]
+name = "ferry-linux"
+version = "1.14.1"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "ferry"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+gtk4 = { version = "0.9", features = ["v4_10"] }
+libc = "0.2"
+serde_json = "1"
+webkit6 = "0.4"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

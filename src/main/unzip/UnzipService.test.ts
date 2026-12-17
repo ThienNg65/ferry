@@ -7,7 +7,8 @@ import { shellOctalEscape } from '../ssh/shellEscape'
 import { buildExtractCommand } from './UnzipService'
 
 function hasShell(): boolean {
-  return spawnSync('sh', ['-c', 'true']).status === 0
+  // UnzipService validates POSIX absolute paths ('/...'); Windows tmpdir() paths fail under Git Bash sh.
+  return process.platform !== 'win32' && spawnSync('sh', ['-c', 'true']).status === 0
 }
 
 describe('buildExtractCommand', () => {

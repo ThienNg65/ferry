@@ -1,4 +1,6 @@
 import { TransferQueue } from '../transfer/TransferQueue'
+import { LicenseService, requirePro } from '../license/LicenseService'
+import { FREE_MAX_ACTIVE_TABS } from '../../shared/license'
 import type { Client, ClientChannel, ConnectConfig, HostVerifier } from 'ssh2'
 import type { Duplex } from 'stream'
 import { randomUUID } from 'crypto'
@@ -59,6 +61,7 @@ interface ConnectInput {
   privateKeyPath?: string
   /** Overrides the platform-default ssh-agent socket/pipe path (agent auth only). */
   agentPath?: string
+  forwardAgent?: boolean
   password?: string
   passphrase?: string
   /** Decrypted jump-host chain, ordered hop 0 first, if this connect tunnels through one or more bastions. */
@@ -96,6 +99,7 @@ interface HopAuth {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   password?: string
   passphrase?: string
 }
@@ -360,6 +364,7 @@ export class SessionManager {
     sessionId: string,
     trustedHostKey?: TrustedHostKey
   ): Promise<SessionOpenResult> {
+    this.enforceTabLimit(sessionId)
     const site = SiteStore.getInstance().getRaw(siteId)
     if (!site) {
       throw new SshError('NOT_FOUND', `Site ${siteId} not found`)
@@ -376,6 +381,7 @@ export class SessionManager {
         authMethod: site.authMethod,
         privateKeyPath: site.privateKeyPath,
         agentPath: site.agentPath,
+        forwardAgent: site.forwardAgent,
         // Gated on the site's own authMethod, not just "is a password stored" —
         // otherwise a site switched to privateKey/agent auth would still hand a
         // leftover stored password to any keyboard-interactive prompt matching
@@ -389,10 +395,34 @@ export class SessionManager {
       trustedHostKey
     )
     if (site.tunnels && site.tunnels.some((rule) => rule.autoStart)) {
-      const activeClient = this.client(sessionId) as unknown as PortForwardingSshClient | null
-      void PortForwardingManager.getInstance().startAutoTunnels(sessionId, activeClient, site.tunnels)
+      if (LicenseService.getInstance().isPro()) {
+        const activeClient = this.client(sessionId) as unknown as PortForwardingSshClient | null
+        void PortForwardingManager.getInstance().startAutoTunnels(sessionId, activeClient, site.tunnels)
+      } else {
+        const pfm = PortForwardingManager.getInstance()
+        for (const rule of site.tunnels) {
+          if (rule.autoStart) {
+            pfm.emitSkipped(sessionId, rule)
+          }
+        }
+      }
     }
     return site.localInitialPath ? { ...result, localInitialPath: site.localInitialPath } : result
+  }
+
+  private activeSessionCount(exceptSessionId: string): number {
+    const ids = new Set<string>(this.pendingConnects.keys())
+    for (const [id, entry] of this.sessions) {
+      if (entry.status === 'connecting' || entry.status === 'connected') ids.add(id)
+    }
+    ids.delete(exceptSessionId)
+    return ids.size
+  }
+
+  private enforceTabLimit(sessionId: string): void {
+    if (this.activeSessionCount(sessionId) >= FREE_MAX_ACTIVE_TABS) {
+      requirePro('tabs_limit')
+    }
   }
 
   /** Opens an ad-hoc session that isn't saved as a site. See {@link openFromSite} for `trustedHostKey`. */
@@ -401,6 +431,7 @@ export class SessionManager {
     sessionId: string,
     trustedHostKey?: TrustedHostKey
   ): Promise<SessionOpenResult> {
+    this.enforceTabLimit(sessionId)
     const result = await this.connect(
       sessionId,
       null,
@@ -557,6 +588,7 @@ export class SessionManager {
         config.passphrase = auth.passphrase
       }
     }
+    applyAgentForwarding(config, auth)
     return { config, hostKeyMismatch, agentIdentityCount }
   }
 
@@ -719,9 +751,13 @@ export class SessionManager {
       cancelledEarly = true
     }
     this.pendingConnects.set(sessionId, cancelPending)
-    const { Client: SshClient } = await import('ssh2')
-    if (this.pendingConnects.get(sessionId) === cancelPending) {
-      this.pendingConnects.delete(sessionId)
+    let SshClient: typeof import('ssh2').Client
+    try {
+      ;({ Client: SshClient } = await import('ssh2'))
+    } finally {
+      if (this.pendingConnects.get(sessionId) === cancelPending) {
+        this.pendingConnects.delete(sessionId)
+      }
     }
     if (cancelledEarly) {
       throw new SshError('CANCELLED', 'Connection cancelled')
@@ -889,7 +925,7 @@ export class SessionManager {
           input.host,
           input.port,
           input.username,
-          { authMethod: input.authMethod, privateKeyPath: input.privateKeyPath, agentPath: input.agentPath, password: input.password, passphrase: input.passphrase },
+          { authMethod: input.authMethod, privateKeyPath: input.privateKeyPath, agentPath: input.agentPath, forwardAgent: input.forwardAgent, password: input.password, passphrase: input.passphrase },
           trustedHostKey,
           () => !aborted && this.sessions.get(sessionId) === entry,
           (fingerprint) => verifiedFingerprints.set(hops.length, fingerprint),
@@ -1155,6 +1191,24 @@ export class SessionManager {
   private broadcastProgress(sessionId: string, message: string): void {
     const payload = { sessionId, message }
     getHost().broadcast(EVENT_CHANNELS.sessionProgress, payload)
+  }
+}
+
+export function applyAgentForwarding(
+  config: ConnectConfig,
+  auth: Pick<HopAuth, 'authMethod' | 'agentPath' | 'forwardAgent'>,
+  platform: NodeJS.Platform = process.platform,
+  envSock: string | undefined = process.env.SSH_AUTH_SOCK
+): void {
+  if (!auth.forwardAgent) {
+    return
+  }
+  config.agentForward = true
+  if (!config.agent) {
+    const resolvedAgent = auth.agentPath || (platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : envSock)
+    if (resolvedAgent) {
+      config.agent = resolvedAgent
+    }
   }
 }
 

@@ -7,7 +7,7 @@ import {
   type UpdateState
 } from '../../shared/contract'
 import { AppSettingsStore } from '../app/AppSettingsStore'
-import { isStoreManaged, storeName } from '../host/distribution'
+import { isPackageManaged, isStoreManaged, storeName } from '../host/distribution'
 import { host } from '../host/host'
 import {
   compareSemver,
@@ -27,8 +27,12 @@ function getIsPackaged(): boolean {
   return Boolean(host().isPackaged)
 }
 
+function isExternallyManaged(): boolean {
+  return isStoreManaged() || isPackageManaged()
+}
+
 function isAutoUpdateEnabled(): boolean {
-  return getIsPackaged() && !isStoreManaged() && process.env['FERRY_DISABLE_AUTO_UPDATE'] !== '1'
+  return getIsPackaged() && !isExternallyManaged() && process.env['FERRY_DISABLE_AUTO_UPDATE'] !== '1'
 }
 
 function getAppVersion(): string {
@@ -40,7 +44,7 @@ function ensureState(): UpdateState {
     currentState = {
       status: isAutoUpdateEnabled() ? 'idle' : 'disabled',
       currentVersion: getAppVersion(),
-      ...(isStoreManaged() ? { managedBy: storeName() } : {})
+      ...(isExternallyManaged() ? { managedBy: storeName() } : {})
     }
   }
   return currentState
@@ -183,7 +187,7 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
     updateState({ status: 'disabled', availableVersion: undefined, progress: undefined, error: undefined })
     return {
       status: 'disabled',
-      error: isStoreManaged()
+      error: isExternallyManaged()
         ? `Updates are managed by ${storeName()}`
         : 'Updates are disabled in development mode'
     }
@@ -241,7 +245,7 @@ export async function checkForUpdates(isManual = false): Promise<CheckUpdateResu
 
 /** Re-verifies, launches the downloaded installer, and schedules clean sidecar shutdown after IPC reply. */
 export async function installUpdateNow(): Promise<void> {
-  if (isStoreManaged() || installInFlight) {
+  if (isExternallyManaged() || installInFlight) {
     return
   }
   installInFlight = true

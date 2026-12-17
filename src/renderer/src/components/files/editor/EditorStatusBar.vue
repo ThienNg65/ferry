@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { EDITOR_LANGUAGES, getEditorLanguage } from '../../../utils/editorLanguages'
 import { formatBytes } from '../../../utils/format'
+import FeatureTooltip from '../../shell/FeatureTooltip.vue'
 
 export type EditorSyncStatus =
   | 'local'
@@ -19,7 +20,8 @@ const props = defineProps<{
   languageId: string
   indentMode: 'spaces' | 'tabs'
   tabSize: number
-  lineEnding: 'LF' | 'CRLF'
+  lineEnding: 'LF' | 'CRLF' | 'Mixed'
+  hasBom?: boolean
   fileSize: number | null
   errorCount: number
   warningCount: number
@@ -32,6 +34,7 @@ const emit = defineEmits<{
   nextDiagnostic: []
   toggleIndentMode: []
   toggleLineEnding: []
+  toggleBom: []
   selectLanguage: [languageId: string]
 }>()
 
@@ -76,51 +79,66 @@ const statusPill = computed(() => {
         <span v-if="viaSudo" class="text-warning">(sudo)</span>
       </span>
 
-      <button
-        type="button"
-        class="flex items-center gap-1.5 rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        :class="errorCount > 0 ? 'text-error' : warningCount > 0 ? 'text-warning' : 'text-muted'"
-        title="Jump to next diagnostic"
-        @click="emit('nextDiagnostic')"
-      >
-        <UIcon
-          :name="errorCount > 0 ? 'i-lucide-circle-x' : warningCount > 0 ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
-          class="size-3"
-        />
-        <span>{{ errorCount }}E · {{ warningCount }}W</span>
-      </button>
+      <FeatureTooltip tooltip-id="editorDiagnostics">
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          :class="errorCount > 0 ? 'text-error' : warningCount > 0 ? 'text-warning' : 'text-muted'"
+          aria-label="Jump to next diagnostic"
+          @click="emit('nextDiagnostic')"
+        >
+          <UIcon
+            :name="errorCount > 0 ? 'i-lucide-circle-x' : warningCount > 0 ? 'i-lucide-triangle-alert' : 'i-lucide-circle-check'"
+            class="size-3"
+          />
+          <span>{{ errorCount }}E · {{ warningCount }}W</span>
+        </button>
+      </FeatureTooltip>
     </div>
 
     <div class="flex shrink-0 items-center gap-2.5">
-      <button
-        type="button"
-        class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        title="Go to Line (Ctrl+G)"
-        @click="emit('goToLine')"
-      >
-        Ln {{ line }}, Col {{ col }}
-        <span v-if="selectionLength > 0" class="text-primary">({{ selectionLength }} sel)</span>
-      </button>
+      <FeatureTooltip tooltip-id="editorGoToLine">
+        <button
+          type="button"
+          class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Go to Line (Ctrl+G)"
+          @click="emit('goToLine')"
+        >
+          Ln {{ line }}, Col {{ col }}
+          <span v-if="selectionLength > 0" class="text-primary">({{ selectionLength }} sel)</span>
+        </button>
+      </FeatureTooltip>
+
+      <FeatureTooltip tooltip-id="editorIndentMode">
+        <button
+          type="button"
+          class="rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Toggle Spaces or Tabs"
+          @click="emit('toggleIndentMode')"
+        >
+          {{ indentMode === 'spaces' ? `Spaces: ${tabSize}` : `Tabs: ${tabSize}` }}
+        </button>
+      </FeatureTooltip>
+
+      <FeatureTooltip tooltip-id="editorLineEnding">
+        <button
+          type="button"
+          class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
+          aria-label="Convert line endings (LF or CRLF)"
+          @click="emit('toggleLineEnding')"
+        >
+          {{ lineEnding }}
+        </button>
+      </FeatureTooltip>
 
       <button
         type="button"
-        class="rounded-xs px-1 hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        title="Toggle Spaces / Tabs"
-        @click="emit('toggleIndentMode')"
+        class="hidden rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary sm:inline"
+        aria-label="Toggle UTF-8 BOM"
+        @click="emit('toggleBom')"
       >
-        {{ indentMode === 'spaces' ? `Spaces: ${tabSize}` : `Tabs: ${tabSize}` }}
+        {{ hasBom ? 'UTF-8 BOM' : 'UTF-8' }}
       </button>
-
-      <button
-        type="button"
-        class="rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary"
-        title="Convert line endings (LF / CRLF)"
-        @click="emit('toggleLineEnding')"
-      >
-        {{ lineEnding }}
-      </button>
-
-      <span class="hidden sm:inline">UTF-8</span>
 
       <UDropdownMenu :items="languageMenuItems">
         <button

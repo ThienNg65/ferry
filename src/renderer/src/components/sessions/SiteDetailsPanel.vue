@@ -3,17 +3,29 @@ import { computed, onUnmounted, ref } from 'vue'
 import type { Site } from '@shared/contract'
 import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL } from '../../utils/environment'
 
-const props = defineProps<{
-  site: Site
-  icon: string
-  /** Site already has a connected tab, so Connect switches to it. */
-  connected: boolean
-  /** This site's connection is opening (drives the spinner). */
-  connecting: boolean
-  /** Any connection is opening (disables Connect so a second request can't redirect it). */
-  busy: boolean
-  duplicating?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    site: Site
+    icon?: string
+    /** Site already has a connected tab, so Connect switches to it. */
+    connected: boolean
+    /** This site's connection is opening (drives the spinner). */
+    connecting: boolean
+    /** Any connection is opening (disables Connect so a second request can't redirect it). */
+    busy: boolean
+    duplicating?: boolean
+    closeLabel?: string
+    equalHeight?: boolean
+    headingTag?: 'h1' | 'h2'
+  }>(),
+  {
+    icon: undefined,
+    duplicating: false,
+    closeLabel: 'Back to Quick Connect',
+    equalHeight: false,
+    headingTag: 'h2'
+  }
+)
 
 const emit = defineEmits<{
   connect: []
@@ -80,6 +92,7 @@ const rows = computed(() => {
       mono: Boolean(s.agentPath)
     })
   }
+  if (s.forwardAgent) out.push({ label: 'Agent forwarding', value: 'Enabled (trusted host)' })
   if (s.group) out.push({ label: 'Group', value: s.group })
   if (s.environment) out.push({ label: 'Environment', value: ENVIRONMENT_LABEL[s.environment] })
   if (s.remoteInitialPath) out.push({ label: 'Remote path', value: s.remoteInitialPath, mono: true })
@@ -95,14 +108,15 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="equalHeight ? { root: 'h-full flex flex-col', body: 'flex-1' } : undefined">
     <template #header>
       <div class="flex items-start gap-3">
-        <div class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted">
-          <UIcon :name="icon" class="size-4" />
-        </div>
         <div class="min-w-0 flex-1">
-          <h2 id="connect-panel-heading" class="flex min-w-0 items-center gap-1.5 text-base font-medium text-highlighted">
+          <component
+            :is="headingTag"
+            id="connect-panel-heading"
+            class="flex min-w-0 items-center gap-1.5 text-base font-semibold tracking-[-0.015em] text-highlighted"
+          >
             <span
               v-if="site.environment"
               class="size-2 shrink-0 rounded-full"
@@ -111,51 +125,62 @@ const rows = computed(() => {
             />
             <span v-if="site.environment" class="sr-only">({{ ENVIRONMENT_LABEL[site.environment] }})</span>
             <span class="truncate">{{ site.name }}</span>
-          </h2>
+          </component>
           <div class="flex items-center gap-1">
-            <p class="truncate font-mono text-xs text-muted">{{ site.username }}@{{ site.host }}:{{ site.port }}</p>
+            <p class="truncate font-mono text-xs tabular-nums text-muted">{{ site.username }}@{{ site.host }}:{{ site.port }}</p>
             <UTooltip :text="copied ? 'Copied!' : 'Copy user@host'">
               <UButton
                 :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
                 size="xs"
                 color="neutral"
                 variant="ghost"
+                class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
                 :aria-label="copied ? 'Copied user@host' : 'Copy user@host'"
                 @click="copyAddress"
               />
             </UTooltip>
           </div>
         </div>
-        <UTooltip text="Back to Quick Connect (Esc)">
+        <UTooltip :text="`${closeLabel} (Esc)`">
           <UButton
             icon="i-lucide-x"
             size="sm"
             color="neutral"
             variant="ghost"
-            aria-label="Back to Quick Connect"
+            class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+            :aria-label="closeLabel"
             @click="emit('close')"
           />
         </UTooltip>
       </div>
     </template>
 
-    <dl class="grid grid-cols-[6.5rem_1fr] gap-x-4 gap-y-2.5 text-sm">
-      <template v-for="row in rows" :key="row.label">
-        <dt class="text-muted">{{ row.label }}</dt>
+    <dl class="divide-y divide-default/15 dark:divide-white/10 text-row">
+      <div
+        v-for="row in rows"
+        :key="row.label"
+        class="grid grid-cols-[6.5rem_1fr] items-baseline gap-x-4 py-2 first:pt-0 last:pb-0"
+      >
+        <dt class="text-xs text-muted">{{ row.label }}</dt>
         <dd
           class="min-w-0 break-words"
-          :class="[row.warn ? 'text-warning' : 'text-default', row.mono ? 'font-mono text-xs leading-5' : '']"
+          :class="[row.warn ? 'text-warning' : 'text-default', row.mono ? 'font-mono text-xs tabular-nums leading-5' : '']"
         >
-          {{ row.value }}
+          <UIcon
+            v-if="row.warn"
+            name="i-lucide-alert-circle"
+            aria-hidden="true"
+            class="mr-1 inline-block size-3.5 align-[-2px] shrink-0"
+          />{{ row.value }}
         </dd>
-      </template>
+      </div>
     </dl>
 
     <template #footer>
       <div class="flex flex-wrap items-center gap-2 [flex-wrap:balance]">
         <UButton
           icon="i-lucide-play"
-          class="min-w-fit flex-1 justify-center whitespace-nowrap"
+          class="min-w-fit flex-1 justify-center whitespace-nowrap max-md:min-h-11"
           :loading="connecting"
           :disabled="busy"
           @click="emit('connect')"
@@ -167,7 +192,7 @@ const rows = computed(() => {
           color="neutral"
           variant="outline"
           icon="i-lucide-plus-square"
-          class="shrink-0 whitespace-nowrap"
+          class="shrink-0 whitespace-nowrap max-md:min-h-11"
           :disabled="busy"
           @click="emit('connectNewTab')"
         >
@@ -178,13 +203,13 @@ const rows = computed(() => {
           color="neutral"
           variant="outline"
           icon="i-lucide-unplug"
-          class="shrink-0 whitespace-nowrap"
+          class="shrink-0 whitespace-nowrap max-md:min-h-11"
           @click="emit('disconnect')"
         >
           Disconnect
         </UButton>
         <div class="ml-auto flex shrink-0 items-center gap-1.5">
-          <UButton color="neutral" variant="outline" icon="i-lucide-pencil" class="whitespace-nowrap" @click="emit('edit')">
+          <UButton color="neutral" variant="outline" icon="i-lucide-pencil" class="whitespace-nowrap max-md:min-h-11" @click="emit('edit')">
             Edit
           </UButton>
           <UTooltip text="Duplicate site">
@@ -193,6 +218,7 @@ const rows = computed(() => {
               variant="ghost"
               size="sm"
               icon="i-lucide-copy"
+              class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
               aria-label="Duplicate site"
               :loading="duplicating"
               @click="emit('duplicate')"
@@ -204,13 +230,13 @@ const rows = computed(() => {
               variant="ghost"
               size="sm"
               icon="i-lucide-trash-2"
+              class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
               aria-label="Delete site"
               @click="emit('delete')"
             />
           </UTooltip>
         </div>
       </div>
-      <p class="mt-2 text-xs text-muted">Tip: double-click or press Enter on a site to connect.</p>
     </template>
   </UCard>
 </template>

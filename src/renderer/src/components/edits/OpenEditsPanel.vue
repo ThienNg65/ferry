@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useEditorDialog } from '../../composables/useEditorDialog'
 import { useEditSessionsStore, type OpenEdit } from '../../stores/editSessions.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 
 const editSessions = useEditSessionsStore()
 const sessions = useSessionsStore()
@@ -37,12 +38,22 @@ const edits = computed(() => editSessions.edits)
         :key="edit.editId"
         class="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-xs"
       >
-        <UTooltip :text="edit.sessionClosed ? 'Session closed. Further changes will not upload' : edit.dirty ? 'Unsaved changes' : 'Synced'">
+        <FeatureTooltip
+          tooltip-id="openEditsSync"
+          :title="edit.sessionClosed ? 'Session closed' : edit.dirty ? 'Unsaved changes' : 'Synced'"
+          :description="
+            edit.sessionClosed
+              ? 'The SSH session is closed, so further changes will not upload automatically.'
+              : edit.dirty
+                ? 'Local changes are waiting to be saved and uploaded to the server.'
+                : 'Synced with the server. Ferry watches this file and uploads automatically on save.'
+          "
+        >
           <span
             class="size-1.5 shrink-0 rounded-full"
             :class="edit.sessionClosed ? 'bg-error' : edit.dirty ? 'bg-warning' : 'bg-success'"
           />
-        </UTooltip>
+        </FeatureTooltip>
         <button
           type="button"
           class="flex min-w-0 items-center gap-1.5 rounded-xs text-left hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
@@ -65,7 +76,7 @@ const edits = computed(() => editSessions.edits)
     </div>
     <div v-else class="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-6 text-center select-none">
       <div class="rounded-full bg-muted/50 p-2.5 ring-1 ring-default/15">
-        <UIcon name="i-lucide-file-pen-line" class="size-5 text-muted" />
+        <UIcon name="i-lucide-file-pen-line" class="size-8 text-muted" />
       </div>
       <p class="text-xs font-medium text-default">No open edits</p>
       <p class="max-w-sm text-2xs text-muted">Files opened for editing appear here. The dot shows sync status.</p>

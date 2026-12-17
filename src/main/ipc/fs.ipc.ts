@@ -14,6 +14,7 @@ import {
   INVOKE_CHANNELS,
   type CopyManyResult,
   type DeleteManyResult,
+  type DirectorySizeResult,
   type FileEntry,
   type FileListResult,
   type FileReadResult,
@@ -38,10 +39,14 @@ export function registerFsHandlers(): void {
   // NOTE: the fsLocal* handlers below accept any renderer-supplied path with no
   // scoping/sandboxing to a root directory. This is deliberate, not an oversight —
   // Ferry's local pane is a general-purpose file browser (like the OS file picker),
-  // so it must be able to reach anywhere on disk the user's own account can. There
-  // is no v-html/XSS sink in the renderer that could smuggle in a hostile path, so
-  // this isn't currently exploitable. Do not "fix" this into a restricted sandbox —
-  // that would break normal file-browsing.
+  // so it must be able to reach anywhere on disk the user's own account can. The
+  // same trust applies to `sitesExportVault`, which writes to a renderer-supplied
+  // `filePath` (from the native save dialog; the sidecar has no dialog of its own).
+  // The assumption is that no hostile HTML reaches the renderer. The only `v-html`
+  // sinks are CompanionPanel (`renderSafeChatMarkdown`), LegalConsentDialog and
+  // SettingsDialog (both `renderLegalMarkdown`), and all three escape their input
+  // first. Review any new `v-html` or path-taking channel against this. Do not "fix"
+  // this into a restricted sandbox — that would break normal file-browsing.
   handle<FileListResult>(INVOKE_CHANNELS.fsLocalList, (dirPath) =>
     LocalFs.list(optionalString(dirPath, 'dirPath', INVOKE_CHANNELS.fsLocalList))
   )
@@ -321,5 +326,17 @@ export function registerFsHandlers(): void {
       requireNonEmptyString(sessionId, 'sessionId', channel),
       requireNonEmptyString(filePath, 'filePath', channel)
     )
+  })
+  handle<DirectorySizeResult>(INVOKE_CHANNELS.fsRemoteCalculateSize, (sessionId, dirPath, requestId) => {
+    const channel = INVOKE_CHANNELS.fsRemoteCalculateSize
+    return RemoteFs.calculateDirectorySizeRemote(
+      requireNonEmptyString(sessionId, 'sessionId', channel),
+      requireNonEmptyString(dirPath, 'dirPath', channel),
+      optionalString(requestId, 'requestId', channel)
+    )
+  })
+  handle<void>(INVOKE_CHANNELS.fsRemoteCancelCalculateSize, (requestId) => {
+    const channel = INVOKE_CHANNELS.fsRemoteCancelCalculateSize
+    RemoteFs.cancelCalculateDirectorySizeRemote(requireNonEmptyString(requestId, 'requestId', channel))
   })
 }

@@ -8,6 +8,7 @@ import {
   prependChangelog,
   validatePublicReadme,
   formatPublicReleaseBody,
+  computeGitBlobSha,
   buildPublicFileAdditions,
   PUBLIC_ASSET_FILES
 } from './publish-public-release.mjs'
@@ -63,6 +64,9 @@ test('validatePublicReadme accepts the checked-in template and rejects private r
   assert.doesNotMatch(validated, /\r\n/)
   assert.match(validated, /9PJPWK568P53/)
   assert.match(validated, /https:\/\/www\.ferryssh\.com/)
+  assert.doesNotMatch(validated, /v0\.18\.1\s+bridge\s+release/i)
+  assert.match(validated, /\[GitHub Releases\]\(\.\.\/\.\.\/releases\/latest\)/)
+  assert.match(validated, /\[Microsoft Store\]\(https:\/\/apps\.microsoft\.com\/detail\/9PJPWK568P53\)/)
   for (const [, remotePath] of PUBLIC_ASSET_FILES) {
     assert.ok(validated.includes(remotePath), `Expected public README to reference ${remotePath}`)
   }
@@ -72,12 +76,21 @@ test('validatePublicReadme accepts the checked-in template and rejects private r
   assert.throws(() => validatePublicReadme('API: https://api.github.com/repos/ThienNg65/ferry/releases', 'ThienNg65/ferry'), /private source link/)
 })
 
-test('formatPublicReleaseBody lists Microsoft Store, NSIS installer, and portable ZIP', () => {
+test('formatPublicReleaseBody lists Microsoft Store, Windows, Linux x64/arm64, and macOS packages', () => {
   const notes = '## 1.3.2 (2026-11-21)\n\n### Features\n\n* Added automated sync'
   const body = formatPublicReleaseBody(notes, '1.3.2')
   assert.match(body, /https:\/\/apps\.microsoft\.com\/detail\/9PJPWK568P53/)
   assert.match(body, /`Ferry-Setup-1\.3\.2\.exe`/)
   assert.match(body, /`Ferry-Portable-1\.3\.2-win-x64\.zip`/)
+  assert.match(body, /`ferry_1\.3\.2_amd64\.deb`/)
+  assert.match(body, /`ferry-1\.3\.2-1\.x86_64\.rpm`/)
+  assert.match(body, /`Ferry-1\.3\.2-linux-x64\.tar\.gz`/)
+  assert.match(body, /`ferry_1\.3\.2_arm64\.deb`/)
+  assert.match(body, /`ferry-1\.3\.2-1\.aarch64\.rpm`/)
+  assert.match(body, /`Ferry-1\.3\.2-linux-arm64\.tar\.gz`/)
+  assert.match(body, /curl -fsSL https:\/\/www\.ferryssh\.com\/install\.sh \| sh/)
+  assert.match(body, /`Ferry-1\.3\.2-arm64\.dmg` under \*\*Assets\*\* \(Beta, Unsigned\)/)
+  assert.match(body, /`Ferry-1\.3\.2-x86_64\.dmg` under \*\*Assets\*\* \(Beta, Unsigned\)/)
 })
 
 test('buildPublicFileAdditions includes modified text and binary assets and skips unchanged files', () => {
@@ -112,4 +125,28 @@ test('buildPublicFileAdditions includes modified text and binary assets and skip
     assets: [{ path: 'assets/monitor.jpg', nextBase64: 'Bwc=', currentBase64: null }]
   })
   assert.deepEqual(both.map(item => item.path), ['CHANGELOG.md', 'README.md', 'assets/monitor.jpg'])
+})
+
+test('computeGitBlobSha matches git hash-object and buildPublicFileAdditions skips unchanged SHA assets', async () => {
+  const demoBuffer = await readFile(new URL('../../public/demo.gif', import.meta.url))
+  const demoSha = computeGitBlobSha(demoBuffer)
+  assert.match(demoSha, /^[0-9a-f]{40}$/)
+
+  const skipped = buildPublicFileAdditions({
+    currentChangelog: '# Changelog\n',
+    nextChangelog: '# Changelog\n',
+    currentReadme: '# Ferry\n',
+    nextReadme: '# Ferry\n',
+    assets: [{ path: 'assets/demo.gif', nextSha: demoSha, currentSha: demoSha, nextBase64: null }]
+  })
+  assert.deepEqual(skipped, [])
+
+  const updated = buildPublicFileAdditions({
+    currentChangelog: '# Changelog\n',
+    nextChangelog: '# Changelog\n',
+    currentReadme: '# Ferry\n',
+    nextReadme: '# Ferry\n',
+    assets: [{ path: 'assets/demo.gif', nextSha: demoSha, currentSha: '0'.repeat(40), nextBase64: 'R0lGODlh' }]
+  })
+  assert.deepEqual(updated, [{ path: 'assets/demo.gif', contents: 'R0lGODlh' }])
 })

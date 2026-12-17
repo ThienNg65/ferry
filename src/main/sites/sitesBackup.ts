@@ -118,6 +118,8 @@ function parseSite(raw: unknown, _index: number): SiteInput {
     agentPath: str(raw.agentPath, 'agentPath'),
     remoteInitialPath: str(raw.remoteInitialPath, 'remoteInitialPath'),
     localInitialPath: str(raw.localInitialPath, 'localInitialPath'),
+    webBaseUrl: str(raw.webBaseUrl, 'webBaseUrl'),
+    webRootPath: str(raw.webRootPath, 'webRootPath'),
     jumpHosts: raw.jumpHosts ? (raw.jumpHosts as unknown[]).map(parseHop) : undefined,
     tunnels: parseTunnels(raw.tunnels),
     proxyMode,

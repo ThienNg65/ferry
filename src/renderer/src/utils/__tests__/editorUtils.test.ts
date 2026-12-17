@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { Worker as NodeWorker } from 'node:worker_threads'
+import { describe, expect, it } from 'vitest'
 import {
   extractMacroNames,
   getMediumModalSize,
@@ -11,6 +12,8 @@ import { lintDocumentText } from '../editorDiagnostics'
 import { detectLanguageId } from '../editorLanguages'
 import {
   convertLineEndings,
+  detectTextLineEnding,
+  formatTextForSave,
   decodeBase64Utf8,
   dedupeLines,
   encodeBase64Utf8,
@@ -18,7 +21,8 @@ import {
   minifyJsonText,
   runUserMacroInWorker,
   sortLines,
-  trimTrailingWhitespace
+  trimTrailingWhitespace,
+  type MacroWorkerLike
 } from '../editorTransforms'
 
 describe('editorConfig', () => {
@@ -107,6 +111,12 @@ describe('editorTransforms & customCss', () => {
     expect(dedupeLines('a\na\nb')).toBe('a\nb')
     expect(trimTrailingWhitespace('hello   \nworld\t')).toBe('hello\nworld')
     expect(convertLineEndings('a\nb', 'CRLF')).toBe('a\r\nb')
+    expect(detectTextLineEnding('a\nb\n')).toBe('LF')
+    expect(detectTextLineEnding('a\r\nb\r\n')).toBe('CRLF')
+    expect(detectTextLineEnding('a\r\nb\nc')).toBe('Mixed')
+    expect(formatTextForSave('a\nb', 'CRLF', false)).toBe('a\r\nb')
+    expect(formatTextForSave('a\r\nb', 'LF', true)).toBe('\uFEFFa\nb')
+    expect(formatTextForSave('\uFEFFa\nb', 'LF', false)).toBe('a\nb')
     expect(decodeBase64Utf8(encodeBase64Utf8('Ferry 🚀'))).toBe('Ferry 🚀')
   })
 
@@ -116,46 +126,71 @@ describe('editorTransforms & customCss', () => {
     expect(safe).toContain('color: red;')
   })
 
-  it('terminates runaway user macros on timeout and resolves valid worker responses', async () => {
-    const origWorker = globalThis.Worker
-    const origCreate = URL.createObjectURL
-    const origRevoke = URL.revokeObjectURL
-    const terminate = vi.fn()
-    let replyMode: 'ok' | 'hang' = 'ok'
+})
 
-    class MockWorker {
-      onmessage: ((e: { data: unknown }) => void) | null = null
-      onerror: ((e: { message: string }) => void) | null = null
-      terminate = terminate
-      postMessage() {
-        if (replyMode === 'ok') {
-          queueMicrotask(() => this.onmessage?.({ data: { ok: true, result: { replaceAll: 'done' } } }))
-        }
-      }
+describe('runUserMacroInWorker transport', () => {
+  const macroCtx = { text: 'a', selection: '', filePath: '/a.txt', language: 'plaintext' }
+
+  function nodeWorker(source: string) {
+    const real = new NodeWorker(source, { eval: true })
+    const exited = new Promise<void>((resolve) => real.on('exit', () => resolve()))
+    const worker: MacroWorkerLike = {
+      onmessage: null,
+      onerror: null,
+      postMessage: (data) => real.postMessage(data),
+      terminate: () => void real.terminate()
     }
+    real.on('message', (data) => worker.onmessage?.({ data }))
+    real.on('error', (err) => worker.onerror?.({ message: err.message }))
+    return { worker, exited }
+  }
 
-    globalThis.Worker = MockWorker as unknown as typeof Worker
-    URL.createObjectURL = vi.fn(() => 'blob:mock')
-    URL.revokeObjectURL = vi.fn()
+  const echo = `
+    const { parentPort } = require('node:worker_threads')
+    parentPort.on('message', (m) => parentPort.postMessage({ ok: true, result: { replaceAll: JSON.stringify(m) } }))
+  `
 
-    try {
-      const ok = await runUserMacroInWorker('globalThis.macros = { m: () => "done" }', 'm', {
-        text: 'a',
-        selection: '',
-        filePath: '/a.txt',
-        language: 'plaintext'
-      })
-      expect(ok).toEqual({ replaceAll: 'done' })
+  it('sends the script, macro name, context and budget to the worker and resolves its reply', async () => {
+    const { worker } = nodeWorker(echo)
+    const result = await runUserMacroInWorker('SCRIPT', 'upper', macroCtx, 750, { createWorker: () => worker })
+    expect(JSON.parse(result.replaceAll!)).toEqual({ script: 'SCRIPT', name: 'upper', ctx: macroCtx, timeoutMs: 750 })
+  })
 
-      replyMode = 'hang'
-      await expect(
-        runUserMacroInWorker('while(true){}', 'm', { text: 'a', selection: '', filePath: '/a.txt', language: 'plaintext' }, 20)
-      ).rejects.toThrow(/timed out/)
-      expect(terminate).toHaveBeenCalled()
-    } finally {
-      globalThis.Worker = origWorker
-      URL.createObjectURL = origCreate
-      URL.revokeObjectURL = origRevoke
-    }
+  it('rejects with the message of an error reply', async () => {
+    const { worker } = nodeWorker(`
+      const { parentPort } = require('node:worker_threads')
+      parentPort.on('message', () => parentPort.postMessage({ ok: false, error: 'Macro "m" not found on globalThis.macros.' }))
+    `)
+    await expect(runUserMacroInWorker('', 'm', macroCtx, 1000, { createWorker: () => worker })).rejects.toThrow(/not found on globalThis\.macros/)
+  })
+
+  it('rejects when the worker itself crashes', async () => {
+    const { worker } = nodeWorker(`require('node:worker_threads').parentPort.on('message', () => { throw new Error('worker crashed') })`)
+    await expect(runUserMacroInWorker('', 'm', macroCtx, 1000, { createWorker: () => worker })).rejects.toThrow(/worker crashed/)
+  })
+
+  it('terminates a worker that never answers once the backstop passes', async () => {
+    const { worker, exited } = nodeWorker(`
+      const { parentPort } = require('node:worker_threads')
+      parentPort.on('message', () => { for (;;) {} })
+    `)
+    await expect(
+      runUserMacroInWorker('', 'm', macroCtx, 20, { createWorker: () => worker, backstopGraceMs: 30 })
+    ).rejects.toThrow('Macro "m" timed out after 20ms.')
+    await exited
+  })
+
+  it('gives the in-worker deadline time to report before the backstop fires', async () => {
+    const { worker } = nodeWorker(`
+      const { parentPort } = require('node:worker_threads')
+      parentPort.on('message', () => setTimeout(() => parentPort.postMessage({ ok: false, error: 'Macro "m" timed out after 20ms.' }), 60))
+    `)
+    await expect(
+      runUserMacroInWorker('', 'm', macroCtx, 20, { createWorker: () => worker, backstopGraceMs: 500 })
+    ).rejects.toThrow('Macro "m" timed out after 20ms.')
+  })
+
+  it('refuses to run where Web Workers do not exist', async () => {
+    await expect(runUserMacroInWorker('', 'm', macroCtx)).rejects.toThrow(/Web Workers are unavailable/)
   })
 })

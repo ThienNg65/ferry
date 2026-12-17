@@ -7,6 +7,7 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     title: 'Everywhere',
     rows: [
       ['Ctrl+K', 'Command palette'],
+      ['Ctrl+B', 'Toggle Sites sidebar'],
       ['Ctrl+Space', 'Toggle Ferry Companion (outside embedded terminal)'],
       ['?', 'This cheat-sheet'],
       ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous site tab'],

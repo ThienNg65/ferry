@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,6 +9,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PUBLIC_README_TEMPLATE = resolve(REPO_ROOT, 'docs', 'public-release-template', 'README.md')
 
 export const PUBLIC_ASSET_FILES = [
+  ['public/demo.gif', 'assets/demo.gif'],
   ['public/files.jpg', 'assets/files.jpg'],
   ['public/sync.jpg', 'assets/sync.jpg'],
   ['public/monitor.jpg', 'assets/monitor.jpg'],
@@ -105,6 +107,15 @@ export function formatPublicReleaseBody(notes, version) {
     '- **Microsoft Store (Recommended):** [Get Ferry from Microsoft Store](https://apps.microsoft.com/detail/9PJPWK568P53) (signed, automatic Store updates)',
     `- **Windows Installer:** \`Ferry-Setup-${version}.exe\` under **Assets** (Windows 10/11 x64)`,
     `- **Portable ZIP:** \`Ferry-Portable-${version}-win-x64.zip\` under **Assets** (zero-install)`,
+    `- **Linux (Debian / Ubuntu):** \`ferry_${version}_amd64.deb\` under **Assets** (x64)`,
+    `- **Linux (Fedora / RHEL):** \`ferry-${version}-1.x86_64.rpm\` under **Assets** (x64)`,
+    `- **Linux Portable Archive:** \`Ferry-${version}-linux-x64.tar.gz\` under **Assets** (x64, signed auto-updates)`,
+    `- **Linux ARM64 (Debian / Ubuntu):** \`ferry_${version}_arm64.deb\` under **Assets** (arm64)`,
+    `- **Linux ARM64 (Fedora / RHEL):** \`ferry-${version}-1.aarch64.rpm\` under **Assets** (arm64)`,
+    `- **Linux ARM64 Portable Archive:** \`Ferry-${version}-linux-arm64.tar.gz\` under **Assets** (arm64, signed auto-updates)`,
+    '- **macOS (Terminal, Recommended):** `curl -fsSL https://www.ferryssh.com/install.sh | sh` (SHA-256 verified, Beta, Unsigned)',
+    `- **macOS Apple Silicon (DMG):** \`Ferry-${version}-arm64.dmg\` under **Assets** (Beta, Unsigned)`,
+    `- **macOS Intel (DMG):** \`Ferry-${version}-x86_64.dmg\` under **Assets** (Beta, Unsigned)`,
     ''
   ].join('\n')
 }
@@ -121,6 +132,11 @@ export function prependChangelog(existing, notes, version) {
   const header = existing.slice(0, index).trimEnd()
   const previous = existing.slice(index).trimStart()
   return { content: `${header}\n\n${notes}\n\n${previous}`.replace(/\n*$/, '\n'), changed: true }
+}
+
+export function computeGitBlobSha(buffer) {
+  const header = Buffer.from(`blob ${buffer.length}\0`, 'utf8')
+  return createHash('sha1').update(header).update(buffer).digest('hex')
 }
 
 export function buildPublicFileAdditions({
@@ -144,7 +160,9 @@ export function buildPublicFileAdditions({
     })
   }
   for (const asset of assets) {
-    if (asset.nextBase64 && asset.nextBase64 !== (asset.currentBase64 ?? null)) {
+    const unchangedBySha = Boolean(asset.nextSha) && asset.nextSha === (asset.currentSha ?? null)
+    const unchangedByBase64 = asset.nextBase64 === (asset.currentBase64 ?? null)
+    if (!unchangedBySha && asset.nextBase64 && !unchangedByBase64) {
       additions.push({
         path: asset.path,
         contents: asset.nextBase64
@@ -178,10 +196,29 @@ async function github(path, token, options = {}) {
 async function fetchRepoFileBase64(repo, filePath, token, { optional = false } = {}) {
   try {
     const file = await github(`/repos/${repo}/contents/${filePath}?ref=main`, token)
-    if (file.encoding !== 'base64' || typeof file.content !== 'string') {
-      throw new Error(`Unexpected ${filePath} encoding`)
+    if (file.encoding === 'base64' && typeof file.content === 'string') {
+      return file.content.replace(/\s+/g, '')
     }
-    return file.content.replace(/\s+/g, '')
+    if (file.encoding === 'none' && typeof file.sha === 'string' && file.sha) {
+      const blob = await github(`/repos/${repo}/git/blobs/${file.sha}`, token)
+      if (blob.encoding === 'base64' && typeof blob.content === 'string') {
+        return blob.content.replace(/\s+/g, '')
+      }
+    }
+    throw new Error(`Unexpected ${filePath} encoding`)
+  } catch (error) {
+    if (optional && error.status === 404) return null
+    throw error
+  }
+}
+
+async function fetchRepoFileSha(repo, filePath, token, { optional = false } = {}) {
+  try {
+    const file = await github(`/repos/${repo}/contents/${filePath}?ref=main`, token)
+    if (typeof file.sha !== 'string' || !file.sha) {
+      throw new Error(`Unexpected ${filePath} metadata`)
+    }
+    return file.sha
   } catch (error) {
     if (optional && error.status === 404) return null
     throw error
@@ -196,9 +233,15 @@ async function fetchRepoTextFile(repo, filePath, token, options) {
 async function collectPublicAssetSyncEntries(publicRepo, publicToken, repoRoot = REPO_ROOT) {
   return Promise.all(
     PUBLIC_ASSET_FILES.map(async ([localRel, remotePath]) => {
-      const nextBase64 = (await readFile(resolve(repoRoot, localRel))).toString('base64')
-      const currentBase64 = await fetchRepoFileBase64(publicRepo, remotePath, publicToken, { optional: true })
-      return { path: remotePath, nextBase64, currentBase64 }
+      const buffer = await readFile(resolve(repoRoot, localRel))
+      const nextSha = computeGitBlobSha(buffer)
+      const currentSha = await fetchRepoFileSha(publicRepo, remotePath, publicToken, { optional: true })
+      return {
+        path: remotePath,
+        nextSha,
+        currentSha,
+        nextBase64: nextSha === currentSha ? null : buffer.toString('base64')
+      }
     })
   )
 }

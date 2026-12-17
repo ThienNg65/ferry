@@ -2,31 +2,201 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
-## Unreleased
+## [1.14.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.14.0...ferry-v1.14.1) (2026-12-17)
 
-### Added
 
-- Local-first **Privacy Policy** (`PRIVACY.md`), **Terms of Service** (`TERMS.md`), and **Third-Party Licenses** (`THIRD_PARTY_LICENSES.txt` + `npm run licenses:generate`), all bundled into packaged/NSIS distributions.
-- First-run **Terms & Privacy** acceptance modal (`LegalConsentDialog`) recording `{ version, acceptedAt }`, with an `autoCheckUpdates` toggle and deferred startup update checks until accepted.
-- **Privacy & Legal** tab in Settings with policy/license viewers, configurable transfer/operation history retention (`30 days`, `90 days` default, `1 year`, `Unlimited`), **Export My Data** (JSON excluding passwords/passphrases), **Delete All Data**, and **Trusted SSH Hosts** management.
-- `Home`, `End`, `PageUp`, and `PageDown` (with `Shift+` range selection) keyboard navigation in file panes.
+### Bug Fixes
 
-### Changed
+* **release:** compare public asset blobs by Git SHA for &gt;1MB files ([#502](https://github.com/ThienNg65/ferry/issues/502)) ([1ae0f9e](https://github.com/ThienNg65/ferry/commit/1ae0f9e017cac14ef4fa553c6fb1dba551ba72be))
 
-- Switched Ferry to a genuine native OS window frame on Neutralinojs `6.10.0` (`borderless: false`, `hidden: true`), removing the custom `TitleBar` and `WindowResizeHandles` components and consolidating header controls into `SiteTabBar`.
-- Synced Windows 10/11 dark/light framing (`DWMWA_USE_IMMUTABLE_DARK_MODE`) and Windows 11 caption color (`DWMWA_CAPTION_COLOR`) to `SiteTabBar` before first paint, added multi-monitor `Screen.AllScreens` startup clamping, `Alt+F4` / close bounds persistence, and `F11` fullscreen toggle.
-- Prevented dual-pane toolbar and breadcrumb clipping on narrow split panes by collapsing `Filter (Ctrl+F)` into an expandable search button and hiding idle breadcrumb action buttons from layout flow.
-- The file lists now take most of the window: the bottom panel starts collapsed and opens when a transfer starts, the active pane is highlighted, and there is a Compact row-density setting.
-- File lists are easier to scan: shorter dates, aligned size and date columns, sentence-case headers, and a title bar and site tabs that read as one band.
-- Upgraded readable low-contrast `text-dimmed` UI labels to `text-muted` across dialogs, title bar, bottom dock, monitor, and log viewers.
+## [1.14.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.13.0...ferry-v1.14.0) (2026-12-17)
+
+
+### Features
+
+* add on-demand remote folder size calculation in Properties dialog ([#317](https://github.com/ThienNg65/ferry/issues/317)) ([#492](https://github.com/ThienNg65/ferry/issues/492)) ([44afc48](https://github.com/ThienNg65/ferry/commit/44afc480d0d8c3f9db47977d129938bd7a43e91b))
+* **distribution:** add Linux arm64 release pipeline and Flathub manifest generator ([#467](https://github.com/ThienNg65/ferry/issues/467)) ([021c841](https://github.com/ThienNg65/ferry/commit/021c8415413098590782f9537be16b6ee5d1cb2b))
+* **files:** add Copy Path submenu and site Web URL mapping ([#483](https://github.com/ThienNg65/ferry/issues/483)) ([9a90519](https://github.com/ThienNg65/ferry/commit/9a90519dc8887d95c161a69d7b88bf9d7509470e))
+* **macos:** enable unsigned direct beta publishing and harden keychain upgrade ([#485](https://github.com/ThienNg65/ferry/issues/485)) ([6970b53](https://github.com/ThienNg65/ferry/commit/6970b536fcd6051a6b875b2566d368a03e36929a))
+* preserve LF/CRLF line endings and UTF-8 BOM in built-in editor ([#484](https://github.com/ThienNg65/ferry/issues/484)) ([9a0b65d](https://github.com/ThienNg65/ferry/commit/9a0b65d60dcba727f2d740a3ed78747bfaf7d159))
+* **release:** automate WinGet package PR on stable releases ([#466](https://github.com/ThienNg65/ferry/issues/466)) ([00602d7](https://github.com/ThienNg65/ferry/commit/00602d7bf88d75e13b419d15d4001a53bd4012ec))
+* **sites:** import saved SFTP sites from FileZilla sitemanager.xml ([#482](https://github.com/ThienNg65/ferry/issues/482)) ([13c6623](https://github.com/ThienNg65/ferry/commit/13c6623051f7efab0bf41ecc3b1a0b69fb54d666))
+* **ssh:** add opt-in per-site SSH agent forwarding ([#319](https://github.com/ThienNg65/ferry/issues/319)) ([#490](https://github.com/ThienNg65/ferry/issues/490)) ([d098ac0](https://github.com/ThienNg65/ferry/commit/d098ac04288ca99506ed91534fbdc1bebca8f54f))
+
+
+### Bug Fixes
+
+* **a11y:** label chmod permission checkboxes ([#445](https://github.com/ThienNg65/ferry/issues/445)) ([7400cf1](https://github.com/ThienNg65/ferry/commit/7400cf1655801de9635f254709bf55cdc360d466))
+* **companion:** cancel built-in Gemini 429 response body ([#458](https://github.com/ThienNg65/ferry/issues/458)) ([#471](https://github.com/ThienNg65/ferry/issues/471)) ([18153c7](https://github.com/ThienNg65/ferry/commit/18153c7d3cc7dfb62d4eee099e2fddaef486d107))
+* **cross-platform:** unify Linux XDG data dir, POSIX 0o600 stores, stdio /stage-drop, and emitBatch IPC ([#497](https://github.com/ThienNg65/ferry/issues/497)) ([de4a2b8](https://github.com/ThienNg65/ferry/commit/de4a2b87f1c7ce32f9c476eb8ce915de82f7f025))
+* **layout:** gate quick layout controls behind Pro ([#444](https://github.com/ThienNg65/ferry/issues/444)) ([f833d08](https://github.com/ThienNg65/ferry/commit/f833d0895ca71f529cafe59dd97232a2a545cefd))
+* **linux:** emit extClientDisconnect when sidecar exits unexpectedly ([#480](https://github.com/ThienNg65/ferry/issues/480)) ([7502f0e](https://github.com/ThienNg65/ferry/commit/7502f0e59b2d49fe5b38fa25ff9465da02f83f96))
+* **linux:** emit GTK4 window lifecycle events and windowClose hooks ([#481](https://github.com/ThienNg65/ferry/issues/481)) ([2d9cf46](https://github.com/ThienNg65/ferry/commit/2d9cf46a17c9512a37a8da62b7d8a09a9caabcce))
+* **linux:** harden GTK4/WebKitGTK shell lifecycle, scheme loading, and packaging ([#499](https://github.com/ThienNg65/ferry/issues/499)) ([d4b8c40](https://github.com/ThienNg65/ferry/commit/d4b8c40fdfdf46677660c0cad61663aa66a7163e))
+* **linux:** return live GTK4 window dimensions from window.getSize ([#479](https://github.com/ThienNg65/ferry/issues/479)) ([fd7b620](https://github.com/ThienNg65/ferry/commit/fd7b620c5dc1f0bbd6df2658e4a53a6a5bda75a5))
+* **macos:** emit NSWindowDelegate lifecycle events for renderer sync ([#472](https://github.com/ThienNg65/ferry/issues/472)) ([e52a990](https://github.com/ThienNg65/ferry/commit/e52a9907147e997c1a23cb0e5433bb3a416de6b8))
+* **macos:** harden Swift shell shortcuts, crash recovery, sidecar RPC, and Direct packaging ([#498](https://github.com/ThienNg65/ferry/issues/498)) ([636b473](https://github.com/ThienNg65/ferry/commit/636b473fd326cf2488c6fdcbacfe8caa5baf244e))
+* **macos:** retry hdiutil create on transient resource busy ([#487](https://github.com/ThienNg65/ferry/issues/487)) ([5dae9a6](https://github.com/ThienNg65/ferry/commit/5dae9a6c5868d87dee9b52fe54831e586b323755))
+* **resilience:** bound Linux portable updater wait loop and clean failed stagingDir ([#453](https://github.com/ThienNg65/ferry/issues/453)) ([#470](https://github.com/ThienNg65/ferry/issues/470)) ([c830c97](https://github.com/ThienNg65/ferry/commit/c830c97867e3c6dac8ebf37d032d341f0fc86726))
+* **resilience:** fix TailManager backpressure and cancel TransferQueue jobs on teardown ([#331](https://github.com/ThienNg65/ferry/issues/331)) ([#367](https://github.com/ThienNg65/ferry/issues/367)) ([6a78630](https://github.com/ThienNg65/ferry/commit/6a7863034414dd9d983e685096e0d37004128e49))
+* **security:** block macOS and Linux executable extensions on remote external open ([#451](https://github.com/ThienNg65/ferry/issues/451)) ([#469](https://github.com/ThienNg65/ferry/issues/469)) ([ed561bd](https://github.com/ThienNg65/ferry/commit/ed561bd38b5dd1d0b0b264fdcb8d5b0fc466e20a))
+* **ssh:** add connect timeout for remote port-forwarding target sockets ([#473](https://github.com/ThienNg65/ferry/issues/473)) ([bfd5a9a](https://github.com/ThienNg65/ferry/commit/bfd5a9a90966012a47d440c8ab85a1eea1c6cf18))
+
+
+### Documentation
+
+* **release:** add workspace demo GIF to public README ([6d6623f](https://github.com/ThienNg65/ferry/commit/6d6623fa5ba1a04c6c09b0f52597f22983dd2de2))
+* **release:** update public README template for cross-platform and v1.13 features ([f92196b](https://github.com/ThienNg65/ferry/commit/f92196b315450f32cd6ed280ce4750f106279d3e))
+
+
+### Tests
+
+* **docs:** assert PROJECT_MAP Node version alignment with CI baseline ([#450](https://github.com/ThienNg65/ferry/issues/450)) ([286a973](https://github.com/ThienNg65/ferry/commit/286a97361f3716220086bc069b711c929ed87904))
+
+## [1.13.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.12.0...ferry-v1.13.0) (2026-12-15)
+
+
+### Features
+
+* **distribution:** add Linux WebKitGTK shell, packaging, and macOS Direct DMG ([#438](https://github.com/ThienNg65/ferry/issues/438)) ([1de53ad](https://github.com/ThienNg65/ferry/commit/1de53ad51cc743e2f4dce5abf1bb6270d5de4019))
+* **release:** wire Linux x64 and gated macOS Direct publishing ([#461](https://github.com/ThienNg65/ferry/issues/461)) ([408c455](https://github.com/ThienNg65/ferry/commit/408c45541613a083c14836792b691c44448ad915))
+* **ui:** refine flat-edged prism glass panels, analogous ambient wash, and frosted overlays ([b54a48d](https://github.com/ThienNg65/ferry/commit/b54a48d7b29d1211809e830a77662493fcd2c8f8))
+* **updater:** support signed cross-platform direct updates for Linux and macOS ([#440](https://github.com/ThienNg65/ferry/issues/440)) ([78dfd03](https://github.com/ThienNg65/ferry/commit/78dfd036fa5cd313de808a65ed83123b20149d3a))
+
+
+### Bug Fixes
+
+* **license:** use stable OS machine identifiers ([#427](https://github.com/ThienNg65/ferry/issues/427)) ([44ddcb2](https://github.com/ThienNg65/ferry/commit/44ddcb20775145ec240387e5f2f2b5ef1906a9a6))
+* **macos:** bound sidecar shutdown and handle EOF ([#363](https://github.com/ThienNg65/ferry/issues/363)) ([2b2ad44](https://github.com/ThienNg65/ferry/commit/2b2ad4405f446cf9f6caa9a73270b5d412775f30))
+* **macos:** gate dev hooks from release builds and validate WKScriptMessage origin ([#333](https://github.com/ThienNg65/ferry/issues/333)) ([3014731](https://github.com/ThienNg65/ferry/commit/3014731029d0774cb054a3d627df5e1249935794))
+* **msix:** set Package/Properties/DisplayName to Ferry - SSH Client ([#421](https://github.com/ThienNg65/ferry/issues/421)) ([2cac337](https://github.com/ThienNg65/ferry/commit/2cac3371947c494860a046601bbf468c3dfea899))
+* **sidecar:** use platform opener for external files ([#285](https://github.com/ThienNg65/ferry/issues/285)) ([c7e2fa8](https://github.com/ThienNg65/ferry/commit/c7e2fa8873efc7ea9d321661f06dfce946c65eb3))
+
+
+### Documentation
+
+* **release:** replace legacy v0.18.1 bridge guidance in public README template ([#155](https://github.com/ThienNg65/ferry/issues/155)) ([#236](https://github.com/ThienNg65/ferry/issues/236)) ([f1a004b](https://github.com/ThienNg65/ferry/commit/f1a004b1e02fbb75ca08461d6b19c2999c209665))
+
+## [1.12.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.11.0...ferry-v1.12.0) (2026-12-12)
+
+
+### Features
+
+* **Workbench & AI Companion:** Updated the Ambient Inset Workbench layout and AI Companion experience ([#416](https://github.com/ThienNg65/ferry/issues/416)).
+* **Site Management:** Redesigned the site management interface with a global status indicator and smooth scroll fade ([#412](https://github.com/ThienNg65/ferry/issues/412)).
+* **Signed App Updates:** Added cryptographic Ed25519 signature verification for update manifests ([#401](https://github.com/ThienNg65/ferry/issues/401)).
+* **Microsoft Store:** Added an in-app review prompt with automatic cooldowns on errors ([#418](https://github.com/ThienNg65/ferry/issues/418)).
+
+
+### Improvements
+
+* **File Browser Layout:** Moved file navigation next to the path bar and anchored panel collapse controls to their edges ([#411](https://github.com/ThienNg65/ferry/issues/411)).
+* **Interface Polish:** Improved tooltips, keyboard focus rings, delayed loading indicators, quiet prefetching, and smoother pane resizing ([#410](https://github.com/ThienNg65/ferry/issues/410)).
+* **Responsive File Panes:** Refined narrow file pane headers, active pane highlights, and keyboard focus behavior ([#419](https://github.com/ThienNg65/ferry/issues/419)).
+
+
+### Bug Fixes
+
+* **Live Log Tailing:** Added renderer acknowledgement throttling so high-volume log tails stay responsive ([#400](https://github.com/ThienNg65/ferry/issues/400)).
+* **Transfers & Remote Editing:** Stopped stalled edit re-uploads cleanly instead of hanging ([#399](https://github.com/ThienNg65/ferry/issues/399)), and checked SFTP liveness per channel rather than per request ([#397](https://github.com/ThienNg65/ferry/issues/397)).
+* **Session & License Stability:** Preserved cleanup state across disconnects and failed reconnects ([#395](https://github.com/ThienNg65/ferry/issues/395)), kept proxy banners intact while absorbing late SSH stream errors ([#392](https://github.com/ThienNg65/ferry/issues/392)), and revalidated licenses hourly while the app remains open ([#393](https://github.com/ThienNg65/ferry/issues/393)).
+
 
 ### Security
 
-- Added secret-redacted JSON-line security logging (`security.log`, 1 MB rotation) for SSH host key events, failed connections, updater rejections, blocked paths, and invalid IPC payloads.
-- Enforced `https://` and origin allowlisting in the sidecar auto-updater for packaged builds, and rejected control characters (`\r`, `\n`, `\0`) in HTTP `CONNECT` proxy headers.
-- Hardened remote-edit temp file naming against path traversal and Windows reserved device names, capped drag-and-drop staging to 1,000 entries, and added runtime validation across IPC handlers (including a 5 MB limit on `sitesImportJson`).
-- Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
-- Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
+* **Editor Macros:** Executed user macros inside an isolated QuickJS sandbox instead of `new Function` ([#407](https://github.com/ThienNg65/ferry/issues/407)).
+* **Host & Proxy Hardening:** Closed security gaps in external file opening, proxy secret handling, AI quota checks, and the dock resizer ([#396](https://github.com/ThienNg65/ferry/issues/396)).
+
+## [1.11.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.1...ferry-v1.11.0) (2026-12-09)
+
+
+### Features
+
+* **license:** refine Free/Pro limits, add Pro customization gates, and update paywall copy ([e2f56ca](https://github.com/ThienNg65/ferry/commit/e2f56ca7a4a87e21ffbeefb15ea2b9ee8161bce6))
+
+
+### Bug Fixes
+
+* **license:** align in-app refund window (7-day), AI quota copy, and TERMS.md ([0321e84](https://github.com/ThienNg65/ferry/commit/0321e84fb97ea706359ac96fe224e62e14d45f91))
+
+## [1.10.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.0...ferry-v1.10.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **release:** deduplicate 1.10.0 changelog and gate release PRs ([3292ef3](https://github.com/ThienNg65/ferry/commit/3292ef3011950344280ce61c201d95b656dfc7f7))
+
+## [1.10.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.1...ferry-v1.10.0) (2026-12-08)
+
+
+### Features
+
+* **macos:** hide Ferry Pro Managed AI in the Mac App Store build ([c338ea8](https://github.com/ThienNg65/ferry/commit/c338ea872a628cb0a28158136bea6832b56d636a))
+* **motion:** roll out Shared-Anchor Continuity across shell, secondary tabs, and site FLIP ([#368](https://github.com/ThienNg65/ferry/issues/368)) ([f413e0b](https://github.com/ThienNg65/ferry/commit/f413e0b7f60bb538eceeb6d7ebaa70f9f140a74c))
+* **notify:** quiet notifications with history bell ([#378](https://github.com/ThienNg65/ferry/issues/378)) ([f98cc3b](https://github.com/ThienNg65/ferry/commit/f98cc3b57939469f4336173eb4dd0cf9c1c887e6))
+* Phase 1 freemium licensing (Paddle + offline Ed25519 Pro) ([#347](https://github.com/ThienNg65/ferry/issues/347)) ([c38cfe4](https://github.com/ThienNg65/ferry/commit/c38cfe4518d1c4306de446fd65cc5cd9539e9d2a))
+
+
+### Bug Fixes
+
+* **companion:** mention Ferry Pro in Settings only when it is offered ([3d59e77](https://github.com/ThienNg65/ferry/commit/3d59e778862d72ea91e3b61fa05a0e84b9bb5af3))
+* **companion:** offer Ferry Pro only after the sidecar lists it ([a18af5b](https://github.com/ThienNg65/ferry/commit/a18af5bd71d681116bc04a09bedb3fa4e0bc9e68))
+* **fs:** validate remote listings and protect local symlink operations ([#349](https://github.com/ThienNg65/ferry/issues/349)) ([2350014](https://github.com/ThienNg65/ferry/commit/2350014040e0ac7600953fa6b96e7cbfbf2822ba))
+* harden licensing from review and restore monitor/log UI polish ([#377](https://github.com/ThienNg65/ferry/issues/377)) ([18d84c4](https://github.com/ThienNg65/ferry/commit/18d84c49727411d4fa33f9ef8c38cce32a110a6c))
+* **mas:** build releases unsigned while signing secrets are missing ([d3453e7](https://github.com/ThienNg65/ferry/commit/d3453e71270dc75c4c69f57452b3f5e5a48460e4))
+* **mas:** explain how to retry a failed App Store upload safely ([c8dc934](https://github.com/ThienNg65/ferry/commit/c8dc9349b04a4081eef49df2c5266ed9afc5d118))
+* **mas:** isolate rehearsal output and fail on leftover certificate trust ([5c0b89b](https://github.com/ThienNg65/ferry/commit/5c0b89b250237bf383861cbab2e1aac8bccc0568))
+* **mas:** retry failed uploads with a new build number ([9c5c1e4](https://github.com/ThienNg65/ferry/commit/9c5c1e4b684d5179b42d5d09ec5c6c9b30c53c07))
+* **mas:** retry uploads from the release tag ([27e81c3](https://github.com/ThienNg65/ferry/commit/27e81c31592d77b4ed9fa5b8e39c25e3540ee1fb))
+* **mas:** retry uploads with a new workflow run, not a re-run ([26fbeed](https://github.com/ThienNg65/ferry/commit/26fbeed8c8d0203f214588a196e34c142588fd59))
+* **mas:** stop rehearsal hanging on certificate trust removal ([3af083f](https://github.com/ThienNg65/ferry/commit/3af083f0f1e51e27c08244beb2ac1523d961051f))
+* **mas:** use Xcode 26 altool option names for the upload ([e752e98](https://github.com/ThienNg65/ferry/commit/e752e9870298c3567ea2ce90a6f466922a82418c))
+* **ui:** UI audit review fixes (neutral cancelled state, readable sync delete list) ([#357](https://github.com/ThienNg65/ferry/issues/357)) ([dde416b](https://github.com/ThienNg65/ferry/commit/dde416badd18297473387a508855883c45ea796b))
+
+
+### Documentation
+
+* **mas:** add Mac App Store submission kit ([ac9c40c](https://github.com/ThienNg65/ferry/commit/ac9c40cbb00709da1ff342f0963592eb02f5bf53))
+* **mas:** address store kit review findings ([1ec3469](https://github.com/ThienNg65/ferry/commit/1ec34695b288f61734e2a33caf97e70d6e8a8b94))
+* **mas:** cover the keep-France build change and the purchase claim ([04e4b3c](https://github.com/ThienNg65/ferry/commit/04e4b3cd1479758893c37afbf10861993c772fc2))
+* **mas:** require a testable purchase path in review ([43cb98a](https://github.com/ThienNg65/ferry/commit/43cb98a75058ab9692c870c35e157656991b7d46))
+
+
+### Miscellaneous Chores
+
+* **release:** announce releases in GitHub Discussions and document feed ([b1beae3](https://github.com/ThienNg65/ferry/commit/b1beae3fdb61cc5406d80d3ca34c7ee90c429785))
+
+
+### Continuous Integration
+
+* **mas:** rehearse the signed path with self-signed identities ([18b18d3](https://github.com/ThienNg65/ferry/commit/18b18d3c5561620dc4536633a655e8689d175fa1))
+* **mas:** upload signed packages to App Store Connect ([d92e655](https://github.com/ThienNg65/ferry/commit/d92e6550e9521e599cbe23ae15a67ec0a423edb0))
+
+## [1.9.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.9.0...ferry-v1.9.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **unzip:** skip POSIX shell tests on Windows runners ([#341](https://github.com/ThienNg65/ferry/issues/341)) ([19ecb2b](https://github.com/ThienNg65/ferry/commit/19ecb2b31a389f780ec075192fb2cde512b446db))
+
+## [1.9.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.1...ferry-v1.9.0) (2026-12-03)
+
+
+### Features
+
+* **ui:** add Modern Workbench layout, Noto Sans fonts, and koffi Win32 titlebar sync ([#339](https://github.com/ThienNg65/ferry/issues/339)) ([e878848](https://github.com/ThienNg65/ferry/commit/e878848798e23bd7c238a07e216f0c57e6923696))
+
+
+### Bug Fixes
+
+* **ssh:** prevent fish shell injection and add Zip-Slip pre-flight checks ([#336](https://github.com/ThienNg65/ferry/issues/336)) ([d8c9571](https://github.com/ThienNg65/ferry/commit/d8c9571267fdca7f036c78aaef9a266afdc9b540))
+* **vault:** preserve port-forwarding tunnels and write vaults atomically ([#334](https://github.com/ThienNg65/ferry/issues/334)) ([9a720b9](https://github.com/ThienNg65/ferry/commit/9a720b96d7619de3cfb2c4a06750f79d2f7d7238))
+* **windows:** use absolute System32 paths for PowerShell and reg ([#335](https://github.com/ThienNg65/ferry/issues/335)) ([6be19ac](https://github.com/ThienNg65/ferry/commit/6be19ac350e3502b7a66fe24d182f5ee91c14047))
+
+
+### Miscellaneous Chores
+
+* **ui,marketing:** simplify posters to Noto Sans and polish dark glass controls ([36862bb](https://github.com/ThienNg65/ferry/commit/36862bb1472822ed6ec15537a69e19032ff78967))
 
 ## [1.8.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.8.0...ferry-v1.8.1) (2026-12-02)
 

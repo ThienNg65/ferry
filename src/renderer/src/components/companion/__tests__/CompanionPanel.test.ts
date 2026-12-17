@@ -297,14 +297,14 @@ describe('CompanionPanel', () => {
     wrapper.unmount()
   })
 
-  it('shows Stop button when aiBusy is true, calls cancelAiRequest, and elevates z-index above modals', async () => {
+  it('shows Stop button when aiBusy is true, calls cancelAiRequest, and sits on the panel layer (below modals, popovers and tooltips)', async () => {
     const s = useCompanionStore()
     const cancelSpy = vi.spyOn(s, 'cancelAiRequest').mockResolvedValue()
     s.openPanel('chat')
     s.aiBusy = true
     const wrapper = mount(CompanionPanel, { global: { stubs } })
 
-    expect(wrapper.find('[data-companion-panel]').classes()).toContain('z-[60]')
+    expect(wrapper.find('[data-companion-panel]').classes()).toContain('z-40')
     expect(wrapper.find('[data-stop-ai]').exists()).toBe(true)
     expect(wrapper.find('[data-stop-ai-footer]').exists()).toBe(true)
     await wrapper.find('[data-stop-ai]').trigger('click')
@@ -348,6 +348,46 @@ describe('CompanionPanel', () => {
       { command: 'systemctl restart nginx', description: 'Restart nginx', risk: 'mutating' },
       { skipConfirm: true }
     )
+    wrapper.unmount()
+  })
+
+  it('shows the daily Free AI chat counter for built-in AI, Upgrade link when exhausted, and Unlimited for BYOK', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 15, 0, 0))
+    const { useLicenseStore } = await import('../../../stores/license.store')
+    const { useUpgradeDialog } = await import('../../../composables/useUpgradeDialog')
+    const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
+    upgrade.close()
+
+    const s = useCompanionStore()
+    s.aiConfig = { provider: 'ferry-builtin', endpoint: 'https://example.test', model: 'gemini-3.5-flash-lite', hasApiKey: false }
+    s.openPanel('chat')
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      aiChatsUsedToday: 5,
+      aiChatsDailyLimit: 5,
+      aiChatsDay: '2026-12-04'
+    }
+
+    const wrapper = mount(CompanionPanel, { global: { stubs } })
+    const counter = wrapper.find('[data-ai-quota-counter]')
+    expect(counter.exists()).toBe(true)
+    expect(counter.text()).toContain('0 / 5 free AI chats left today')
+    await counter.find('button').trigger('click')
+    expect(upgrade.isOpen.value).toBe(true)
+    expect(upgrade.feature.value).toBe('companion_ai')
+
+    license.status = { ...license.status, aiChatsDay: '2026-12-03', aiChatsUsedToday: 5 }
+    await nextTick()
+    expect(wrapper.find('[data-ai-quota-counter]').text()).toContain('5 / 5 free AI chats left today')
+    expect(wrapper.find('[data-ai-quota-counter] button').exists()).toBe(false)
+
+    s.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+    await nextTick()
+    expect(wrapper.find('[data-ai-quota-counter]').text()).toContain('Unlimited (Your Gemini key)')
     wrapper.unmount()
   })
 })

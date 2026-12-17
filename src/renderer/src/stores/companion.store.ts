@@ -10,6 +10,7 @@ import {
   type CompanionAiChatResult,
   type CompanionAiConfigInfo,
   type CompanionAiProvider,
+  COMPANION_AI_PROVIDERS,
   type CompanionAiConfigInput,
   type CompanionAiIntent,
   type CompanionAiStreamEvent,
@@ -53,6 +54,8 @@ import { evaluateVersionTransition } from '../utils/companionVersion'
 import { prefersReducedMotion } from '../utils/motionTokens'
 import { resolveConnectionFilterKey, useFileFiltersStore } from './fileFilters.store'
 import { useMonitorStore } from './monitor.store'
+import { FREE_MAX_AI_CHATS_PER_DAY } from '@shared/license'
+import { effectiveAiChatsUsedToday, useLicenseStore } from './license.store'
 import { useRemoteFsStore } from './remoteFs.store'
 import { useSessionsStore } from './sessions.store'
 import { useSettingsStore } from './settings.store'
@@ -85,8 +88,9 @@ const MAX_CMD_HISTORY = 30
 const MAX_CHAT_MESSAGES = 100
 
 let releasesInFlight: Promise<CompanionReleaseHighlight[]> | null = null
+let aiConfigInFlight: Promise<CompanionAiConfigInfo> | null = null
 
-const PROVIDER_LABEL: Record<CompanionAiProvider, string> = { none: 'AI', gemini: 'Gemini', 'ferry-pro': 'Ferry Pro' }
+const PROVIDER_LABEL: Record<CompanionAiProvider, string> = { none: 'AI', 'ferry-builtin': 'Ferry AI', gemini: 'Gemini', 'ferry-pro': 'Ferry Pro' }
 
 export type CompanionAvatarState = 'idle' | 'listening' | 'thinking' | 'streaming' | 'error'
 export type CompanionView = 'chat' | 'snippets' | 'whats-new' | 'report' | 'history'
@@ -295,6 +299,8 @@ interface CompanionState {
   tourStep: number | null
   aiConfig: CompanionAiConfigInfo
   aiConfigLoaded: boolean
+  /** True once the sidecar has answered a config request, so `aiConfig.availableProviders` is real. */
+  aiConfigFetched: boolean
   aiBusy: boolean
   aiGeneration: number
   activeAiRequestId: string | null
@@ -342,6 +348,7 @@ export const useCompanionStore = defineStore('companion', {
     tourStep: null,
     aiConfig: { provider: 'none', endpoint: '', model: '', hasApiKey: false },
     aiConfigLoaded: false,
+    aiConfigFetched: false,
     aiBusy: false,
     aiGeneration: 0,
     activeAiRequestId: null,
@@ -361,6 +368,15 @@ export const useCompanionStore = defineStore('companion', {
   }),
 
   getters: {
+    /**
+     * Providers to offer in Settings. Until the sidecar answers (or if it fails) only the ones every
+     * build has; the Mac App Store build leaves out Ferry Pro. An answer without the list comes from
+     * an older sidecar that offers them all.
+     */
+    availableAiProviders(state): readonly CompanionAiProvider[] {
+      if (!state.aiConfigFetched) return ['none', 'gemini']
+      return state.aiConfig.availableProviders ?? COMPANION_AI_PROVIDERS
+    },
     hasUnreadNotice: (state): boolean => state.notice !== null,
     unreadAnnouncementCount: (state): number => state.announcements.filter((a) => !a.read).length,
     allSnippets: (state): CompanionSnippet[] => [...state.customSnippets, ...BUILT_IN_SNIPPETS],
@@ -502,23 +518,41 @@ export const useCompanionStore = defineStore('companion', {
     },
 
     async loadAiConfig(): Promise<CompanionAiConfigInfo> {
-      try {
-        const cfg = await invoke<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiGetConfig)
-        if (cfg && cfg.provider) {
-          this.aiConfig = cfg
+      if (aiConfigInFlight) return aiConfigInFlight
+      aiConfigInFlight = (async () => {
+        try {
+          const cfg = await invoke<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiGetConfig)
+          if (cfg && cfg.provider) {
+            this.aiConfig = cfg
+            this.aiConfigFetched = true
+          }
+        } catch {
+          // Non-fatal in isolated tests or disconnected contexts.
+        } finally {
+          this.aiConfigLoaded = true
+          aiConfigInFlight = null
         }
-      } catch {
-        // Non-fatal in isolated tests or disconnected contexts.
-      } finally {
-        this.aiConfigLoaded = true
+        return this.aiConfig
+      })()
+      return aiConfigInFlight
+    },
+
+    async ensureAiConfigLoaded(): Promise<CompanionAiConfigInfo> {
+      if (this.aiConfigFetched || this.aiConfig.provider !== 'none') {
+        return this.aiConfig
       }
-      return this.aiConfig
+      if (typeof window === 'undefined' || typeof window.api?.invoke !== 'function') {
+        return this.aiConfig
+      }
+      return this.loadAiConfig()
     },
 
     async saveAiConfig(input: CompanionAiConfigInput): Promise<CompanionAiConfigInfo> {
       const saved = await invoke<CompanionAiConfigInfo>(INVOKE_CHANNELS.companionAiSetConfig, input)
       this.aiConfig = saved
       this.aiConfigLoaded = true
+      this.aiConfigFetched = true
+      this.aiErrorLabel = null
       return saved
     },
 
@@ -723,8 +757,19 @@ export const useCompanionStore = defineStore('companion', {
         return
       }
       if (current.kind === 'transfer-error') {
+        const errRec = this.lastTransferErrorRecord
+        const isConn =
+          errRec?.category === 'ssh-connect' ||
+          errRec?.category === 'host-key' ||
+          errRec?.category === 'proxy' ||
+          errRec?.category === 'bastion'
+        const prompt = isConn
+          ? 'Help me troubleshoot the SSH connection failure'
+          : errRec?.category === 'operation'
+            ? 'Help me troubleshoot the failed remote operation'
+            : 'Help me troubleshoot a failed transfer'
         this.openPanel('chat')
-        void this.ask('Help me troubleshoot a failed transfer')
+        void this.ask(prompt)
         return
       }
       this.openPanel('chat')
@@ -1076,9 +1121,20 @@ export const useCompanionStore = defineStore('companion', {
       intent: CompanionAiIntent = 'chat',
       workspaceSignal?: CompanionWorkspaceSignal,
       options?: { streamToChat?: boolean }
-    ): Promise<{ result: CompanionAiChatResult | null; errorHint: string | null; cancelled?: boolean }> {
+    ): Promise<{ result: CompanionAiChatResult | null; errorHint: string | null; cancelled?: boolean; quotaExhausted?: boolean }> {
       if (this.aiConfig.provider === 'none') {
         return { result: null, errorHint: null }
+      }
+      if (this.aiConfig.provider === 'ferry-builtin') {
+        const license = useLicenseStore()
+        const aiLimit = license.status.aiChatsDailyLimit ?? (license.isPro ? 75 : FREE_MAX_AI_CHATS_PER_DAY)
+        if (effectiveAiChatsUsedToday(license.status) >= aiLimit) {
+          return {
+            result: null,
+            errorHint: license.isPro ? 'daily built-in AI limit reached' : 'out of free AI chats today',
+            quotaExhausted: true
+          }
+        }
       }
       const streamToChat = options?.streamToChat !== false
       if (streamToChat) {
@@ -1169,9 +1225,13 @@ export const useCompanionStore = defineStore('companion', {
       buildLocal: () => Omit<CompanionMessage, 'id' | 'createdAt' | 'role' | 'source'>
     }): Promise<void> {
       this.aiErrorLabel = null
+      if (!this.aiConfigFetched && this.aiConfig.provider === 'none' && typeof window !== 'undefined' && typeof window.api?.invoke === 'function') {
+        await this.ensureAiConfigLoaded()
+      }
       let aiErrorHint: string | null = null
+      let quotaExhausted = false
       if (opts.aiPrompt && this.aiConfig.provider !== 'none') {
-        const { result: aiRes, errorHint, cancelled } = await this.requestAiChat(
+        const { result: aiRes, errorHint, cancelled, quotaExhausted: exhausted } = await this.requestAiChat(
           opts.aiPrompt,
           opts.intent ?? 'chat',
           opts.workspaceSignal
@@ -1204,7 +1264,8 @@ export const useCompanionStore = defineStore('companion', {
         }
         this.streamingMessageId = null
         aiErrorHint = errorHint
-        if (aiErrorHint) {
+        quotaExhausted = Boolean(exhausted)
+        if (aiErrorHint && !quotaExhausted) {
           this.aiErrorLabel = `Couldn't reach ${PROVIDER_LABEL[this.aiConfig.provider]}`
         }
       }
@@ -1212,11 +1273,16 @@ export const useCompanionStore = defineStore('companion', {
       const local = opts.buildLocal()
       const finalActions = local.actions ? [...local.actions] : []
       if (aiErrorHint && !finalActions.some((a) => a.id === 'open-settings')) {
-        finalActions.push({ id: 'open-settings', label: 'Check AI Settings' })
+        finalActions.push({
+          id: 'open-settings',
+          label: quotaExhausted ? 'Use your own Gemini key' : 'Check AI Settings'
+        })
       }
 
       const text = aiErrorHint
-        ? `Couldn't reach your configured AI provider (${aiErrorHint}). ${opts.errorPrefix}\n\n${local.text}`
+        ? quotaExhausted
+          ? `Built-in AI daily limit reached (${aiErrorHint}). ${opts.errorPrefix}\n\n${local.text}`
+          : `Couldn't reach your configured AI provider (${aiErrorHint}). ${opts.errorPrefix}\n\n${local.text}`
         : local.text
       const id = this.pushMessage({
         role: 'assistant',
@@ -1233,8 +1299,11 @@ export const useCompanionStore = defineStore('companion', {
       if (!text || this.aiBusy) return
       this.activeView = 'chat'
       this.pushMessage({ role: 'user', text })
+      if (!this.aiConfigFetched && this.aiConfig.provider === 'none' && typeof window !== 'undefined' && typeof window.api?.invoke === 'function') {
+        await this.ensureAiConfigLoaded()
+      }
 
-      if (/\b(what'?s new|whats new|changed since|changelog|release notes|new version|updated)\b/i.test(text)) {
+      if (/\b(what'?s new|whats new|changelog|release notes)\b/i.test(text) || (/\b(changed since|new version|updated)\b/i.test(text) && /\b(ferry|this app|this version|v?\d+\.\d+\.\d+)\b/i.test(text))) {
         await this.ensureReleasesLoaded()
       }
 
@@ -1253,10 +1322,14 @@ export const useCompanionStore = defineStore('companion', {
       })
 
       const workspaceSignal = reply.isFallback && aiEnabled ? this.collectWorkspaceSignal() : undefined
+      const isCommandIntent =
+        Boolean(reply.commandCards) &&
+        !/\b(why|tại sao|how to setup|hướng dẫn)\b/i.test(text) &&
+        !/\bin ferry\b|\btrên ferry\b/i.test(text)
 
       await this.deliverAiOrLocalReply({
         aiPrompt: reply.isFallback ? text : undefined,
-        intent: reply.commandCards ? 'command' : 'chat',
+        intent: isCommandIntent ? 'command' : 'chat',
         workspaceSignal,
         errorPrefix: 'Falling back to local mode:',
         buildLocal: () => ({
@@ -1283,7 +1356,7 @@ export const useCompanionStore = defineStore('companion', {
       if (this.aiBusy) {
         this.open = true
         this.activeView = 'chat'
-        this.pushSystemNote('Still finishing the previous AI request — please try Explain Log again in a moment.')
+        this.pushSystemNote('Still finishing the previous AI request. Please try Explain Log again in a moment.')
         return
       }
       const rawSnippet =
@@ -1337,7 +1410,7 @@ export const useCompanionStore = defineStore('companion', {
       if (this.aiBusy) {
         this.open = true
         this.activeView = 'chat'
-        this.pushSystemNote('Still finishing the previous AI request — please try Diagnose Spike again in a moment.')
+        this.pushSystemNote('Still finishing the previous AI request. Please try Diagnose Spike again in a moment.')
         return
       }
       const cpuPct = sample.cpu ? sample.cpu.aggregatePct : null
@@ -1465,6 +1538,9 @@ export const useCompanionStore = defineStore('companion', {
     ): Promise<{ card: CompanionCommandCard | null; message: string | null }> {
       const trimmed = query.trim()
       if (!trimmed) return { card: null, message: 'Enter a request first.' }
+      if (!this.aiConfigFetched && this.aiConfig.provider === 'none' && typeof window !== 'undefined' && typeof window.api?.invoke === 'function') {
+        await this.ensureAiConfigLoaded()
+      }
 
       if (this.aiConfig.provider !== 'none') {
         const signal = this.collectWorkspaceSignal()
@@ -1502,7 +1578,7 @@ export const useCompanionStore = defineStore('companion', {
       if (this.aiBusy) {
         this.open = true
         this.activeView = 'chat'
-        this.pushSystemNote('Still finishing the previous AI request — please try Correlate Spike + Logs again in a moment.')
+        this.pushSystemNote('Still finishing the previous AI request. Please try Correlate Spike + Logs again in a moment.')
         return
       }
       const sessions = useSessionsStore()
@@ -1637,16 +1713,16 @@ export const useCompanionStore = defineStore('companion', {
       if (!options?.skipConfirm) {
         const riskNote =
           risk === 'destructive'
-            ? 'DESTRUCTIVE command — can delete data or interrupt services.'
+            ? 'DESTRUCTIVE command: can delete data or interrupt services.'
             : risk === 'mutating'
-              ? 'MUTATING command — modifies files or service state.'
-              : 'READ-ONLY command — inspects remote state without modifying files.'
+              ? 'MUTATING command: modifies files or service state.'
+              : 'READ-ONLY command: inspects remote state without modifying files.'
 
-        const prodPrefix = this.isProd && risk === 'destructive' ? 'PRODUCTION ENVIRONMENT WARNING — ' : ''
+        const prodPrefix = this.isProd && risk === 'destructive' ? 'PRODUCTION ENVIRONMENT WARNING: ' : ''
         const confirm = useConfirm()
         const confirmed = await confirm({
           title: `Run command on ${targetHost}?`,
-          body: `${prodPrefix}Risk: ${risk.toUpperCase()} — ${riskNote}`,
+          body: `${prodPrefix}Risk: ${risk.toUpperCase()} - ${riskNote}`,
           items: [command],
           confirmLabel: 'Run in Terminal',
           confirmColor: risk === 'destructive' ? 'error' : risk === 'mutating' ? 'warning' : 'primary',
@@ -1674,7 +1750,7 @@ export const useCompanionStore = defineStore('companion', {
         }
       }
       if (!wrote) {
-        return 'Could not send command to Terminal — shell is not active.'
+        return 'Could not send command to Terminal: shell is not active.'
       }
       this.recordCommandHistory(command, risk, targetHost)
       return `Sent command to Terminal (${targetHost}).`
@@ -1704,10 +1780,10 @@ export const useCompanionStore = defineStore('companion', {
         }
       }
       if (!inserted) {
-        return 'Could not insert command into Terminal — shell is not active.'
+        return 'Could not insert command into Terminal: shell is not active.'
       }
       const targetHost = sessions.activeTab?.label || sessions.activeTab?.hostLabel || 'active server'
-      return `Inserted command into Terminal (${targetHost}) — press Enter to run.`
+      return `Inserted command into Terminal (${targetHost}). Press Enter to run.`
     },
 
     async executeUiActionCard(card: CompanionUiActionCard): Promise<string> {
@@ -1728,8 +1804,8 @@ export const useCompanionStore = defineStore('companion', {
             return 'Connect to a server first to tail a remote log file.'
           }
           useDockState().openDock('tail')
-          await useTailStreamsStore().open(sessionId, card.remotePath)
-          return `Tailing ${card.remotePath}.`
+          const opened = await useTailStreamsStore().open(sessionId, card.remotePath)
+          return opened ? `Tailing ${card.remotePath}.` : 'Free live log limit reached (3 concurrent logs).'
         }
         case 'apply-filter': {
           const key = isConnected ? resolveConnectionFilterKey(sessions.activeTab) : 'local'
@@ -1777,7 +1853,7 @@ export const useCompanionStore = defineStore('companion', {
           return 'Opened Command Palette.'
         case 'open-file-filters': {
           if (!isConnected) {
-            return 'Connect to a site first — File Visibility Filters live in the file pane toolbar.'
+            return 'Connect to a site first: File Visibility Filters live in the file pane toolbar.'
           }
           window.dispatchEvent(new CustomEvent(OPEN_FILE_FILTERS_EVENT))
           return 'Opened File Visibility Filters.'
@@ -1843,7 +1919,7 @@ export const useCompanionStore = defineStore('companion', {
             : 'Explain what this configuration or code does'
       this.openPanel('chat')
       await this.ask(
-        `${verb} (${input.language} · ${input.path}):\n\`\`\`${input.language}\n${target}\n\`\`\``
+        `${verb} (${input.language}, ${input.path}):\n\`\`\`${input.language}\n${target}\n\`\`\``
       )
     },
 
@@ -1892,6 +1968,7 @@ export const useCompanionStore = defineStore('companion', {
       this.tourStep = null
       this.aiConfig = { provider: 'none', endpoint: '', model: '', hasApiKey: false }
       this.aiConfigLoaded = false
+      this.aiConfigFetched = false
       this.aiBusy = false
       this.aiGeneration += 1
       this.activeAiRequestId = null

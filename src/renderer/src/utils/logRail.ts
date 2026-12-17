@@ -15,7 +15,8 @@ export function buildRailMarks(
   items: readonly ParsedTailLine[],
   matchedIndices: ReadonlySet<number>,
   pinned: ReadonlySet<number>,
-  bucketCount: number
+  bucketCount: number,
+  dropped = 0
 ): RailBucket[] {
   const count = Number.isFinite(bucketCount) ? Math.max(1, Math.floor(bucketCount)) : 1
   const buckets: RailBucket[] = Array.from({ length: count }, () => ({
@@ -32,7 +33,7 @@ export function buildRailMarks(
     if (item.level === 'error') b.error = true
     else if (item.level === 'warn') b.warn = true
     if (matchedIndices.has(i)) b.match = true
-    if (pinned.has(item.originalIndex)) b.pinned = true
+    if (pinned.has(item.sequence - dropped)) b.pinned = true
   }
   return buckets
 }

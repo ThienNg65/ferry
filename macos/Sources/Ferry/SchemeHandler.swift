@@ -1,16 +1,29 @@
 import Foundation
 import WebKit
 
-/// Serves the renderer bundle from `ferry://app/` so the page never loads from `file://`.
 final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
   private let root: URL
   init(root: URL) { self.root = root.standardizedFileURL }
 
   private static let mime: [String: String] = [
-    "html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "css": "text/css",
-    "json": "application/json", "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg",
-    "woff": "font/woff", "woff2": "font/woff2", "ttf": "font/ttf", "wasm": "application/wasm",
-    "ico": "image/x-icon", "map": "application/json"
+    "html": "text/html; charset=utf-8",
+    "js": "text/javascript; charset=utf-8",
+    "mjs": "text/javascript; charset=utf-8",
+    "css": "text/css; charset=utf-8",
+    "txt": "text/plain; charset=utf-8",
+    "json": "application/json",
+    "map": "application/json",
+    "svg": "image/svg+xml",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "woff": "font/woff",
+    "woff2": "font/woff2",
+    "ttf": "font/ttf",
+    "wasm": "application/wasm",
+    "ico": "image/x-icon"
   ]
 
   func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {

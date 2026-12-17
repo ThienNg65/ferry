@@ -10,8 +10,11 @@ import { useSessionsStore } from '../../stores/sessions.store'
 import { useSyncStore } from '../../stores/sync.store'
 import { useNotify } from '../../composables/useNotify'
 import { evaluateSyncPreFlight } from '../../utils/companionGuardrails'
+import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import { formatBytes } from '../../utils/format'
 import FileDiffModal from './FileDiffModal.vue'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
+import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
@@ -164,7 +167,7 @@ function finishRun(title: string, description: string | undefined, completed: bo
   status.value = null
   if (completed) {
     status.value = description ? `${title}. ${description}` : title
-    if (!props.open) notify.success(title, description)
+    if (!props.open) notify.success(title, description, { unread: true })
   } else {
     error.value = description ? `${title}. ${description}` : title
     if (!props.open) notify.error(title, description?.split('\n', 1)[0])
@@ -181,6 +184,7 @@ async function runSync(): Promise<void> {
   status.value = 'Sync running…'
   try {
     const result = await sync.run({ requestId, options: reviewed.options, approvedPlan: reviewed.plan })
+    useTransferQueueStore().excludeFromSummary(result.queuedTransferIds)
     if (run.value?.requestId === requestId) {
       finishRun('Sync complete', `${result.deletedCount} destination item(s) deleted. ${result.queuedTransferIds.length} transfer(s) queued.`, true)
     }
@@ -215,12 +219,23 @@ function cancelSync(): void {
   if (run.value.operationId) void sendCancel(run.value.operationId)
 }
 
-function deletionPath(relPath: string): string {
+const deletionBase = computed(() => {
   const options = approval.value?.options
-  if (!options) return relPath
-  const target = options.direction === 'push' ? options.remotePath : options.localPath
-  const separator = options.direction === 'pull' && target.includes('\\') ? '\\' : '/'
-  return `${target.replace(/[/\\]+$/, '')}${separator}${relPath.split('/').join(separator)}`
+  if (!options) return ''
+  return (options.direction === 'push' ? options.remotePath : options.localPath).replace(/[/\\]+$/, '')
+})
+
+function deletionSeparator(): string {
+  const options = approval.value?.options
+  return options?.direction === 'pull' && options.localPath.includes('\\') ? '\\' : '/'
+}
+
+function deletionRel(relPath: string): string {
+  return relPath.split('/').join(deletionSeparator())
+}
+
+function deletionPath(relPath: string): string {
+  return deletionBase.value ? `${deletionBase.value}${deletionSeparator()}${deletionRel(relPath)}` : relPath
 }
 
 function askCompanionAboutSync(): void {
@@ -297,25 +312,37 @@ function close(): void {
           <UInput v-model="remotePath" class="w-full" :disabled="Boolean(run)" />
         </UFormField>
         <UFormField label="Direction">
+          <template #label>
+            <span class="inline-flex items-center gap-1">
+              <span>Direction</span>
+              <HelpTooltip tooltip-id="syncDirection" />
+            </span>
+          </template>
           <URadioGroup v-model="direction" :items="directionOptions" :disabled="Boolean(run)" />
         </UFormField>
-        <UCheckbox
-          v-model="deleteExtras"
-          label="Mirror top-level destination extras"
-          description="Delete extra items at the destination root, including their contents. Keep extra files inside shared folders."
-          :disabled="Boolean(run)"
-        />
+        <div class="flex items-start gap-2">
+          <UCheckbox
+            v-model="deleteExtras"
+            label="Mirror top-level destination extras"
+            description="Delete extra items at the destination root, including their contents. Keep extra files inside shared folders."
+            :disabled="Boolean(run)"
+            class="flex-1"
+          />
+          <HelpTooltip tooltip-id="syncMirrorExtras" class="mt-0.5" />
+        </div>
 
-        <UButton
-          color="neutral"
-          variant="outline"
-          :loading="previewing"
-          :disabled="!canPreview || Boolean(run)"
-          class="self-start"
-          @click="preview"
-        >
-          Preview
-        </UButton>
+        <FeatureTooltip tooltip-id="syncPreview">
+          <UButton
+            color="neutral"
+            variant="outline"
+            :loading="previewing"
+            :disabled="!canPreview || Boolean(run)"
+            class="self-start"
+            @click="preview"
+          >
+            Preview
+          </UButton>
+        </FeatureTooltip>
 
         <p v-if="status" role="status" aria-live="polite" class="text-sm">{{ status }}</p>
         <div v-if="error" role="alert" class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-error/10 p-3 text-sm text-error">
@@ -340,7 +367,7 @@ function close(): void {
                 </UButton>
                 <span
                   class="rounded px-1.5 py-0.5 text-2xs font-medium"
-                  :class="entry.action === 'overwrite' ? 'bg-warning/15 text-warning' : 'bg-success/15 text-success'"
+                  :class="entry.action === 'overwrite' ? 'bg-warning/15 text-default' : 'bg-success/15 text-success'"
                 >
                   {{ entry.action === 'overwrite' ? 'Overwrite' : 'New' }}
                 </span>
@@ -353,8 +380,11 @@ function close(): void {
           <div v-if="deleteExtras" class="mt-2" :class="plan.toDelete.length > 0 ? 'text-error' : ''">
             {{ plan.toDelete.length }} item(s) will be deleted from destination-only top-level items
           </div>
-          <ul v-if="plan.toDelete.length" class="mt-2 max-h-48 space-y-1 overflow-y-auto rounded bg-muted p-2">
-            <li v-for="item in plan.toDelete.slice(0, 200)" :key="item" class="break-all">{{ deletionPath(item) }}</li>
+          <div v-if="plan.toDelete.length && deletionBase" class="mt-2 truncate font-mono text-xs text-muted" :title="deletionBase">
+            In {{ deletionBase }}
+          </div>
+          <ul v-if="plan.toDelete.length" class="mt-1 max-h-48 space-y-1 overflow-y-auto rounded bg-muted p-2">
+            <li v-for="item in plan.toDelete.slice(0, 200)" :key="item" class="truncate" :title="deletionPath(item)">{{ deletionRel(item) }}</li>
             <li v-if="plan.toDelete.length > 200" class="pt-1 text-xs text-muted">
               …and {{ plan.toDelete.length - 200 }} more item(s)
             </li>

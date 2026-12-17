@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type {
   CopyManyResult,
@@ -17,6 +17,8 @@ import { invoke, IpcError } from '../../api'
 import { useLocalFsStore } from '../../stores/localFs.store'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import { useSitesStore } from '../../stores/sites.store'
+import { formatCopiedPaths, type CopyPathMode, type SftpTargetInfo } from '../../utils/copyPath'
 import { useBookmarksStore } from '../../stores/bookmarks.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
@@ -26,11 +28,14 @@ import { useFileClipboardStore } from '../../stores/fileClipboard.store'
 import { resolveConnectionFilterKey, resolveLegacyConnectionFilterKey, useFileFiltersStore } from '../../stores/fileFilters.store'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useNotify } from '../../composables/useNotify'
+import { useIpcActivityStore } from '../../stores/ipcActivity.store'
 import { useConfirm } from '../../composables/useConfirm'
 import { registerPaneActions } from '../../composables/usePaneActions'
 import { useDockState } from '../../composables/useDockState'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { archiveBaseName, isArchive, isTextPreviewable } from '../../utils/fileTypes'
 import { formatBytes } from '../../utils/format'
+import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import {
   combineOsDropEntries,
   moveAndCleanupStagedDrop,
@@ -46,12 +51,14 @@ import { usePaneKeyboard } from '../../composables/usePaneKeyboard'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useEditorDialog } from '../../composables/useEditorDialog'
 import FileToolbar from './FileToolbar.vue'
+import { useLicenseStore } from '../../stores/license.store'
 import PathBreadcrumb from './PathBreadcrumb.vue'
 import FileList from './FileList.vue'
 import TransferConflictDialog from './TransferConflictDialog.vue'
 
 const FilePreviewDialog = defineAsyncComponent(() => import('./FilePreviewDialog.vue'))
 const ChmodDialog = defineAsyncComponent(() => import('./ChmodDialog.vue'))
+const PropertiesDialog = defineAsyncComponent(() => import('./PropertiesDialog.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./SyncDialog.vue'))
 const CompareDialog = defineAsyncComponent(() => import('./CompareDialog.vue'))
 const FileDiffModal = defineAsyncComponent(() => import('./FileDiffModal.vue'))
@@ -61,6 +68,7 @@ const props = defineProps<{ side: 'local' | 'remote' }>()
 const localFs = useLocalFsStore()
 const remoteFs = useRemoteFsStore()
 const sessions = useSessionsStore()
+const license = useLicenseStore()
 const companion = useCompanionStore()
 const bookmarks = useBookmarksStore()
 const transfers = useTransferQueueStore()
@@ -80,8 +88,6 @@ const {
   resolveTransferConflict,
   transferEntry
 } = useTransferIntents()
-
-const toast = useToast()
 
 const store = props.side === 'local' ? localFs : remoteFs
 
@@ -107,6 +113,33 @@ const newEntryKind = ref<'folder' | 'file'>('folder')
 const newFolderName = ref('')
 const isDropTarget = ref(false)
 const filterText = ref('')
+const filterExpanded = ref(false)
+const showFilterInput = computed(() => filterExpanded.value || Boolean(filterText.value))
+type FilterInputRef = { inputRef?: HTMLInputElement } | HTMLInputElement | null
+const filterInputRef = ref<FilterInputRef>(null)
+
+function focusFilter(): void {
+  filterExpanded.value = true
+  void nextTick(() => {
+    const candidate = filterInputRef.value
+    const el =
+      candidate && 'inputRef' in candidate
+        ? (candidate.inputRef ?? null)
+        : (candidate as HTMLInputElement | null)
+    if (el) {
+      el.focus()
+      el.select()
+    }
+  })
+}
+
+function clearAndCollapseFilter(restorePaneFocus = false): void {
+  filterText.value = ''
+  filterExpanded.value = false
+  if (restorePaneFocus) {
+    paneEl.value?.focus({ preventScroll: true })
+  }
+}
 const { debounced: debouncedFilter } = useDebouncedRef(filterText, 120)
 const connectionFilterKey = computed(() =>
   props.side === 'remote' ? resolveConnectionFilterKey(sessions.activeTab) : 'local'
@@ -185,6 +218,8 @@ const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
 const chmodTarget = ref<FileEntry | null>(null)
+const propertiesOpen = ref(false)
+const propertiesTarget = ref<FileEntry | null>(null)
 const editorDialog = useEditorDialog()
 const diffOpen = ref(false)
 const diffState = ref<{ sessionId: string; localPath: string; remotePath: string } | null>(null)
@@ -195,6 +230,7 @@ watch(
   () => {
     renamingPath.value = null
     filterText.value = ''
+    filterExpanded.value = false
   }
 )
 
@@ -206,9 +242,30 @@ watch(filteredEntries, (entries) => {
   }
 })
 
-/** Slim always-visible rail when Local is hidden — never fully unmounts (see ui.store.ts). */
-const collapsedRail = computed(() => props.side === 'local' && !ui.showLocalPane)
+const { isCompact } = useViewportBreakpoint()
+
+/** Slim always-visible rail when Local is hidden in Classic mode. Workbench hides Local completely (`0px`) and shows a header button on Remote. */
+const hideCompletely = computed(() => props.side === 'local' && !ui.showLocalPane && ui.showActivityRail && !isCompact.value)
+const collapsedRail = computed(() => props.side === 'local' && !ui.showLocalPane && !ui.showActivityRail && !isCompact.value)
 const showBody = computed(() => props.side !== 'local' || ui.showLocalPane)
+const showActiveHighlight = computed(() => ui.activePane === props.side && ui.showLocalPane && !isCompact.value)
+
+watch(
+  hideCompletely,
+  (hidden) => {
+    if (hidden) ui.setPaneWidth(props.side, UNMEASURED_PANE_WIDTH)
+  },
+  { immediate: true }
+)
+
+function onToggleLocalPaneFromHeader(): void {
+  const wasShowingLocal = ui.showLocalPane
+  ui.toggleLocalPane()
+  const targetSide = wasShowingLocal ? 'remote' : 'local'
+  void nextTick(() => {
+    document.querySelector<HTMLElement>(`[data-pane="${targetSide}"]`)?.focus({ preventScroll: true })
+  })
+}
 
 const canPaste = computed(
   () =>
@@ -219,17 +276,40 @@ const canPaste = computed(
 function onCopyEntries(entries: FileEntry[]): void {
   if (entries.length === 0) return
   clipboard.copy(props.side, entries, props.side === 'remote' ? sessions.activeSessionId : null)
-  toast.add({
-    title: 'Copied to clipboard',
-    description: entries.length === 1 ? entries[0].name : `${entries.length} items`,
-    icon: 'i-lucide-copy',
-    color: 'info'
-  })
 }
 
 function onCopySelected(): void {
   onCopyEntries(visibleSelectedEntries.value)
 }
+
+const sitesStore = useSitesStore()
+
+const activeRemoteSite = computed(() => {
+  if (props.side !== 'remote' || !sessions.activeTab.siteId) return null
+  return sitesStore.sites.find((s) => s.id === sessions.activeTab.siteId) ?? null
+})
+
+const sftpTargetInfo = computed<SftpTargetInfo | undefined>(() => {
+  if (props.side !== 'remote') return undefined
+  if (activeRemoteSite.value) {
+    return {
+      host: activeRemoteSite.value.host,
+      port: activeRemoteSite.value.port,
+      username: activeRemoteSite.value.username
+    }
+  }
+  const qc = sessions.activeTab.quickConnectInput
+  if (qc) {
+    return { host: qc.host, port: qc.port, username: qc.username }
+  }
+  const hostLabel = sessions.activeTab.hostLabel
+  if (!hostLabel) return undefined
+  const atIdx = hostLabel.lastIndexOf('@')
+  if (atIdx > 0) {
+    return { username: hostLabel.slice(0, atIdx), host: hostLabel.slice(atIdx + 1) }
+  }
+  return { host: hostLabel }
+})
 
 function onCopyFromRow(entry: FileEntry): void {
   if (visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)) {
@@ -237,6 +317,28 @@ function onCopyFromRow(entry: FileEntry): void {
     return
   }
   onCopyEntries([entry])
+}
+
+async function onCopyPath(mode: CopyPathMode, entry: FileEntry): Promise<void> {
+  const targets =
+    visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)
+      ? visibleSelectedEntries.value
+      : [entry]
+  const text = formatCopiedPaths(targets, mode, {
+    sftp: sftpTargetInfo.value,
+    web: {
+      webBaseUrl: activeRemoteSite.value?.webBaseUrl,
+      webRootPath: activeRemoteSite.value?.webRootPath
+    }
+  })
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    const label = targets.length > 1 ? `${targets.length} paths copied` : 'Path copied'
+    notify.success(label, text, { log: false })
+  } catch (e) {
+    notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
+  }
 }
 
 async function onPaste(): Promise<void> {
@@ -279,12 +381,7 @@ async function onPaste(): Promise<void> {
       notify.success('Pasted', res.copied.length === 1 ? res.copied[0].targetPath : `${res.copied.length} items`)
     }
     if (res.failures.length > 0) {
-      toast.add({
-        title: 'Some items could not be copied',
-        description: res.failures.map((f) => f.error).join('; '),
-        icon: 'i-lucide-triangle-alert',
-        color: 'warning'
-      })
+      notify.error('Some items could not be copied', res.failures.map((f) => f.error).join('; '))
     }
   } catch (e) {
     await refreshTarget().catch(() => undefined)
@@ -334,7 +431,9 @@ const onKeydown = usePaneKeyboard({
   confirmDeleteEntries,
   onCopySelected,
   onPaste,
-  canPaste: () => canPaste.value
+  canPaste: () => canPaste.value,
+  isSearchOpen: () => showFilterInput.value,
+  onClearSearch: () => clearAndCollapseFilter(true)
 })
 
 function onWindowKeydownFallback(event: KeyboardEvent): void {
@@ -453,6 +552,7 @@ if (props.side === 'local') {
     () => (sessions.status === 'connected' ? sessions.activeSessionId : null),
     (id) => {
       filterText.value = ''
+      filterExpanded.value = false
       if (id && remoteFs.needsLoad(id)) {
         void remoteFs.loadForSession(id)
       }
@@ -498,7 +598,7 @@ function onDiffWithOpposite(entry: FileEntry): void {
   if (entry.isDir || entry.symlinkBroken) return
   const sessionId = sessions.activeSessionId
   if (!sessionId || sessions.status !== 'connected') {
-    notify.error('Not connected', 'Connect to a server to compare local and remote files.')
+    notify.error('Not connected', 'Connect to a server to compare local and remote files.', { transient: true })
     return
   }
   const oppositeEntries = props.side === 'local' ? remoteFs.entries : localFs.entries
@@ -803,7 +903,7 @@ function onDragLeave(): void {
 
 const MAX_STAGE_DROP_BYTES = 16 * 1024 * 1024
 const STAGE_STREAM_CONCURRENCY = 4
-const LARGE_DROP_TOAST_BYTES = 32 * 1024 * 1024
+const LARGE_DROP_BUSY_BYTES = 32 * 1024 * 1024
 
 function dedupRelativeName(rawName: string, seen: Set<string>): string {
   const key = rawName.toLowerCase()
@@ -831,15 +931,8 @@ async function stageCollectedEntriesStreaming(
   const dirs = collected.filter((e) => e.isDir).map((e) => e.relativePath)
   const files = collected.filter((e): e is CollectedDropEntry & { file: File } => !e.isDir && Boolean(e.file))
   const { stageId } = await invoke<StageDropBeginResult>(INVOKE_CHANNELS.fsLocalStageDropBegin, { dirs })
-  const toastId =
-    totalBytes > LARGE_DROP_TOAST_BYTES
-      ? toast.add({
-          title: 'Preparing dropped files…',
-          description: `Staging ${formatBytes(totalBytes)} for upload`,
-          icon: 'i-lucide-loader-2',
-          duration: 0
-        }).id
-      : null
+  const ipcActivity = useIpcActivityStore()
+  const stagingToken = totalBytes > LARGE_DROP_BUSY_BYTES ? ipcActivity.beginStagingDrop(totalBytes) : null
 
   const controller = new AbortController()
   let firstError: unknown = null
@@ -869,9 +962,7 @@ async function stageCollectedEntriesStreaming(
     await invoke<void>(INVOKE_CHANNELS.fsLocalStageDropAbort, { stageId }).catch(() => undefined)
     throw err
   } finally {
-    if (toastId !== null) {
-      toast.remove(toastId)
-    }
+    if (stagingToken !== null) ipcActivity.endStagingDrop(stagingToken)
   }
 }
 
@@ -1127,12 +1218,16 @@ async function onRename(entry: FileEntry, newName: string): Promise<void> {
   const local = props.side === 'local'
   const windows = local && (/^[A-Za-z]:/.test(entry.path) || entry.path.startsWith('\\\\'))
   if (!newName.trim() || newName === '.' || newName === '..' || /[/\\]/.test(newName) || newName.includes('\0')) {
-    notify.error('Enter a single file or folder name', 'Use a name without path separators.')
+    notify.error('Enter a single file or folder name', 'Use a name without path separators.', { transient: true })
     return
   }
   if (windows && (/[<>:"|?*\x00-\x1f]|[. ]$/.test(newName) ||
     /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(newName))) {
-    notify.error('Invalid Windows filename', 'Choose a name without reserved characters, device names, or a trailing space or period.')
+    notify.error(
+      'Invalid Windows filename',
+      'Choose a name without reserved characters, device names, or a trailing space or period.',
+      { transient: true }
+    )
     return
   }
 
@@ -1236,6 +1331,11 @@ async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
   })
 }
 
+function onOpenProperties(entry: FileEntry): void {
+  propertiesTarget.value = entry
+  propertiesOpen.value = true
+}
+
 function onOpenChmod(entry: FileEntry): void {
   chmodTarget.value = entry
   chmodOpen.value = true
@@ -1257,10 +1357,16 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
 <template>
   <div
     ref="paneEl"
-    class="flex h-full flex-col overflow-hidden border-r outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary last:border-r-0"
+    v-show="!hideCompletely"
+    class="flex h-full flex-col overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
     :class="[
       collapsedRail ? 'w-9 shrink-0' : side === 'local' ? 'min-w-0' : 'min-w-0 flex-1',
-      ui.glassUiEnabled ? 'bg-transparent border-[var(--ferry-glass-chrome-border)]' : 'border-muted',
+      !isCompact && !collapsedRail && ui.showActivityRail
+        ? ['ferry-panel', showActiveHighlight ? 'ferry-panel-active' : '']
+        : [
+            'border-r last:border-r-0',
+            ui.glassUiEnabled ? 'bg-transparent border-[var(--ferry-glass-chrome-border)]' : 'border-muted'
+          ],
       isDropTarget ? 'bg-primary/5 ring-2 ring-primary ring-inset' : ''
     ]"
     tabindex="0"
@@ -1279,7 +1385,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
       title="Show Local pane"
       class="flex h-full w-full flex-col items-center gap-3 py-2.5 text-muted transition-colors hover:bg-muted hover:text-highlighted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted/40'"
-      @click="ui.toggleLocalPane()"
+      @click="onToggleLocalPaneFromHeader()"
     >
       <UIcon name="i-lucide-panel-left-open" class="size-4 shrink-0" />
       <span class="select-none text-3xs font-semibold uppercase tracking-widest [writing-mode:vertical-rl] rotate-180">
@@ -1289,63 +1395,151 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
     <template v-else>
       <div
         ref="headerRef"
-        class="flex min-h-9 min-w-0 shrink-0 items-center gap-x-1.5 gap-y-1 border-b border-muted py-1 pr-2"
+        role="toolbar"
+        :aria-label="`${side === 'local' ? 'Local' : 'Remote'} file actions`"
+        class="@container grid min-h-9 min-w-0 shrink-0 items-center border-b border-[var(--ferry-panel-border)] px-2.5 py-1.5"
         :class="[
-          ui.compactHeader ? 'flex-wrap' : 'flex-nowrap',
-          ui.glassUiEnabled ? 'ferry-glass-chrome' : ui.activePane === side ? 'bg-elevated' : 'bg-default',
-          ui.activePane === side ? 'pl-2.5 shadow-[inset_3px_0_0_var(--ui-primary)]' : 'pl-2'
+          ui.compactHeader
+            ? 'grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1.5'
+            : 'grid-cols-[auto_minmax(0,1fr)_auto] gap-x-2',
+          !isCompact && ui.showActivityRail
+            ? (showActiveHighlight ? 'bg-primary/[0.04]' : 'bg-transparent')
+            : ui.glassUiEnabled
+              ? 'ferry-glass-chrome'
+              : ui.activePane === side
+                ? 'bg-elevated'
+                : 'bg-default'
         ]"
       >
         <div
-          class="flex h-7 flex-1 items-center gap-1.5 rounded-md pl-2 pr-1 transition-colors"
-          :class="[
-            ui.compactHeader ? 'min-w-[160px] basis-full' : 'min-w-24 basis-0',
-            ui.glassUiEnabled
-              ? 'border border-[var(--ferry-glass-chrome-border)] bg-[var(--ferry-surface-subtle)] hover:bg-[var(--ui-bg)]/55 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]/90'
-              : 'bg-muted/35 ring-1 ring-inset ring-muted/60 hover:bg-muted/55 focus-within:bg-default focus-within:ring-primary/50'
-          ]"
+          class="flex shrink-0 items-center gap-1"
+          :class="ui.compactHeader ? 'row-start-2 col-start-1' : 'col-start-1'"
+        >
+          <FeatureTooltip
+            v-if="side === 'remote' && !ui.showLocalPane && ui.showActivityRail && !isCompact"
+            tooltip-id="showLocalPane"
+          >
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-left-open"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Show Local pane"
+              @click="onToggleLocalPaneFromHeader()"
+            />
+          </FeatureTooltip>
+          <UTooltip v-if="side === 'local'" text="Hide Local pane">
+            <UButton
+              class="ferry-pressable"
+              icon="i-lucide-panel-left-close"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Hide Local pane"
+              @click="onToggleLocalPaneFromHeader()"
+            />
+          </UTooltip>
+          <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
+            <UTooltip text="Back (Alt+Left)">
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!store.canGoBack" @click="store.goBack()" />
+            </UTooltip>
+            <UTooltip text="Forward (Alt+Right)">
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!store.canGoForward" @click="store.goForward()" />
+            </UTooltip>
+            <UTooltip text="Go up one level (Backspace)">
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="store.goUp()" />
+            </UTooltip>
+            <UTooltip text="Refresh (Ctrl+R)">
+              <UButton
+                class="ferry-pressable"
+                icon="i-lucide-refresh-cw"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                aria-label="Refresh"
+                :ui="{ leadingIcon: store.loading ? 'animate-spin' : '' }"
+                @click="store.load(store.currentPath, { forceRefresh: true })"
+              />
+            </UTooltip>
+          </div>
+        </div>
+        <div
+          class="flex h-7 min-w-0 items-center gap-1.5 rounded-[var(--ferry-radius-control)] border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] pl-2 pr-1 transition-colors hover:bg-[var(--ui-bg)]/60 focus-within:border-[var(--ui-primary)]/50 focus-within:bg-[var(--ui-bg)]"
+          :class="ui.compactHeader ? 'row-start-1 col-span-full' : 'col-start-2'"
         >
           <UIcon
             :name="side === 'local' ? 'i-lucide-monitor' : 'i-lucide-server'"
             class="size-3.5 shrink-0"
-            :class="ui.activePane === side ? 'text-primary' : 'text-muted'"
+            :class="showActiveHighlight || (!ui.showLocalPane && side === 'remote') ? 'text-primary' : 'text-muted'"
             :title="side === 'local' ? 'Local' : 'Remote'"
           />
           <PathBreadcrumb :path="store.currentPath" @navigate="store.openDir" />
         </div>
         <FileToolbar
-        ref="toolbarRef"
-        :side="side"
-        :loading="store.loading"
-        :selected-count="visibleSelectedEntries.length"
-        :transfer-icon="transferIcon"
-        v-model:filter-text="filterText"
-        :visibility-filter="activeVisibilityFilter"
-        :bookmarks="currentBookmarks"
-        :can-bookmark="canBookmark"
-        :show-sync="showTail"
-        :can-go-back="store.canGoBack"
-        :can-go-forward="store.canGoForward"
-        @update:visibility-filter="updateVisibilityFilter"
-        @clear-visibility-filter="clearVisibilityFilter"
-        @back="store.goBack"
-        @forward="store.goForward"
-        @up="store.goUp"
-        @refresh="store.load(store.currentPath, { forceRefresh: true })"
-        @mkdir="onMkdirClick"
-        @touch="onTouchClick"
-        :show-hidden="ui.showHidden"
-        @toggle-hidden="ui.toggleShowHidden()"
-        @toggle-permissions="ui.togglePermissionsDisplay()"
-        @transfer-selected="onTransferSelected"
-        @bookmark="onBookmarkFolder"
-        @jump-bookmark="onJumpBookmark"
-        @remove-bookmark="onRemoveBookmark"
-        @sync-folder="syncDialogOpen = true"
-        @compare-folder="compareDialogOpen = true"
-        @hide-pane="ui.toggleLocalPane()"
+          ref="toolbarRef"
+          :side="side"
+          :selected-count="visibleSelectedEntries.length"
+          :transfer-icon="transferIcon"
+          :search-open="showFilterInput"
+          :visibility-filter="activeVisibilityFilter"
+          :bookmarks="currentBookmarks"
+          :can-bookmark="canBookmark"
+          :show-sync="showTail"
+          :show-hidden="ui.showHidden"
+          :class="ui.compactHeader ? 'row-start-2 col-start-2 justify-self-end' : 'col-start-3'"
+          @open-search="focusFilter"
+          @toggle-search="showFilterInput ? clearAndCollapseFilter(true) : focusFilter()"
+          @update:visibility-filter="updateVisibilityFilter"
+          @clear-visibility-filter="clearVisibilityFilter"
+          @mkdir="onMkdirClick"
+          @touch="onTouchClick"
+          @toggle-hidden="ui.toggleShowHidden()"
+          @toggle-permissions="ui.togglePermissionsDisplay()"
+          @transfer-selected="onTransferSelected"
+          @bookmark="onBookmarkFolder"
+          @jump-bookmark="onJumpBookmark"
+          @remove-bookmark="onRemoveBookmark"
+          @sync-folder="license.guard('folder_sync') && (syncDialogOpen = true)"
+          @compare-folder="license.guard('folder_sync') && (compareDialogOpen = true)"
         />
       </div>
+      <Transition name="slide-down">
+        <div
+          v-if="showFilterInput"
+          class="flex shrink-0 items-center gap-2 border-b border-[var(--ferry-panel-border)] px-2.5 py-1.5"
+          :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+        >
+          <UInput
+            ref="filterInputRef"
+            :model-value="filterText"
+            icon="i-lucide-search"
+            placeholder="Search…"
+            size="xs"
+            class="w-full"
+            :ui="{ trailing: 'pointer-events-auto' }"
+            @update:model-value="(v: string | number) => (filterText = String(v))"
+            @keydown.ctrl.f.prevent="focusFilter"
+            @keydown.meta.f.prevent="focusFilter"
+            @keydown.esc.stop="clearAndCollapseFilter(true)"
+          >
+            <template v-if="filterText" #trailing>
+              <UTooltip text="Clear search">
+                <UButton
+                  icon="i-lucide-x"
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  aria-label="Clear search"
+                  :padded="false"
+                  @mousedown.prevent
+                  @click="clearAndCollapseFilter(true)"
+                />
+              </UTooltip>
+            </template>
+          </UInput>
+        </div>
+      </Transition>
       <Transition name="slide-down">
         <div
           v-if="showNewFolder"
@@ -1403,6 +1597,9 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         :sort-column="store.sortColumn"
         :sort-direction="store.sortDirection"
         :can-paste="canPaste"
+        :has-sftp-target="Boolean(sftpTargetInfo?.host)"
+        :web-base-url="activeRemoteSite?.webBaseUrl"
+        :web-root-path="activeRemoteSite?.webRootPath"
         @select="onSelect"
         @select-many="(paths: string[]) => store.selectPaths(paths)"
         @open="onOpen"
@@ -1416,6 +1613,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @extract="onExtract"
         @compress="onCompress"
         @chmod="onOpenChmod"
+        @properties="onOpenProperties"
         @edit="onEdit"
         @hover-dir="onHoverDir"
         @drop-on="onDropOnFolder"
@@ -1423,12 +1621,12 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @diff="onDiffWithOpposite"
         @copy="onCopyFromRow"
         @paste="onPaste"
-        @clear-filter="filterText = ''"
+        @copy-path="onCopyPath"
+        @clear-filter="clearAndCollapseFilter(true)"
         @clear-visibility-filter="clearVisibilityFilter"
       />
       <div
-        class="flex h-6 shrink-0 select-none items-center justify-between gap-2 border-t border-muted px-3 text-2xs text-muted"
-        :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted/30'"
+        class="flex h-6 shrink-0 select-none items-center justify-between gap-2 border-t border-[var(--ferry-panel-border)] bg-transparent px-3 text-2xs text-muted"
       >
         <div class="flex min-w-0 items-center gap-2">
           <span class="truncate tabular-nums">{{ paneSummary }}</span>
@@ -1444,7 +1642,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             v-if="filterText"
             type="button"
             class="shrink-0 rounded-xs text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-            @click="filterText = ''"
+            @click="clearAndCollapseFilter(true)"
           >
             Clear search
           </button>
@@ -1491,6 +1689,12 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @edit="onEdit"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />
+      <PropertiesDialog
+        v-model:open="propertiesOpen"
+        :entry="propertiesTarget"
+        :side="side"
+        :session-id="sessions.activeSessionId"
+      />
       <CompareDialog
         v-if="side === 'remote'"
         v-model:open="compareDialogOpen"

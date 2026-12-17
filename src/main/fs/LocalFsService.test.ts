@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,11 +10,13 @@ import {
   cleanupStagedDropPaths,
   copyLocal,
   finishStageDrop,
+  inspectTextBuffer,
   list,
   MAX_STAGE_DROP_BYTES,
   MAX_STAGE_DROP_DEPTH,
   MAX_STAGE_DROP_ENTRIES,
   openStageDropWriteStream,
+  readFileText,
   remove,
   rename,
   stageDroppedEntries,
@@ -615,6 +617,41 @@ describe('LocalFsService.copyLocal', () => {
     }
   })
 
+  it.runIf(process.platform !== 'win32')('rejects copying into a symlink that resolves inside the source folder', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-symlink-'))
+    try {
+      const source = path.join(root, 'source')
+      const nested = path.join(source, 'nested')
+      const alias = path.join(root, 'alias')
+      mkdirSync(nested, { recursive: true })
+      writeFileSync(path.join(source, 'file.txt'), 'data')
+      await import('fs').then(({ promises }) => promises.symlink(nested, alias, 'dir'))
+
+      const result = await copyLocal([source], alias)
+      expect(result.copied).toEqual([])
+      expect(result.failures[0].error).toMatch(/itself or one of its subdirectories/i)
+      expect(readdirSync(nested)).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('allows a sibling directory whose name starts with two dots', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-dotname-'))
+    try {
+      const source = path.join(root, 'source')
+      const sibling = path.join(root, '..cache')
+      mkdirSync(source)
+      mkdirSync(sibling)
+      writeFileSync(path.join(source, 'item.txt'), 'ok')
+      const result = await copyLocal([source], sibling)
+      expect(result.failures).toEqual([])
+      expect(result.copied).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects copying a folder into itself or a descendant and isolates per-item failures', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-copy-guard-'))
     try {
@@ -641,6 +678,85 @@ describe('LocalFsService.copyLocal', () => {
 describe('LocalFsService.remove', () => {
   it('rejects an empty path with INVALID_TARGET', async () => {
     await expect(remove('', true)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+  })
+
+  it.runIf(process.platform !== 'win32')('preserves literal trailing backslashes in POSIX filenames', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-backslash-'))
+    try {
+      const original = path.join(root, 'item')
+      const selected = original + '\\'
+      writeFileSync(original, 'keep')
+      writeFileSync(selected, 'delete')
+      await remove(selected, false)
+      expect(existsSync(selected)).toBe(false)
+      expect(readFileSync(original, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('rejects a trailing-slash regular file when deleting as a file', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-file-slash-'))
+    try {
+      const file = path.join(root, 'item.txt')
+      writeFileSync(file, 'keep')
+      await expect(remove(file + '/', false)).rejects.toBeDefined()
+      expect(readFileSync(file, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('preserves a trailing-slash symlink when deletion is requested as a file', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-file-'))
+    try {
+      const target = path.join(root, 'target')
+      const link = path.join(root, 'link')
+      mkdirSync(target)
+      writeFileSync(path.join(target, 'keep.txt'), 'safe')
+      await import('fs').then(({ promises }) => promises.symlink(target, link, 'dir'))
+      await expect(remove(link + path.sep, false)).rejects.toBeDefined()
+      expect(existsSync(link)).toBe(true)
+      expect(readFileSync(path.join(target, 'keep.txt'), 'utf8')).toBe('safe')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('rejects recursive trailing-slash symlinks to files and dangling targets', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-invalid-target-'))
+    try {
+      const file = path.join(root, 'target.txt')
+      const fileLink = path.join(root, 'file-link')
+      const danglingLink = path.join(root, 'dangling-link')
+      writeFileSync(file, 'keep')
+      await import('fs').then(({ promises }) => promises.symlink(file, fileLink))
+      await import('fs').then(({ promises }) => promises.symlink(path.join(root, 'missing'), danglingLink))
+
+      await expect(remove(fileLink + path.sep, true)).rejects.toBeDefined()
+      await expect(remove(danglingLink + path.sep, true)).rejects.toBeDefined()
+      expect(existsSync(fileLink)).toBe(true)
+      expect(lstatSync(danglingLink).isSymbolicLink()).toBe(true)
+      expect(readFileSync(file, 'utf8')).toBe('keep')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.runIf(process.platform !== 'win32')('unlinks a trailing-slash directory symlink without deleting its target', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'ferry-remove-link-'))
+    try {
+      const target = path.join(root, 'target')
+      const link = path.join(root, 'link')
+      mkdirSync(target)
+      writeFileSync(path.join(target, 'keep.txt'), 'safe')
+      await import('fs').then(({ promises }) => promises.symlink(target, link, 'dir'))
+      await remove(link + path.sep, true)
+      expect(existsSync(link)).toBe(false)
+      expect(readFileSync(path.join(target, 'keep.txt'), 'utf8')).toBe('safe')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
@@ -669,5 +785,52 @@ describe('LocalFsService.list default directory', () => {
     vi.stubEnv('FERRY_DEFAULT_LOCAL_DIR', '/nonexistent-ferry-dir')
     const res = await list()
     expect(res.path).toBe(os.homedir())
+  })
+})
+
+describe('LocalFsService.inspectTextBuffer & readFileText EOL/BOM', () => {
+  const tempDirs: string[] = []
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()
+      if (dir) rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('detects LF, CRLF, Mixed line endings and UTF-8 BOM', () => {
+    expect(inspectTextBuffer(Buffer.from('echo hi\necho bye\n', 'utf8'))).toEqual({
+      content: 'echo hi\necho bye\n',
+      lineEnding: 'LF',
+      hasBom: false
+    })
+    expect(inspectTextBuffer(Buffer.from('a\r\nb\r\n', 'utf8'))).toEqual({
+      content: 'a\r\nb\r\n',
+      lineEnding: 'CRLF',
+      hasBom: false
+    })
+    expect(inspectTextBuffer(Buffer.from('a\r\nb\nc', 'utf8'))).toEqual({
+      content: 'a\r\nb\nc',
+      lineEnding: 'Mixed',
+      hasBom: false
+    })
+    const bomBuf = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('hello\r\n', 'utf8')])
+    expect(inspectTextBuffer(bomBuf)).toEqual({
+      content: 'hello\r\n',
+      lineEnding: 'CRLF',
+      hasBom: true
+    })
+  })
+
+  it('returns lineEnding and hasBom metadata from readFileText', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ferry-eol-'))
+    tempDirs.push(dir)
+    const filePath = path.join(dir, 'script.sh')
+    writeFileSync(filePath, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('#!/bin/sh\necho ok\n', 'utf8')]))
+
+    const res = await readFileText(filePath)
+    expect(res.content).toBe('#!/bin/sh\necho ok\n')
+    expect(res.lineEnding).toBe('LF')
+    expect(res.hasBom).toBe(true)
   })
 })

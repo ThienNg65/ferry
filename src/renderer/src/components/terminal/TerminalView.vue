@@ -72,7 +72,8 @@ watch(
     if (props.active && sessionId) {
       void nextTick(() => fitAndResize(sessionId))
     }
-  }
+  },
+  { immediate: true }
 )
 
 watch(
@@ -401,7 +402,7 @@ onBeforeUnmount(() => {
           !terminalStreams.exitedSessionIds.includes(sessions.activeSessionId)
         "
         data-fix-last-command-chip
-        class="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-default bg-default/95 p-0.5 pl-2 shadow-md backdrop-blur-sm"
+        class="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-[var(--ferry-panel-border)] bg-default p-0.5 pl-2 shadow-md"
       >
         <UButton
           icon="i-lucide-sparkles"
@@ -413,14 +414,16 @@ onBeforeUnmount(() => {
         >
           Fix last command
         </UButton>
-        <UButton
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="Dismiss error suggestion"
-          @click="terminalStreams.dismissLastError(sessions.activeSessionId)"
-        />
+        <UTooltip text="Dismiss suggestion">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Dismiss error suggestion"
+            @click="terminalStreams.dismissLastError(sessions.activeSessionId)"
+          />
+        </UTooltip>
       </div>
       <TerminalCommandBar
         :open="quickBarOpen"
@@ -464,10 +467,14 @@ onBeforeUnmount(() => {
         v-for="sessionId in terminalStreams.knownSessionIds"
         :key="sessionId"
         v-show="sessionId === sessions.activeSessionId"
-        class="h-full w-full px-1.5 py-0.5"
+        class="h-full w-full px-4 py-3"
         :style="{ backgroundColor: ui.terminalAppearance.theme.background }"
-        :ref="(el) => attachContainer(sessionId, el as Element | null)"
-      />
+      >
+        <div
+          class="h-full w-full"
+          :ref="(el) => attachContainer(sessionId, el as Element | null)"
+        />
+      </div>
     </div>
   </div>
 </template>

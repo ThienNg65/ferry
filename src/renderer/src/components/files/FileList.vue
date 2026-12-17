@@ -4,7 +4,8 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import ContextMenu, { type ContextMenuItem } from '@nuxt/ui/components/ContextMenu.vue'
 import type { FileEntry } from '@shared/contract'
 import type { SortColumn, SortDirection } from '../../utils/fileSort'
-import { FERRY_MOTION_TOKENS, prefersReducedMotion } from '../../utils/motionTokens'
+import type { CopyPathMode } from '../../utils/copyPath'
+import { FERRY_MOTION_TOKENS, getDirectoryTransitionOffsetY, prefersReducedMotion } from '../../utils/motionTokens'
 import { useUiStore } from '../../stores/ui.store'
 import FileRow from './FileRow.vue'
 
@@ -26,6 +27,9 @@ const props = defineProps<{
   sortColumn: SortColumn
   sortDirection: SortDirection
   canPaste?: boolean
+  hasSftpTarget?: boolean
+  webBaseUrl?: string
+  webRootPath?: string
 }>()
 
 const ui = useUiStore()
@@ -71,9 +75,10 @@ watch(
       return
     }
 
+    const offsetY = getDirectoryTransitionOffsetY(previousDirectory, path)
     directoryAnimation = viewport.animate(
       [
-        { opacity: 0.65, transform: 'translate3d(0, 6px, 0)' },
+        { opacity: 0.65, transform: `translate3d(0, ${offsetY}px, 0)` },
         { opacity: 1, transform: 'translate3d(0, 0, 0)' }
       ],
       { duration: FERRY_MOTION_TOKENS.duration.standard, easing: FERRY_MOTION_TOKENS.ease.out }
@@ -121,9 +126,12 @@ const emit = defineEmits<{
   'select-many': [paths: string[]]
   copy: [entry: FileEntry]
   paste: []
+  'copy-path': [mode: CopyPathMode, entry: FileEntry]
+  properties: [entry: FileEntry]
 }>()
 import { COLUMN_HIDE } from '../../utils/paneColumns'
 import { DEFAULT_COLUMN_WIDTHS, type ColumnKey } from '../../utils/columnPrefs'
+import { createFrameCoalescer } from '../../utils/frameCoalesce'
 
 const band = ref<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
 const bandStyle = computed(() => {
@@ -226,8 +234,10 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
   activeResizeCleanup?.()
   const startX = event.clientX
   const startWidth = ui.columns.widths[key] ?? DEFAULT_COLUMN_WIDTHS[key]
-  const onMove = (e: PointerEvent): void => ui.setColumnWidth(key, startWidth + (startX - e.clientX))
+  const coalescer = createFrameCoalescer<number>((x) => ui.setColumnWidth(key, startWidth + (startX - x)))
+  const onMove = (e: PointerEvent): void => coalescer.push(e.clientX)
   const cleanup = (persist: boolean): void => {
+    coalescer.cancel()
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onCancel)
@@ -250,7 +260,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
 <template>
   <div
     class="@container flex min-h-0 flex-1 flex-col overflow-hidden"
-    :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+    :class="!ui.showActivityRail && ui.glassUiEnabled ? 'ferry-glass-well' : ''"
     :style="columnVars"
   >
     <div
@@ -266,8 +276,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
       <div
         role="row"
         aria-rowindex="1"
-        class="flex shrink-0 items-center gap-2 overflow-y-hidden border-b border-muted px-3 py-1 text-meta font-medium text-muted [scrollbar-gutter:stable]"
-        :class="ui.glassUiEnabled ? 'bg-muted/60' : 'bg-muted/20'"
+        class="flex shrink-0 items-center gap-2 overflow-y-hidden border-b border-default bg-[var(--ferry-surface-recessed)] px-3 py-1 text-meta font-medium text-muted [scrollbar-gutter:stable]"
         @keydown.enter.stop
       >
         <span aria-hidden="true" class="size-4 shrink-0" />
@@ -279,14 +288,14 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         >
           <button
             type="button"
-            class="-my-1 block w-full truncate py-1 text-left hover:text-highlighted"
+            class="-my-1 block w-full truncate py-1 text-left hover:text-highlighted focus-visible:-outline-offset-2"
             @click="emit('sort', 'name')"
           >
             Name
             <UIcon
               v-if="sortColumn === 'name'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -300,14 +309,14 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           <span class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('size', $event)" />
           <button
             type="button"
-            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted"
+            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted focus-visible:-outline-offset-2"
             @click="emit('sort', 'size')"
           >
             Size
             <UIcon
               v-if="sortColumn === 'size'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -321,14 +330,14 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           <span class="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('modified', $event)" />
           <button
             type="button"
-            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted"
+            class="-my-1 block w-full truncate py-1 text-right hover:text-highlighted focus-visible:-outline-offset-2"
             @click="emit('sort', 'modified')"
           >
             Modified
             <UIcon
               v-if="sortColumn === 'modified'"
               :name="sortDirection === 'asc' ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-              class="inline size-3 align-text-bottom"
+              class="inline size-3.5 align-text-bottom text-primary"
             />
           </button>
         </div>
@@ -343,12 +352,14 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </span>
         <span role="columnheader" aria-label="Actions" class="flex w-14 shrink-0 justify-end">
           <UDropdownMenu :items="columnMenuItems">
-            <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" size="xs" aria-label="Choose columns" />
+            <UTooltip text="Choose columns">
+              <UButton icon="i-lucide-columns-3" color="neutral" variant="ghost" size="xs" aria-label="Choose columns" />
+            </UTooltip>
           </UDropdownMenu>
         </span>
       </div>
       <div aria-hidden="true" class="h-0.5 shrink-0">
-        <UProgress v-if="loading && entries.length > 0" size="xs" />
+        <UProgress v-if="loading && entries.length > 0" class="ferry-delayed-reveal" size="xs" />
       </div>
       <ContextMenu :items="paneContextMenuItems">
       <div ref="scrollEl" role="rowgroup" v-show="entries.length > 0" class="relative flex-1 overflow-y-auto [scrollbar-gutter:stable]" @mousedown="onBandStart">
@@ -375,6 +386,9 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
                 allowExtract,
                 canCompare,
                 canPaste,
+                hasSftpTarget,
+                webBaseUrl,
+                webRootPath,
                 ui.columns.hidden.join(','),
                 ui.permissionsDisplay,
                 ui.density,
@@ -391,6 +405,9 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               :can-compare="canCompare"
               :renaming="renamingPath === entries[virtualRow.index].path"
               :can-paste="canPaste"
+              :has-sftp-target="hasSftpTarget"
+              :web-base-url="webBaseUrl"
+              :web-root-path="webRootPath"
               @select="(path, event) => emit('select', path, event)"
               @open="emit('open', $event)"
               @remove="emit('remove', $event)"
@@ -409,6 +426,8 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               @drop-on="(entry, event) => emit('drop-on', entry, event)"
               @copy="emit('copy', $event)"
               @paste="emit('paste')"
+              @copy-path="(mode, entry) => emit('copy-path', mode, entry)"
+              @properties="emit('properties', $event)"
             />
           </div>
         </div>
@@ -417,7 +436,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
     </div>
     <ContextMenu v-if="!entries.length" :items="paneContextMenuItems">
     <div class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div v-if="loading" role="status" aria-label="Loading directory" class="flex flex-col gap-1 px-2 py-2">
+      <div v-if="loading" role="status" aria-label="Loading directory" class="ferry-delayed-reveal flex flex-col gap-1 px-2 py-2">
         <div
           v-for="i in 10"
           :key="i"
@@ -431,7 +450,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </div>
       </div>
       <div v-else-if="directoryPath && (visibilityFiltered || searchFiltered || filtered)" class="flex flex-col items-center gap-2 px-3 py-8 text-center">
-        <UIcon name="i-lucide-search-x" class="size-5 text-muted" />
+        <UIcon name="i-lucide-search-x" class="size-8 text-muted" />
         <p class="text-xs text-muted">
           <template v-if="visibilityFiltered && searchFiltered">No files match the active visibility filters and search</template>
           <template v-else-if="visibilityFiltered">No files match the active visibility filters</template>
@@ -450,8 +469,9 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
         </div>
       </div>
       <div v-else-if="directoryPath" class="flex flex-col items-center gap-1 px-3 py-6 text-center">
-        <UIcon name="i-lucide-folder-open" class="size-5 text-muted" />
+        <UIcon name="i-lucide-folder-open" class="size-8 text-muted" />
         <p class="text-xs text-muted">Empty folder</p>
+        <p class="text-2xs text-muted">Drop files here to copy them in</p>
       </div>
     </div>
     </ContextMenu>

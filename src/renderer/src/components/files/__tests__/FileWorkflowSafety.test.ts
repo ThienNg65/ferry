@@ -132,7 +132,9 @@ describe('sync and compare snapshots', () => {
     await wrapper.get('input[type="checkbox"]').setValue(true)
     await button('Preview').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('/remote/extras/report.txt')
+    expect(wrapper.text()).toContain('In /remote')
+    const row = wrapper.get('li[title="/remote/extras/report.txt"]')
+    expect(row.text()).toBe('extras/report.txt')
 
     await button('Approve deletions and run').trigger('click')
     const request = vi.mocked(invoke).mock.calls.find(([channel]) => channel === INVOKE_CHANNELS.syncRun)?.[1]
