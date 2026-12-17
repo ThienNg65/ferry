@@ -18,6 +18,22 @@ use crate::watchdog::{self, ReloadGuard};
 
 const CLOSE_FALLBACK_TIMEOUT: Duration = Duration::from_secs(3);
 
+const RECOVERY_HTML: &str = r#"<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Ferry Recovery</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #14161a; color: #e6e8ec; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+  main { max-width: 420px; text-align: center; padding: 24px; }
+  p { color: #a0a7b4; line-height: 1.5; }
+  button { margin-top: 16px; padding: 8px 18px; border-radius: 6px; border: none; background: #3b82f6; color: #fff; font-size: 14px; cursor: pointer; }
+</style></head>
+<body><main>
+  <h2>Ferry needs to reload</h2>
+  <p>The Ferry interface process exited repeatedly.</p>
+  <button onclick="location.href='ferry://app/index.html'">Reload Ferry</button>
+</main></body>
+</html>"#;
+
 thread_local! {
     static RELOAD_GUARD: RefCell<ReloadGuard> = const { RefCell::new(ReloadGuard::new()) };
     static ACTIVE_BRIDGE: RefCell<Option<Rc<Bridge>>> = const { RefCell::new(None) };
@@ -221,7 +237,7 @@ pub fn build_window(app: &gtk4::Application) {
                         return;
                     }
                     ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = None);
-                    sidecar_for_timeout.shutdown();
+                    sidecar_for_timeout.shutdown_detached();
                     if let Some(w) = win_weak.upgrade() {
                         w.close();
                     }
@@ -231,7 +247,7 @@ pub fn build_window(app: &gtk4::Application) {
             CloseAction::Wait => glib::Propagation::Stop,
             CloseAction::Proceed => {
                 ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = None);
-                sidecar_on_close.shutdown();
+                sidecar_on_close.shutdown_detached();
                 glib::Propagation::Proceed
             }
         }
@@ -311,7 +327,9 @@ fn attach_navigation_policy(webview: &WebView) {
                         if let Some(uri) = req.uri() {
                             let uri_str = uri.as_str();
                             if decision_type == PolicyDecisionType::NavigationAction
-                                && is_trusted_app_origin(uri_str)
+                                && (is_trusted_app_origin(uri_str)
+                                    || uri_str == "about:blank"
+                                    || uri_str.starts_with("blob:"))
                             {
                                 decision.use_();
                                 return true;
@@ -342,6 +360,8 @@ fn attach_crash_recovery(webview: &WebView) {
         let allow = RELOAD_GUARD.with(|g| g.borrow_mut().allow(Instant::now()));
         if allow {
             view.load_uri("ferry://app/index.html");
+        } else {
+            view.load_html(RECOVERY_HTML, Some("ferry://app/"));
         }
     });
 }

@@ -84,7 +84,7 @@ impl Bridge {
 
     pub fn forward_sidecar_message(&self, object: Value, raw_line: String) {
         if let Some(id) = object.get("id") {
-            if object.get("result").is_some() {
+            if object.get("result").is_some() || object.get("error").is_some() {
                 if let Some(id_str) = id.as_str() {
                     if !self.in_flight_rpcs.borrow_mut().remove(id_str) {
                         return;
@@ -235,7 +235,12 @@ impl Bridge {
                 self.reply(id, Value::Null, None);
             }
             "window.isMinimized" => {
-                self.reply(id, json!(!self.window.is_visible()), None);
+                let minimized = self
+                    .window
+                    .surface()
+                    .and_then(|s| s.downcast::<gtk4::gdk::Toplevel>().ok())
+                    .is_some_and(|tl| tl.state().contains(gtk4::gdk::ToplevelState::MINIMIZED));
+                self.reply(id, json!(minimized), None);
             }
             "window.maximize" => {
                 self.window.maximize();
@@ -289,13 +294,13 @@ impl Bridge {
                 let w = args
                     .get("width")
                     .and_then(Value::as_f64)
-                    .map(|v| v as i32)
-                    .unwrap_or(cur_w);
+                    .map(|v| (v as i32).max(1))
+                    .unwrap_or(cur_w.max(1));
                 let h = args
                     .get("height")
                     .and_then(Value::as_f64)
-                    .map(|v| v as i32)
-                    .unwrap_or(cur_h);
+                    .map(|v| (v as i32).max(1))
+                    .unwrap_or(cur_h.max(1));
                 self.window.set_default_size(w, h);
                 self.reply(id, Value::Null, None);
             }
@@ -304,7 +309,7 @@ impl Bridge {
             }
             "app.exit" => {
                 self.mark_closing();
-                self.sidecar.shutdown();
+                self.sidecar.shutdown_detached();
                 self.window.close();
                 self.reply(id, Value::Null, None);
             }
@@ -372,7 +377,15 @@ impl Bridge {
         }
         if let Some(default_path) = args.get("defaultPath").and_then(Value::as_str) {
             if !default_path.is_empty() {
-                dialog.set_initial_folder(Some(&gio::File::for_path(default_path)));
+                let path = std::path::Path::new(default_path);
+                let init_dir = if !folder && path.is_file() {
+                    path.parent().unwrap_or(path)
+                } else {
+                    path
+                };
+                if !init_dir.as_os_str().is_empty() {
+                    dialog.set_initial_folder(Some(&gio::File::for_path(init_dir)));
+                }
             }
         }
 
@@ -526,7 +539,10 @@ pub fn resolve_window_size(
 }
 
 pub fn is_trusted_app_origin(uri: &str) -> bool {
-    uri == "ferry://app" || uri.starts_with("ferry://app/")
+    uri == "ferry://app"
+        || uri.starts_with("ferry://app/")
+        || uri.starts_with("ferry://app?")
+        || uri.starts_with("ferry://app#")
 }
 
 pub fn validate_external_https_url(raw: &str) -> bool {
@@ -582,6 +598,8 @@ mod tests {
     fn validates_app_origin() {
         assert!(is_trusted_app_origin("ferry://app"));
         assert!(is_trusted_app_origin("ferry://app/index.html"));
+        assert!(is_trusted_app_origin("ferry://app?tab=1"));
+        assert!(is_trusted_app_origin("ferry://app#settings"));
         assert!(!is_trusted_app_origin("ferry://evil/index.html"));
         assert!(!is_trusted_app_origin("https://ferryssh.com"));
         assert!(!is_trusted_app_origin("file:///tmp/index.html"));

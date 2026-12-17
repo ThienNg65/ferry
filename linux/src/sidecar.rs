@@ -1,6 +1,8 @@
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,9 +18,10 @@ use gtk4::gio::prelude::*;
 use gtk4::glib;
 use serde_json::{json, Value};
 
-const WRITER_QUEUE_CAPACITY: usize = 256;
-const SHUTDOWN_GRACE_MS: u64 = 6000;
-const SIGTERM_GRACE_MS: u64 = 2000;
+const WRITER_QUEUE_CAPACITY: usize = 4096;
+const SHUTDOWN_GRACE_MS: u64 = 2000;
+const SIGTERM_GRACE_MS: u64 = 1000;
+const MAX_SIDECAR_LOG_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct ResourcePaths {
@@ -196,7 +199,9 @@ pub fn load_or_create_master_key(app_data_dir: &Path) -> io::Result<String> {
         }
     }
 
-    if env::var("FERRY_ALLOW_EPHEMERAL_KEY").as_deref() == Ok("1") {
+    if env::var("FERRY_ALLOW_EPHEMERAL_KEY").as_deref() == Ok("1")
+        && !has_existing_vault_files(app_data_dir)
+    {
         let mut raw = [0u8; 32];
         read_random_bytes(&mut raw)?;
         return Ok(BASE64.encode(raw));
@@ -288,6 +293,21 @@ fn read_random_bytes(buf: &mut [u8]) -> io::Result<()> {
     urandom.read_exact(buf)
 }
 
+fn open_sidecar_log(data_dir: &Path) -> Option<fs::File> {
+    let path = data_dir.join("sidecar.log");
+    let truncate = fs::metadata(&path)
+        .map(|m| m.len() > MAX_SIDECAR_LOG_BYTES)
+        .unwrap_or(false);
+    OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!truncate)
+        .truncate(truncate)
+        .mode(0o600)
+        .open(path)
+        .ok()
+}
+
 pub struct Sidecar {
     child: Mutex<Option<Child>>,
     writer_tx: Mutex<Option<SyncSender<String>>>,
@@ -310,11 +330,18 @@ impl Sidecar {
         cmd.arg(&resources.sidecar_script)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         if resources.is_packaged {
             cmd.env("FERRY_PACKAGED", "1");
         }
         crate::watchdog::restore_user_env(&mut cmd);
+
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
 
         let mut child = cmd.spawn()?;
         let mut stdin = child
@@ -325,6 +352,25 @@ impl Sidecar {
             .stdout
             .take()
             .ok_or_else(|| io::Error::other("Failed to open sidecar stdout"))?;
+        let stderr = child.stderr.take();
+
+        if let Some(stderr) = stderr {
+            let log_dir = data_dir.to_path_buf();
+            thread::spawn(move || {
+                let mut log_file = open_sidecar_log(&log_dir);
+                let mut reader = BufReader::new(stderr);
+                let mut line = String::new();
+                while let Ok(n) = reader.read_line(&mut line) {
+                    if n == 0 {
+                        break;
+                    }
+                    if let Some(ref mut file) = log_file {
+                        let _ = file.write_all(line.as_bytes());
+                    }
+                    line.clear();
+                }
+            });
+        }
 
         let (tx, rx) = mpsc::sync_channel::<String>(WRITER_QUEUE_CAPACITY);
 
@@ -427,24 +473,42 @@ impl Sidecar {
         let Some(mut child) = child_guard.take() else {
             return;
         };
-
-        if wait_for_exit(&mut child, Duration::from_millis(SHUTDOWN_GRACE_MS)) {
-            self.running.store(false, Ordering::SeqCst);
-            return;
-        }
-
-        unsafe {
-            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-        }
-        if wait_for_exit(&mut child, Duration::from_millis(SIGTERM_GRACE_MS)) {
-            self.running.store(false, Ordering::SeqCst);
-            return;
-        }
-
-        let _ = child.kill();
-        let _ = child.wait();
+        terminate_child(&mut child);
         self.running.store(false, Ordering::SeqCst);
     }
+
+    pub fn shutdown_detached(self: &Arc<Self>) {
+        let _ = self.send(&json!({ "type": "shutdown" }));
+        if let Ok(mut guard) = self.writer_tx.lock() {
+            *guard = None;
+        }
+        let child = self.child.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut child) = child {
+            let sidecar_ref = Arc::clone(self);
+            thread::spawn(move || {
+                terminate_child(&mut child);
+                sidecar_ref.running.store(false, Ordering::SeqCst);
+            });
+        } else {
+            self.running.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+fn terminate_child(child: &mut Child) {
+    if wait_for_exit(child, Duration::from_millis(SHUTDOWN_GRACE_MS)) {
+        return;
+    }
+
+    unsafe {
+        libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+    }
+    if wait_for_exit(child, Duration::from_millis(SIGTERM_GRACE_MS)) {
+        return;
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn wait_for_exit(child: &mut Child, timeout: Duration) -> bool {

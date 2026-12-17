@@ -15,7 +15,7 @@ pub const ORIG_XDG_VAL_ENV: &str = "FERRY_ORIG_XDG_CACHE_HOME";
 const BYPASS_STAMP: &str = "fontconfig-bypass";
 const ISOLATED_CACHE_SUBDIR: &str = "ferry/ui";
 const RELOAD_WINDOW: Duration = Duration::from_secs(30);
-const STALL_TIMEOUT: Duration = Duration::from_secs(5);
+const STALL_TIMEOUT: Duration = Duration::from_secs(15);
 
 static RENDERER_READY: AtomicBool = AtomicBool::new(false);
 static PENDING_RECOVERY_REEXEC: AtomicBool = AtomicBool::new(false);

@@ -22,6 +22,17 @@ fn main() -> glib::ExitCode {
     glib::set_application_name("Ferry");
 
     let app = gtk4::Application::builder().application_id(APP_ID).build();
+    let app_for_sigint = app.clone();
+    glib::unix_signal_add_local(libc::SIGINT, move || {
+        app_for_sigint.quit();
+        glib::ControlFlow::Break
+    });
+    let app_for_sigterm = app.clone();
+    glib::unix_signal_add_local(libc::SIGTERM, move || {
+        app_for_sigterm.quit();
+        glib::ControlFlow::Break
+    });
+
     app.connect_activate(|app| {
         if let Some(existing) = app.active_window() {
             existing.present();
