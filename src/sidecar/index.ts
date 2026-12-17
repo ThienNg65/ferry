@@ -153,7 +153,8 @@ if (!process.env.VITEST) {
     startSidecar(
       process.stdin,
       (line) => rawStdoutWrite(`${line}\n`),
-      (code) => process.exit(code)
+      (code) => process.exit(code),
+      { enableStageDropServer: true }
     )
   }
 }

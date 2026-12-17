@@ -31,7 +31,7 @@ const check = (label, ok, detail = '') => {
   }
 }
 const sh = (cmd, cmdArgs) => {
-  const result = spawnSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const result = spawnSync(cmd, cmdArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30_000 })
   return `${result.stdout ?? ''}${result.stderr ?? ''}`
 }
 
@@ -87,6 +87,8 @@ if (skipLaunch) {
   // Launch for real: the shell reports what the page rendered and whether sidecar RPC answers.
   const cmd = arch ? '/usr/bin/arch' : exe
   const cmdArgs = arch ? [`-${arch}`, exe] : []
+  let childProcess = null
+  let childExited = false
   const result = await new Promise((resolveRun) => {
     const child = spawn(cmd, cmdArgs, {
       env: {
@@ -97,10 +99,18 @@ if (skipLaunch) {
       },
       stdio: ['ignore', 'pipe', 'pipe']
     })
+    childProcess = child
     let log = ''
+    let settled = false
     const finish = (value) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
-      child.kill()
+      child.stdout.off('data', onData)
+      child.stderr.off('data', onData)
+      if (!childExited) {
+        try { child.kill('SIGTERM') } catch {}
+      }
       resolveRun(value)
     }
     const timer = setTimeout(() => finish({ ok: false, log }), 60_000)
@@ -111,8 +121,29 @@ if (skipLaunch) {
     }
     child.stderr.on('data', onData)
     child.stdout.on('data', onData)
-    child.on('exit', () => finish({ ok: false, log }))
+    child.on('error', (error) => finish({ ok: false, log: `${log}\n${error}` }))
+    child.on('exit', () => {
+      childExited = true
+      finish({ ok: false, log })
+    })
   })
+  if (childProcess && !childExited) {
+    await new Promise((resolveExit) => {
+      const killTimer = setTimeout(() => {
+        if (!childExited) {
+          try { childProcess.kill('SIGKILL') } catch {}
+        }
+        resolveExit()
+      }, 5_000)
+      childProcess.once('exit', () => {
+        clearTimeout(killTimer)
+        resolveExit()
+      })
+    })
+  }
+  childProcess?.stdout?.destroy()
+  childProcess?.stderr?.destroy()
+  childProcess?.unref()
   sh('security', ['delete-generic-password', '-s', keychainService])
   sh('pkill', ['-f', join(app, 'Contents/Resources/node')])
 
@@ -156,3 +187,4 @@ if (failures.length) {
   process.exit(1)
 }
 console.log('\nmacOS package smoke test passed')
+process.exit(0)
