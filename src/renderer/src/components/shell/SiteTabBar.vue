@@ -12,6 +12,7 @@ import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import { useNotify } from '../../composables/useNotify'
+import { useScrollFade } from '../../composables/useScrollFade'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { useLicenseStore } from '../../stores/license.store'
@@ -21,7 +22,7 @@ import { useSitesStore } from '../../stores/sites.store'
 import { useUiStore } from '../../stores/ui.store'
 import { useUpdateStore } from '../../stores/update.store'
 import { useCompanionStore } from '../../stores/companion.store'
-import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL, ENVIRONMENT_TAB_BORDER } from '../../utils/environment'
+import { ENVIRONMENT_DOT, ENVIRONMENT_LABEL } from '../../utils/environment'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
 import FerryLogo from './FerryLogo.vue'
 import ProBadge from './ProBadge.vue'
@@ -45,17 +46,25 @@ const commandPalette = useCommandPalette()
 const notify = useNotify()
 const { isBusy, label: activityLabel } = useGlobalActivity()
 const { openDock } = useDockState()
-const { isCompact } = useViewportBreakpoint()
+const { isCompact, isTablet } = useViewportBreakpoint()
+const pillTabs = computed(() => !isCompact.value && (ui.showActivityRail || ui.glassUiEnabled))
 
+const tabNavRef = ref<HTMLElement | null>(null)
 const tabTrackRef = ref<HTMLElement | null>(null)
+useScrollFade(tabNavRef, [() => sessions.tabs.length, () => sessions.activeTabId])
 const tabIndicator = useTravelingIndicator({
   containerRef: tabTrackRef,
   activeSelector: '.ferry-site-tab[data-active="true"]',
-  watchSource: [() => sessions.activeTabId, () => sessions.tabs.length, () => ui.glassUiEnabled, isCompact],
+  watchSource: [
+    () => sessions.activeTabId,
+    () => sessions.tabs.map((t) => `${t.tabId}:${t.label ?? ''}:${t.hostLabel ?? ''}:${t.status}:${t.connecting ? 1 : 0}`).join('|'),
+    () => ui.glassUiEnabled,
+    isCompact
+  ],
   axis: 'x',
   mode: 'bar',
-  inset: 10,
-  disabled: () => !ui.glassUiEnabled || isCompact.value
+  inset: 14,
+  disabled: () => isCompact.value
 })
 
 const activeTabIndicatorClass = computed(() => envIndicator(sessions.activeTab?.siteId ?? null, true) ?? 'bg-primary')
@@ -213,12 +222,6 @@ function exitFullScreen(): void {
   void invoke(INVOKE_CHANNELS.windowFullScreenToggle)
 }
 
-function envBorder(siteId: string | null, isActive = false): string {
-  const env = siteId ? sites.sites.find((s) => s.id === siteId)?.environment : undefined
-  if (env) return ENVIRONMENT_TAB_BORDER[env]
-  return isActive ? 'border-primary' : 'border-transparent'
-}
-
 function envIndicator(siteId: string | null, isActive = false): string | null {
   const env = siteId ? sites.sites.find((s) => s.id === siteId)?.environment : undefined
   if (env) return ENVIRONMENT_DOT[env]
@@ -246,12 +249,14 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
   <header
     class="relative flex shrink-0 justify-between gap-2"
     :class="
-      ui.glassUiEnabled
-        ? 'ferry-glass-chrome items-center px-2.5 py-1.5 shadow-[inset_0_-1px_0_var(--ferry-glass-chrome-border)]'
-        : 'bg-muted items-end px-2 pt-0.5 shadow-[inset_0_-1px_0_var(--ui-border-muted)]'
+      !isCompact && ui.showActivityRail
+        ? [isTablet ? 'px-1.5' : 'px-2', 'bg-transparent items-center py-1.5']
+        : ui.glassUiEnabled
+          ? 'ferry-glass-chrome items-center px-2 py-1.5 shadow-[inset_0_-1px_0_var(--ferry-glass-chrome-border)]'
+          : 'bg-muted items-end px-2 pt-0.5 shadow-[inset_0_-1px_0_var(--ui-border-muted)]'
     "
   >
-    <FerryLogo v-if="!isCompact && (!ui.glassUiEnabled || isFullScreen)" :size="20" class="self-center ml-0.5 mr-0.5 shrink-0" decorative />
+    <FerryLogo v-if="!isCompact && isFullScreen" :size="20" class="self-center ml-0.5 mr-0.5 shrink-0" decorative />
     <!-- Compact (< 768px) session switcher -->
     <div v-if="isCompact" class="flex min-w-0 flex-1 items-center gap-1.5">
       <UDropdownMenu :items="compactTabMenuItems">
@@ -274,57 +279,67 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <UIcon name="i-lucide-chevron-down" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
         </button>
       </UDropdownMenu>
-      <UButton
-        icon="i-lucide-plus"
-        class="min-h-11 min-w-11 shrink-0 justify-center"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        aria-label="New tab"
-        @click="sessions.openNewTab()"
-      />
-      <UButton
-        icon="i-lucide-search"
-        class="min-h-11 min-w-11 shrink-0 justify-center"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        aria-label="Open command palette"
-        @click="commandPalette.open()"
-      />
-      <UButton
-        v-if="!license.isPro"
-        icon="i-lucide-crown"
-        class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
-        size="sm"
-        variant="soft"
-        color="warning"
-        aria-label="Upgrade to Ferry Pro"
-        data-compact-upgrade
-        @click="upgradeDialog.open()"
-      />
-      <UButton
+      <UTooltip text="New tab">
+        <UButton
+          icon="i-lucide-plus"
+          class="min-h-11 min-w-11 shrink-0 justify-center"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label="New tab"
+          @click="sessions.openNewTab()"
+        />
+      </UTooltip>
+      <FeatureTooltip tooltip-id="commandPalette">
+        <UButton
+          icon="i-lucide-search"
+          class="min-h-11 min-w-11 shrink-0 justify-center"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label="Open command palette"
+          @click="commandPalette.open()"
+        />
+      </FeatureTooltip>
+      <UTooltip v-if="!license.isPro" text="Upgrade to Ferry Pro">
+        <UButton
+          icon="i-lucide-crown"
+          class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
+          size="sm"
+          variant="soft"
+          color="warning"
+          aria-label="Upgrade to Ferry Pro"
+          data-compact-upgrade
+          @click="upgradeDialog.open()"
+        />
+      </UTooltip>
+      <UTooltip
         v-else-if="license.status.tier === 'trial'"
-        icon="i-lucide-sparkles"
-        class="min-h-11 min-w-11 shrink-0 justify-center"
-        size="sm"
-        variant="soft"
-        color="primary"
-        aria-label="Pro Trial status, open upgrade"
-        data-compact-trial
-        @click="upgradeDialog.open()"
-      />
-      <UButton
-        v-else
-        icon="i-lucide-crown"
-        class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
-        size="sm"
-        variant="ghost"
-        color="neutral"
-        aria-label="Ferry Pro license settings"
-        data-compact-pro
-        @click="settingsDialog.open('license')"
-      />
+        :text="`Pro Trial active${license.status.trialDaysLeft ? `, ${license.status.trialDaysLeft}d left` : ''}. Click to upgrade`"
+      >
+        <UButton
+          icon="i-lucide-sparkles"
+          class="min-h-11 min-w-11 shrink-0 justify-center"
+          size="sm"
+          variant="soft"
+          color="primary"
+          aria-label="Pro Trial status, open upgrade"
+          data-compact-trial
+          @click="upgradeDialog.open()"
+        />
+      </UTooltip>
+      <UTooltip v-else text="Ferry Pro active. Open license settings">
+        <UButton
+          icon="i-lucide-crown"
+          class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
+          size="sm"
+          variant="ghost"
+          color="neutral"
+          aria-label="Ferry Pro license settings"
+          data-compact-pro
+          @click="settingsDialog.open('license')"
+        />
+      </UTooltip>
       <NotificationBell side="bottom" />
     </div>
     <div v-else class="flex min-w-0 flex-1 items-center gap-1">
@@ -341,29 +356,30 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         />
       </UTooltip>
       <nav
+        ref="tabNavRef"
         class="ferry-scroll-fade-x scrollbar-none flex min-w-0 flex-initial touch-pan-x gap-1 overflow-x-auto"
-        :class="ui.glassUiEnabled ? 'items-center' : 'items-end pb-px'"
+        :class="pillTabs ? 'items-center' : 'items-end pb-px'"
         aria-label="Open connections"
         @wheel="onTabStripWheel"
       >
         <div ref="tabTrackRef" class="relative flex shrink-0 items-center">
           <TransitionGroup name="site-tab" tag="div" class="flex shrink-0 items-center gap-1" role="tablist" aria-label="Open sites" @keydown="onSiteTablistKeydown">
-            <div
-              v-for="tab in sessions.tabs"
-              :key="tab.tabId"
-              :data-active="tab.tabId === sessions.activeTabId ? 'true' : 'false'"
-              class="ferry-site-tab group relative max-w-52 shrink-0 text-xs transition-colors"
-              :class="[
-                ui.glassUiEnabled
+              <div
+                v-for="tab in sessions.tabs"
+                :key="tab.tabId"
+                :data-active="tab.tabId === sessions.activeTabId ? 'true' : 'false'"
+                class="ferry-site-tab group relative shrink-0 text-xs transition-colors"
+                :class="[
+                  sessions.tabs.length <= 3 ? 'max-w-72' : 'max-w-56',
+                  pillTabs
                   ? [
                       'rounded-lg',
                       tab.tabId === sessions.activeTabId
-                        ? 'ferry-glass-active-tab font-medium text-highlighted'
-                        : 'ferry-glass-inactive-tab text-muted hover:text-default'
+                        ? 'ferry-tab-active ferry-glass-active-tab font-medium text-highlighted'
+                        : 'ferry-tab-inactive ferry-glass-inactive-tab text-muted hover:text-default'
                     ]
                   : [
-                      'rounded-t-md border-t-2',
-                      envBorder(tab.siteId, tab.tabId === sessions.activeTabId),
+                      'rounded-t-md',
                       tab.tabId === sessions.activeTabId
                         ? 'bg-default font-medium text-highlighted'
                         : 'text-muted hover:bg-elevated hover:text-default'
@@ -374,9 +390,9 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
               @auxclick.middle.prevent.stop="onCloseTab($event, tab.tabId)"
             >
               <span
-                v-if="ui.glassUiEnabled && tab.tabId !== sessions.activeTabId && envIndicator(tab.siteId, false)"
+                v-if="tab.tabId !== sessions.activeTabId && envIndicator(tab.siteId, false)"
                 aria-hidden="true"
-                class="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full opacity-75"
+                class="pointer-events-none absolute inset-x-3.5 bottom-0 h-0.5 rounded-full opacity-75"
                 :class="envIndicator(tab.siteId, false)"
               />
               <ContextMenu :items="tabMenuItems(tab)">
@@ -386,8 +402,8 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                     role="tab"
                     :aria-selected="tab.tabId === sessions.activeTabId"
                     :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                    class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 pl-2.5 pr-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
-                    :class="ui.glassUiEnabled ? 'rounded-l-lg py-1' : 'rounded-tl-md py-1.5'"
+                    class="flex min-w-0 flex-1 cursor-pointer select-none items-center gap-1.5 pl-2.5 pr-1 text-left focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
+                    :class="pillTabs ? 'rounded-l-lg py-1' : 'rounded-tl-md py-1.5'"
                     @click="sessions.setActiveTab(tab.tabId)"
                     @keydown.enter.self="sessions.setActiveTab(tab.tabId)"
                     @keydown.space.self.prevent="sessions.setActiveTab(tab.tabId)"
@@ -424,7 +440,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
                       type="button"
                       :aria-label="`Close ${tab.label ?? tab.hostLabel ?? 'New Tab'}`"
                       :tabindex="tab.tabId === sessions.activeTabId ? 0 : -1"
-                      class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-primary"
+                      class="mr-1 flex size-5 shrink-0 items-center justify-center rounded-md transition-[opacity,background-color] focus-visible:opacity-100 focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-primary"
                       :class="[
                         ui.glassUiEnabled ? 'hover:bg-black/10 dark:hover:bg-white/15' : 'hover:bg-default',
                         tab.tabId === sessions.activeTabId
@@ -441,7 +457,6 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
             </div>
           </TransitionGroup>
           <span
-            v-if="ui.glassUiEnabled"
             aria-hidden="true"
             data-site-tab-indicator
             class="pointer-events-none absolute bottom-0 left-0 z-10 h-0.5 rounded-full"
@@ -473,7 +488,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           class="flex size-6 cursor-pointer items-center justify-center rounded-md hover:bg-accented focus-visible:outline-2 focus-visible:outline-primary"
           @click="showActivity"
         >
-          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
+          <span class="ferry-delayed-reveal size-2 rounded-full bg-primary" aria-hidden="true" />
         </button>
         <div
           v-else
@@ -481,7 +496,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           :aria-label="activityLabel"
           class="flex size-6 items-center justify-center rounded-md"
         >
-          <span class="size-2 rounded-full bg-primary" aria-hidden="true" />
+          <span class="ferry-delayed-reveal size-2 rounded-full bg-primary" aria-hidden="true" />
         </div>
       </UTooltip>
       <UTooltip
@@ -508,18 +523,24 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         </button>
       </UTooltip>
       <NotificationBell v-if="!ui.showActivityRail" side="bottom" />
-      <span role="separator" aria-orientation="vertical" aria-hidden="true" class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]" />
+      <span
+        v-if="isBusy || updateStore.isDownloaded || !ui.showActivityRail"
+        role="separator"
+        aria-orientation="vertical"
+        aria-hidden="true"
+        class="mx-0.5 h-3.5 w-px shrink-0 bg-[var(--ui-border)]"
+      />
       <FeatureTooltip tooltip-id="commandPalette">
         <button
           type="button"
           aria-label="Open command palette"
-          class="ferry-pressable flex min-h-6 items-center gap-1.5 border border-default/70 bg-default/50 px-2 py-0.5 text-xs text-muted transition-colors hover:border-accented hover:bg-default hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
-          :class="ui.glassUiEnabled ? 'rounded-lg' : 'rounded-md'"
+          class="ferry-pressable flex min-h-6 items-center gap-1.5 border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-2.5 py-0.5 text-xs text-muted transition-colors hover:border-accented hover:bg-[var(--ferry-surface-elevated)] hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+          :class="pillTabs ? 'rounded-full' : 'rounded-md'"
           @click="commandPalette.open()"
         >
           <UIcon name="i-lucide-search" class="size-3.5" />
           <span class="hidden sm:inline">Search</span>
-          <kbd class="rounded bg-muted px-1 py-0.5 font-mono text-2xs text-muted">Ctrl+K</kbd>
+          <kbd class="rounded-md bg-muted px-1 py-0.5 font-mono text-3xs text-muted">Ctrl+K</kbd>
         </button>
       </FeatureTooltip>
       <UTooltip v-if="!license.isPro" text="Upgrade to Ferry Pro">

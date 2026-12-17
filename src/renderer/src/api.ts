@@ -121,8 +121,15 @@ function recordIpcPerf(sample: IpcPerfSample): void {
  * @param channel - a contract invoke channel string
  * @param args    - handler arguments (normalised to cloneable plain objects)
  */
-export async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
-  const tracked = !QUIET_CHANNELS.has(channel)
+export function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return run<T>(channel, !QUIET_CHANNELS.has(channel), args)
+}
+
+export function invokeQuiet<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return run<T>(channel, false, args)
+}
+
+async function run<T>(channel: string, tracked: boolean, args: unknown[]): Promise<T> {
   const activity = tracked ? useIpcActivityStore() : null
   activity?.increment()
   const start = performance.now()

@@ -36,8 +36,11 @@ interface StoredSite {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
+  webBaseUrl?: string
+  webRootPath?: string
   /** Base64 ciphertext from `safeStorage.encryptString`. */
   secretPassword?: string
   /** Base64 ciphertext from `safeStorage.encryptString`. */
@@ -78,6 +81,17 @@ export function pickSecret(wants: boolean, provided: string | undefined, existin
     return undefined
   }
   return provided !== undefined ? encrypt(provided) : existing
+}
+
+/** A saved proxy password is only carried over while it still points at the same proxy; otherwise it would be replayed to a different server. */
+export function keepSecretIfSameEndpoint(
+  next: { type: string; host: string; port: number },
+  existing: { type: string; host: string; port: number } | null | undefined,
+  existingSecret: string | undefined
+): string | undefined {
+  if (!existing) return undefined
+  const sameHost = existing.host.trim().toLowerCase() === next.host.trim().toLowerCase()
+  return existing.type === next.type && sameHost && existing.port === next.port ? existingSecret : undefined
 }
 
 function toPublicJumpHost(j: StoredJumpHost): JumpHostInfo {
@@ -139,7 +153,7 @@ function toStoredProxy(p: ProxyConfig, existing?: StoredProxy): StoredProxy {
     username: p.username,
     // A proxy always uses its password (no auth-method branch to gate on,
     // unlike sites/jump-hosts) — `wants` is unconditionally true.
-    secretPassword: pickSecret(true, p.password, existing?.secretPassword)
+    secretPassword: pickSecret(true, p.password, keepSecretIfSameEndpoint(p, existing, existing?.secretPassword))
   }
 }
 
@@ -153,8 +167,11 @@ function toPublicSite(s: StoredSite): Site {
     authMethod: s.authMethod,
     privateKeyPath: s.privateKeyPath,
     agentPath: s.agentPath,
+    ...(s.forwardAgent ? { forwardAgent: true } : {}),
     remoteInitialPath: s.remoteInitialPath,
     localInitialPath: s.localInitialPath,
+    webBaseUrl: s.webBaseUrl,
+    webRootPath: s.webRootPath,
     hasPassword: Boolean(s.secretPassword),
     hasPassphrase: Boolean(s.secretPassphrase),
     jumpHosts: storedJumpHosts(s).length > 0 ? storedJumpHosts(s).map(toPublicJumpHost) : undefined,
@@ -221,6 +238,7 @@ function normalizeStoredSite(raw: unknown): StoredSite | null {
     name: typeof s.name === 'string' && s.name ? s.name : s.host,
     port,
     authMethod: normalizeStoredAuthMethod(s.authMethod),
+    forwardAgent: s.forwardAgent === true ? true : undefined,
     // Persist only the validated array shape; malformed containers must not
     // survive the spread above and later reach consumers that call `.map()`.
     jumpHosts: jumpHosts ?? [],
@@ -325,8 +343,11 @@ export class SiteStore {
       authMethod: input.authMethod,
       privateKeyPath: input.privateKeyPath,
       agentPath: input.agentPath,
+      forwardAgent: input.forwardAgent ? true : undefined,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
+      webBaseUrl: input.webBaseUrl,
+      webRootPath: input.webRootPath,
       secretPassword: pickSecret(input.authMethod === 'password', input.password, undefined),
       secretPassphrase: pickSecret(input.authMethod === 'privateKey', input.passphrase, undefined),
       jumpHosts: input.jumpHosts ? toStoredJumpHosts(input.jumpHosts, []) : undefined,
@@ -374,8 +395,11 @@ export class SiteStore {
       authMethod: input.authMethod,
       privateKeyPath: input.privateKeyPath,
       agentPath: input.agentPath,
+      forwardAgent: input.forwardAgent ? true : undefined,
       remoteInitialPath: input.remoteInitialPath,
       localInitialPath: input.localInitialPath,
+      webBaseUrl: input.webBaseUrl,
+      webRootPath: input.webRootPath,
       secretPassword: pickSecret(input.authMethod === 'password', input.password, existing.secretPassword),
       secretPassphrase: pickSecret(input.authMethod === 'privateKey', input.passphrase, existing.secretPassphrase),
       jumpHosts: input.jumpHosts ? toStoredJumpHosts(input.jumpHosts, storedJumpHosts(existing)) : undefined,

@@ -9,6 +9,7 @@ const onDataCallbacks: Array<(data: string) => void> = []
 const pendingWriteCallbacks: Array<() => void> = []
 let deferWriteCallbacks = false
 let resolveOpen: ((res: { terminalId: string }) => void) | null = null
+let failFitAddon = false
 
 const mockUiState = {
   terminalScrollback: 5000,
@@ -283,7 +284,14 @@ vi.mock('@xterm/xterm', () => ({
   }
 }))
 
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }))
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    constructor() {
+      if (failFitAddon) throw new Error('addon failed')
+    }
+    fit() {}
+  }
+}))
 vi.mock('@xterm/addon-search', () => ({ SearchAddon: class {} }))
 vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: class { onContextLoss() {} } }))
 vi.mock('../ui.store', () => ({
@@ -314,6 +322,7 @@ describe('terminalStreams.store', () => {
     pendingWriteCallbacks.length = 0
     deferWriteCallbacks = false
     resolveOpen = null
+    failFitAddon = false
     mockUiState.terminalScrollback = 5000
     mockUiState.terminalPredictiveEcho = true
     vi.stubGlobal('window', {
@@ -804,5 +813,37 @@ describe('terminalStreams.store', () => {
     writtenChunks.length = 0
     vi.advanceTimersByTime(150)
     expect(writtenChunks).toEqual([])
+  })
+
+  describe('PTY ownership during open', () => {
+    it('closes the PTY it opened when the terminal cannot be set up afterwards', async () => {
+      failFitAddon = true
+      const api = await import('../../api')
+      vi.mocked(api.invoke).mockClear()
+      const { useTerminalStreamsStore } = await import('../terminalStreams.store')
+      const store = useTerminalStreamsStore()
+
+      const opened = expect(store.ensureTerminal('sess-leak')).rejects.toThrow('addon failed')
+      resolveOpen!({ terminalId: 'term-leak' })
+      await opened
+      await new Promise((r) => setTimeout(r, 0))
+
+      expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.terminalClose, 'term-leak')
+      expect(store.knownSessionIds).not.toContain('sess-leak')
+    })
+
+    it('keeps the PTY open when setup succeeds', async () => {
+      const api = await import('../../api')
+      vi.mocked(api.invoke).mockClear()
+      const { useTerminalStreamsStore } = await import('../terminalStreams.store')
+      const store = useTerminalStreamsStore()
+
+      const opened = store.ensureTerminal('sess-ok')
+      resolveOpen!({ terminalId: 'term-ok' })
+      await opened
+      await new Promise((r) => setTimeout(r, 0))
+
+      expect(vi.mocked(api.invoke)).not.toHaveBeenCalledWith(INVOKE_CHANNELS.terminalClose, 'term-ok')
+    })
   })
 })

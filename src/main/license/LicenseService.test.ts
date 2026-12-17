@@ -379,16 +379,16 @@ describe('LicenseService network flows', () => {
 })
 
 describe('LicenseService daily Companion AI quota', () => {
-  it('allows 3 chats per day on Free, gates the 4th with companion_ai, and exposes counts in getStatus', () => {
+  it('allows 5 chats per day on Free, gates the 6th with companion_ai, and exposes counts in getStatus', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     }
     expect(svc().getStatus()).toMatchObject({
-      aiChatsUsedToday: 3,
-      aiChatsDailyLimit: 3,
+      aiChatsUsedToday: 5,
+      aiChatsDailyLimit: 5,
       aiChatsDay: '2026-12-04'
     })
     expect(() => svc().reserveFreeAiChat()).toThrowError(
@@ -422,8 +422,8 @@ describe('LicenseService daily Companion AI quota', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 23, 55, 0))
 
-    for (let i = 0; i < 3; i++) svc().reserveFreeAiChat()
-    expect(svc().getAiChatsUsedToday()).toBe(3)
+    for (let i = 0; i < 5; i++) svc().reserveFreeAiChat()
+    expect(svc().getAiChatsUsedToday()).toBe(5)
 
     vi.setSystemTime(new Date(2026, 11, 5, 0, 5, 0))
     expect(svc().getAiChatsUsedToday()).toBe(0)
@@ -440,12 +440,21 @@ describe('LicenseService daily Companion AI quota', () => {
     expect(svc().getAiChatsUsedToday()).toBe(1)
   })
 
-  it('does not meter Pro users', () => {
+  it('meters Pro users up to 75 built-in chats per day', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 4, 10, 0, 0))
     svc().importOfflineToken(mint({}))
-    for (let i = 0; i < 15; i++) {
-      expect(svc().reserveFreeAiChat()).toBeNull()
+    for (let i = 0; i < 75; i++) {
+      expect(svc().reserveFreeAiChat()).toBe('2026-12-04')
     }
-    expect(svc().getAiChatsUsedToday()).toBe(0)
+    expect(svc().getStatus()).toMatchObject({
+      isPro: true,
+      aiChatsUsedToday: 75,
+      aiChatsDailyLimit: 75
+    })
+    expect(() => svc().reserveFreeAiChat()).toThrowError(
+      expect.objectContaining({ code: 'PERMISSION_DENIED' })
+    )
   })
 })
 

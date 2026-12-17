@@ -8,7 +8,7 @@ import { invoke } from '../../api'
 import { isNeutralinoRuntime } from '../../bridge/neutralinoApi'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useUiStore } from '../../stores/ui.store'
-import { useNotify } from '../../composables/useNotify'
+import { mapRemotePathToWebUrl, type CopyPathMode } from '../../utils/copyPath'
 import { toFriendlyLabel, toTechnical } from '../../utils/permissions'
 import { isArchive, colorForFile, iconForFile } from '../../utils/fileTypes'
 import { formatBytes, formatDateTime, formatShortDate } from '../../utils/format'
@@ -27,6 +27,9 @@ const props = defineProps<{
   canCompare?: boolean
   renaming?: boolean
   canPaste?: boolean
+  hasSftpTarget?: boolean
+  webBaseUrl?: string
+  webRootPath?: string
 }>()
 
 const { startDrag, clearDrag } = useDragAndDrop()
@@ -70,6 +73,8 @@ const emit = defineEmits<{
   'drop-on': [entry: FileEntry, event: DragEvent]
   copy: [entry: FileEntry]
   paste: []
+  'copy-path': [mode: CopyPathMode, entry: FileEntry]
+  properties: [entry: FileEntry]
 }>()
 
 const dropHover = ref(false)
@@ -90,16 +95,23 @@ function onRowDrop(event: DragEvent): void {
   }
 }
 
-const notify = useNotify()
-
-async function copyPath(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.entry.path)
-    notify.success('Path copied', props.entry.path, { log: false })
-  } catch (e) {
-    notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
+const copyPathChildren = computed<ContextMenuItem[]>(() => {
+  const children: ContextMenuItem[] = [
+    { label: 'Copy Full Path', icon: 'i-lucide-file-text', onSelect: () => emit('copy-path', 'full', props.entry) },
+    { label: 'Copy Directory Path', icon: 'i-lucide-folder', onSelect: () => emit('copy-path', 'directory', props.entry) },
+    { label: 'Copy File Name', icon: 'i-lucide-type', onSelect: () => emit('copy-path', 'name', props.entry) }
+  ]
+  if (props.side === 'remote' && props.hasSftpTarget) {
+    children.push({ label: 'Copy sftp:// URI', icon: 'i-lucide-link-2', onSelect: () => emit('copy-path', 'sftp', props.entry) })
   }
-}
+  if (
+    props.side === 'remote' &&
+    mapRemotePathToWebUrl(props.entry.path, props.webBaseUrl, props.webRootPath) !== null
+  ) {
+    children.push({ label: 'Copy Web URL', icon: 'i-lucide-globe', onSelect: () => emit('copy-path', 'web', props.entry) })
+  }
+  return children
+})
 
 const contextMenuItems = computed<ContextMenuItem[]>(() => {
   const items: ContextMenuItem[] = []
@@ -130,7 +142,8 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
   items.push({ label: 'Copy', icon: 'i-lucide-copy', kbds: ['Ctrl+C'], onSelect: () => emit('copy', props.entry) })
   items.push({ label: 'Paste', icon: 'i-lucide-clipboard-paste', kbds: ['Ctrl+V'], disabled: !props.canPaste, onSelect: () => emit('paste') })
   items.push({ label: 'Rename', icon: 'i-lucide-pencil', kbds: ['F2'], onSelect: () => emit('start-rename', props.entry) })
-  items.push({ label: 'Copy path', icon: 'i-lucide-link', onSelect: () => void copyPath() })
+  items.push({ label: 'Copy Path', icon: 'i-lucide-link', children: copyPathChildren.value })
+  items.push({ label: 'Properties…', icon: 'i-lucide-info', onSelect: () => emit('properties', props.entry) })
   if (props.side === 'remote' && props.entry.permissions) {
     items.push({ label: 'Permissions…', icon: 'i-lucide-key-round', onSelect: () => emit('chmod', props.entry) })
   }
@@ -139,6 +152,7 @@ const contextMenuItems = computed<ContextMenuItem[]>(() => {
     label: 'Delete',
     icon: 'i-lucide-trash-2',
     color: 'error',
+    kbds: ['Delete'],
     onSelect: () => emit('remove', props.entry)
   })
   return items
@@ -301,6 +315,7 @@ function onMouseLeave(): void {
         @keydown.stop
         @keyup.enter="submitRename"
         @keyup.esc="onRenameEscape"
+        @blur="cancelRename"
       />
       <div v-else class="flex items-center gap-1.5 overflow-hidden">
         <span

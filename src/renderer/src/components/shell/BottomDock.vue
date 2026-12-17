@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
@@ -17,6 +17,8 @@ import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useCompanionStore } from '../../stores/companion.store'
 import { TERMINAL_SEARCH_EVENT } from '../../stores/terminalStreams.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
+import { DOCK_HEADER_SLOTS_KEY } from '../../composables/useDockHeaderSlots'
+import { useScrollFade } from '../../composables/useScrollFade'
 import { useTravelingIndicator } from '../../composables/useTravelingIndicator'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown, onTabStripWheel } from '../../utils/tablistKeys'
@@ -44,7 +46,7 @@ const companion = useCompanionStore()
 // Dock open/tab state is shared via useDockState so other components (e.g.
 // the TitleBar busy indicator) can open the dock on a specific tab.
 const { collapsed, tab, terminalEverShown, isMaximized, openDock, toggleMaximize, collapseDock } = useDockState()
-const { isCompact } = useViewportBreakpoint()
+const { isCompact, isTablet } = useViewportBreakpoint()
 const workbenchMode = computed(() => ui.showActivityRail && !isCompact.value)
 const dockVisible = computed(() =>
   isCompact.value ? ui.compactSurface !== 'sites' && ui.compactSurface !== 'files' : !(workbenchMode.value && collapsed.value)
@@ -116,12 +118,22 @@ let dragStartWidth = 0
 let dragRaf: number | null = null
 let latestPointerY = 0
 let latestPointerX = 0
+let activePointerId: number | null = null
+let dragContainer = { width: 0, height: 0 }
+
+function measureContainer(): { width: number; height: number } {
+  const rect = dockEl.value?.parentElement?.getBoundingClientRect()
+  return { width: rect?.width || window.innerWidth, height: rect?.height || window.innerHeight }
+}
 
 function onResizeStart(e: PointerEvent): void {
-  if (e.button !== 0) return
+  if (e.button !== 0 || activePointerId !== null) return
   e.preventDefault()
   isMaximized.value = false
   dragging.value = true
+  document.documentElement.dataset.resizing = 'true'
+  activePointerId = e.pointerId
+  dragContainer = measureContainer()
   dragStartY = e.clientY
   dragStartX = e.clientX
   latestPointerY = e.clientY
@@ -134,7 +146,7 @@ function onResizeStart(e: PointerEvent): void {
 }
 
 function onResizeMove(e: PointerEvent): void {
-  if (!dragging.value) {
+  if (!dragging.value || e.pointerId !== activePointerId) {
     return
   }
   latestPointerY = e.clientY
@@ -147,22 +159,23 @@ function onResizeMove(e: PointerEvent): void {
     if (!dragging.value) return
     if (isRight.value) {
       // Dragging the left handle further left makes the right dock wider.
-      liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), window.innerWidth)
+      liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), dragContainer.width)
     } else {
       // Dragging the handle up makes the bottom dock taller.
-      liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), window.innerHeight)
+      liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), dragContainer.height)
     }
   })
 }
 
 function detachResizeListeners(): void {
+  delete document.documentElement.dataset.resizing
   window.removeEventListener('pointermove', onResizeMove)
   window.removeEventListener('pointerup', onResizeEnd)
   window.removeEventListener('pointercancel', onResizeEnd)
 }
 
-function onResizeEnd(): void {
-  if (!dragging.value) {
+function onResizeEnd(e: PointerEvent): void {
+  if (!dragging.value || e.pointerId !== activePointerId) {
     return
   }
   if (dragRaf !== null) {
@@ -170,13 +183,14 @@ function onResizeEnd(): void {
     dragRaf = null
   }
   dragging.value = false
+  activePointerId = null
   detachResizeListeners()
   if (isRight.value) {
-    liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), window.innerWidth)
+    liveWidth.value = clampDockWidth(dragStartWidth + (dragStartX - latestPointerX), dragContainer.width)
     ui.setDockWidth(liveWidth.value)
     liveWidth.value = ui.dockWidth
   } else {
-    liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), window.innerHeight)
+    liveHeight.value = clampDockHeight(dragStartHeight + (dragStartY - latestPointerY), dragContainer.height)
     ui.setDockHeight(liveHeight.value)
     liveHeight.value = ui.dockHeight
   }
@@ -195,16 +209,17 @@ function setWidth(px: number): void {
 }
 
 function onResizeKey(e: KeyboardEvent): void {
+  const container = measureContainer()
   if (isRight.value) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
-      setWidth(clampDockWidth(ui.dockWidth + (e.key === 'ArrowLeft' ? 16 : -16), window.innerWidth))
+      setWidth(clampDockWidth(ui.dockWidth + (e.key === 'ArrowLeft' ? 16 : -16), container.width))
     }
     return
   }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     e.preventDefault()
-    setHeight(clampDockHeight(ui.dockHeight + (e.key === 'ArrowUp' ? 16 : -16), window.innerHeight))
+    setHeight(clampDockHeight(ui.dockHeight + (e.key === 'ArrowUp' ? 16 : -16), container.height))
   }
 }
 
@@ -228,6 +243,7 @@ onMounted(() => window.addEventListener('resize', onWindowResize))
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
   detachResizeListeners()
+  activePointerId = null
   if (dragRaf !== null) {
     cancelAnimationFrame(dragRaf)
     dragRaf = null
@@ -288,7 +304,8 @@ function onDockKeydown(e: KeyboardEvent): void {
 const dockSizePx = computed(() => {
   if (collapsed.value) return COLLAPSED_SIZE
   if (isMaximized.value) {
-    return maxPx.value || Math.round((isRight.value ? window.innerWidth : window.innerHeight) * 0.8)
+    const container = measureContainer()
+    return maxPx.value || Math.round((isRight.value ? container.width : container.height) * 0.8)
   }
   return isRight.value ? liveWidth.value : liveHeight.value
 })
@@ -323,6 +340,17 @@ function openTerminalSearch(): void {
 const collapsedRailRef = ref<HTMLElement | null>(null)
 const dockTablistRef = ref<HTMLElement | null>(null)
 const tailTablistRef = ref<HTMLElement | null>(null)
+const workbenchTailSlotEl = ref<HTMLElement | null>(null)
+const monitorStatusEl = ref<HTMLElement | null>(null)
+const monitorActionsEl = ref<HTMLElement | null>(null)
+
+provide(DOCK_HEADER_SLOTS_KEY, {
+  active: workbenchMode,
+  statusEl: monitorStatusEl,
+  actionsEl: monitorActionsEl
+})
+useScrollFade(dockTablistRef, [compactRightTabs, () => dockTabs.value.length])
+useScrollFade(tailTablistRef, () => tailStreams.tabs.length)
 
 const collapsedRailIndicator = useTravelingIndicator({
   containerRef: collapsedRailRef,
@@ -356,7 +384,7 @@ const dockTabIndicator = useTravelingIndicator({
 const tailTabIndicator = useTravelingIndicator({
   containerRef: tailTablistRef,
   activeSelector: '[data-tail-tab-id][data-active="true"]',
-  watchSource: [() => tailStreams.activeTailId, () => tailStreams.tabs.length, tailActive],
+  watchSource: [() => tailStreams.activeTailId, () => tailStreams.tabs.length, tailActive, workbenchMode],
   axis: 'x',
   mode: 'bar',
   inset: 8,
@@ -389,7 +417,7 @@ function revealActiveTailTab(): void {
     ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 watch(
-  [() => tailStreams.activeTailId, tailActive, () => tailStreams.tabs.length],
+  [() => tailStreams.activeTailId, tailActive, () => tailStreams.tabs.length, workbenchMode],
   ([activeId, isTailActive]) => {
     tabStripObserver?.disconnect()
     tabStripObserver = null
@@ -413,10 +441,11 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
   <div
     ref="dockEl"
     v-show="dockVisible"
-    class="ferry-dock-shell flex overflow-hidden border-default"
+    class="ferry-dock-shell flex overflow-hidden"
     :class="[
       isCompact ? 'min-h-0 flex-1 flex-col border-t-0' : 'shrink-0',
-      !isCompact && (isRight ? 'flex-row border-l' : 'flex-col border-t')
+      !isCompact && (isRight ? 'flex-row' : 'flex-col'),
+      !isCompact && !workbenchMode && (isRight ? 'border-l border-default' : 'border-t border-default')
     ]"
     :style="dockShellStyle"
     @keydown="onDockKeydown"
@@ -429,11 +458,21 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
       tabindex="0"
       :aria-valuenow="isRight ? liveWidth : liveHeight"
       :aria-valuemin="isRight ? MIN_DOCK_WIDTH : MIN_DOCK_HEIGHT"
-      class="shrink-0 touch-none select-none hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:outline-none transition-colors"
-      :class="[
-        isRight ? 'h-full w-1.5 cursor-col-resize' : 'h-1.5 w-full cursor-row-resize',
-        dragging ? 'bg-primary' : ''
-      ]"
+      :data-active="dragging ? 'true' : undefined"
+      :class="
+        workbenchMode
+          ? [
+              'ferry-gutter-resizer',
+              isRight
+                ? (isTablet ? 'h-full w-1.5 cursor-col-resize' : 'h-full w-2 cursor-col-resize')
+                : (isTablet ? 'h-1.5 w-full cursor-row-resize' : 'h-2 w-full cursor-row-resize')
+            ]
+          : [
+              'shrink-0 touch-none select-none hover:bg-primary/50 focus-visible:bg-primary/60 focus-visible:outline-none transition-colors',
+              isRight ? 'h-full w-1.5 cursor-col-resize' : 'h-1.5 w-full cursor-row-resize',
+              dragging ? 'bg-primary' : ''
+            ]
+      "
       @keydown="onResizeKey"
       @dblclick="resetSize"
       @pointerdown="onResizeStart"
@@ -446,7 +485,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     >
       <UTooltip text="Expand dock" :content="{ side: 'left' }">
         <UButton
-          icon="i-lucide-chevron-left"
+          icon="i-lucide-panel-right-open"
           color="neutral"
           variant="ghost"
           size="xs"
@@ -504,79 +543,115 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
       </div>
     </div>
 
-    <div v-show="isCompact || !(isRight && collapsed)" class="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <div
+      v-show="isCompact || !(isRight && collapsed)"
+      class="@container flex min-h-0 min-w-0 flex-1 flex-col"
+      :class="!isCompact && workbenchMode ? 'ferry-panel' : ''"
+    >
       <div
         v-if="!isCompact && workbenchMode"
-        class="flex h-8 shrink-0 items-center justify-between gap-2 px-2.5 select-none"
-        :class="ui.glassUiEnabled ? 'ferry-glass-chrome' : 'bg-muted'"
+        role="toolbar"
+        :aria-label="`${activeTabMeta.label} controls`"
+        class="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--ferry-panel-border)] bg-transparent px-3 select-none"
       >
-        <div class="flex min-w-0 items-center gap-1.5 text-xs font-medium text-highlighted">
-          <UIcon :name="activeTabMeta.icon" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-          <span class="truncate">{{ activeTabMeta.label }}</span>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <div class="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-highlighted">
+            <UIcon :name="activeTabMeta.icon" class="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span class="truncate">{{ activeTabMeta.label }}</span>
+          </div>
           <span
-            v-if="sessions.activeTab.hostLabel && (tab === 'terminal' || tab === 'tail' || tab === 'monitor' || tab === 'tunnels')"
+            v-if="sessions.activeTab.hostLabel && (tab === 'terminal' || tab === 'tunnels' || (tab === 'tail' && tailStreams.tabs.length === 0))"
             class="hidden truncate font-mono text-2xs font-normal text-muted @[480px]:inline"
           >
-            · {{ sessions.activeTab.hostLabel }}
+            {{ sessions.activeTab.hostLabel }}
           </span>
+          <div
+            v-if="tab === 'monitor'"
+            ref="monitorStatusEl"
+            class="flex min-w-0 items-center gap-2"
+          />
+          <template v-if="tab === 'tail' && tailStreams.tabs.length > 0">
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              class="h-3.5 w-px shrink-0 bg-[var(--ferry-panel-border)]"
+              aria-hidden="true"
+            />
+            <div ref="workbenchTailSlotEl" class="flex min-w-0 flex-1 items-center gap-2" />
+          </template>
         </div>
-        <div class="flex shrink-0 items-center gap-0.5">
-          <UTooltip v-if="tab === 'terminal'" text="Find in terminal (Ctrl+Shift+F)">
-            <UButton
-              class="ferry-pressable"
-              icon="i-lucide-search"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              aria-label="Search terminal"
-              @click="openTerminalSearch"
+        <div class="flex shrink-0 items-center gap-1">
+          <div
+            v-if="tab === 'monitor'"
+            ref="monitorActionsEl"
+            role="group"
+            aria-label="Monitor actions"
+            class="flex shrink-0 items-center gap-1"
+          />
+          <div role="group" aria-label="Panel layout" class="flex shrink-0 items-center gap-0.5">
+            <UTooltip v-if="tab === 'terminal'" text="Find in terminal (Ctrl+Shift+F)">
+              <UButton
+                class="ferry-pressable min-h-6 min-w-6"
+                icon="i-lucide-search"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                aria-label="Search terminal"
+                @click="openTerminalSearch"
+              />
+            </UTooltip>
+            <UTooltip text="Split Bottom">
+              <UButton
+                class="ferry-pressable min-h-6 min-w-6"
+                icon="i-lucide-panel-bottom"
+                :color="!isMaximized && ui.dockPosition === 'bottom' ? 'primary' : 'neutral'"
+                :variant="!isMaximized && ui.dockPosition === 'bottom' ? 'soft' : 'ghost'"
+                size="xs"
+                aria-label="Split Bottom"
+                @click="splitTo('bottom')"
+              />
+            </UTooltip>
+            <UTooltip text="Split Right">
+              <UButton
+                class="ferry-pressable min-h-6 min-w-6"
+                icon="i-lucide-panel-right"
+                :color="!isMaximized && ui.dockPosition === 'right' ? 'primary' : 'neutral'"
+                :variant="!isMaximized && ui.dockPosition === 'right' ? 'soft' : 'ghost'"
+                size="xs"
+                aria-label="Split Right"
+                @click="splitTo('right')"
+              />
+            </UTooltip>
+            <UTooltip :text="isMaximized ? 'Restore split (Esc)' : 'Full View'">
+              <UButton
+                class="ferry-pressable min-h-6 min-w-6"
+                :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+                :color="isMaximized ? 'primary' : 'neutral'"
+                :variant="isMaximized ? 'soft' : 'ghost'"
+                size="xs"
+                :aria-label="isMaximized ? 'Restore split' : 'Full View'"
+                :aria-pressed="isMaximized"
+                @click="toggleMaximize"
+              />
+            </UTooltip>
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              class="mx-1 h-3.5 w-px shrink-0 bg-[var(--ferry-panel-border)]"
+              aria-hidden="true"
             />
-          </UTooltip>
-          <UTooltip text="Split Bottom">
-            <UButton
-              class="ferry-pressable"
-              icon="i-lucide-panel-bottom"
-              :color="!isMaximized && ui.dockPosition === 'bottom' ? 'primary' : 'neutral'"
-              :variant="!isMaximized && ui.dockPosition === 'bottom' ? 'soft' : 'ghost'"
-              size="xs"
-              aria-label="Split Bottom"
-              @click="splitTo('bottom')"
-            />
-          </UTooltip>
-          <UTooltip text="Split Right">
-            <UButton
-              class="ferry-pressable"
-              icon="i-lucide-panel-right"
-              :color="!isMaximized && ui.dockPosition === 'right' ? 'primary' : 'neutral'"
-              :variant="!isMaximized && ui.dockPosition === 'right' ? 'soft' : 'ghost'"
-              size="xs"
-              aria-label="Split Right"
-              @click="splitTo('right')"
-            />
-          </UTooltip>
-          <UTooltip :text="isMaximized ? 'Restore split (Esc)' : 'Full View'">
-            <UButton
-              class="ferry-pressable"
-              :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
-              :color="isMaximized ? 'primary' : 'neutral'"
-              :variant="isMaximized ? 'soft' : 'ghost'"
-              size="xs"
-              :aria-label="isMaximized ? 'Restore split' : 'Full View'"
-              :aria-pressed="isMaximized"
-              @click="toggleMaximize"
-            />
-          </UTooltip>
-          <UTooltip text="Close panel">
-            <UButton
-              class="ferry-pressable"
-              icon="i-lucide-x"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              aria-label="Close panel"
-              @click="collapseDock"
-            />
-          </UTooltip>
+            <UTooltip text="Hide panel (Ctrl+`)">
+              <UButton
+                class="ferry-pressable min-h-6 min-w-6"
+                :icon="ui.dockPosition === 'right' ? 'i-lucide-panel-right-close' : 'i-lucide-panel-bottom-close'"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                aria-label="Hide panel"
+                @click="collapseDock"
+              />
+            </UTooltip>
+          </div>
         </div>
       </div>
 
@@ -622,7 +697,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               <ProBadge v-if="panel.id === 'tunnels' || panel.id === 'monitor'" />
               <span
                 v-if="panel.badge > 0"
-                class="rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-3xs font-semibold tabular-nums text-primary"
+                class="rounded-full bg-primary/15 px-1.5 py-0.5 font-mono text-3xs font-semibold tabular-nums text-primary"
               >
                 {{ panel.badge }}
               </span>
@@ -694,7 +769,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
           <UTooltip :text="collapsed ? 'Expand dock' : 'Collapse dock'">
             <UButton
               class="ferry-pressable"
-              :icon="isRight ? 'i-lucide-chevron-right' : (collapsed ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down')"
+              :icon="`i-lucide-panel-${isRight ? 'right' : 'bottom'}-${collapsed ? 'open' : 'close'}`"
               color="neutral"
               variant="ghost"
               size="xs"
@@ -710,8 +785,11 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     <Transition name="dock-fade" :css="tab !== 'terminal' && tab !== 'tail'">
       <div
         v-if="!collapsed && tab !== 'terminal' && tab !== 'tail'"
-        class="flex min-h-0 flex-1 flex-col border-t border-muted"
-        :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+        class="flex min-h-0 flex-1 flex-col"
+        :class="[
+          !workbenchMode ? 'border-t border-muted' : '',
+          !workbenchMode && ui.glassUiEnabled ? 'ferry-glass-well' : ''
+        ]"
         :style="{ '--ferry-dock-slide-x': `${dockSlideX}px` }"
       >
         <Transition name="dock-panel" mode="out-in">
@@ -726,12 +804,24 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
     <div
       v-if="tailMounted"
       v-show="tailActive"
-      class="flex min-h-0 flex-1 flex-col border-t border-muted"
-      :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
+      class="flex min-h-0 flex-1 flex-col"
+      :class="[
+        !workbenchMode ? 'border-t border-muted' : '',
+        !workbenchMode && ui.glassUiEnabled ? 'ferry-glass-well' : ''
+      ]"
     >
       <!-- Tail Tabs Header Bar -->
-      <div v-if="tailStreams.tabs.length > 0" class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-muted bg-muted/30 px-2 py-1">
-        <div ref="tailTablistRef" class="ferry-scroll-fade-x scrollbar-none relative flex min-w-[120px] flex-1 touch-pan-x items-center gap-1 overflow-x-auto" role="tablist" aria-label="Open log tails" @keydown="onTailTablistKeydown" @wheel="onTabStripWheel">
+      <Teleport :to="workbenchTailSlotEl" :disabled="!workbenchMode || !tailActive || !workbenchTailSlotEl">
+        <div
+          v-if="tailStreams.tabs.length > 0"
+          class="flex items-center justify-between gap-2"
+          :class="
+            workbenchMode
+              ? 'min-w-0 flex-1 flex-nowrap'
+              : 'flex-wrap gap-y-1 border-b border-muted bg-muted/30 px-2 py-1'
+          "
+        >
+          <div ref="tailTablistRef" class="ferry-scroll-fade-x scrollbar-none relative flex min-w-[120px] flex-1 touch-pan-x flex-nowrap items-center gap-1 overflow-x-auto" role="tablist" aria-label="Open log tails" @keydown="onTailTablistKeydown" @wheel="onTabStripWheel">
           <div
             v-for="openTail in tailStreams.tabs"
             :key="openTail.tailId"
@@ -794,7 +884,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
               <!-- Unread badge if inactive tab has incoming lines -->
               <span
                 v-if="tailStreams.unreadMap[openTail.tailId] && tailStreams.activeTailId !== openTail.tailId"
-                class="rounded-full bg-primary/20 px-1 py-0.2 text-2xs font-mono font-bold text-primary"
+                class="rounded-full bg-primary/20 px-1 py-0.2 text-2xs font-mono font-semibold text-primary"
               >
                 +{{ tailStreams.unreadMap[openTail.tailId] }}
               </span>
@@ -847,6 +937,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
           </template>
         </div>
       </div>
+      </Teleport>
 
       <div class="min-h-0 flex-1">
         <!-- All viewers stay mounted so scroll, filters and search survive switching tail tabs. -->
@@ -882,7 +973,11 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
         </div>
       </div>
     </div>
-    <div v-show="terminalActive" class="flex min-h-0 flex-1 flex-col border-t border-muted">
+    <div
+      v-show="terminalActive"
+      class="flex min-h-0 flex-1 flex-col"
+      :class="!workbenchMode && !isCompact ? 'border-t border-muted' : ''"
+    >
       <TerminalView v-if="terminalEverShown" :active="terminalActive" />
     </div>
     </div>

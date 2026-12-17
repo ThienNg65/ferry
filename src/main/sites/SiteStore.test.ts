@@ -30,7 +30,7 @@ vi.mock('conf', () => {
   return { default: FakeConf }
 })
 
-const { migrateLegacySiteRecords, pickSecret, SiteStore } = await import('./SiteStore')
+const { keepSecretIfSameEndpoint, migrateLegacySiteRecords, pickSecret, SiteStore } = await import('./SiteStore')
 
 
 describe('migrateLegacySiteRecords', () => {
@@ -234,5 +234,77 @@ describe('exportSites', () => {
       username: 'alice',
       authMethod: 'password'
     })
+  })
+})
+
+describe('a saved proxy password is bound to its endpoint', () => {
+  const base = { name: 'Proxied', host: 'target.example.com', port: 22, username: 'app', authMethod: 'agent' as const, proxyMode: 'custom' as const }
+  const proxyA = { type: 'socks5' as const, host: 'proxy-a.example.com', port: 1080, username: 'bob' }
+
+  function siteWithProxy() {
+    const store = SiteStore.getInstance()
+    const created = store.create({ ...base, proxy: { ...proxyA, password: 'hunter2' } })
+    return { store, id: created.id }
+  }
+
+  it('keeps the password when the proxy endpoint is unchanged and no new password is given', () => {
+    const { store, id } = siteWithProxy()
+    store.update(id, { ...base, proxy: { ...proxyA, username: 'robert' } })
+    expect(store.getDecryptedProxy(id)).toMatchObject({ host: 'proxy-a.example.com', username: 'robert', password: 'hunter2' })
+  })
+
+  it.each([
+    ['host', { host: 'proxy-b.example.com' }],
+    ['port', { port: 3128 }],
+    ['type', { type: 'http' as const }]
+  ])('drops the password when the proxy %s changes without a new password', (_name, change) => {
+    const { store, id } = siteWithProxy()
+    store.update(id, { ...base, proxy: { ...proxyA, ...change } })
+    expect(store.getDecryptedProxy(id)?.password).toBeUndefined()
+  })
+
+  it('uses an explicitly provided password for the new endpoint', () => {
+    const { store, id } = siteWithProxy()
+    store.update(id, { ...base, proxy: { ...proxyA, host: 'proxy-b.example.com', password: 'fresh' } })
+    expect(store.getDecryptedProxy(id)?.password).toBe('fresh')
+  })
+
+  it('compares the host case-insensitively', () => {
+    expect(keepSecretIfSameEndpoint({ type: 'http', host: 'Proxy.Example.com', port: 1 }, { type: 'http', host: 'proxy.example.com ', port: 1 }, 'secret')).toBe('secret')
+    expect(keepSecretIfSameEndpoint({ type: 'http', host: 'h', port: 1 }, undefined, 'secret')).toBeUndefined()
+  })
+})
+
+describe('forwardAgent persistence', () => {
+  it('defaults to disabled when omitted and persists when enabled', () => {
+    const store = SiteStore.getInstance()
+    const defaultSite = store.create({
+      name: 'Default Site',
+      host: 'default.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'agent'
+    })
+    expect(defaultSite.forwardAgent).toBeUndefined()
+
+    const forwardedSite = store.create({
+      name: 'Trusted Bastion',
+      host: 'trusted.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'agent',
+      forwardAgent: true
+    })
+    expect(forwardedSite.forwardAgent).toBe(true)
+
+    const updated = store.update(forwardedSite.id, {
+      name: 'Trusted Bastion',
+      host: 'trusted.example.com',
+      port: 22,
+      username: 'deploy',
+      authMethod: 'agent',
+      forwardAgent: false
+    })
+    expect(updated.forwardAgent).toBeUndefined()
   })
 })

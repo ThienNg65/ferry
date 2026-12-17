@@ -4,7 +4,7 @@ import { invoke } from '../api'
 import { useEditorPrefsStore } from './editorPrefs.store'
 import { clearDirtyUiPrefs, isDirtyUiPref, readStored, writeStored } from '../utils/uiPref'
 import { clampColumnWidth, parseColumnPrefs, type ColumnKey, type ColumnPrefs } from '../utils/columnPrefs'
-import { generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
+import { generateAnalogousHex, generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
 import {
   DEFAULT_FONT_ID,
   DEFAULT_FONT_SIZE,
@@ -66,7 +66,8 @@ const LAYOUT_PICKER_SEEN_KEY = 'ferry:ui:layoutPickerSeen'
 export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
 /** Below this pane width the file-pane header wraps to two rows; the narrower pane decides for both so the headers stay level. */
-export const COMPACT_HEADER_PX = 440
+export const COMPACT_HEADER_PX = 520
+export const NARROW_TOOLBAR_PX = 360
 /** Width reported for a pane that is collapsed or not yet measured, so it never forces the compact layout. */
 export const UNMEASURED_PANE_WIDTH = 100_000
 
@@ -254,10 +255,10 @@ function resolveCssColor(token: string): string {
 function resolveCaptionColorRef(theme: Theme): number {
   const isGlass = document.documentElement.classList.contains('ferry-glass')
   const fallback = isGlass
-    ? (theme === 'dark' ? 0x160d09 : 0xfbf6f4)
-    : (theme === 'dark' ? 0x262626 : 0xfafafa)
+    ? (theme === 'dark' ? 0x0d0a09 : 0xf2eeec)
+    : (theme === 'dark' ? 0x0d0a09 : 0xf2eeec)
   try {
-    const raw = (isGlass ? resolveCssColor('--ferry-caption-bg') : '') || resolveCssColor('--ui-bg-muted')
+    const raw = resolveCssColor('--ferry-caption-bg') || resolveCssColor('--ui-bg-muted')
     if (!raw || (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('color', raw))) {
       return fallback
     }
@@ -332,11 +333,14 @@ function applyAccentColor(hex: string): void {
   for (const [shade, value] of Object.entries(ramp)) {
     document.documentElement.style.setProperty(`--ui-color-primary-${shade}`, value)
   }
+  const warm = isWarmAccent(hex)
   // The Companion orb follows the accent unless it is warm enough to read as production/failure.
   document.documentElement.style.setProperty(
     '--ferry-companion-accent',
-    isWarmAccent(hex) ? '#3a7ce8' : 'var(--ui-color-primary-500)'
+    warm ? '#3a7ce8' : 'var(--ui-color-primary-500)'
   )
+  document.documentElement.style.setProperty('--ferry-ambient-strength', warm ? '0.68' : '1')
+  document.documentElement.style.setProperty('--ferry-accent-analog', generateAnalogousHex(hex))
 }
 
 function loadLocalPaneWidth(): number {
@@ -415,7 +419,10 @@ export const useUiStore = defineStore('ui', {
   }),
 
   getters: {
-    compactHeader: (state): boolean => Math.min(state.paneWidth.local, state.paneWidth.remote) < COMPACT_HEADER_PX,
+    compactHeader: (state): boolean =>
+      (state.showLocalPane
+        ? Math.min(state.paneWidth.local, state.paneWidth.remote)
+        : state.paneWidth.remote) < COMPACT_HEADER_PX,
     sitesSidebarMode: (state): SitesSidebarMode =>
       !state.sitesSidebarEnabled ? 'page' : state.sitesSidebarPinned ? 'pinned' : 'auto',
     terminalAppearance: (state): TerminalAppearance => ({
@@ -555,6 +562,8 @@ export const useUiStore = defineStore('ui', {
       clearDirtyUiPrefs()
       this.glassUiEnabled = false
       this.glassUiPromoDismissed = false
+      this.accentColor = DEFAULT_ACCENT_COLOR
+      applyAccentColor(DEFAULT_ACCENT_COLOR)
       applyGlassUiClass(false)
       void applyTheme(this.theme)
     },
@@ -619,13 +628,11 @@ export const useUiStore = defineStore('ui', {
       this.accentColor = hex
       writeStored(ACCENT_KEY, hex)
       applyAccentColor(hex)
-      if (this.glassUiEnabled) {
-        clearAccentThemeSyncTimer()
-        accentThemeSyncTimer = setTimeout(() => {
-          accentThemeSyncTimer = null
-          void applyTheme(this.theme)
-        }, 250)
-      }
+      clearAccentThemeSyncTimer()
+      accentThemeSyncTimer = setTimeout(() => {
+        accentThemeSyncTimer = null
+        void applyTheme(this.theme)
+      }, 250)
     },
 
     /** Clamps + persists a new dock height — call once at drag-end, and again on window resize to re-clamp against the new viewport. */
@@ -728,6 +735,7 @@ export const useUiStore = defineStore('ui', {
 
     setCompactFileSide(side: 'local' | 'remote'): void {
       this.compactFileSide = side
+      this.activePane = side
     },
 
     snapshotLayout(): LayoutSnapshot {

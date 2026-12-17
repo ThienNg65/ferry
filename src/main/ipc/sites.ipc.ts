@@ -13,10 +13,10 @@ import {
   requireStringArray,
   validateSiteInput
 } from './validation'
-import { INVOKE_CHANNELS, type ExportSshConfigResult, type ImportedSessionCandidate, type Site, type SiteInput } from '../../shared/contract'
+import { INVOKE_CHANNELS, type ExportSshConfigResult, type FileZillaImportResult, type ImportedSessionCandidate, type Site, type SiteInput } from '../../shared/contract'
 import { SshError } from '../ssh/errors'
 import { SiteStore } from '../sites/SiteStore'
-import { scanImportCandidates } from '../sites/SessionImporter'
+import { scanFileZillaFile, scanImportCandidates } from '../sites/SessionImporter'
 import { parseSitesBackup } from '../sites/sitesBackup'
 import { formatSitesAsSshConfig } from '../sites/sshConfigExporter'
 import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from '../sites/vaultCrypto'
@@ -80,6 +80,11 @@ export function registerSitesHandlers(): void {
 
   handle<ImportedSessionCandidate[]>(INVOKE_CHANNELS.sitesImportScan, (sshConfigPath?: unknown) => {
     return scanImportCandidates(optionalString(sshConfigPath, 'sshConfigPath', INVOKE_CHANNELS.sitesImportScan))
+  })
+
+  handle<FileZillaImportResult>(INVOKE_CHANNELS.sitesImportFileZilla, (filePath?: unknown) => {
+    const resolved = requireNonEmptyString(filePath, 'filePath', INVOKE_CHANNELS.sitesImportFileZilla)
+    return scanFileZillaFile(resolved)
   })
 
   handle<string>(INVOKE_CHANNELS.sitesExport, () => {
@@ -165,6 +170,7 @@ export function registerSitesHandlers(): void {
           authMethod: site.authMethod,
           privateKeyPath: site.privateKeyPath,
           agentPath: site.agentPath,
+          ...(site.forwardAgent ? { forwardAgent: true } : {}),
           remoteInitialPath: site.remoteInitialPath,
           localInitialPath: site.localInitialPath,
           group: site.group,

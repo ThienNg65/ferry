@@ -7,6 +7,7 @@ import { useOperationsStore } from '../../stores/operations.store'
 import { useEditSessionsStore } from '../../stores/editSessions.store'
 import { useDockState, type DockTab } from '../../composables/useDockState'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
+import { useLicenseStore } from '../../stores/license.store'
 import { formatSpeed } from '../../utils/format'
 import FeatureTooltip from './FeatureTooltip.vue'
 import HelpTooltip from './HelpTooltip.vue'
@@ -19,6 +20,7 @@ const operations = useOperationsStore()
 const editSessions = useEditSessionsStore()
 const dock = useDockState()
 const layoutPicker = useLayoutPickerDialog()
+const license = useLicenseStore()
 
 const popoverOpen = ref(false)
 const isConnected = computed(() => sessions.status === 'connected')
@@ -61,10 +63,32 @@ function selectClassicPreset(): void {
   ui.applyLayoutPreset('classic')
 }
 
+function guardCustomLayout(): boolean {
+  if (license.guard('custom_layout')) return true
+  popoverOpen.value = false
+  return false
+}
+
 function toggleActivityRailFromPopover(): void {
+  if (!guardCustomLayout()) return
   const next = !ui.showActivityRail
   if (!next) popoverOpen.value = false
   ui.setShowActivityRail(next, true)
+}
+
+function selectSitesSidebarMode(mode: SitesSidebarMode): void {
+  if (!guardCustomLayout()) return
+  ui.setSitesSidebarMode(mode, true)
+}
+
+function toggleLocalPaneFromPopover(): void {
+  if (!guardCustomLayout()) return
+  ui.setShowLocalPane(!ui.showLocalPane, true)
+}
+
+function selectToolPlacement(placement: ToolPlacement): void {
+  if (!guardCustomLayout()) return
+  ui.setToolPlacement(placement, true)
 }
 
 const sitesModes: { label: string; value: SitesSidebarMode }[] = [
@@ -83,12 +107,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
 <template>
   <footer
     role="contentinfo"
-    class="flex h-7 shrink-0 items-center justify-between gap-2 border-t px-2 text-2xs select-none"
-    :class="
-      ui.glassUiEnabled
-        ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
-        : 'border-muted bg-muted'
-    "
+    class="flex h-8 shrink-0 items-center justify-between gap-2 bg-transparent px-2 text-2xs select-none"
   >
     <div class="flex items-center gap-1">
       <FeatureTooltip tooltip-id="dockTransfers">
@@ -97,7 +116,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Transfers"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('transfers')"
-          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('transfers')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -107,10 +126,11 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           "
           @click="toggleDrawer('transfers')"
         >
-          <UIcon name="i-lucide-arrow-up-down" class="size-3" aria-hidden="true" />
+          <UIcon name="i-lucide-arrow-up-down" class="size-3.5" aria-hidden="true" />
           <span>Transfers</span>
-          <span v-if="transfers.activeCount > 0" class="font-mono tabular-nums">
-            {{ transfers.activeCount }}<template v-if="totalSpeedBytesPerSec > 0"> · {{ formatSpeed(totalSpeedBytesPerSec) }}</template>
+          <span v-if="transfers.activeCount > 0" class="inline-flex items-center gap-1.5 font-mono tabular-nums">
+            <span>{{ transfers.activeCount }}</span>
+            <span v-if="totalSpeedBytesPerSec > 0">{{ formatSpeed(totalSpeedBytesPerSec) }}</span>
           </span>
         </button>
       </FeatureTooltip>
@@ -121,7 +141,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Activity"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('activity')"
-          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('activity')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -129,7 +149,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           "
           @click="toggleDrawer('activity')"
         >
-          <UIcon name="i-lucide-list-checks" class="size-3" aria-hidden="true" />
+          <UIcon name="i-lucide-list-checks" class="size-3.5" aria-hidden="true" />
           <span>Activity</span>
           <span v-if="operations.runningCount > 0" class="inline-flex items-center gap-1 font-mono tabular-nums text-primary">
             <span class="size-1.5 rounded-full bg-primary" aria-hidden="true" />
@@ -144,7 +164,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           aria-label="Edits"
           :disabled="!isConnected"
           :aria-pressed="isDrawerActive('edits')"
-          class="inline-flex h-5 cursor-pointer items-center gap-1.5 rounded px-1.5 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+          class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
             isDrawerActive('edits')
               ? 'bg-primary/15 text-primary hover:bg-primary/20'
@@ -152,7 +172,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           "
           @click="toggleDrawer('edits')"
         >
-          <UIcon name="i-lucide-file-pen" class="size-3" aria-hidden="true" />
+          <UIcon name="i-lucide-file-pen" class="size-3.5" aria-hidden="true" />
           <span>Edits</span>
           <span v-if="editSessions.activeCount > 0" class="font-mono tabular-nums text-primary">
             {{ editSessions.activeCount }}
@@ -176,9 +196,9 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
           <button
             type="button"
             aria-label="Quick layout switcher"
-            class="inline-flex h-5 cursor-pointer items-center gap-1 rounded px-1.5 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+            class="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 font-medium text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <UIcon name="i-lucide-layout-panel-left" class="size-3" aria-hidden="true" />
+            <UIcon name="i-lucide-layout-panel-left" class="size-3.5" aria-hidden="true" />
             <span class="capitalize">{{ ui.layoutPreset }}</span>
           </button>
         </FeatureTooltip>
@@ -217,6 +237,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-toggle-activity-rail
+                  data-layout-control="activity-rail"
                   :aria-pressed="ui.showActivityRail"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showActivityRail ? 'bg-primary text-inverted hover:opacity-90 active:opacity-80' : 'bg-muted text-default hover:bg-elevated active:opacity-80'"
@@ -237,9 +258,10 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     :key="m.value"
                     type="button"
                     :aria-pressed="ui.sitesSidebarMode === m.value"
+                    :data-layout-control="`sites-${m.value}`"
                     class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.sitesSidebarMode === m.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted active:opacity-80'"
-                    @click="ui.setSitesSidebarMode(m.value, true)"
+                    @click="selectSitesSidebarMode(m.value)"
                   >
                     {{ m.label }}
                   </button>
@@ -251,10 +273,11 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                 <button
                   type="button"
                   data-toggle-local-pane
+                  data-layout-control="file-panes"
                   :aria-pressed="ui.showLocalPane"
                   class="rounded px-2 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                   :class="ui.showLocalPane ? 'bg-primary text-inverted hover:opacity-90 active:opacity-80' : 'bg-muted text-default hover:bg-elevated active:opacity-80'"
-                  @click="ui.setShowLocalPane(!ui.showLocalPane, true)"
+                  @click="toggleLocalPaneFromPopover"
                 >
                   {{ ui.showLocalPane ? 'Dual-pane' : 'Remote-only' }}
                 </button>
@@ -271,9 +294,10 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
                     :key="p.value"
                     type="button"
                     :aria-pressed="ui.toolPlacement === p.value"
+                    :data-layout-control="`tools-${p.value}`"
                     class="rounded px-1.5 py-0.5 text-2xs font-medium cursor-pointer focus-visible:outline-2 focus-visible:outline-primary"
                     :class="ui.toolPlacement === p.value ? 'bg-default text-highlighted shadow-xs' : 'text-muted hover:text-highlighted active:opacity-80'"
-                    @click="ui.setToolPlacement(p.value, true)"
+                    @click="selectToolPlacement(p.value)"
                   >
                     {{ p.label }}
                   </button>

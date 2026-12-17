@@ -73,13 +73,27 @@ describe('ui store layout state', () => {
   it('switches both pane headers to the compact layout when either pane is narrow', async () => {
     const { ui } = await freshStore()
     expect(ui.compactHeader).toBe(false)
-    ui.setPaneWidth('local', 500)
+    ui.setPaneWidth('local', COMPACT_HEADER_PX + 20)
     ui.setPaneWidth('remote', 700)
     expect(ui.compactHeader).toBe(false)
     ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
     expect(ui.compactHeader).toBe(true)
     ui.setPaneWidth('local', UNMEASURED_PANE_WIDTH)
     expect(ui.compactHeader).toBe(false)
+  })
+
+  it('ignores a narrow local pane width when the Local pane is hidden and syncs activePane on compact file side switch', async () => {
+    const { ui } = await freshStore()
+    ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
+    ui.setPaneWidth('remote', 700)
+    expect(ui.compactHeader).toBe(true)
+    ui.toggleLocalPane()
+    expect(ui.showLocalPane).toBe(false)
+    expect(ui.compactHeader).toBe(false)
+
+    ui.setCompactFileSide('local')
+    expect(ui.compactFileSide).toBe('local')
+    expect(ui.activePane).toBe('local')
   })
 
   it('hiding the Local pane hands the active pane to Remote so pane shortcuts keep working', async () => {
@@ -191,7 +205,7 @@ describe('ui store layout state', () => {
     vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
     await ui.initTheme()
     expect(toggleMock).toHaveBeenCalledWith('dark', true)
-    expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, { theme: 'dark', captionColor: 0x262626 })
+    expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, { theme: 'dark', captionColor: 0x0d0a09 })
   })
 
   it('defaults dockPosition to bottom and dockWidth to 460, and persists toggles and clamped widths', async () => {
@@ -305,7 +319,7 @@ describe('ui store layout state', () => {
     expect(classes.has('ferry-glass')).toBe(true)
     expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'dark',
-      captionColor: 0x160d09
+      captionColor: 0x0d0a09
     })
 
     ui.setGlassUiEnabled(false)
@@ -314,7 +328,7 @@ describe('ui store layout state', () => {
     expect(classes.has('ferry-glass')).toBe(false)
     expect(invokeMock).toHaveBeenLastCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'dark',
-      captionColor: 0x262626
+      captionColor: 0x0d0a09
     })
   })
 
@@ -356,10 +370,9 @@ describe('ui store layout state', () => {
       const { ui } = await freshStore({ 'ferry:ui:theme': 'dark', 'ferry:ui:glassUi': 'false' })
       vi.stubGlobal('window', { innerHeight: 900, api: { invoke: invokeMock } })
 
-      // Classic mode: setAccentColor does not trigger window:syncTheme
       ui.setAccentColor('#8b5cf6')
       vi.advanceTimersByTime(300)
-      expect(invokeMock).not.toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, expect.anything())
+      expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, expect.objectContaining({ theme: 'dark' }))
 
       // Glass mode: rapid accent changes debounce to a single window:syncTheme after 250ms
       ui.setGlassUiEnabled(true)
@@ -404,7 +417,7 @@ describe('ui store layout state', () => {
     ui.dismissGlassUiPromo()
     expect(ui.glassUiPromoDismissed).toBe(true)
     expect(data.get('ferry:ui:glassUiPromoDismissed')).toBe('true')
-    expect(ui.terminalAppearance.theme.background).toBe('#0b0f19')
+    expect(ui.terminalAppearance.theme.background).toBe('#121419')
     expect(faviconLink).toEqual({ type: 'image/svg+xml', href: './ferry-glass.svg' })
 
     data.clear()
@@ -413,7 +426,7 @@ describe('ui store layout state', () => {
     expect(ui.glassUiPromoDismissed).toBe(false)
     expect(classes.has('ferry-glass')).toBe(false)
     expect(data.size).toBe(0)
-    expect(ui.terminalAppearance.theme.background).toBe('#1e1e1e')
+    expect(ui.terminalAppearance.theme.background).toBe('#121419')
     expect(faviconLink).toEqual({ type: 'image/x-icon', href: './favicon-classic.ico' })
   })
 
@@ -564,7 +577,7 @@ describe('ui store layout state', () => {
     await ui.initTheme()
     expect(invokeMock).toHaveBeenCalledWith(INVOKE_CHANNELS.windowSyncTheme, {
       theme: 'light',
-      captionColor: 0xfbf6f4
+      captionColor: 0xf2eeec
     })
   })
 
@@ -668,5 +681,38 @@ describe('ui store layout state', () => {
     expect(ui.sitesSidebarWidth).toBe(420)
     expect(ui.toolPlacement).toBe('full')
     expect(ui.layoutPickerSeen).toBe(true)
+  })
+
+  it('sets --ferry-ambient-strength to 0.68 for warm accents and 1 for cool accents', async () => {
+    const { vi } = await import('vitest')
+    const setProperty = vi.fn()
+    vi.stubGlobal('document', {
+      documentElement: {
+        classList: { toggle: vi.fn(), contains: () => false },
+        style: { setProperty }
+      }
+    })
+    const { ui } = await freshStore()
+
+    for (const hex of ['#ef4444', '#f97316']) {
+      setProperty.mockClear()
+      ui.setAccentColor(hex)
+      expect(setProperty).toHaveBeenCalledWith('--ferry-ambient-strength', '0.68')
+      expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
+    }
+
+    for (const hex of ['#0a84ff', '#14b8a6', '#8b5cf6']) {
+      setProperty.mockClear()
+      ui.setAccentColor(hex)
+      expect(setProperty).toHaveBeenCalledWith('--ferry-ambient-strength', '1')
+      expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
+    }
+
+    ui.setAccentColor('#ef4444')
+    setProperty.mockClear()
+    ui.resetGlassUi()
+    expect(ui.accentColor).toBe('#0a84ff')
+    expect(setProperty).toHaveBeenCalledWith('--ferry-ambient-strength', '1')
+    expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
   })
 })

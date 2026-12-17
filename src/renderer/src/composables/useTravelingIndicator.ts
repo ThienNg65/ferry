@@ -69,6 +69,66 @@ export function useTravelingIndicator(
   let resizeObserver: ResizeObserver | null = null
   let observedContainer: HTMLElement | null = null
   let observedTarget: HTMLElement | null = null
+  let observedTargetParent: HTMLElement | null = null
+  let postLayoutRaf: number | null = null
+  let listeningFonts = false
+
+  function onFontsLoadingDone(): void {
+    if (!disposed) {
+      measureInternal(true, true)
+    }
+  }
+
+  function measureTargetLayoutRect(
+    container: HTMLElement,
+    target: HTMLElement
+  ): { left: number; top: number; width: number; height: number } | null {
+    if (target.offsetWidth <= 0 && target.offsetHeight <= 0) return null
+    let left = 0
+    let top = 0
+    let current: HTMLElement | null = target
+    while (current && current !== container) {
+      left += current.offsetLeft
+      top += current.offsetTop
+      const parent = current.offsetParent as HTMLElement | null
+      if (!parent) return null
+      if (parent === container) {
+        return { left, top, width: target.offsetWidth, height: target.offsetHeight }
+      }
+      if (!container.contains(parent)) return null
+      left += parent.clientLeft
+      top += parent.clientTop
+      current = parent
+    }
+    return null
+  }
+
+  function clearPostLayoutRaf(): void {
+    if (postLayoutRaf !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(postLayoutRaf)
+    }
+    postLayoutRaf = null
+  }
+
+  function schedulePostLayoutMeasure(): void {
+    clearPostLayoutRaf()
+    if (typeof requestAnimationFrame !== 'function') return
+    postLayoutRaf = requestAnimationFrame(() => {
+      postLayoutRaf = null
+      if (!disposed) {
+        measureInternal(true, true)
+      }
+    })
+  }
+
+  function onTargetTransitionEnd(event: TransitionEvent): void {
+    if (event.target !== observedTarget) return
+    if (event.propertyName === 'transform' || event.propertyName === 'width' || event.propertyName === 'scale') {
+      if (!disposed) {
+        measureInternal(true, true)
+      }
+    }
+  }
 
   const visibleRef = ref(false)
   const styleRef = ref<Record<string, string>>(
@@ -114,21 +174,42 @@ export function useTravelingIndicator(
   }
 
   function syncObservedTarget(target: HTMLElement | null): void {
-    if (!resizeObserver || target === observedTarget) return
-    if (observedTarget && observedTarget !== observedContainer) {
-      resizeObserver.unobserve(observedTarget)
+    const nextParent =
+      target && observedContainer && target.parentElement && target.parentElement !== observedContainer && observedContainer.contains(target.parentElement)
+        ? target.parentElement
+        : null
+    if (target === observedTarget && nextParent === observedTargetParent) return
+    if (observedTarget) {
+      observedTarget.removeEventListener('transitionend', onTargetTransitionEnd)
+      if (resizeObserver && observedTarget !== observedContainer) {
+        resizeObserver.unobserve(observedTarget)
+      }
+    }
+    if (observedTargetParent && resizeObserver && observedTargetParent !== observedContainer) {
+      resizeObserver.unobserve(observedTargetParent)
     }
     observedTarget = target
-    if (target && target !== observedContainer) {
-      resizeObserver.observe(target)
+    observedTargetParent = nextParent
+    if (target) {
+      target.addEventListener('transitionend', onTargetTransitionEnd)
+      if (resizeObserver && target !== observedContainer) {
+        resizeObserver.observe(target)
+      }
+    }
+    if (nextParent && resizeObserver && nextParent !== observedContainer) {
+      resizeObserver.observe(nextParent)
     }
   }
 
   function disconnectObserver(): void {
+    if (observedTarget) {
+      observedTarget.removeEventListener('transitionend', onTargetTransitionEnd)
+    }
     resizeObserver?.disconnect()
     resizeObserver = null
     observedContainer = null
     observedTarget = null
+    observedTargetParent = null
   }
 
   function attachObserver(container: HTMLElement | null): void {
@@ -184,18 +265,22 @@ export function useTravelingIndicator(
     syncObservedTarget(target)
 
     const containerRect = container.getBoundingClientRect()
-    const targetRect = target ? target.getBoundingClientRect() : null
     const boxWidth = Math.max(container.scrollWidth, container.clientWidth)
     const boxHeight = Math.max(container.scrollHeight, container.clientHeight)
+    const contentWidth = boxWidth > 0 ? boxWidth : containerRect.width
+    const contentHeight = boxHeight > 0 ? boxHeight : containerRect.height
+    const layoutTargetRect = target && container.contains(target) ? measureTargetLayoutRect(container, target) : null
 
     const nextGeometry = computeIndicatorGeometry({
-      containerRect,
-      targetRect,
-      scrollOffset: { left: container.scrollLeft, top: container.scrollTop },
-      borderOffset: { left: container.clientLeft, top: container.clientTop },
+      containerRect: layoutTargetRect
+        ? { left: 0, top: 0, width: contentWidth, height: contentHeight }
+        : containerRect,
+      targetRect: layoutTargetRect ?? (target ? target.getBoundingClientRect() : null),
+      scrollOffset: layoutTargetRect ? { left: 0, top: 0 } : { left: container.scrollLeft, top: container.scrollTop },
+      borderOffset: layoutTargetRect ? { left: 0, top: 0 } : { left: container.clientLeft, top: container.clientTop },
       containerContentSize: {
-        width: boxWidth > 0 ? boxWidth : containerRect.width,
-        height: boxHeight > 0 ? boxHeight : containerRect.height
+        width: contentWidth,
+        height: contentHeight
       },
       axis,
       mode,
@@ -284,6 +369,7 @@ export function useTravelingIndicator(
       sources,
       () => {
         measureInternal(consumePendingSnap(), false)
+        schedulePostLayoutMeasure()
       },
       { flush: 'post' }
     )
@@ -302,12 +388,18 @@ export function useTravelingIndicator(
   onMounted(() => {
     attachObserver(options.containerRef.value)
     measureInternal(true, false)
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      void document.fonts.ready.then(() => {
-        if (!disposed) {
-          measureInternal(true, true)
-        }
-      })
+    if (typeof document !== 'undefined' && document.fonts) {
+      if (document.fonts.ready) {
+        void document.fonts.ready.then(() => {
+          if (!disposed) {
+            measureInternal(true, true)
+          }
+        })
+      }
+      if (typeof document.fonts.addEventListener === 'function') {
+        document.fonts.addEventListener('loadingdone', onFontsLoadingDone)
+        listeningFonts = true
+      }
     }
   })
 
@@ -315,7 +407,12 @@ export function useTravelingIndicator(
     disposed = true
     clearPendingSnap()
     clearMoveTracking()
+    clearPostLayoutRaf()
     disconnectObserver()
+    if (listeningFonts && typeof document !== 'undefined' && typeof document.fonts?.removeEventListener === 'function') {
+      document.fonts.removeEventListener('loadingdone', onFontsLoadingDone)
+      listeningFonts = false
+    }
   })
 
   return {

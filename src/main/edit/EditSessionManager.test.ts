@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EVENT_CHANNELS, type EditEvent } from '../../shared/contract'
 import { statRemoteForEdit } from '../fs/RemoteFsService'
 import { testHost } from '../host/testHost.setup'
-import { setHost } from '../host/host'
+import { isUnsafeToOpenExternally } from './EditSessionManager'
+import { host, setHost } from '../host/host'
 
 const broadcastEvents: EditEvent[] = []
 setHost({
@@ -178,5 +179,84 @@ describe('EditSessionManager', () => {
 
     await expect(openPromise).rejects.toMatchObject({ code: 'CANCELLED' })
     expect(await manager.listEdits()).toEqual([])
+  })
+
+  describe('opening remote downloads externally', () => {
+    it('flags anything the OS default verb would run, case-insensitively, and nothing else', () => {
+      for (const name of ['x.cmd', 'X.BAT', 'a.ps1', 'a.exe', 'a.hta', 'a.lnk', 'a.url', 'a.scr', 'a.js', 'a.vbs', 'a.msi', 'a.reg', 'a.jar', 'a.wsf', 'run.command', 'setup.TOOL', 'term.terminal', 'My.app', 'inst.pkg', 'inst.mpkg', 'disk.dmg', 'auto.workflow', 'a.scpt', 'a.scptd', 'a.applescript', 'app.desktop', 'Ferry.AppImage', 'pkg.deb', 'pkg.rpm', 'run.SH', 'rc.zsh', 'rc.bash', 'rc.fish', 'inst.run']) {
+        expect(isUnsafeToOpenExternally(name, ''), name).toBe(true)
+      }
+      for (const name of ['x.txt', 'notes.md', 'photo.png', 'Makefile', 'archive.tar.gz']) {
+        expect(isUnsafeToOpenExternally(name, ''), name).toBe(false)
+      }
+      expect(isUnsafeToOpenExternally('a.foo', '.COM;.FOO')).toBe(true)
+      expect(isUnsafeToOpenExternally('a.foo', undefined)).toBe(false)
+    })
+
+    it('refuses to open a remote .cmd externally before downloading anything', async () => {
+      const manager = EditSessionManager.getInstance()
+      const { downloadForEdit } = await import('../fs/RemoteFsService')
+
+      await expect(manager.openRemote(`session-${randomUUID()}`, '/srv/deploy.cmd')).rejects.toMatchObject({
+        code: 'VALIDATION',
+        message: 'Executable files open in the built-in editor only'
+      })
+      expect(downloadForEdit).not.toHaveBeenCalled()
+      expect(host().openPath).not.toHaveBeenCalled()
+    })
+
+    it('still lets the built-in editor load an executable, but openExternal then refuses it', async () => {
+      const manager = EditSessionManager.getInstance()
+      const opened = await manager.openRemote(`session-${randomUUID()}`, '/srv/deploy.cmd', true)
+
+      await expect(manager.openExternal(opened.editId)).rejects.toMatchObject({ code: 'VALIDATION' })
+      expect(host().openPath).not.toHaveBeenCalled()
+    })
+
+    it('opens an ordinary text file externally', async () => {
+      const manager = EditSessionManager.getInstance()
+      const opened = await manager.openRemote(`session-${randomUUID()}`, '/srv/notes.txt', true)
+
+      await manager.openExternal(opened.editId)
+      expect(host().openPath).toHaveBeenCalledWith(opened.localTempPath)
+    })
+
+    it('refuses to open macOS and Linux executable/installer extensions externally', async () => {
+      const manager = EditSessionManager.getInstance()
+      const { downloadForEdit } = await import('../fs/RemoteFsService')
+
+      for (const remotePath of ['/srv/run.sh', '/srv/launch.command', '/srv/app.desktop', '/srv/Ferry.AppImage']) {
+        await expect(manager.openRemote(`session-${randomUUID()}`, remotePath)).rejects.toMatchObject({
+          code: 'VALIDATION',
+          message: 'Executable files open in the built-in editor only'
+        })
+      }
+      expect(downloadForEdit).not.toHaveBeenCalled()
+      expect(host().openPath).not.toHaveBeenCalled()
+
+      const opened = await manager.openRemote(`session-${randomUUID()}`, '/srv/run.sh', true)
+      await expect(manager.openExternal(opened.editId)).rejects.toMatchObject({ code: 'VALIDATION' })
+      expect(host().openPath).not.toHaveBeenCalled()
+    })
+
+    it.runIf(process.platform === 'win32')('marks the downloaded file as coming from the internet zone', async () => {
+      const manager = EditSessionManager.getInstance()
+      const opened = await manager.openRemote(`session-${randomUUID()}`, '/srv/notes.txt', true)
+
+      const zone = await fs.readFile(`${opened.localTempPath}:Zone.Identifier`, 'utf8')
+      expect(zone).toBe('[ZoneTransfer]\r\nZoneId=3\r\n')
+    })
+
+    it.runIf(process.platform !== 'win32')('strips executable permission bits (0o600) on downloaded POSIX temp files', async () => {
+      const manager = EditSessionManager.getInstance()
+      const { downloadForEdit } = await import('../fs/RemoteFsService')
+      vi.mocked(downloadForEdit).mockImplementationOnce(async (_sid, _rp, localPath) => {
+        await fs.writeFile(localPath, '#!/bin/sh\necho hi\n', { mode: 0o755 })
+      })
+
+      const opened = await manager.openRemote(`session-${randomUUID()}`, '/srv/script.sh', true)
+      const stats = await fs.stat(opened.localTempPath)
+      expect(stats.mode & 0o777).toBe(0o600)
+    })
   })
 })

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import type { ExportSshConfigRequest, ExportSshConfigResult, ImportedSessionCandidate, Site, SiteInput } from '@shared/contract'
+import type { ExportSshConfigRequest, ExportSshConfigResult, FileZillaImportResult, ImportedSessionCandidate, Site, SiteInput } from '@shared/contract'
 import { invoke } from '../api'
 
 /** Defaults the site name to the hostname when the user leaves it blank. */
@@ -110,6 +110,10 @@ export const useSitesStore = defineStore('sites', {
     /** Scans WinSCP/PuTTY's saved sessions (Windows only) — read-only, does not create anything. */
     async scanImportCandidates(sshConfigPath?: string): Promise<ImportedSessionCandidate[]> {
       return invoke<ImportedSessionCandidate[]>(INVOKE_CHANNELS.sitesImportScan, sshConfigPath)
+    },
+
+    async importFileZilla(filePath: string): Promise<FileZillaImportResult> {
+      return invoke<FileZillaImportResult>(INVOKE_CHANNELS.sitesImportFileZilla, filePath)
     },
 
     async exportSshConfig(req?: ExportSshConfigRequest): Promise<ExportSshConfigResult> {

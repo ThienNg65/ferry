@@ -1,10 +1,9 @@
 # Ferry motion system and micro-interactions
 
 - Parent entrypoint: [DESIGN.md](../DESIGN.md)
-- Related docs: [01: Visual direction](./design-system/01-visual-direction.md) · [02: Styling and tokens](./design-system/02-styling-and-tokens.md) · [03: Typography system](./design-system/03-typography-system.md) · [04: Design patterns and rollout](./design-system/04-design-patterns-and-rollout.md)
-- Rollout plan: [2026-12-07 Shared-Anchor Continuity](./superpowers/plans/2026-12-07-motion-travel-design-rule.md)
+- Related docs: [01: Visual direction](./design-system/01-visual-direction.md) | [02: Styling and tokens](./design-system/02-styling-and-tokens.md) | [03: Typography system](./design-system/03-typography-system.md) | [04: Design patterns and rollout](./design-system/04-design-patterns-and-rollout.md)
 
-Motion makes state changes legible without delaying SSH/SFTP tasks. Ferry combines the restraint a daily-driver desktop utility needs with the motion approach of [Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/motion): physical cause-and-effect, shared-anchor continuity (*"one thing travels"* instead of bare cross-fades), critically damped curves with zero state overshoot, full interruptibility, and GPU compositor safety across both Classic and Modern Glass modes.
+Motion makes state changes legible without delaying SSH/SFTP tasks. Ferry combines the restraint a daily-driver desktop utility needs with the motion approach of [Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/motion): physical cause-and-effect, shared-anchor continuity ("one thing travels" instead of bare cross-fades), critically damped curves with zero state overshoot, full interruptibility, and GPU compositor safety across Light, Dark, and Reduce-Transparency modes.
 
 ---
 
@@ -153,7 +152,7 @@ When driving Web Animations API (`element.animate()`) directly from TypeScript (
 - Open/close/reorder site tabs quickly; check tab-list keyboard controls, close focus, and confirm popup triggers do not shrink on `:active`.
 - Test a directory containing thousands of entries; scroll, sort, rename, and select during and after navigation; confirm zero trailing lag on held `ArrowUp`/`ArrowDown`.
 - Enable reduced motion in Windows settings; verify nonessential movement disappears.
-- Exercise light and dark themes at normal and compact densities in both Classic (`glassUiEnabled: false`) and Modern Glass (`glassUiEnabled: true`) modes.
+- Exercise light and dark themes at normal and compact densities in Ambient Inset Workbench (with and without Reduce transparency) and Legacy Classic fallback mode.
 
 ---
 

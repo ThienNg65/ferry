@@ -12,6 +12,7 @@ import { EVENT_CHANNELS } from '../../shared/contract'
 import {
   evaluateLicensePayload,
   FREE_MAX_AI_CHATS_PER_DAY,
+  PRO_MAX_AI_CHATS_PER_DAY,
   parseSignedToken,
   type LicenseDeactivateResult,
   type LicenseStatus,
@@ -218,7 +219,8 @@ export class LicenseService {
             trialDaysLeft: ev.trialDaysLeft,
             trialExpiresAt: ev.trialExpiresAt,
             trialUsed: trialUsed || ev.source === 'trial',
-            updatesUntil: ev.updatesUntil
+            updatesUntil: ev.updatesUntil,
+            aiChatsDailyLimit: PRO_MAX_AI_CHATS_PER_DAY
           }
         } else if (ev.reason === 'trial_expired') {
           status = { ...base, trialUsed: true }
@@ -494,11 +496,16 @@ export class LicenseService {
   }
 
   reserveFreeAiChat(): string | null {
-    if (this.isPro()) return null
+    if (isMacAppStoreBuild()) return null
+    const isPro = this.isPro()
+    const limit = isPro ? PRO_MAX_AI_CHATS_PER_DAY : FREE_MAX_AI_CHATS_PER_DAY
     const today = localDayString()
     const used = this.getAiChatsUsedToday(today)
-    if (used >= FREE_MAX_AI_CHATS_PER_DAY) {
-      this.requirePro('companion_ai')
+    if (used >= limit) {
+      if (!isPro) {
+        this.requirePro('companion_ai')
+      }
+      throw new SshError('PERMISSION_DENIED', `Daily built-in AI limit (${limit}/day) reached. Use your own Gemini key or try again tomorrow.`)
     }
     this.store.set('aiChatDay', today)
     this.store.set('aiChatCount', used + 1)

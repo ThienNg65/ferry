@@ -8,6 +8,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PUBLIC_README_TEMPLATE = resolve(REPO_ROOT, 'docs', 'public-release-template', 'README.md')
 
 export const PUBLIC_ASSET_FILES = [
+  ['public/demo.gif', 'assets/demo.gif'],
   ['public/files.jpg', 'assets/files.jpg'],
   ['public/sync.jpg', 'assets/sync.jpg'],
   ['public/monitor.jpg', 'assets/monitor.jpg'],
@@ -105,6 +106,15 @@ export function formatPublicReleaseBody(notes, version) {
     '- **Microsoft Store (Recommended):** [Get Ferry from Microsoft Store](https://apps.microsoft.com/detail/9PJPWK568P53) (signed, automatic Store updates)',
     `- **Windows Installer:** \`Ferry-Setup-${version}.exe\` under **Assets** (Windows 10/11 x64)`,
     `- **Portable ZIP:** \`Ferry-Portable-${version}-win-x64.zip\` under **Assets** (zero-install)`,
+    `- **Linux (Debian / Ubuntu):** \`ferry_${version}_amd64.deb\` under **Assets** (x64)`,
+    `- **Linux (Fedora / RHEL):** \`ferry-${version}-1.x86_64.rpm\` under **Assets** (x64)`,
+    `- **Linux Portable Archive:** \`Ferry-${version}-linux-x64.tar.gz\` under **Assets** (x64, signed auto-updates)`,
+    `- **Linux ARM64 (Debian / Ubuntu):** \`ferry_${version}_arm64.deb\` under **Assets** (arm64)`,
+    `- **Linux ARM64 (Fedora / RHEL):** \`ferry-${version}-1.aarch64.rpm\` under **Assets** (arm64)`,
+    `- **Linux ARM64 Portable Archive:** \`Ferry-${version}-linux-arm64.tar.gz\` under **Assets** (arm64, signed auto-updates)`,
+    '- **macOS (Terminal, Recommended):** `curl -fsSL https://www.ferryssh.com/install.sh | sh` (SHA-256 verified, Beta, Unsigned)',
+    `- **macOS Apple Silicon (DMG):** \`Ferry-${version}-arm64.dmg\` under **Assets** (Beta, Unsigned)`,
+    `- **macOS Intel (DMG):** \`Ferry-${version}-x86_64.dmg\` under **Assets** (Beta, Unsigned)`,
     ''
   ].join('\n')
 }
