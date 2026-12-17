@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, afterEach } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PassThrough, Writable } from 'node:stream'
 import { copyRemote } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
@@ -49,10 +49,6 @@ describe('RemoteFsService.copyRemote stream fallback watchdog', () => {
         callback()
       }
     })
-    writeStream.destroy = function (this: Writable) {
-      queueMicrotask(() => this.emit('close'))
-      return this
-    }
     const sftp = {
       createReadStream: vi.fn(() => readStream),
       createWriteStream: vi.fn(() => {
@@ -76,6 +72,7 @@ describe('RemoteFsService.copyRemote stream fallback watchdog', () => {
     vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
 
     const pending = copyRemote('session', ['/srv/source.txt'], '/srv/dest')
+    await vi.waitFor(() => expect(sftp.createReadStream).toHaveBeenCalledTimes(1))
     await vi.advanceTimersByTimeAsync(30_001)
     const result = await pending
 
