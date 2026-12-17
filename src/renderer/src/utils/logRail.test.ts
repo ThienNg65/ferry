@@ -3,7 +3,6 @@ import { buildRailMarks, railMarkClass, railPositionToIndex, RAIL_PIN_CLASS } fr
 import type { ParsedTailLine } from './tailLineCache'
 
 const line = (i: number, level: ParsedTailLine['level']): ParsedTailLine => ({
-  originalIndex: i,
   sequence: i,
   text: `l${i}`,
   level

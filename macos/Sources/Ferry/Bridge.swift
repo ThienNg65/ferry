@@ -5,6 +5,7 @@ import WebKit
 final class Bridge: NSObject, WKScriptMessageHandler {
   weak var webView: WKWebView?
   weak var window: NSWindow?
+  var onAppExit: (() -> Bool)?
   let sidecar: Sidecar
   let bookmarks: BookmarkStore
 
@@ -106,7 +107,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     case "window.move":
       if let x = args["x"] as? Double, let y = args["y"] as? Double { win?.setFrameOrigin(NSPoint(x: x, y: y)) }
       done(nil, nil)
-    case "app.exit": NSApp.terminate(nil); done(nil, nil)
+    case "app.exit":
+      done(nil, nil)
+      if onAppExit?() != true {
+        NSApp.terminate(nil)
+      }
     case "dialog.open": Dialogs.open(args, folders: false, window: win, store: bookmarks) { done($0, nil) }
     case "dialog.folder": Dialogs.open(args, folders: true, window: win, store: bookmarks) { done($0.first ?? "", nil) }
     case "dialog.save": Dialogs.save(args, window: win, store: bookmarks) { done($0, nil) }

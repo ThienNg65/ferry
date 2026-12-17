@@ -1,6 +1,6 @@
 export const FREE_MAX_SAVED_SITES = 4
 export const FREE_MAX_ACTIVE_TABS = 2
-export const FREE_MAX_ACTIVE_TAILS = 1
+export const FREE_MAX_ACTIVE_TAILS = 2
 export const FREE_MAX_AI_CHATS_PER_DAY = 5
 export const PRO_MAX_AI_CHATS_PER_DAY = 75
 export const FREE_MAX_ACCENT_PRESETS = 3

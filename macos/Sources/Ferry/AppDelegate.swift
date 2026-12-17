@@ -1,30 +1,36 @@
 import Cocoa
+import Security
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
   private var window: NSWindow!
   private var webView: DropWebView!
   private let sidecar = Sidecar()
   private var bridge: Bridge!
-  private var bookmarks: BookmarkStore!
+  private var bookmarks: BookmarkStore?
   private var restored: [String] = []
+  private var lastZoomed = false
+  private var closeRequested = false
+  private var terminateRequested = false
+  private var awaitingTerminateReply = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard let res = ResourceLocator.resolve() else { fail("Ferry resources are missing."); return }
-    guard let key = MasterKey.load() else { fail("Could not open the Ferry key in the Keychain."); return }
+    guard let key = loadMasterKey() else { return }
 
     let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Ferry")
     try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
 
-    bookmarks = BookmarkStore(directory: support)
-    restored = bookmarks.restoreAll()
-    bridge = Bridge(sidecar: sidecar, bookmarks: bookmarks)
+    let store = BookmarkStore(directory: support)
+    bookmarks = store
+    restored = store.restoreAll()
+    bridge = Bridge(sidecar: sidecar, bookmarks: store)
     let config = WKWebViewConfiguration()
     config.userContentController.add(bridge, name: "ferry")
     config.setURLSchemeHandler(AppSchemeHandler(root: res.rendererDir), forURLScheme: "ferry")
     webView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
-    webView.bookmarks = bookmarks
+    webView.bookmarks = store
     webView.navigationDelegate = self
     webView.uiDelegate = self
     #if FERRY_ENABLE_DEV_HOOKS
@@ -35,8 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     window.title = "Ferry"
     window.contentView = webView
     window.center()
+    window.delegate = self
     bridge.webView = webView
     bridge.window = window
+    bridge.onAppExit = { [weak self] in self?.handleAppExit() ?? false }
 
     do {
       try sidecar.start(node: res.nodeBinary, script: res.sidecarScript, dataDir: support.path, key: key)
@@ -123,17 +131,117 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     return nil
   }
 
+  private func loadMasterKey() -> Data? {
+    while true {
+      switch MasterKey.load() {
+      case .success(let key):
+        return key
+      case .failure(.accessDenied):
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Keychain access is required to unlock your saved servers"
+        alert.informativeText = "After updating Ferry, macOS asks you to approve access to the Ferry Keychain item (\"Ferry Credential Vault Key\" or \"js.ferry.app\"). Click Retry, then choose \"Always Allow\" in the macOS Keychain prompt so Ferry can decrypt your saved credentials."
+        alert.addButton(withTitle: "Retry")
+        alert.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+          continue
+        }
+        NSApp.terminate(nil)
+        return nil
+      case .failure(.invalidKeyLength(let length)):
+        fail("The Ferry Keychain item has an unexpected length (\(length) bytes).")
+        return nil
+      case .failure(.randomFailed(let status)):
+        fail(keychainFailureMessage("Could not generate a Ferry Keychain key", status: status))
+        return nil
+      case .failure(.keychainError(let status)):
+        fail(keychainFailureMessage("Could not open the Ferry key in the Keychain", status: status))
+        return nil
+      }
+    }
+  }
+
+  private func keychainFailureMessage(_ prefix: String, status: OSStatus) -> String {
+    if let message = SecCopyErrorMessageString(status, nil) as String? {
+      return "\(prefix) (\(status): \(message))."
+    }
+    return "\(prefix) (OSStatus \(status))."
+  }
+
   private func fail(_ message: String) {
     let alert = NSAlert()
     alert.messageText = "Ferry cannot start"
     alert.informativeText = message
+    NSApp.activate(ignoringOtherApps: true)
     alert.runModal()
     NSApp.terminate(nil)
+  }
+
+  private func handleAppExit() -> Bool {
+    closeRequested = true
+    if awaitingTerminateReply {
+      awaitingTerminateReply = false
+      NSApp.reply(toApplicationShouldTerminate: true)
+      return true
+    }
+    return false
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if closeRequested {
+      return true
+    }
+    closeRequested = true
+    bridge.emit("windowClose", json: Data("null".utf8))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak sender] in
+      guard let self, let sender, !self.terminateRequested else { return }
+      sender.close()
+    }
+    return false
+  }
+
+  func windowWillMiniaturize(_ notification: Notification) {
+    bridge.emit("windowMinimize", json: Data("null".utf8))
+  }
+
+  func windowDidDeminiaturize(_ notification: Notification) {
+    bridge.emit("windowRestore", json: Data("null".utf8))
+  }
+
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    bridge.emit("windowFullScreenEnter", json: Data("null".utf8))
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    bridge.emit("windowFullScreenExit", json: Data("null".utf8))
+  }
+
+  func windowDidResize(_ notification: Notification) {
+    guard !window.styleMask.contains(.fullScreen) else { return }
+    let zoomed = window.isZoomed
+    guard zoomed != lastZoomed else { return }
+    lastZoomed = zoomed
+    bridge.emit(zoomed ? "windowMaximize" : "windowRestore", json: Data("null".utf8))
+  }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if terminateRequested || closeRequested {
+      return .terminateNow
+    }
+    terminateRequested = true
+    closeRequested = true
+    awaitingTerminateReply = true
+    bridge.emit("windowClose", json: Data("null".utf8))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+      _ = self?.handleAppExit()
+    }
+    return .terminateLater
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
   func applicationWillTerminate(_ notification: Notification) {
     sidecar.shutdown()
-    bookmarks.stopAll()
+    bookmarks?.stopAll()
   }
 }

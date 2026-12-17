@@ -156,12 +156,19 @@ test('publish-linux-arm64 checks linux-arm64 assets before building and skips wh
   }
 })
 
-test('macos-direct checks out requested tag, gates on Apple secrets, and uploads DMG before Homebrew Cask PR', () => {
+test('macos-direct checks out requested tag, supports signed and unsigned modes, and gates Homebrew Cask PR on signed mode', () => {
   assert.match(macosDirect, /workflow_call:/)
+  assert.match(macosDirect, /signing_mode: \$\{\{ steps\.target\.outputs\.signing_mode \}\}/)
   assert.match(macosDirect, /ref: \$\{\{ needs\.preflight\.outputs\.tag \}\}/)
   assert.match(macosDirect, /published-assets\.mjs --channel macos-direct --github-output "\$GITHUB_OUTPUT"/)
-  assert.match(macosDirect, /Skipping signed macOS Direct publish/)
+  assert.match(macosDirect, /Publishing unsigned macOS Direct beta assets/)
+  assert.match(macosDirect, /needs\.preflight\.outputs\.signing_mode == 'signed'/)
+  assert.match(macosDirect, /--require-notarized --require-license-key/)
+  assert.match(macosDirect, /GATE_ARGS\+=\(--require-license-key\)/)
+  assert.match(macosDirect, /- name: Prepare Developer ID keychain and notarization key\n\s+if: needs\.preflight\.outputs\.signing_mode == 'signed'/)
+  assert.match(macosDirect, /Update public release notes with macOS downloads/)
   const uploadPos = macosDirect.indexOf('Upload macOS Direct assets to public GitHub Release')
+  const notesPos = macosDirect.indexOf('Update public release notes with macOS downloads')
   const caskPrPos = macosDirect.indexOf('Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured')
-  assert.ok(uploadPos !== -1 && caskPrPos !== -1 && uploadPos < caskPrPos)
+  assert.ok(uploadPos !== -1 && notesPos !== -1 && caskPrPos !== -1 && uploadPos < notesPos && notesPos < caskPrPos)
 })
