@@ -1,25 +1,25 @@
 import Foundation
 import Darwin
 
-/// Runs the Node sidecar over stdio. Replies and pushed events are delivered line by line.
 final class Sidecar {
   private let process = Process()
   private let stdin = Pipe()
   private let stdout = Pipe()
+  private var stderrHandle: FileHandle?
   private let queue = DispatchQueue(label: "js.ferry.sidecar")
   private let termination = DispatchSemaphore(value: 0)
   private let stateLock = NSLock()
   private var buffer = Data()
   private var didTerminate = false
   private var _isRunning = false
+
   var isRunning: Bool {
     stateLock.lock()
     defer { stateLock.unlock() }
     return _isRunning && !didTerminate
   }
-  /// Called on the main queue when the child process exits.
+
   var onTermination: ((Int32) -> Void)?
-  /// Called on the main queue with each decoded JSON line.
   var onMessage: (([String: Any], Data) -> Void)?
 
   func start(node: URL, script: URL, dataDir: String, key: Data) throws {
@@ -27,13 +27,14 @@ final class Sidecar {
     process.arguments = [script.path]
     process.standardInput = stdin
     process.standardOutput = stdout
-    process.standardError = FileHandle.nullDevice
+    stderrHandle = Self.openStderrLog(in: dataDir)
+    process.standardError = stderrHandle ?? FileHandle.nullDevice
+
     var env = ProcessInfo.processInfo.environment
     env["FERRY_PACKAGED"] = "1"
     let hasMasReceipt = Bundle.main.appStoreReceiptURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     if env["APP_SANDBOX_CONTAINER_ID"] != nil || hasMasReceipt {
       env["FERRY_DISTRIBUTION"] = "mas"
-      // The sandbox home is the empty app container; start the local pane somewhere useful.
       if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
         env["FERRY_DEFAULT_LOCAL_DIR"] = downloads.path
       }
@@ -65,15 +66,22 @@ final class Sidecar {
     send(["type": "init", "key": key.base64EncodedString(), "dataDir": dataDir])
   }
 
-  func send(_ object: [String: Any]) {
-    guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
-    queue.async { [stdin] in
-      try? stdin.fileHandleForWriting.write(contentsOf: data + Data([10]))
+  @discardableResult
+  func send(_ object: [String: Any]) -> Bool {
+    guard isRunning, let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
+    queue.async { [weak self, stdin] in
+      do {
+        try stdin.fileHandleForWriting.write(contentsOf: data + Data([10]))
+      } catch {
+        self?.stateLock.lock()
+        self?._isRunning = false
+        self?.stateLock.unlock()
+      }
     }
+    return true
   }
 
-  /// Requests a graceful exit, then escalates within a bounded time.
-  func shutdown(gracePeriod: TimeInterval = 2.5) {
+  func shutdown(gracePeriod: TimeInterval = 1.5) {
     stateLock.lock()
     let running = _isRunning && !didTerminate
     stateLock.unlock()
@@ -92,11 +100,11 @@ final class Sidecar {
 
     if termination.wait(timeout: .now() + gracePeriod) == .timedOut {
       process.terminate()
-      if termination.wait(timeout: .now() + 1) == .timedOut {
+      if termination.wait(timeout: .now() + 0.5) == .timedOut {
         let pid = process.processIdentifier
         if pid > 0 {
           _ = kill(pid, SIGKILL)
-          _ = termination.wait(timeout: .now() + 1)
+          _ = termination.wait(timeout: .now() + 0.5)
         }
       }
     }
@@ -106,16 +114,39 @@ final class Sidecar {
   private func closeOutput() {
     stdout.fileHandleForReading.readabilityHandler = nil
     try? stdout.fileHandleForReading.close()
+    try? stderrHandle?.close()
+    stderrHandle = nil
   }
 
   private func consume(_ chunk: Data) {
     buffer.append(chunk)
-    while let newline = buffer.firstIndex(of: 10) {
-      let line = buffer.subdata(in: buffer.startIndex..<newline)
-      buffer.removeSubrange(buffer.startIndex...newline)
+    var cursor = buffer.startIndex
+    while let newline = buffer[cursor...].firstIndex(of: 10) {
+      let line = Data(buffer[cursor..<newline])
+      cursor = buffer.index(after: newline)
       guard !line.isEmpty,
             let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
       DispatchQueue.main.async { [weak self] in self?.onMessage?(object, line) }
     }
+    if cursor == buffer.endIndex {
+      buffer.removeAll(keepingCapacity: true)
+    } else if cursor > buffer.startIndex {
+      buffer.removeSubrange(buffer.startIndex..<cursor)
+    }
+  }
+
+  private static func openStderrLog(in dataDir: String) -> FileHandle? {
+    let url = URL(fileURLWithPath: dataDir).appendingPathComponent("sidecar.log")
+    let fm = FileManager.default
+    if let attrs = try? fm.attributesOfItem(atPath: url.path),
+       let size = attrs[.size] as? NSNumber,
+       size.int64Value > 2 * 1024 * 1024 {
+      try? Data().write(to: url, options: .atomic)
+    } else if !fm.fileExists(atPath: url.path) {
+      fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+    }
+    guard let handle = try? FileHandle(forWritingTo: url) else { return nil }
+    _ = try? handle.seekToEnd()
+    return handle
   }
 }

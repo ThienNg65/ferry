@@ -209,6 +209,8 @@ check('codesign deep strict verification', verify.ok, verify.output.trim().split
 const appEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', appPath]).output
 check('direct app has no app-sandbox entitlement', !appEnt.includes('com.apple.security.app-sandbox'))
 check('direct app has no get-task-allow entitlement', !appEnt.includes('com.apple.security.get-task-allow'))
+check('direct app has no allow-jit entitlement', !appEnt.includes('com.apple.security.cs.allow-jit'))
+check('direct app has no disable-library-validation entitlement', !appEnt.includes('com.apple.security.cs.disable-library-validation'))
 
 const nodeEnt = sh('codesign', ['-d', '--entitlements', '-', '--xml', nodeBin]).output
 check('node has allow-jit entitlement', nodeEnt.includes('com.apple.security.cs.allow-jit'))
