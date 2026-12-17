@@ -14,10 +14,69 @@ interface DropFile {
   isDir: boolean
 }
 
+export interface DirectEndpoint {
+  port: number
+  token: string
+}
+
+export interface NativeBatchItem {
+  event: string
+  detail: unknown
+}
+
 interface NativeHook {
   emit: (event: string, detail: unknown) => void
+  emitBatch?: (items: NativeBatchItem[]) => void
   reply: (id: number, result: unknown, error?: string) => void
   setDropFiles: (files: DropFile[]) => void
+}
+
+export function createDirectEndpointLatch() {
+  let resolved: DirectEndpoint | null = null
+  const waiters: Array<(endpoint: DirectEndpoint | null) => void> = []
+
+  const resolve = (endpoint: DirectEndpoint): void => {
+    resolved = endpoint
+    while (waiters.length > 0) {
+      waiters.shift()?.(endpoint)
+    }
+  }
+
+  const waitForDirectEndpoint = (timeoutMs = 5_000): Promise<DirectEndpoint | null> => {
+    if (resolved) {
+      return Promise.resolve(resolved)
+    }
+    return new Promise((done) => {
+      const onEndpoint = (endpoint: DirectEndpoint | null): void => {
+        clearTimeout(timer)
+        done(endpoint)
+      }
+      const timer = setTimeout(() => {
+        const idx = waiters.indexOf(onEndpoint)
+        if (idx >= 0) {
+          waiters.splice(idx, 1)
+        }
+        done(null)
+      }, timeoutMs)
+      waiters.push(onEndpoint)
+    })
+  }
+
+  return { resolve, waitForDirectEndpoint }
+}
+
+export function dispatchNativeBatch(
+  emit: (event: string, detail: unknown) => void,
+  items: NativeBatchItem[]
+): void {
+  if (!Array.isArray(items)) {
+    return
+  }
+  for (const item of items) {
+    if (item && typeof item.event === 'string') {
+      emit(item.event, item.detail)
+    }
+  }
 }
 
 declare global {
@@ -42,15 +101,29 @@ export function createNativeWebKitTransport(bridge?: NativeBridge): NeutralinoTr
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   let nextId = 1
   let dropFiles: DropFile[] = []
+  const directEndpointLatch = createDirectEndpointLatch()
 
   const hook: NativeHook = {
     setDropFiles: (files) => {
       dropFiles = Array.isArray(files) ? files : []
     },
     emit: (event, detail) => {
+      if (event === 'rpc_event' && detail && typeof detail === 'object') {
+        const record = detail as { channel?: unknown; payload?: unknown }
+        if (record.channel === 'sidecar:directEndpoint' && record.payload && typeof record.payload === 'object') {
+          const ep = record.payload as { port?: unknown; token?: unknown }
+          if (typeof ep.port === 'number' && typeof ep.token === 'string') {
+            directEndpointLatch.resolve({ port: ep.port, token: ep.token })
+            return
+          }
+        }
+      }
       for (const handler of [...(listeners.get(event) ?? [])]) {
         handler(detail)
       }
+    },
+    emitBatch: (items) => {
+      dispatchNativeBatch(hook.emit, items)
     },
     reply: (id, result, error) => {
       const entry = pending.get(id)
@@ -125,6 +198,7 @@ export function createNativeWebKitTransport(bridge?: NativeBridge): NeutralinoTr
     readClipboardText: () => call('clipboard.readText'),
     getKnownPath: (name) => call('path.get', { name }),
     logDebug: (message) => fire('log', { message }),
+    waitForDirectEndpoint: (timeoutMs) => directEndpointLatch.waitForDirectEndpoint(timeoutMs),
     getAppVersion: () => (typeof __FERRY_APP_VERSION__ === 'string' && __FERRY_APP_VERSION__ ? __FERRY_APP_VERSION__ : '0.0.0')
   }
 }

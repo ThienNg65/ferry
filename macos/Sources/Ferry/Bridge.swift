@@ -8,6 +8,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
   var onAppExit: (() -> Bool)?
   let sidecar: Sidecar
   let bookmarks: BookmarkStore
+  private var queuedEmits: [(String, String)] = []
+  private var flushScheduled = false
 
   init(sidecar: Sidecar, bookmarks: BookmarkStore) {
     self.sidecar = sidecar
@@ -35,7 +37,29 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
   func emit(_ event: String, json: Data) {
     let body = String(data: json, encoding: .utf8) ?? "null"
-    webView?.evaluateJavaScript("window.__ferryNative&&window.__ferryNative.emit(\(literal(event)),\(body))", completionHandler: nil)
+    queuedEmits.append((event, body))
+    if !flushScheduled {
+      flushScheduled = true
+      DispatchQueue.main.async { [weak self] in self?.flushEmits() }
+    }
+  }
+
+  private func flushEmits() {
+    flushScheduled = false
+    guard !queuedEmits.isEmpty else { return }
+    let batchCount = min(queuedEmits.count, 256)
+    let batch = queuedEmits.prefix(batchCount)
+    queuedEmits.removeFirst(batchCount)
+    if !queuedEmits.isEmpty {
+      flushScheduled = true
+      DispatchQueue.main.async { [weak self] in self?.flushEmits() }
+    }
+    if batch.count == 1, let first = batch.first {
+      webView?.evaluateJavaScript("window.__ferryNative&&window.__ferryNative.emit(\(literal(first.0)),\(first.1))", completionHandler: nil)
+      return
+    }
+    let items = batch.map { "{\"event\":\(literal($0.0)),\"detail\":\($0.1)}" }.joined(separator: ",")
+    webView?.evaluateJavaScript("window.__ferryNative&&(window.__ferryNative.emitBatch?window.__ferryNative.emitBatch([\(items)]):[\(items)].forEach(function(i){window.__ferryNative.emit(i.event,i.detail)}))", completionHandler: nil)
   }
 
   private func literal(_ s: String) -> String {
