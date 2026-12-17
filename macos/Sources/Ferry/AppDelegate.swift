@@ -41,35 +41,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let store = BookmarkStore(directory: support)
     bookmarks = store
     restored = store.restoreAll()
-    let activeBridge = Bridge(sidecar: sidecar, bookmarks: store)
-    bridge = activeBridge
+    let bridge = Bridge(sidecar: sidecar, bookmarks: store)
+    self.bridge = bridge
     let config = WKWebViewConfiguration()
-    config.userContentController.add(activeBridge, name: "ferry")
+    config.userContentController.add(bridge, name: "ferry")
     config.setURLSchemeHandler(AppSchemeHandler(root: res.rendererDir), forURLScheme: "ferry")
-    let activeWebView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
-    activeWebView.bookmarks = store
-    activeWebView.navigationDelegate = self
-    activeWebView.uiDelegate = self
+    let webView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+    webView.bookmarks = store
+    webView.navigationDelegate = self
+    webView.uiDelegate = self
     #if FERRY_ENABLE_DEV_HOOKS
-    if #available(macOS 13.3, *) { activeWebView.isInspectable = ProcessInfo.processInfo.environment["FERRY_OUT"] != nil }
+    if #available(macOS 13.3, *) { webView.isInspectable = ProcessInfo.processInfo.environment["FERRY_OUT"] != nil }
     #endif
-    webView = activeWebView
+    self.webView = webView
 
-    let activeWindow = NSWindow(
-      contentRect: activeWebView.frame,
+    let window = NSWindow(
+      contentRect: webView.frame,
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered,
       defer: false
     )
-    activeWindow.title = "Ferry"
-    activeWindow.contentView = activeWebView
-    activeWindow.center()
-    activeWindow.delegate = self
-    window = activeWindow
+    window.title = "Ferry"
+    window.contentView = webView
+    window.center()
+    window.delegate = self
+    self.window = window
 
-    activeBridge.webView = activeWebView
-    activeBridge.window = activeWindow
-    activeBridge.onAppExit = { [weak self] in self?.handleAppExit() ?? false }
+    bridge.webView = webView
+    bridge.window = window
+    bridge.onAppExit = { [weak self] in self?.handleAppExit() ?? false }
 
     do {
       try sidecar.start(node: res.nodeBinary, script: res.sidecarScript, dataDir: support.path, key: key)
@@ -82,8 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       reason: "Active SSH/SFTP sessions and background sidecar"
     )
 
-    activeWebView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
-    activeWindow.makeKeyAndOrderFront(nil)
+    webView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
+    window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     #if FERRY_ENABLE_DEV_HOOKS
     if ProcessInfo.processInfo.environment["FERRY_SELFTEST"] != nil {
