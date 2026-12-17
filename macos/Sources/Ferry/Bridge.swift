@@ -40,8 +40,21 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 
   private func forward(_ object: [String: Any], _ line: Data) {
     if let rid = object["id"], object["result"] != nil || object["error"] != nil {
-      if let key = rid as? String {
-        inFlightRpcIds.remove(key)
+      inFlightRpcIds.remove(String(describing: rid))
+      if object["result"] == nil, let err = object["error"] {
+        let message = (err as? String) ?? String(describing: err)
+        let normalized: [String: Any] = [
+          "id": rid,
+          "result": [
+            "ok": false,
+            "code": "SIDECAR_ERROR",
+            "message": message
+          ]
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: normalized) {
+          emit("rpc_reply", json: data)
+          return
+        }
       }
       emit("rpc_reply", json: line)
     } else if let channel = object["event"] as? String {
@@ -96,11 +109,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
       guard sidecar.isRunning else { return done(nil, "The Ferry background process is not running.") }
       let data = args["data"] as? [String: Any] ?? [:]
       if event == "rpc_invoke", let rid = data["id"] {
-        let key = rid as? String
-        if let key { inFlightRpcIds.insert(key) }
+        let key = String(describing: rid)
+        inFlightRpcIds.insert(key)
         let sent = sidecar.send(["id": rid, "channel": data["channel"] ?? "", "args": data["args"] ?? []])
         if !sent {
-          if let key { inFlightRpcIds.remove(key) }
+          inFlightRpcIds.remove(key)
           return done(nil, "Failed to send request to Ferry background process.")
         }
       } else if event == "rpc_send" {

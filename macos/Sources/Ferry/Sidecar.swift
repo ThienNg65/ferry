@@ -138,15 +138,20 @@ final class Sidecar {
   private static func openStderrLog(in dataDir: String) -> FileHandle? {
     let url = URL(fileURLWithPath: dataDir).appendingPathComponent("sidecar.log")
     let fm = FileManager.default
+    var shouldTruncate = false
     if let attrs = try? fm.attributesOfItem(atPath: url.path),
        let size = attrs[.size] as? NSNumber,
        size.int64Value > 2 * 1024 * 1024 {
-      try? Data().write(to: url, options: .atomic)
+      shouldTruncate = true
     } else if !fm.fileExists(atPath: url.path) {
       fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
     }
     guard let handle = try? FileHandle(forWritingTo: url) else { return nil }
-    _ = try? handle.seekToEnd()
+    if shouldTruncate {
+      try? handle.truncate(atOffset: 0)
+    } else {
+      _ = try? handle.seekToEnd()
+    }
     return handle
   }
 }

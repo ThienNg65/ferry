@@ -183,15 +183,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
   }
 
-  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+  private func shouldIgnoreNavigationError(_ error: Error) -> Bool {
     let nsError = error as NSError
-    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return true }
+    if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return true }
+    if let failingURL = nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
+       !(failingURL.scheme?.lowercased() == "ferry" && failingURL.host == "app") {
+      return true
+    }
+    return false
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    if shouldIgnoreNavigationError(error) { return }
     renderRecoveryPage(in: webView, reason: error.localizedDescription)
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    let nsError = error as NSError
-    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+    if shouldIgnoreNavigationError(error) { return }
     renderRecoveryPage(in: webView, reason: error.localizedDescription)
   }
 
@@ -315,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if bridge == nil || terminateRequested || closeRequested {
+    if bridge == nil || !sidecar.isRunning || terminateRequested || closeRequested {
       return .terminateNow
     }
     terminateRequested = true

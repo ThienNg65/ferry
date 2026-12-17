@@ -171,7 +171,13 @@ for (const [label, file] of [
   check(`${label} matches target arch ${arch}`, archs === arch, archs)
 }
 
-const plistMin = sh('plutil', ['-extract', 'LSMinimumSystemVersion', 'raw', join(appPath, 'Contents', 'Info.plist')]).output.trim()
+const infoPlistPath = join(appPath, 'Contents', 'Info.plist')
+const pkgVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
+const bundleId = sh('plutil', ['-extract', 'CFBundleIdentifier', 'raw', infoPlistPath]).output.trim()
+check('Info.plist CFBundleIdentifier is js.ferry.app', bundleId === 'js.ferry.app', bundleId || 'missing')
+const bundleVersion = sh('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', infoPlistPath]).output.trim()
+check(`Info.plist CFBundleShortVersionString matches ${pkgVersion}`, bundleVersion === pkgVersion, bundleVersion || 'missing')
+const plistMin = sh('plutil', ['-extract', 'LSMinimumSystemVersion', 'raw', infoPlistPath]).output.trim()
 for (const [label, file] of [
   ['shell', exe],
   ['node', nodeBin]
@@ -228,6 +234,8 @@ if (!isAdHoc || requireNotarized) {
     const stapler = sh('xcrun', ['stapler', 'validate', dmgPath])
     check('DMG notarization stapler validate', stapler.ok, stapler.output.trim().split('\n').pop() ?? '')
     notarizedVerified = !isAdHoc && spctl.ok && stapler.ok
+  } else if (requireNotarized) {
+    check('DMG artifact exists for notarization check', false, dmgPath || 'missing --dmg')
   }
 }
 
