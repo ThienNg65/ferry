@@ -14,7 +14,7 @@ import {
 } from '@shared/contract'
 import privacyMarkdown from '../../../../../PRIVACY.md?raw'
 import termsMarkdown from '../../../../../TERMS.md?raw'
-import { invoke } from '../../api'
+import { IpcError, invoke } from '../../api'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { renderLegalMarkdown } from '../../utils/renderLegalMarkdown'
 import SettingsRow from './SettingsRow.vue'
@@ -916,6 +916,14 @@ async function close(): Promise<void> {
   emit('update:open', false)
 }
 
+function onProxyEnabledChange(enabled: boolean): void {
+  if (enabled && !licenseStore.status.isPro) {
+    upgradeDialog.open('proxy_profile')
+    return
+  }
+  proxyEnabled.value = enabled
+}
+
 async function saveNetwork(): Promise<void> {
   if (invalid.value) {
     return
@@ -943,7 +951,9 @@ async function saveNetwork(): Promise<void> {
     snapshot.value = draftKey.value
     notify.success('Network settings saved', 'Preferences updated')
   } catch (err) {
-    notify.error('Failed to save settings', err instanceof Error ? err.message : String(err))
+    if (!(err instanceof IpcError && err.code === 'PRO_REQUIRED')) {
+      notify.error('Failed to save settings', err instanceof Error ? err.message : String(err))
+    }
   } finally {
     saving.value = false
   }
@@ -1419,7 +1429,11 @@ async function saveNetwork(): Promise<void> {
                 <template #label>
                   <span class="inline-flex items-center gap-1">Default proxy <ProBadge /></span>
                 </template>
-                <USwitch v-model="proxyEnabled" aria-label="Enable default proxy" />
+                <USwitch
+                  :model-value="proxyEnabled"
+                  aria-label="Enable default proxy"
+                  @update:model-value="onProxyEnabledChange"
+                />
               </SettingsRow>
               <template v-if="proxyEnabled">
                 <SettingsRow label="Type">
