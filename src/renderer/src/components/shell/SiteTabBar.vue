@@ -301,7 +301,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           @click="commandPalette.open()"
         />
       </FeatureTooltip>
-      <UTooltip v-if="!license.isPro" text="Upgrade to Ferry Pro">
+      <UTooltip v-if="!license.storeBuild && !license.isPro" text="Upgrade to Ferry Pro">
         <UButton
           icon="i-lucide-crown"
           class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
@@ -314,7 +314,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         />
       </UTooltip>
       <UTooltip
-        v-else-if="license.status.tier === 'trial'"
+        v-else-if="!license.storeBuild && license.status.tier === 'trial'"
         :text="`Pro Trial active${license.status.trialDaysLeft ? `, ${license.status.trialDaysLeft}d left` : ''}. Click to upgrade`"
       >
         <UButton
@@ -328,7 +328,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           @click="upgradeDialog.open()"
         />
       </UTooltip>
-      <UTooltip v-else text="Ferry Pro active. Open license settings">
+      <UTooltip v-else-if="!license.storeBuild" text="Ferry Pro active. Open license settings">
         <UButton
           icon="i-lucide-crown"
           class="min-h-11 min-w-11 shrink-0 justify-center text-warning"
@@ -543,7 +543,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <kbd class="rounded-md bg-muted px-1 py-0.5 font-mono text-3xs text-muted">Ctrl+K</kbd>
         </button>
       </FeatureTooltip>
-      <UTooltip v-if="!license.isPro" text="Upgrade to Ferry Pro">
+      <UTooltip v-if="!license.storeBuild && !license.isPro" text="Upgrade to Ferry Pro">
         <button
           type="button"
           aria-label="Upgrade to Ferry Pro"
@@ -557,7 +557,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
         </button>
       </UTooltip>
       <UTooltip
-        v-else-if="license.status.tier === 'trial'"
+        v-else-if="!license.storeBuild && license.status.tier === 'trial'"
         :text="`Pro Trial active${license.status.trialDaysLeft ? `, ${license.status.trialDaysLeft}d left` : ''}. Click to upgrade`"
       >
         <button
@@ -575,7 +575,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           </span>
         </button>
       </UTooltip>
-      <UTooltip v-else text="Ferry Pro active. Open license settings">
+      <UTooltip v-else-if="!license.storeBuild" text="Ferry Pro active. Open license settings">
         <button
           type="button"
           aria-label="Ferry Pro license settings"

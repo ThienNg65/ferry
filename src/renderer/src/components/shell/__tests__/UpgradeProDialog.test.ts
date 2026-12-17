@@ -49,7 +49,8 @@ const stubs = {
   UDropdownMenu: { template: '<div><slot /></div>' },
   ContextMenu: { template: '<div><slot /></div>' },
   FerryLogo: { template: '<span />' },
-  CompanionTrigger: { template: '<span />' }
+  CompanionTrigger: { template: '<span />' },
+  NotificationBell: { template: '<span />' }
 }
 
 describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
@@ -59,6 +60,7 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     useUpgradeDialog().close()
     useSettingsDialog().close()
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 })
+    window.dispatchEvent(new Event('resize'))
   })
 
   it('renders comparison table and bare-domain CTAs, and closes after Trial -> Key activation', async () => {
@@ -146,6 +148,50 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     await bar.find('[data-topbar-pro]').trigger('click')
     expect(settings.isOpen.value).toBe(true)
     expect(settings.consumeRequestedTab()).toBe('license')
+    bar.unmount()
+  })
+
+  it('SiteTabBar hides Upgrade, Trial, and Pro actions in Mac App Store builds', async () => {
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      storeBuild: true,
+      tier: 'commercial',
+      isPro: true,
+      trialActive: false,
+      trialDaysLeft: null
+    }
+
+    const bar = mount(SiteTabBar, { global: { stubs } })
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    expect(bar.find('[data-topbar-trial]').exists()).toBe(false)
+    expect(bar.find('[data-topbar-pro]').exists()).toBe(false)
+    expect(
+      bar.findAll('button').some((b) => {
+        const label = b.attributes('aria-label') ?? ''
+        return label.includes('Upgrade') || label.includes('Pro')
+      })
+    ).toBe(false)
+
+    license.status = { ...license.status, tier: 'free', isPro: false, trialActive: false }
+    await flushPromises()
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+
+    // Exercise the compact layout too; it has separate CTA branches.
+    window.innerWidth = 600
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(bar.find('[data-compact-upgrade]').exists()).toBe(false)
+    expect(bar.find('[data-compact-trial]').exists()).toBe(false)
+    expect(bar.find('[data-compact-pro]').exists()).toBe(false)
+
+    license.status = { ...license.status, tier: 'trial', isPro: true, trialActive: true }
+    await flushPromises()
+    expect(bar.find('[data-compact-trial]').exists()).toBe(false)
+
+    license.status = { ...license.status, tier: 'commercial', isPro: true, trialActive: false }
+    await flushPromises()
+    expect(bar.find('[data-compact-pro]').exists()).toBe(false)
     bar.unmount()
   })
 })

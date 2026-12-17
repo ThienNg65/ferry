@@ -736,7 +736,8 @@ watch(
       return
     }
     syncOrientation()
-    activeTab.value = settingsDialog.consumeRequestedTab() ?? 'appearance'
+    const requestedTab = settingsDialog.consumeRequestedTab()
+    activeTab.value = requestedTab && tabs.value.some((tab) => tab.id === requestedTab) ? requestedTab : 'appearance'
     legalDoc.value = null
     autoCheckUpdates.value = settings.autoCheckUpdates
     seedNetwork()
@@ -1463,7 +1464,7 @@ async function saveNetwork(): Promise<void> {
             </div>
 
             <div
-              v-show="activeTab === 'license'"
+              v-if="!licenseStore.storeBuild && activeTab === 'license'"
               id="settings-panel-license"
               role="tabpanel"
               aria-labelledby="settings-tab-license"
