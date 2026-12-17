@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     window.title = "Ferry"
     window.contentView = webView
     window.center()
+    window.setFrameAutosaveName("FerryMainWindow")
     window.delegate = self
     bridge.webView = webView
     bridge.window = window

@@ -8,6 +8,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
   var onAppExit: (() -> Bool)?
   let sidecar: Sidecar
   let bookmarks: BookmarkStore
+  private var queuedEmits: [(String, String)] = []
+  private var flushScheduled = false
+  private var lastDirectEndpointEvent: Data?
 
   init(sidecar: Sidecar, bookmarks: BookmarkStore) {
     self.sidecar = sidecar
@@ -29,13 +32,41 @@ final class Bridge: NSObject, WKScriptMessageHandler {
       emit("rpc_reply", json: line)
     } else if let channel = object["event"] as? String {
       let detail: [String: Any] = ["channel": channel, "payload": object["payload"] ?? NSNull()]
-      if let data = try? JSONSerialization.data(withJSONObject: detail) { emit("rpc_event", json: data) }
+      if let data = try? JSONSerialization.data(withJSONObject: detail) {
+        if channel == "sidecar:directEndpoint" {
+          lastDirectEndpointEvent = data
+        }
+        emit("rpc_event", json: data)
+      }
     }
   }
 
   func emit(_ event: String, json: Data) {
+    dispatchPrecondition(condition: .onQueue(.main))
     let body = String(data: json, encoding: .utf8) ?? "null"
-    webView?.evaluateJavaScript("window.__ferryNative&&window.__ferryNative.emit(\(literal(event)),\(body))", completionHandler: nil)
+    queuedEmits.append((event, body))
+    if !flushScheduled {
+      flushScheduled = true
+      DispatchQueue.main.async { [weak self] in self?.flushEmits() }
+    }
+  }
+
+  private func flushEmits() {
+    flushScheduled = false
+    guard !queuedEmits.isEmpty else { return }
+    let batchCount = min(queuedEmits.count, 256)
+    let batch = queuedEmits.prefix(batchCount)
+    queuedEmits.removeFirst(batchCount)
+    if !queuedEmits.isEmpty {
+      flushScheduled = true
+      DispatchQueue.main.async { [weak self] in self?.flushEmits() }
+    }
+    if batch.count == 1, let first = batch.first {
+      webView?.evaluateJavaScript("window.__ferryNative&&window.__ferryNative.emit(\(literal(first.0)),\(first.1))", completionHandler: nil)
+      return
+    }
+    let items = batch.map { "{\"event\":\(literal($0.0)),\"detail\":\($0.1)}" }.joined(separator: ",")
+    webView?.evaluateJavaScript("(function(b){var n=window.__ferryNative;if(!n)return;if(n.emitBatch){n.emitBatch(b);return}for(var i=0;i<b.length;i++)n.emit(b[i].event,b[i].detail)})([\(items)])", completionHandler: nil)
   }
 
   private func literal(_ s: String) -> String {
@@ -69,7 +100,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     switch op {
     case "init":
       done(nil, nil)
-      DispatchQueue.main.async { [weak self] in self?.emit("sidecar:ready", json: Data("{}".utf8)) }
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.emit("sidecar:ready", json: Data("{}".utf8))
+        if let endpoint = self.lastDirectEndpointEvent {
+          self.emit("rpc_event", json: endpoint)
+        }
+      }
     case "stats":
       done(["loaded": ["js.ferry.sidecar"], "connected": sidecar.isRunning ? ["js.ferry.sidecar"] : []], nil)
     case "sidecar":
