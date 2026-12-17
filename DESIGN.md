@@ -2,7 +2,7 @@
 
 > **Authoritative UI entrypoint for engineers and AI agents:** Read this file before designing or modifying any Vue component, layout shell, CSS token, typography rule, motion curve, or appearance setting in Ferry.
 >
-> **Architecture status (v2 Active):** Ferry's renderer implements the **Ambient Inset Workbench** design system (Layer 0 Ambient Tray, Layer 1 zero-blur Inset Panels with `8px` resize gutters, Layer 2 `16px` light-blur overlays). Legacy `.ferry-glass-*` utility names in `src/renderer/src/assets/main.css` remain mapped to v2 zero-blur tokens for backward compatibility with existing components and `Reduce transparency` (`ferry:ui:glassUi`).
+> **Architecture status (v2 Prism Glass Active):** Ferry's renderer implements the **Ambient Inset Workbench** design system with **Prism Glass** materiality when `Reduce transparency` is off (Layer 0 static prism wash, Layer 1 zero-blur translucent Inset Panels with flat `1px` hairline borders, subtle rising ambient tint, and `8px` resize gutters, Layer 2 `24px` frosted overlays). Toggling `Reduce transparency` (`!ui.glassUiEnabled`) switches seamlessly to crisp matte opaque surfaces.
 
 ---
 
@@ -13,10 +13,10 @@ Ferry is a lightweight, high-precision SFTP, SSH, and live remote log-tailing de
 Ferry has **one signature design language**, **Ambient Inset Workbench**, designed to give Ferry a calm, tactile, unmistakable brand identity while keeping GPU usage low on long daily sessions:
 
 1. **Spatial Philosophy (Inset Modular Shell):** Inspired by modern tactile desktop craft (Linear, Arc, Raycast, Zed, and the Ronas IT light workspace + Amana Braimah dark terminal layout patterns), Ferry separates its window into a recessed **Outer Ambient Tray** (Layer 0) holding distinct, rounded **Inset Workspace Panels** (Layer 1) separated by standard `8px` gutters. Navigation chrome (top tab strip, far-left activity rail, bottom status strip) rests quietly on the outer tray so content panels stand out cleanly without dense edge-to-edge 1px divider walls.
-2. **Materiality Philosophy (GPU-Safe Subtle Ambient):** Ferry preserves its signature **Static Ambient Canvas** (`.ferry-ambient-canvas`), an accent-reactive, low-chroma atmospheric wash that users love. Instead of heavy full-screen `backdrop-filter: blur()`, Layer 1 workspace panels use high-opacity translucent surfaces (`0.88` to `0.90` alpha) directly over the pre-softened static ambient gradient. This delivers subtle translucency with **zero blur compositing cost** on scrolling lists and terminals, while reserving light `backdrop-filter: blur(16px)` strictly for transient Layer 2 floating overlays.
+2. **Materiality Philosophy (GPU-Safe Prism Glass):** Ferry preserves its signature **Static Ambient Canvas** (`.ferry-ambient-canvas`), an accent-reactive prism atmospheric wash (`color-mix(in oklab, ...)` with warm-accent attenuation via `--ferry-ambient-strength`, zero hardcoded violet/neon). Instead of heavy full-screen `backdrop-filter: blur()`, Layer 1 workspace panels achieve clean flat-edged glass depth via tiered translucency (`0.76`/`0.82` Light, `0.74`/`0.80` Dark), `1px` hairline perimeter borders, subtle drop shadows (`--ferry-panel-shadow`), and a subtle rising ambient tint (`--ferry-panel-sheen`) with **zero blur compositing cost** on scrolling lists and terminals, while reserving `backdrop-filter: blur(24px) saturate(180%)` strictly for transient Layer 2 floating overlays.
 3. **Dual-Theme Parity:**
-   - **Dark Mode ("Obsidian Ambient"):** Deep charcoal-obsidian outer tray (`#090A0D`), matte charcoal inset panels (`rgba(18, 20, 25, 0.88)`), whisper-quiet `1px` borders, and restrained semantic accents.
-   - **Light Mode ("Porcelain Ambient"):** Cool studio-gray outer tray (`#ECEEF2`), crisp white inset panels (`rgba(255, 255, 255, 0.90)`), subtle elevation shadow, and high-contrast ink (`#18181B`) for zero glare.
+   - **Dark Mode ("Obsidian Ambient"):** Deep charcoal-obsidian outer tray (`#090A0D`), translucent smoked-obsidian inset panels (`rgba(18, 20, 25, 0.74)` Layer 1A / `0.80` Layer 1B), crisp `1px` hairline border (`rgba(255, 255, 255, 0.12)`), and restrained semantic accents.
+   - **Light Mode ("Porcelain Ambient"):** Cool studio-gray outer tray (`#ECEEF2`), luminous frosted-white inset panels (`rgba(255, 255, 255, 0.76)` Layer 1A / `0.82` Layer 1B), crisp outer hairline (`rgba(15, 23, 42, 0.11)`), and high-contrast ink (`#18181B`) for zero glare.
 4. **Motion & Interaction Philosophy:** Adapted from **[Arc UI (`uiarc.dev`)](https://uiarc.dev/docs/introduction)** with critically damped springs (`bounce: 0`), strict `exit < enter` timing, shared-anchor continuity ("one thing travels"), concentric surface geometry, container-first responsive slots (`@container` / `ResizeObserver`), and pointer/keyboard modality discipline.
 5. **Typography:** **Noto Sans Variable** (UI & Display) paired with **Noto Sans Mono Variable** (Monospace), bundled locally offline under SIL OFL-1.1.
 6. **Flexible Workspace Controls & Compatibility Modes:**
@@ -45,10 +45,10 @@ Load the targeted sub-document matching your task rather than guessing tokens, r
 
 1. **One Unified Surface System (Zero Dual Visual Systems):**
    - Light (`Porcelain Ambient`), Dark (`Obsidian Ambient`), and `Reduce transparency` share one token family, one spacing grid, one radius scale, one type scale, and one button role map. Never fork a separate visual system for opaque or Classic modes.
-2. **GPU-Safe Subtle Ambient (Zero `backdrop-filter` on Workspace Panes):**
+2. **GPU-Safe Prism Glass (Zero `backdrop-filter` on Workspace Panes):**
    - `.ferry-ambient-canvas` is strictly static at rest (updating only on `theme` or `accentColor` changes, never infinite `@keyframes`).
-   - Layer 1 Inset Panels (`Sites`, `Local`, `Remote`, `Terminal`, `Log Tail`, `Monitor`, `Tunnels`, `Companion`) achieve subtle translucency through high-opacity alpha (`0.88` to `0.90`) over the already-soft static ambient canvas with **zero `backdrop-filter`**.
-   - Reserve light `backdrop-filter: blur(16px)` strictly for transient Layer 2 floating overlays (`CommandPalette`, modals, popovers, context menus). Never nest `backdrop-filter` inside another `backdrop-filter` (nested menus over open dialogs use an opaque surface, and splitters drop blur via `data-resizing` while dragging).
+   - Layer 1 Inset Panels (`Sites`, `Connect`, `Companion` split on `.ferry-panel-soft` at `0.76`/`0.74` alpha, and `Local`, `Remote`, `Terminal`, `Log Tail`, `Monitor`, `Tunnels` on `.ferry-panel` at `0.82`/`0.80` alpha) achieve flat-edged Prism Glass depth over the static ambient canvas via subtle rising ambient tint (`--ferry-panel-sheen`) and soft drop shadows with **zero `backdrop-filter`**.
+   - Reserve `backdrop-filter: blur(24px) saturate(180%)` strictly for transient Layer 2 floating overlays (`CommandPalette`, modals, popovers, context menus). Never nest `backdrop-filter` inside another `backdrop-filter` (nested menus over open dialogs use an opaque surface, and splitters drop blur via `data-resizing` while dragging).
 3. **Standard Modern Spacing & Gutter Discipline (`4px/8px` Scale):**
    - Follow the standard `4px/8px` scale (`4, 8, 12, 16, 24, 32px`) with zero arbitrary spacing values.
    - Outer tray padding and inter-panel gutters are `8px` (`p-2` / `gap-2`) on Desktop (`>= 1024px`), `6px` on Tablet (`768px-1023px`), and `0px` full-bleed on Compact (`< 768px`). Inter-panel gutters serve directly as pointer/keyboard drag-resize zones with a centered `2px` pill indicator on hover/drag.
@@ -99,12 +99,14 @@ Load the targeted sub-document matching your task rather than guessing tokens, r
 | Layer / Token | Light ("Porcelain Ambient") | Dark ("Obsidian Ambient") | Blur | Primary Consumers |
 | :--- | :--- | :--- | :--- | :--- |
 | Layer 0: `--ferry-tray-base` | `#ECEEF2` | `#090A0D` | None | Outer shell floor behind `.ferry-ambient-canvas`, Top Tray, Activity Rail, Bottom Tray, `8px` gutters. |
-| Win11 DWM: `--ferry-caption-bg` | `color-mix(in srgb, var(--ui-color-primary-500) 5%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 6%, #090A0D)` | None (`alpha === 255`) | `resolveCaptionColorRef()` in `ui.store.ts` for seamless Windows 11 titlebar blending. |
-| Layer 1: `--ferry-panel-bg` | `rgba(255, 255, 255, 0.90)` | `rgba(18, 20, 25, 0.88)` | **None (0 GPU blur)** | Inset Workspace Panels: `SitesSidebar`, `ConnectWorkspacePanel`, `FilePane` (Local/Remote), `BottomDock` tool panels, `CompanionPanel`. |
-| Layer 1 Border: `--ferry-panel-border` | `rgba(15, 23, 42, 0.07)` | `rgba(255, 255, 255, 0.07)` | None | `1px` crisp perimeter hairline on all Inset Panels. |
-| Inner Recessed: `--ferry-surface-recessed` | `rgba(236, 238, 242, 0.72)` | `rgba(10, 11, 15, 0.65)` | None | Search inputs, segmented control tracks, table header bands, sparkline wells. |
-| Inner Elevated: `--ferry-surface-elevated` | `#FFFFFF` | `rgba(34, 37, 45, 0.92)` | None | Active session tab pills, active segmented pills, active sidebar items. |
-| Layer 2: `--ferry-overlay-bg` | `rgba(255, 255, 255, 0.92)` | `rgba(20, 22, 28, 0.92)` | `blur(16px) saturate(140%)` | Teleported floating surfaces: `SettingsDialog`, `CommandPalette`, `HistoryDialog`, popovers, context menus, toasts. |
+| Win11 DWM: `--ferry-caption-bg` | `color-mix(in srgb, var(--ui-color-primary-500) 8%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 9%, #090A0D)` | None (`alpha === 255`) | `resolveCaptionColorRef()` in `ui.store.ts` for seamless Windows 11 titlebar blending. |
+| Layer 1A: `--ferry-panel-glass-bg` | `rgba(255, 255, 255, 0.76)` | `rgba(18, 20, 25, 0.74)` | **None (0 GPU blur)** | Spacious Inset Panels (`.ferry-panel-soft`): `SitesSidebar`, `ConnectWorkspacePanel`, `CompanionPanel` (split). |
+| Layer 1B: `--ferry-panel-bg` | `rgba(255, 255, 255, 0.82)` | `rgba(18, 20, 25, 0.80)` | **None (0 GPU blur)** | High-density Inset Panels (`.ferry-panel`): `FilePane` (Local/Remote), `BottomDock` tool panels. |
+| Layer 1 Border: `--ferry-panel-border` | `rgba(15, 23, 42, 0.11)` | `rgba(255, 255, 255, 0.12)` | None | `1px` perimeter hairline on all Inset Panels (paired with `--ferry-panel-bevel` + `--ferry-panel-specular` + `--ferry-panel-sheen` rising tint). |
+| Inner Recessed: `--ferry-surface-recessed` | `rgba(236, 238, 242, 0.65)` | `rgba(10, 11, 15, 0.58)` | None | Search inputs, segmented control tracks, table header bands, sparkline wells. |
+| Inner Elevated: `--ferry-surface-elevated` | `rgba(255, 255, 255, 0.88)` | `rgba(34, 37, 45, 0.82)` | None | Active session tab pills, active segmented pills, active sidebar items. |
+| Layer 2 Dialogs: `--ferry-overlay-bg` | `rgba(255, 255, 255, 0.90)` | `rgba(20, 23, 31, 0.89)` | `blur(24px) saturate(180%)` | Teleported modals (`SettingsDialog`, `CommandPalette`, `HistoryDialog`) over `blur(8px)` scrim. |
+| Layer 2 Menus: `--ferry-glass-menu-bg` | `rgba(255, 255, 255, 0.95)` | `rgba(20, 23, 31, 0.94)` | `blur(24px) saturate(180%)` | Popovers, context menus, listboxes, toasts (high-opacity frosted glass to prevent text bleed-through). |
 
 ### 4.2 Spacing, Radius, Icon & Button Scales
 

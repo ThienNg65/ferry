@@ -4,7 +4,7 @@ import { invoke } from '../api'
 import { useEditorPrefsStore } from './editorPrefs.store'
 import { clearDirtyUiPrefs, isDirtyUiPref, readStored, writeStored } from '../utils/uiPref'
 import { clampColumnWidth, parseColumnPrefs, type ColumnKey, type ColumnPrefs } from '../utils/columnPrefs'
-import { generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
+import { generateAnalogousHex, generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
 import {
   DEFAULT_FONT_ID,
   DEFAULT_FONT_SIZE,
@@ -333,11 +333,14 @@ function applyAccentColor(hex: string): void {
   for (const [shade, value] of Object.entries(ramp)) {
     document.documentElement.style.setProperty(`--ui-color-primary-${shade}`, value)
   }
+  const warm = isWarmAccent(hex)
   // The Companion orb follows the accent unless it is warm enough to read as production/failure.
   document.documentElement.style.setProperty(
     '--ferry-companion-accent',
-    isWarmAccent(hex) ? '#3a7ce8' : 'var(--ui-color-primary-500)'
+    warm ? '#3a7ce8' : 'var(--ui-color-primary-500)'
   )
+  document.documentElement.style.setProperty('--ferry-ambient-strength', warm ? '0.68' : '1')
+  document.documentElement.style.setProperty('--ferry-accent-analog', generateAnalogousHex(hex))
 }
 
 function loadLocalPaneWidth(): number {
@@ -559,6 +562,8 @@ export const useUiStore = defineStore('ui', {
       clearDirtyUiPrefs()
       this.glassUiEnabled = false
       this.glassUiPromoDismissed = false
+      this.accentColor = DEFAULT_ACCENT_COLOR
+      applyAccentColor(DEFAULT_ACCENT_COLOR)
       applyGlassUiClass(false)
       void applyTheme(this.theme)
     },

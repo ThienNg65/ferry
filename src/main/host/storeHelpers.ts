@@ -1,9 +1,19 @@
 import Conf from 'conf'
-import { copyFileSync, existsSync, readdirSync, renameSync, rmSync } from 'fs'
+import { chmodSync, copyFileSync, existsSync, readdirSync, renameSync, rmSync } from 'fs'
 import * as path from 'path'
 import { logAppEvent } from './appLog'
 
 const MAX_CORRUPT_BACKUPS = 5
+
+export function enforcePosixPrivatePermissions(filePath: string): void {
+  if (process.platform === 'win32') {
+    return
+  }
+  try {
+    chmodSync(filePath, 0o600)
+  } catch {
+  }
+}
 
 export interface SafeConfOptions<T extends Record<string, unknown>> {
   cwd: string
@@ -58,6 +68,7 @@ function quarantineCorruptFile(cwd: string, configName: string, filePath: string
     seq += 1
   }
   renameSync(filePath, candidate)
+  enforcePosixPrivatePermissions(candidate)
   pruneCorruptBackups(cwd, configName)
   return candidate
 }
@@ -120,6 +131,7 @@ export function openSafeConf<T extends Record<string, unknown>>(opts: SafeConfOp
         const bakPath = path.join(opts.cwd, `${opts.configName}.v${fromVersion}.bak.json`)
         try {
           copyFileSync(filePath, bakPath)
+          enforcePosixPrivatePermissions(bakPath)
         } catch (err) {
           logAppEvent('warn', 'store.migration_backup_failed', {
             configName: opts.configName,
@@ -132,5 +144,6 @@ export function openSafeConf<T extends Record<string, unknown>>(opts: SafeConfOp
     }
   }
 
+  enforcePosixPrivatePermissions(store.path)
   return store
 }

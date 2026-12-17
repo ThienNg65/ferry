@@ -7,6 +7,7 @@ const props = defineProps<{
   items: readonly ParsedTailLine[]
   matchedIndices: ReadonlySet<number>
   pinned: ReadonlySet<number>
+  dropped?: number
   /** Visible window as 0..1 ratios of the whole scroll height. */
   thumbTop: number
   thumbHeight: number
@@ -31,7 +32,7 @@ onUnmounted(() => observer?.disconnect())
 
 const bucketCount = computed(() => Math.max(1, Math.floor(height.value / BUCKET_PX)))
 const marks = computed(() =>
-  buildRailMarks(props.items, props.matchedIndices, props.pinned, bucketCount.value)
+  buildRailMarks(props.items, props.matchedIndices, props.pinned, bucketCount.value, props.dropped ?? 0)
 )
 
 function jumpFromEvent(e: PointerEvent): void {

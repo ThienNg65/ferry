@@ -9,8 +9,8 @@
 
 Ferry v2 uses **one shared semantic token set** in [`src/renderer/src/assets/main.css`](../../src/renderer/src/assets/main.css) across Light (`Porcelain Ambient`), Dark (`Obsidian Ambient`), and `Reduce transparency` (opaque fallback):
 
-- **Default state (Ambient Inset Workbench):** `.ferry-ambient-canvas` renders a static low-chroma radial wash over `--ferry-tray-base`. Layer 1 Inset Panels use `--ferry-panel-bg` (`0.90` Light / `0.88` Dark alpha, **zero `backdrop-filter`**). Layer 2 floating overlays use `--ferry-overlay-bg` with light `blur(16px)`.
-- **Reduce transparency (`ui.reduceTransparency === true` or `@media (prefers-reduced-transparency: reduce)`):** Sets Layer 1 and Layer 2 surfaces to `1.0` opaque and sets `--ferry-overlay-blur: none`. Layout geometry, gutters, radii, borders, shadows, and typography remain 100% identical.
+- **Default state (Prism Inset Workbench, `html.ferry-glass`):** `.ferry-ambient-canvas` renders a static `oklab` radial prism wash over `--ferry-tray-base` (attenuated by `--ferry-ambient-strength: 0.68` on warm accents). Layer 1A spacious panels use `--ferry-panel-glass-bg` (`0.76` Light / `0.74` Dark), Layer 1B data panels use `--ferry-panel-bg` (`0.82` Light / `0.80` Dark), both with flat `1px` borders, `--ferry-panel-sheen`, `--ferry-panel-shadow`, and **zero `backdrop-filter`**. Layer 2 floating overlays use `--ferry-overlay-bg` (`0.90` Light / `0.89` Dark) for dialogs and `--ferry-glass-menu-bg` (`0.95` Light / `0.94` Dark) for menus with `blur(24px) saturate(180%)`.
+- **Reduce transparency (`!ui.glassUiEnabled` or `@media (prefers-reduced-transparency: reduce)`):** Sets Layer 1 and Layer 2 surfaces to `1.0` opaque, clears `--ferry-ambient-wash: none`, `--ferry-panel-sheen: none`, and sets `--ferry-overlay-blur: none`. Layout geometry, gutters, radii, borders, shadows, and typography remain 100% identical.
 - **Migration note:** During the transition from legacy `.ferry-glass` utility classes in `main.css`, map legacy selectors cleanly onto these tokens and avoid adding new `ui.glassUiEnabled` template branches.
 
 ---
@@ -22,18 +22,21 @@ Ferry v2 uses **one shared semantic token set** in [`src/renderer/src/assets/mai
 | CSS Custom Property | Light (`Porcelain Ambient`) | Dark (`Obsidian Ambient`) | Purpose & Consumers |
 | :--- | :--- | :--- | :--- |
 | `--ferry-tray-base` | `#ECEEF2` | `#090A0D` | Solid floor behind `.ferry-ambient-canvas`, Top Tray, Activity Rail, Bottom Tray, gutters. |
-| `--ferry-caption-bg` | `color-mix(in srgb, var(--ui-color-primary-500) 5%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 6%, #090A0D)` | 100% opaque (`alpha === 255`) color read by `resolveCaptionColorRef()` for Win11 DWM titlebar sync. |
-| `--ferry-ambient-wash` | 2-3 low-chroma `oklab` radial washes (`12-16%` primary mix) | 2-3 low-chroma `oklab` radial washes (`14-18%` primary mix) | Static atmospheric backdrop behind Layer 0 and Layer 1 (0% idle GPU). |
-| `--ferry-panel-bg` | `rgba(255, 255, 255, 0.90)` | `rgba(18, 20, 25, 0.88)` | Layer 1 Inset Panels (`Sites`, `Connect`, `Local`, `Remote`, `Tool`, `Companion`). **No `backdrop-filter`.** |
-| `--ferry-panel-border` | `rgba(15, 23, 42, 0.07)` | `rgba(255, 255, 255, 0.07)` | `1px` perimeter hairline for all Layer 1 panels. |
-| `--ferry-panel-shadow` | `0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03)` | `0 1px 2px rgba(0, 0, 0, 0.32)` | Subtle panel lift over Layer 0 tray. |
-| `--ferry-surface-recessed` | `rgba(236, 238, 242, 0.72)` | `rgba(10, 11, 15, 0.65)` | Search fields, segmented control tracks, table headers, recessed chart wells. |
-| `--ferry-surface-elevated` | `#FFFFFF` | `rgba(34, 37, 45, 0.92)` | Active session tabs, active segmented pills, active sidebar rows. |
-| `--ferry-overlay-bg` | `rgba(255, 255, 255, 0.92)` | `rgba(20, 22, 28, 0.92)` | Layer 2 floating modals, Command Palette, popovers, context menus, toasts. |
+| `--ferry-caption-bg` | `color-mix(in srgb, var(--ui-color-primary-500) 8%, #ECEEF2)` | `color-mix(in srgb, var(--ui-color-primary-500) 9%, #090A0D)` | 100% opaque (`alpha === 255`) color read by `resolveCaptionColorRef()` for Win11 DWM titlebar sync. |
+| `--ferry-ambient-wash` | 3 `oklab` radial washes (`12-22% * --ferry-ambient-strength`) | 3 `oklab` radial washes (`11-22% * --ferry-ambient-strength`) | Static Analogous Prism backdrop (`--ui-color-primary-*` + `--ferry-accent-analog`), 0% idle GPU. |
+| `--ferry-panel-glass-bg` | `rgba(255, 255, 255, 0.76)` | `rgba(18, 20, 25, 0.74)` | Layer 1A spacious panels (`.ferry-panel-soft`: `SitesSidebar`, `ConnectWorkspacePanel`, `CompanionPanel` split). **No `backdrop-filter`.** |
+| `--ferry-panel-bg` | `rgba(255, 255, 255, 0.82)` | `rgba(18, 20, 25, 0.80)` | Layer 1B data panels (`.ferry-panel`: `FilePane`, `BottomDock`). **No `backdrop-filter`.** |
+| `--ferry-panel-border` | `rgba(15, 23, 42, 0.11)` | `rgba(255, 255, 255, 0.12)` | `1px` perimeter hairline for all Layer 1 panels. |
+| `--ferry-panel-sheen` | `linear-gradient(to top, color-mix(in oklab, var(--ferry-accent-analog) 4.5%, transparent) 0%, transparent 60%)` | `linear-gradient(to top, color-mix(in oklab, var(--ferry-accent-analog) 4.5%, transparent) 0%, transparent 60%)` | Subtle bottom-up rising analogous surface tint on Layer 1 panels. |
+| `--ferry-panel-shadow` | `0 2px 6px -1px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)` | `0 4px 12px -2px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.28)` | Subtle panel lift over Layer 0 tray. |
+| `--ferry-surface-recessed` | `rgba(236, 238, 242, 0.65)` | `rgba(10, 11, 15, 0.58)` | Search fields, segmented control tracks, table headers, recessed chart wells. |
+| `--ferry-surface-elevated` | `rgba(255, 255, 255, 0.88)` | `rgba(34, 37, 45, 0.82)` | Active session tabs, active segmented pills, active sidebar rows. |
+| `--ferry-overlay-bg` | `rgba(255, 255, 255, 0.90)` | `rgba(20, 23, 31, 0.89)` | Layer 2 floating dialogs (`SettingsDialog`, `CommandPalette`, `HistoryDialog`) over `blur(8px)` scrim. |
+| `--ferry-glass-menu-bg` | `rgba(255, 255, 255, 0.95)` | `rgba(20, 23, 31, 0.94)` | High-opacity frosted menus, popovers, listboxes, and toasts. |
 | `--ferry-overlay-nested-bg` | `#FFFFFF` | `#16181F` | 100% opaque surface for menus/listboxes opened inside an already-open dialog or companion sheet. |
-| `--ferry-overlay-blur` | `blur(16px) saturate(140%)` | `blur(16px) saturate(140%)` | Controlled Layer 2 blur (disabled under `prefers-reduced-transparency` and `data-resizing`). |
-| `--ferry-overlay-border` | `rgba(15, 23, 42, 0.10)` | `rgba(255, 255, 255, 0.11)` | Crisp `1px` border on Layer 2 overlays. |
-| `--ferry-overlay-shadow` | `0 20px 44px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.06)` | `0 24px 52px -12px rgba(0, 0, 0, 0.58), 0 4px 14px -2px rgba(0, 0, 0, 0.32)` | Deep floating elevation shadow for Layer 2 overlays. |
+| `--ferry-overlay-blur` | `blur(24px) saturate(180%)` | `blur(24px) saturate(180%)` | Frosted Layer 2 blur (disabled under `prefers-reduced-transparency` and `data-resizing`). |
+| `--ferry-overlay-border` | `rgba(15, 23, 42, 0.12)` | `rgba(255, 255, 255, 0.16)` | Crisp `1px` border on Layer 2 overlays. |
+| `--ferry-overlay-shadow` | `0 24px 48px -12px rgba(15, 23, 42, 0.18), 0 4px 12px -2px rgba(15, 23, 42, 0.08)` | `0 24px 56px -12px rgba(0, 0, 0, 0.66), 0 4px 14px -2px rgba(0, 0, 0, 0.38)` | Flat-edged floating elevation shadow for Layer 2 overlays. |
 | `--ferry-skeleton-base` | `rgba(15, 23, 42, 0.08)` | `rgba(148, 163, 184, 0.14)` | `<USkeleton>` base shimmer fill. |
 | `--ferry-skeleton-highlight` | `rgba(15, 23, 42, 0.16)` | `rgba(226, 232, 240, 0.26)` | `<USkeleton>` sweep highlight. |
 
@@ -64,64 +67,65 @@ Nested containers obey the concentric corner equation $R_{\text{inner}} = \max(0
   --ferry-radius-micro: 0.375rem;  /* 6px */
   --ui-radius: var(--ferry-radius-control);
 
-  /* Porcelain Ambient (Light) */
+  /* Porcelain Ambient (Light Opaque Base) */
   --ferry-tray-base: #eceef2;
   --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 5%, #eceef2);
-  --ferry-ambient-wash:
-    radial-gradient(ellipse 64% 56% at 14% 12%, color-mix(in oklab, var(--ui-color-primary-400) 16%, transparent) 0%, transparent 70%),
-    radial-gradient(ellipse 58% 52% at 86% 20%, color-mix(in oklab, var(--ui-color-primary-500) 11%, transparent) 0%, transparent 72%),
-    radial-gradient(ellipse 62% 54% at 54% 92%, color-mix(in oklab, var(--ui-color-primary-300) 13%, transparent) 0%, transparent 70%);
-
-  --ferry-panel-bg: rgba(255, 255, 255, 0.90);
+  --ferry-ambient-strength: 1;
+  --ferry-panel-bg: #ffffff;
+  --ferry-panel-glass-bg: var(--ferry-panel-bg);
   --ferry-panel-border: rgba(15, 23, 42, 0.07);
+  --ferry-panel-sheen: none;
   --ferry-panel-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
   --ferry-surface-recessed: rgba(236, 238, 242, 0.72);
   --ferry-surface-elevated: #ffffff;
-
-  --ferry-overlay-bg: rgba(255, 255, 255, 0.92);
+  --ferry-overlay-bg: #ffffff;
   --ferry-overlay-nested-bg: #ffffff;
-  --ferry-overlay-blur: blur(16px) saturate(140%);
+  --ferry-overlay-blur: none;
   --ferry-overlay-border: rgba(15, 23, 42, 0.10);
   --ferry-overlay-shadow: 0 20px 44px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.06);
-
-  /* Nuxt UI v4 semantic surface and text mapping */
-  --ui-bg: var(--ferry-panel-bg);
-  --ui-bg-muted: var(--ferry-surface-recessed);
-  --ui-bg-elevated: var(--ferry-surface-elevated);
-  --ui-border: var(--ferry-panel-border);
-  --ui-border-muted: var(--ferry-panel-border);
-  --ui-border-accented: rgba(15, 23, 42, 0.20);
-  --ui-text-muted: var(--ui-color-neutral-600);
-  --ui-text-toned: var(--ui-color-neutral-700);
-  --ui-text-dimmed: var(--ui-color-neutral-600);
 }
 
-.dark {
-  color-scheme: dark;
-
-  /* Obsidian Ambient (Dark) */
-  --ferry-tray-base: #090a0d;
-  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 6%, #090a0d);
+html.ferry-glass {
+  /* Porcelain Ambient (Light Prism Glass) */
+  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 8%, #eceef2);
   --ferry-ambient-wash:
-    radial-gradient(ellipse 66% 56% at 14% 14%, color-mix(in oklab, var(--ui-color-primary-500) 18%, transparent) 0%, transparent 70%),
-    radial-gradient(ellipse 60% 52% at 86% 22%, color-mix(in oklab, var(--ui-color-primary-600) 14%, transparent) 0%, transparent 72%),
-    radial-gradient(ellipse 62% 54% at 54% 90%, color-mix(in oklab, var(--ui-color-primary-400) 12%, transparent) 0%, transparent 70%);
+    radial-gradient(ellipse 64% 56% at 20% 10%, color-mix(in oklab, var(--ui-color-primary-400) calc(24% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 58% 52% at 84% 18%, color-mix(in oklab, var(--ui-color-primary-500) calc(15% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 62% 54% at 52% 94%, color-mix(in oklab, var(--ui-color-primary-300) calc(19% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%);
+  --ferry-panel-bg: rgba(255, 255, 255, 0.82);
+  --ferry-panel-glass-bg: rgba(255, 255, 255, 0.76);
+  --ferry-panel-border: rgba(15, 23, 42, 0.11);
+  --ferry-panel-sheen: linear-gradient(to top, color-mix(in oklab, var(--ferry-accent-analog, var(--ui-color-primary-400)) calc(4.5% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 60%);
+  --ferry-panel-shadow: 0 2px 6px -1px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ferry-surface-recessed: rgba(236, 238, 242, 0.65);
+  --ferry-surface-elevated: rgba(255, 255, 255, 0.88);
+  --ferry-overlay-bg: rgba(255, 255, 255, 0.90);
+  --ferry-glass-menu-bg: rgba(255, 255, 255, 0.95);
+  --ferry-overlay-blur: blur(24px) saturate(180%);
+  --ferry-overlay-border: rgba(15, 23, 42, 0.12);
+  --ferry-overlay-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.18), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+}
 
-  --ferry-panel-bg: rgba(18, 20, 25, 0.88);
-  --ferry-panel-border: rgba(255, 255, 255, 0.07);
-  --ferry-panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
-  --ferry-surface-recessed: rgba(10, 11, 15, 0.65);
-  --ferry-surface-elevated: rgba(34, 37, 45, 0.92);
-
-  --ferry-overlay-bg: rgba(20, 22, 28, 0.92);
-  --ferry-overlay-nested-bg: #16181f;
-  --ferry-overlay-border: rgba(255, 255, 255, 0.11);
-  --ferry-overlay-shadow: 0 24px 52px -12px rgba(0, 0, 0, 0.58), 0 4px 14px -2px rgba(0, 0, 0, 0.32);
-
-  --ui-border-accented: rgba(255, 255, 255, 0.22);
-  --ui-text-muted: color-mix(in srgb, var(--ui-color-neutral-400) 70%, var(--ui-color-neutral-300));
-  --ui-text-toned: color-mix(in srgb, var(--ui-color-neutral-300) 70%, var(--ui-color-neutral-200));
-  --ui-text-dimmed: var(--ui-text-muted);
+html.dark.ferry-glass {
+  /* Obsidian Ambient (Dark Prism Glass) */
+  --ferry-tray-base: #090a0d;
+  --ferry-caption-bg: color-mix(in srgb, var(--ui-color-primary-500) 9%, #090a0d);
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 66% 56% at 20% 12%, color-mix(in oklab, var(--ui-color-primary-500) calc(24% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 60% 52% at 84% 20%, color-mix(in oklab, var(--ui-color-primary-600) calc(18% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 62% 54% at 52% 92%, color-mix(in oklab, var(--ui-color-primary-400) calc(14% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%);
+  --ferry-panel-bg: rgba(18, 20, 25, 0.80);
+  --ferry-panel-glass-bg: rgba(18, 20, 25, 0.74);
+  --ferry-panel-border: rgba(255, 255, 255, 0.12);
+  --ferry-panel-sheen: linear-gradient(to top, color-mix(in oklab, var(--ferry-accent-analog, var(--ui-color-primary-500)) calc(4.5% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 60%);
+  --ferry-panel-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --ferry-surface-recessed: rgba(10, 11, 15, 0.58);
+  --ferry-surface-elevated: rgba(34, 37, 45, 0.82);
+  --ferry-overlay-bg: rgba(20, 23, 31, 0.89);
+  --ferry-glass-menu-bg: rgba(20, 23, 31, 0.94);
+  --ferry-overlay-blur: blur(24px) saturate(180%);
+  --ferry-overlay-border: rgba(255, 255, 255, 0.16);
+  --ferry-overlay-shadow: 0 24px 56px -12px rgba(0, 0, 0, 0.66), 0 4px 14px -2px rgba(0, 0, 0, 0.38);
 }
 
 /* Layer 0: Static Ambient Canvas (0% idle GPU) */
@@ -140,17 +144,31 @@ Nested containers obey the concentric corner equation $R_{\text{inner}} = \max(0
 /* Layer 1: Inset Modular Panel (Zero backdrop-filter) */
 .ferry-panel {
   background-color: var(--ferry-panel-bg);
+  background-image: var(--ferry-panel-sheen);
   border: 1px solid var(--ferry-panel-border);
   border-radius: var(--ferry-radius-panel);
   box-shadow: var(--ferry-panel-shadow);
   overflow: hidden;
 }
 
-/* Layer 2: Floating Overlay (Light blur, teleported to body) */
+.ferry-panel-soft {
+  background-color: var(--ferry-panel-glass-bg);
+}
+
+.ferry-panel[data-slot='root'] {
+  border-radius: var(--ferry-radius-panel);
+  box-shadow: var(--ferry-panel-shadow);
+}
+
+.ferry-panel-soft[data-slot='root'] {
+  background-color: var(--ferry-panel-glass-bg);
+}
+
+/* Layer 2: Floating Overlay (Frosted blur, teleported to body) */
 .ferry-overlay {
   background-color: var(--ferry-overlay-bg);
-  backdrop-filter: var(--ferry-overlay-blur);
   -webkit-backdrop-filter: var(--ferry-overlay-blur);
+  backdrop-filter: var(--ferry-overlay-blur);
   border: 1px solid var(--ferry-overlay-border);
   border-radius: var(--ferry-radius-panel);
   box-shadow: var(--ferry-overlay-shadow);
@@ -161,7 +179,7 @@ Nested containers obey the concentric corner equation $R_{\text{inner}} = \max(0
 
 ## 3. GPU & Compositor Safety Rules (`WebView2` / Chromium)
 
-1. **Zero `backdrop-filter` on Layer 0 and Layer 1:** Because `.ferry-ambient-canvas` is already a soft radial gradient, `rgba(..., 0.88-0.90)` alpha compositing on `.ferry-panel` achieves Ferry's subtle translucency with zero blur passes. Never add `backdrop-filter` to `<main>`, `SiteTabBar`, `ActivityRail`, `SitesSidebar`, `FilePane`, `FileList`, `FileRow`, `BottomDock`, `TerminalView`, or `MonitorPanel`.
+1. **Zero `backdrop-filter` on Layer 0 and Layer 1:** Because `.ferry-ambient-canvas` is already a soft radial prism gradient, `rgba(..., 0.74-0.82)` alpha compositing with `--ferry-panel-sheen` and `--ferry-panel-shadow` on `.ferry-panel` / `.ferry-panel-soft` achieves flat-edged Prism Glass depth with zero blur passes. Never add `backdrop-filter` to `<main>`, `SiteTabBar`, `ActivityRail`, `SitesSidebar`, `FilePane`, `FileList`, `FileRow`, `BottomDock`, `TerminalView`, or `MonitorPanel`.
 2. **Never nest `backdrop-filter` on Layer 2:** Teleported `[role="dialog"]`, `[role="menu"]`, `[role="listbox"]`, and popovers (excluding `[role="tooltip"]`) receive `--ferry-overlay-blur`. Whenever a menu or listbox opens while a `[role="dialog"]` or `[data-companion-panel]` is already open, drop `backdrop-filter: none` and paint opaque `--ferry-overlay-nested-bg` so Blink never bleeds background text through.
 3. **Drop blur during active pointer resize:** Pane, sidebar, and dock splitters set `document.documentElement.dataset.resizing = 'true'` on `pointerdown` and remove it on cleanup. Any active overlay/blur drops to opaque while `data-resizing` is present.
 4. **Static Ambient at rest:** Never attach infinite `@keyframes` to `.ferry-ambient-canvas`. It transitions only when `theme` or `accentColor` changes.
