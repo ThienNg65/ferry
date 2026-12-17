@@ -25,8 +25,12 @@ vi.mock('../main/edit/EditSessionManager', () => ({
 vi.mock('../main/app/AppSettingsStore', () => ({
   AppSettingsStore: { getInstance: () => ({ get: () => ({ bandwidthLimitKBps: 512 }) }) }
 }))
+const transferQueueMock = {
+  setBandwidthLimitKBps: (limit: number) => calls.push(`bandwidth:${limit}`),
+  stopAll: () => calls.push('transfer-stop-all')
+}
 vi.mock('../main/transfer/TransferQueue', () => ({
-  TransferQueue: { getInstance: () => ({ setBandwidthLimitKBps: (limit: number) => calls.push(`bandwidth:${limit}`) }) }
+  TransferQueue: { getInstance: () => transferQueueMock }
 }))
 vi.mock('../main/ssh/KnownHostsStore', () => ({
   KnownHostsStore: {
@@ -91,7 +95,14 @@ describe('startSidecar', () => {
     input.write(`${JSON.stringify({ type: 'init', key: randomBytes(32).toString('base64'), dataDir })}\n`)
     input.write(`${JSON.stringify({ type: 'shutdown' })}\n`)
     await settle()
-    expect(calls.slice(-5)).toEqual(['tail-stop-all', 'session-close-all', 'history-flush', 'edit-dispose', 'exit:0'])
+    expect(calls.slice(-6)).toEqual([
+      'transfer-stop-all',
+      'tail-stop-all',
+      'session-close-all',
+      'history-flush',
+      'edit-dispose',
+      'exit:0'
+    ])
   })
 
   it('exits without touching stores when stdin closes before init', async () => {

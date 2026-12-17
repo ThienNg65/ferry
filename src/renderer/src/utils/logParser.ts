@@ -559,10 +559,18 @@ export function tokenizeLogLine(
   searchRegex: RegExp | null,
   keywordRegex: RegExp | null,
   lineGlobalMatchStart = -1,
-  activeGlobalMatchIndex = -1
+  activeGlobalMatchIndex = -1,
+  raw = false
 ): TokenizedLogLine {
-  const { timestamp, rest } = parseTimestampPrefix(line)
   const ranges = findMatchRanges(line, searchRegex, lineGlobalMatchStart, activeGlobalMatchIndex)
+  if (raw) {
+    return {
+      timestamp: null,
+      timestampTokens: [],
+      restTokens: tokenizeSlice(line, 0, line.length, ranges, keywordRegex)
+    }
+  }
+  const { timestamp, rest } = parseTimestampPrefix(line)
   const tsEnd = timestamp ? line.indexOf(timestamp) + timestamp.length : 0
   const restStart = line.length - rest.length
 

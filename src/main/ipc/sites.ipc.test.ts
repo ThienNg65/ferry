@@ -34,7 +34,8 @@ vi.mock('../bookmarks/BookmarkStore', () => ({
 }))
 
 vi.mock('../sites/SessionImporter', () => ({
-  scanImportCandidates: vi.fn()
+  scanImportCandidates: vi.fn(),
+  scanFileZillaFile: vi.fn()
 }))
 
 async function invoke(channel: string, ...args: unknown[]): Promise<IpcResult<unknown>> {
@@ -45,11 +46,12 @@ async function invoke(channel: string, ...args: unknown[]): Promise<IpcResult<un
 
 describe('sites.ipc', () => {
   let scanImportCandidates: typeof import('../sites/SessionImporter').scanImportCandidates
+  let scanFileZillaFile: typeof import('../sites/SessionImporter').scanFileZillaFile
 
   beforeEach(async () => {
     registered.clear()
     vi.clearAllMocks()
-    ;({ scanImportCandidates } = await import('../sites/SessionImporter'))
+    ;({ scanImportCandidates, scanFileZillaFile } = await import('../sites/SessionImporter'))
     const { registerSitesHandlers } = await import('./sites.ipc')
     registerSitesHandlers()
   })
@@ -94,6 +96,13 @@ describe('sites.ipc', () => {
     vi.mocked(scanImportCandidates).mockReturnValueOnce([{ name: 'imported', host: 'h', username: 'u' }] as never)
     const result = await invoke('sites:import-scan')
     expect(result).toEqual({ ok: true, data: [{ name: 'imported', host: 'h', username: 'u' }] })
+  })
+
+  it('sites:import-filezilla forwards filePath and returns parsed result', async () => {
+    vi.mocked(scanFileZillaFile).mockResolvedValueOnce({ candidates: [], skippedNonSftp: 2 })
+    const result = await invoke('sites:import-filezilla', '/tmp/sitemanager.xml')
+    expect(scanFileZillaFile).toHaveBeenCalledWith('/tmp/sitemanager.xml')
+    expect(result).toEqual({ ok: true, data: { candidates: [], skippedNonSftp: 2 } })
   })
 
   it('wraps an underlying SiteStore throw into an error envelope', async () => {
@@ -224,4 +233,14 @@ describe('sites.ipc', () => {
     expect(badHeader).toMatchObject({ ok: false, code: 'VALIDATION' })
   })
 
+  it('sites:create forwards valid forwardAgent and rejects non-boolean forwardAgent', async () => {
+    siteStoreMock.create.mockReturnValueOnce({ id: '10', name: 'fwd', forwardAgent: true })
+    const input = { name: 'fwd', host: 'h', port: 22, username: 'u', authMethod: 'agent', forwardAgent: true }
+    const okRes = await invoke('sites:create', input)
+    expect(siteStoreMock.create).toHaveBeenCalledWith(input)
+    expect(okRes).toEqual({ ok: true, data: { id: '10', name: 'fwd', forwardAgent: true } })
+
+    const badRes = await invoke('sites:create', { ...input, forwardAgent: 'yes' })
+    expect(badRes).toMatchObject({ ok: false, code: 'VALIDATION' })
+  })
 })

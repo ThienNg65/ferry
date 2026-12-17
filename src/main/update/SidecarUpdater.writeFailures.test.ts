@@ -28,6 +28,7 @@ describe('SidecarUpdater installer write failures', () => {
     return new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
       downloadDir: dir,
+      platform: 'win32',
       fetchImpl,
       createWriteStreamImpl: ((filePath: string) => makeStream(filePath)) as typeof import('fs').createWriteStream
     })

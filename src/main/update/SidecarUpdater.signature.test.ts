@@ -53,6 +53,7 @@ describe('SidecarUpdater manifest signature', () => {
   function updaterFor(feed: ReturnType<typeof makeFeed>, updatePublicKey: string | undefined = trustedPem) {
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
       fetchImpl: feed.fetchImpl,
       updatePublicKey
     })

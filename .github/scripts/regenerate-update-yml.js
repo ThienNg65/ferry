@@ -28,54 +28,72 @@ function findUniqueInstaller(distDir, version) {
   return exeName;
 }
 
-/** Builds standard Neutralino `latest.yml` content for an installer. */
-function buildLatestYml({ version, exeName, sha512, size, releaseDate }) {
+function resolveTargetArtifact({ distDir, version, artifactPath }) {
+  if (artifactPath) {
+    const resolved = path.resolve(artifactPath);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      throw new Error(`regenerate-update-yml: artifact does not exist: ${resolved}`);
+    }
+    return {
+      artifactName: path.basename(resolved),
+      artifactPath: resolved,
+      isDefaultWindows: false
+    };
+  }
+  const exeName = findUniqueInstaller(distDir, version);
+  return {
+    artifactName: exeName,
+    artifactPath: path.join(distDir, exeName),
+    isDefaultWindows: true
+  };
+}
+
+function buildLatestYml({ version, exeName, artifactName, sha512, size, releaseDate }) {
+  const fileName = artifactName || exeName;
   return `version: ${version}
 files:
-  - url: ${exeName}
+  - url: ${fileName}
     sha512: ${sha512}
     size: ${size}
-path: ${exeName}
+path: ${fileName}
 sha512: ${sha512}
 releaseDate: '${releaseDate}'
 `;
 }
 
-/**
- * Recomputes SHA-512/size for the signed `Ferry-Setup-<version>.exe` in `distDir`,
- * deletes any stale `*.blockmap` files, and writes `latest.yml`.
- */
-function regenerateUpdateYml({ distDir, version, releaseDate = new Date().toISOString() }) {
-  const exeName = findUniqueInstaller(distDir, version);
-  const exePath = path.join(distDir, exeName);
+function regenerateUpdateYml({ distDir, version, releaseDate = new Date().toISOString(), artifactPath, manifestName = "latest.yml" }) {
+  const target = resolveTargetArtifact({ distDir, version, artifactPath });
 
-  // Signing changes the exe's bytes, so pre-signing latest.yml and any *.blockmap
-  // are stale; remove blockmaps so clients perform a verified full download.
-  for (const entry of fs.readdirSync(distDir)) {
-    if (/\.blockmap$/i.test(entry)) {
-      fs.rmSync(path.join(distDir, entry), { force: true });
+  if (target.isDefaultWindows) {
+    for (const entry of fs.readdirSync(distDir)) {
+      if (/\.blockmap$/i.test(entry)) {
+        fs.rmSync(path.join(distDir, entry), { force: true });
+      }
     }
   }
 
-  const exeBuf = fs.readFileSync(exePath);
+  const exeBuf = fs.readFileSync(target.artifactPath);
   const sha512 = crypto.createHash("sha512").update(exeBuf).digest("base64");
   const size = exeBuf.length;
-  const latestYml = buildLatestYml({ version, exeName, sha512, size, releaseDate });
-  fs.writeFileSync(path.join(distDir, "latest.yml"), latestYml, "utf8");
-  return { exeName, sha512, size, latestYml };
+  const latestYml = buildLatestYml({ version, artifactName: target.artifactName, sha512, size, releaseDate });
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, manifestName), latestYml, "utf8");
+  return { exeName: target.artifactName, artifactName: target.artifactName, manifestName, sha512, size, latestYml };
 }
 
-/** Parses and validates `dist/latest.yml` against the installer bytes on disk. */
-function verifyUpdateYml({ distDir, expectedVersion }) {
-  const exeName = findUniqueInstaller(distDir, expectedVersion);
-  const exePath = path.join(distDir, exeName);
-  const manifestPath = path.join(distDir, "latest.yml");
+function verifyUpdateYml({ distDir, expectedVersion, artifactPath, manifestName = "latest.yml" }) {
+  const target = resolveTargetArtifact({ distDir, version: expectedVersion, artifactPath });
+  const exeName = target.artifactName;
+  const exePath = target.artifactPath;
+  const manifestPath = path.join(distDir, manifestName);
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`verify-update-yml: missing ${manifestPath}`);
   }
-  const blockmaps = fs.readdirSync(distDir).filter((f) => /\.blockmap$/i.test(f));
-  if (blockmaps.length > 0) {
-    throw new Error(`verify-update-yml: unexpected stale blockmap file(s): ${blockmaps.join(", ")}`);
+  if (target.isDefaultWindows) {
+    const blockmaps = fs.readdirSync(distDir).filter((f) => /\.blockmap$/i.test(f));
+    if (blockmaps.length > 0) {
+      throw new Error(`verify-update-yml: unexpected stale blockmap file(s): ${blockmaps.join(", ")}`);
+    }
   }
 
   const yamlText = fs.readFileSync(manifestPath, "utf8");
@@ -140,8 +158,8 @@ function parsePrivateKey(raw) {
  * When `expectedPublicKeyPem` is given, the signature must verify against it, so a signing key that
  * does not pair with the key embedded in the app fails the release instead of silently blocking updates.
  */
-function signUpdateYml({ distDir, privateKeyPem, expectedPublicKeyPem }) {
-  const manifestPath = path.join(distDir, "latest.yml");
+function signUpdateYml({ distDir, privateKeyPem, expectedPublicKeyPem, manifestName = "latest.yml" }) {
+  const manifestPath = path.join(distDir, manifestName);
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`sign-update-yml: missing ${manifestPath}`);
   }
@@ -155,18 +173,25 @@ function signUpdateYml({ distDir, privateKeyPem, expectedPublicKeyPem }) {
     throw new Error("sign-update-yml: UPDATE_SIGNING_PRIVATE_KEY does not match FERRY_UPDATE_PUBLIC_KEY");
   }
   const encoded = signature.toString("base64url");
-  fs.writeFileSync(path.join(distDir, "latest.yml.sig"), encoded, "utf8");
+  fs.writeFileSync(path.join(distDir, `${manifestName}.sig`), encoded, "utf8");
   return { signature: encoded };
+}
+
+function readFlagValue(argv, flag) {
+  const idx = argv.indexOf(flag);
+  return idx !== -1 && idx + 1 < argv.length ? argv[idx + 1] : undefined;
 }
 
 function main(argv = process.argv.slice(2)) {
   const repoRoot = path.join(__dirname, "..", "..");
-  const distDir = path.join(repoRoot, "dist");
+  const distDirArg = readFlagValue(argv, "--dist-dir");
+  const distDir = distDirArg ? path.resolve(distDirArg) : path.join(repoRoot, "dist");
+  const artifactPath = readFlagValue(argv, "--artifact");
+  const manifestName = readFlagValue(argv, "--manifest") || "latest.yml";
   const pkgVersion = require(path.join(repoRoot, "package.json")).version;
 
   const verifyMode = argv.includes("--verify");
-  const versionFlagIdx = argv.indexOf("--version");
-  const flagVersion = versionFlagIdx !== -1 ? argv[versionFlagIdx + 1] : undefined;
+  const flagVersion = readFlagValue(argv, "--version");
   const expectedVersion = flagVersion || pkgVersion;
 
   if (flagVersion && flagVersion !== pkgVersion) {
@@ -179,23 +204,24 @@ function main(argv = process.argv.slice(2)) {
     signUpdateYml({
       distDir,
       privateKeyPem: process.env.UPDATE_SIGNING_PRIVATE_KEY,
-      expectedPublicKeyPem: process.env.FERRY_UPDATE_PUBLIC_KEY
+      expectedPublicKeyPem: process.env.FERRY_UPDATE_PUBLIC_KEY,
+      manifestName
     });
-    console.log("Signed dist/latest.yml -> dist/latest.yml.sig.");
+    console.log(`Signed ${path.join(distDir, manifestName)} -> ${path.join(distDir, `${manifestName}.sig`)}.`);
     return;
   }
 
   if (verifyMode) {
-    const info = verifyUpdateYml({ distDir, expectedVersion });
+    const info = verifyUpdateYml({ distDir, expectedVersion, artifactPath, manifestName });
     console.log(
-      `Verified dist/latest.yml for ${info.exeName} (version=${expectedVersion}, size=${info.size}, sha512=${info.sha512.slice(0, 12)}...).`
+      `Verified ${manifestName} for ${info.exeName} (version=${expectedVersion}, size=${info.size}, sha512=${info.sha512.slice(0, 12)}...).`
     );
     return;
   }
 
-  const info = regenerateUpdateYml({ distDir, version: expectedVersion });
+  const info = regenerateUpdateYml({ distDir, version: expectedVersion, artifactPath, manifestName });
   console.log(
-    `Regenerated dist/latest.yml for signed ${info.exeName} (size=${info.size}, sha512 updated).`
+    `Regenerated ${manifestName} for signed ${info.exeName} (size=${info.size}, sha512 updated).`
   );
 }
 
