@@ -2,6 +2,13 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
+## [1.14.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.14.0...ferry-v1.14.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **release:** compare public asset blobs by Git SHA for &gt;1MB files ([#502](https://github.com/ThienNg65/ferry/issues/502)) ([1ae0f9e](https://github.com/ThienNg65/ferry/commit/1ae0f9e017cac14ef4fa553c6fb1dba551ba72be))
+
 ## [1.14.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.13.0...ferry-v1.14.0) (2026-12-17)
 
 
