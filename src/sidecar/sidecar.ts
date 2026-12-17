@@ -1,3 +1,5 @@
+import { randomBytes } from 'crypto'
+import { createServer as createHttpServer, type Server as HttpServer } from 'http'
 import type { Readable } from 'stream'
 import { logAppEvent } from '../main/host/appLog'
 import { setHost } from '../main/host/host'
@@ -19,9 +21,11 @@ import { registerUpdaterExitHandler } from '../main/update/SidecarUpdater'
 import { cleanupAllStagedDrops } from '../main/fs/LocalFsService'
 import { host } from '../main/host/host'
 import { createNodeHost } from './nodeHost'
-import { serve, type WriteLine } from './protocol'
+import { encodeLine, serve, type WriteLine } from './protocol'
+import { createStageDropHttpHandler } from './wsExtension'
 
 export const SHUTDOWN_DEADLINE_MS = 5_000
+const STAGE_DROP_CLOSE_TIMEOUT_MS = 1_000
 
 export function initSidecarServices(): void {
   registerUpdaterExitHandler(requestSidecarShutdown)
@@ -120,14 +124,74 @@ export async function requestSidecarShutdown(code = 0): Promise<void> {
   process.exit(code)
 }
 
-export function startSidecar(input: Readable, write: WriteLine, exit: (code: number) => void): void {
+export interface StartSidecarOptions {
+  enableStageDropServer?: boolean
+}
+
+export function startSidecar(
+  input: Readable,
+  write: WriteLine,
+  exit: (code: number) => void,
+  options?: StartSidecarOptions
+): void {
   let ready = false
   let closing = false
+  let stageDropServer: HttpServer | null = null
+
+  const closeStageDropServer = async (): Promise<void> => {
+    const srv = stageDropServer
+    stageDropServer = null
+    if (!srv) {
+      return
+    }
+    await new Promise<void>((resolve) => {
+      let settled = false
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, STAGE_DROP_CLOSE_TIMEOUT_MS)
+      timer.unref?.()
+      try {
+        srv.close(finish)
+        srv.closeAllConnections?.()
+      } catch {
+        finish()
+      }
+    })
+  }
+
+  const startStdioStageDropServer = (): void => {
+    const token = randomBytes(32).toString('hex')
+    const handler = createStageDropHttpHandler(Buffer.from(token, 'utf8'), '')
+    const srv = createHttpServer((req, res) => {
+      void handler(req, res)
+    })
+    srv.requestTimeout = 0
+    srv.headersTimeout = 15_000
+    stageDropServer = srv
+    srv.on('error', (err) => {
+      logAppEvent('warn', 'sidecar.stage_drop_server_error', {
+        message: err instanceof Error ? err.message : String(err)
+      })
+    })
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      if (addr && typeof addr === 'object' && !closing) {
+        write(encodeLine({ event: 'sidecar:directEndpoint', payload: { port: addr.port, token } }))
+      }
+    })
+    srv.unref?.()
+  }
+
   const runShutdown = async (code = 0): Promise<void> => {
     if (closing) {
       return
     }
     closing = true
+    await closeStageDropServer()
     if (ready) {
       try {
         await shutdownSidecarServices()
@@ -144,6 +208,9 @@ export function startSidecar(input: Readable, write: WriteLine, exit: (code: num
       setHost(createNodeHost(Buffer.from(key, 'base64'), dataDir, write))
       ready = true
       initSidecarServices()
+      if (options?.enableStageDropServer) {
+        startStdioStageDropServer()
+      }
     },
     shutdown: () => runShutdown(0)
   })
