@@ -2,6 +2,50 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
+## [1.14.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.13.0...ferry-v1.14.0) (2026-12-17)
+
+
+### Features
+
+* add on-demand remote folder size calculation in Properties dialog ([#317](https://github.com/ThienNg65/ferry/issues/317)) ([#492](https://github.com/ThienNg65/ferry/issues/492)) ([44afc48](https://github.com/ThienNg65/ferry/commit/44afc480d0d8c3f9db47977d129938bd7a43e91b))
+* **distribution:** add Linux arm64 release pipeline and Flathub manifest generator ([#467](https://github.com/ThienNg65/ferry/issues/467)) ([021c841](https://github.com/ThienNg65/ferry/commit/021c8415413098590782f9537be16b6ee5d1cb2b))
+* **files:** add Copy Path submenu and site Web URL mapping ([#483](https://github.com/ThienNg65/ferry/issues/483)) ([9a90519](https://github.com/ThienNg65/ferry/commit/9a90519dc8887d95c161a69d7b88bf9d7509470e))
+* **macos:** enable unsigned direct beta publishing and harden keychain upgrade ([#485](https://github.com/ThienNg65/ferry/issues/485)) ([6970b53](https://github.com/ThienNg65/ferry/commit/6970b536fcd6051a6b875b2566d368a03e36929a))
+* preserve LF/CRLF line endings and UTF-8 BOM in built-in editor ([#484](https://github.com/ThienNg65/ferry/issues/484)) ([9a0b65d](https://github.com/ThienNg65/ferry/commit/9a0b65d60dcba727f2d740a3ed78747bfaf7d159))
+* **release:** automate WinGet package PR on stable releases ([#466](https://github.com/ThienNg65/ferry/issues/466)) ([00602d7](https://github.com/ThienNg65/ferry/commit/00602d7bf88d75e13b419d15d4001a53bd4012ec))
+* **sites:** import saved SFTP sites from FileZilla sitemanager.xml ([#482](https://github.com/ThienNg65/ferry/issues/482)) ([13c6623](https://github.com/ThienNg65/ferry/commit/13c6623051f7efab0bf41ecc3b1a0b69fb54d666))
+* **ssh:** add opt-in per-site SSH agent forwarding ([#319](https://github.com/ThienNg65/ferry/issues/319)) ([#490](https://github.com/ThienNg65/ferry/issues/490)) ([d098ac0](https://github.com/ThienNg65/ferry/commit/d098ac04288ca99506ed91534fbdc1bebca8f54f))
+
+
+### Bug Fixes
+
+* **a11y:** label chmod permission checkboxes ([#445](https://github.com/ThienNg65/ferry/issues/445)) ([7400cf1](https://github.com/ThienNg65/ferry/commit/7400cf1655801de9635f254709bf55cdc360d466))
+* **companion:** cancel built-in Gemini 429 response body ([#458](https://github.com/ThienNg65/ferry/issues/458)) ([#471](https://github.com/ThienNg65/ferry/issues/471)) ([18153c7](https://github.com/ThienNg65/ferry/commit/18153c7d3cc7dfb62d4eee099e2fddaef486d107))
+* **cross-platform:** unify Linux XDG data dir, POSIX 0o600 stores, stdio /stage-drop, and emitBatch IPC ([#497](https://github.com/ThienNg65/ferry/issues/497)) ([de4a2b8](https://github.com/ThienNg65/ferry/commit/de4a2b87f1c7ce32f9c476eb8ce915de82f7f025))
+* **layout:** gate quick layout controls behind Pro ([#444](https://github.com/ThienNg65/ferry/issues/444)) ([f833d08](https://github.com/ThienNg65/ferry/commit/f833d0895ca71f529cafe59dd97232a2a545cefd))
+* **linux:** emit extClientDisconnect when sidecar exits unexpectedly ([#480](https://github.com/ThienNg65/ferry/issues/480)) ([7502f0e](https://github.com/ThienNg65/ferry/commit/7502f0e59b2d49fe5b38fa25ff9465da02f83f96))
+* **linux:** emit GTK4 window lifecycle events and windowClose hooks ([#481](https://github.com/ThienNg65/ferry/issues/481)) ([2d9cf46](https://github.com/ThienNg65/ferry/commit/2d9cf46a17c9512a37a8da62b7d8a09a9caabcce))
+* **linux:** harden GTK4/WebKitGTK shell lifecycle, scheme loading, and packaging ([#499](https://github.com/ThienNg65/ferry/issues/499)) ([d4b8c40](https://github.com/ThienNg65/ferry/commit/d4b8c40fdfdf46677660c0cad61663aa66a7163e))
+* **linux:** return live GTK4 window dimensions from window.getSize ([#479](https://github.com/ThienNg65/ferry/issues/479)) ([fd7b620](https://github.com/ThienNg65/ferry/commit/fd7b620c5dc1f0bbd6df2658e4a53a6a5bda75a5))
+* **macos:** emit NSWindowDelegate lifecycle events for renderer sync ([#472](https://github.com/ThienNg65/ferry/issues/472)) ([e52a990](https://github.com/ThienNg65/ferry/commit/e52a9907147e997c1a23cb0e5433bb3a416de6b8))
+* **macos:** harden Swift shell shortcuts, crash recovery, sidecar RPC, and Direct packaging ([#498](https://github.com/ThienNg65/ferry/issues/498)) ([636b473](https://github.com/ThienNg65/ferry/commit/636b473fd326cf2488c6fdcbacfe8caa5baf244e))
+* **macos:** retry hdiutil create on transient resource busy ([#487](https://github.com/ThienNg65/ferry/issues/487)) ([5dae9a6](https://github.com/ThienNg65/ferry/commit/5dae9a6c5868d87dee9b52fe54831e586b323755))
+* **resilience:** bound Linux portable updater wait loop and clean failed stagingDir ([#453](https://github.com/ThienNg65/ferry/issues/453)) ([#470](https://github.com/ThienNg65/ferry/issues/470)) ([c830c97](https://github.com/ThienNg65/ferry/commit/c830c97867e3c6dac8ebf37d032d341f0fc86726))
+* **resilience:** fix TailManager backpressure and cancel TransferQueue jobs on teardown ([#331](https://github.com/ThienNg65/ferry/issues/331)) ([#367](https://github.com/ThienNg65/ferry/issues/367)) ([6a78630](https://github.com/ThienNg65/ferry/commit/6a7863034414dd9d983e685096e0d37004128e49))
+* **security:** block macOS and Linux executable extensions on remote external open ([#451](https://github.com/ThienNg65/ferry/issues/451)) ([#469](https://github.com/ThienNg65/ferry/issues/469)) ([ed561bd](https://github.com/ThienNg65/ferry/commit/ed561bd38b5dd1d0b0b264fdcb8d5b0fc466e20a))
+* **ssh:** add connect timeout for remote port-forwarding target sockets ([#473](https://github.com/ThienNg65/ferry/issues/473)) ([bfd5a9a](https://github.com/ThienNg65/ferry/commit/bfd5a9a90966012a47d440c8ab85a1eea1c6cf18))
+
+
+### Documentation
+
+* **release:** add workspace demo GIF to public README ([6d6623f](https://github.com/ThienNg65/ferry/commit/6d6623fa5ba1a04c6c09b0f52597f22983dd2de2))
+* **release:** update public README template for cross-platform and v1.13 features ([f92196b](https://github.com/ThienNg65/ferry/commit/f92196b315450f32cd6ed280ce4750f106279d3e))
+
+
+### Tests
+
+* **docs:** assert PROJECT_MAP Node version alignment with CI baseline ([#450](https://github.com/ThienNg65/ferry/issues/450)) ([286a973](https://github.com/ThienNg65/ferry/commit/286a97361f3716220086bc069b711c929ed87904))
+
 ## [1.13.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.12.0...ferry-v1.13.0) (2026-12-15)
 
 
