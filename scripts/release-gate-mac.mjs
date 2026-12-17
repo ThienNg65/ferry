@@ -124,20 +124,49 @@ async function runSidecarHandshake(isolatedHome) {
       env: { ...process.env, HOME: isolatedHome },
       stdio: ['pipe', 'pipe', 'pipe']
     })
+    child.stdin.on('error', () => {})
     let buf = ''
+    let stderrTail = ''
     let settled = false
+    let exited = false
+    const exitWaiters = []
+    const markExited = () => {
+      if (exited) return
+      exited = true
+      while (exitWaiters.length > 0) exitWaiters.shift()()
+    }
+    const waitForExit = () =>
+      exited
+        ? Promise.resolve()
+        : new Promise((resolveExit) => {
+            const killTimer = setTimeout(() => {
+              try {
+                child.kill('SIGKILL')
+              } catch {}
+              resolveExit()
+            }, 2000)
+            killTimer.unref()
+            exitWaiters.push(() => {
+              clearTimeout(killTimer)
+              resolveExit()
+            })
+          })
     const done = (result) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      try {
-        child.stdin.write(`${JSON.stringify({ type: 'shutdown' })}\n`)
-        child.stdin.end()
-      } catch {}
-      setTimeout(() => child.kill('SIGKILL'), 2000).unref()
-      resolveRun(result)
+      if (!exited && !child.stdin.destroyed) {
+        try {
+          child.stdin.write(`${JSON.stringify({ type: 'shutdown' })}\n`)
+          child.stdin.end()
+        } catch {}
+      }
+      void waitForExit().then(() => resolveRun(result))
     }
     const timer = setTimeout(() => done({ ok: false, error: 'sidecar timeout' }), 20_000)
+    child.stderr.on('data', (chunk) => {
+      stderrTail = `${stderrTail}${chunk.toString('utf8')}`.slice(-1000)
+    })
     child.stdout.on('data', (chunk) => {
       buf += chunk.toString('utf8')
       let nl
@@ -153,8 +182,15 @@ async function runSidecarHandshake(isolatedHome) {
         } catch {}
       }
     })
-    child.on('error', (err) => done({ ok: false, error: String(err) }))
-    child.on('exit', (code) => done({ ok: false, error: `exited early (${code})` }))
+    child.on('error', (err) => {
+      markExited()
+      done({ ok: false, error: String(err) })
+    })
+    child.on('exit', (code) => {
+      markExited()
+      const detail = stderrTail.trim()
+      done({ ok: false, error: detail ? `exited early (${code}): ${detail}` : `exited early (${code})` })
+    })
     child.stdin.write(`${JSON.stringify({ type: 'init', key, dataDir })}\n`)
     child.stdin.write(`${JSON.stringify({ id: 'gate-license', channel: 'license:getStatus', args: [] })}\n`)
   })
@@ -250,7 +286,9 @@ try {
     JSON.stringify(licenseData ?? sidecar.license ?? null)
   )
 } finally {
-  rmSync(isolatedHome, { recursive: true, force: true })
+  try {
+    rmSync(isolatedHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  } catch {}
 }
 
 if (failures.length > 0) {
