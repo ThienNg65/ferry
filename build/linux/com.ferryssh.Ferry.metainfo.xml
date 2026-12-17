@@ -17,6 +17,13 @@
   <launchable type="desktop-id">com.ferryssh.Ferry.desktop</launchable>
   <url type="homepage">https://www.ferryssh.com</url>
   <url type="help">https://www.ferryssh.com/docs</url>
+  <url type="bugtracker">https://github.com/ThienNg65/ferry-release/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Dual-pane SFTP and integrated SSH terminal</caption>
+      <image>https://raw.githubusercontent.com/ThienNg65/ferry-release/main/assets/files.jpg</image>
+    </screenshot>
+  </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
     <release version="1.12.0" date="2026-12-13" />

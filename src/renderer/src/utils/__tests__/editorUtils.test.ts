@@ -12,6 +12,8 @@ import { lintDocumentText } from '../editorDiagnostics'
 import { detectLanguageId } from '../editorLanguages'
 import {
   convertLineEndings,
+  detectTextLineEnding,
+  formatTextForSave,
   decodeBase64Utf8,
   dedupeLines,
   encodeBase64Utf8,
@@ -109,6 +111,12 @@ describe('editorTransforms & customCss', () => {
     expect(dedupeLines('a\na\nb')).toBe('a\nb')
     expect(trimTrailingWhitespace('hello   \nworld\t')).toBe('hello\nworld')
     expect(convertLineEndings('a\nb', 'CRLF')).toBe('a\r\nb')
+    expect(detectTextLineEnding('a\nb\n')).toBe('LF')
+    expect(detectTextLineEnding('a\r\nb\r\n')).toBe('CRLF')
+    expect(detectTextLineEnding('a\r\nb\nc')).toBe('Mixed')
+    expect(formatTextForSave('a\nb', 'CRLF', false)).toBe('a\r\nb')
+    expect(formatTextForSave('a\r\nb', 'LF', true)).toBe('\uFEFFa\nb')
+    expect(formatTextForSave('\uFEFFa\nb', 'LF', false)).toBe('a\nb')
     expect(decodeBase64Utf8(encodeBase64Utf8('Ferry 🚀'))).toBe('Ferry 🚀')
   })
 

@@ -61,13 +61,13 @@ function stepEnv(stepLines) {
 function assertNoReleaseCredentials(envLines, context) {
   assert.doesNotMatch(
     envLines.join('\n'),
-    /^\s*(?:GH_TOKEN|PUBLIC_RELEASE_TOKEN|SOURCE_RELEASE_TOKEN|SIGNPATH_API_TOKEN|LEGACY_TOKEN|RELEASE_SYNC_TOKEN):/m,
+    /^\s*(?:GH_TOKEN|PUBLIC_RELEASE_TOKEN|SOURCE_RELEASE_TOKEN|SIGNPATH_API_TOKEN|LEGACY_TOKEN|RELEASE_SYNC_TOKEN|WINGET_PR_TOKEN):/m,
     `${context} must not inherit release credentials`
   )
 }
 
 test('release jobs do not expose publishing credentials at job scope', () => {
-  for (const name of ['release-please', 'sync-public-readme', 'publish-assets', 'publish-linux-x64']) {
+  for (const name of ['release-please', 'sync-public-readme', 'publish-assets', 'publish-linux-x64', 'publish-linux-arm64']) {
     const env = findBlock(job(name), 'env', 4)
     assertNoReleaseCredentials(env, `${name} job environment`)
   }
@@ -92,7 +92,7 @@ test('release PR VERSION sync receives token only in its dedicated step', () => 
 })
 
 test('public repository visibility checks use an unauthenticated read', () => {
-  for (const name of ['sync-public-readme', 'publish-assets', 'publish-linux-x64']) {
+  for (const name of ['sync-public-readme', 'publish-assets', 'publish-linux-x64', 'publish-linux-arm64']) {
     const verify = step(job(name), 'Verify public publishing access')
     assertNoReleaseCredentials(stepEnv(verify), `${name} visibility check`)
     assert.match(verify.join('\n'), /curl --fail --silent --show-error/)
@@ -173,6 +173,10 @@ test('GitHub CLI publishing and legacy bridge credentials remain step-scoped', (
   assert.match(stepEnv(legacy).join('\n'), /^\s+LEGACY_TOKEN: \$\{\{ secrets\.RELEASE_TOKEN \|\| secrets\.GITHUB_TOKEN \}\}$/m)
   assert.match(legacy.join('\n'), /GH_TOKEN="\$LEGACY_TOKEN" gh release upload/)
   assert.doesNotMatch(stepEnv(legacy).join('\n'), /^\s+GH_TOKEN:/m)
+
+  const wingetPr = step(publishJob, 'Publish WinGet package PR')
+  assert.match(stepEnv(wingetPr).join('\n'), /^\s+WINGET_PR_TOKEN: \$\{\{ secrets\.WINGET_PR_TOKEN \}\}$/m)
+  assert.doesNotMatch(stepEnv(wingetPr).join('\n'), /^\s+(?:GH_TOKEN|PUBLIC_RELEASE_TOKEN|SOURCE_RELEASE_TOKEN):/m)
 })
 
 test('publish-linux-x64 build steps receive no publishing credentials and upload stays step-scoped', () => {
@@ -201,4 +205,73 @@ test('publish-linux-x64 build steps receive no publishing credentials and upload
   assert.match(stepEnv(detect).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
   const upload = step(linuxJob, 'Upload Linux x64 assets to public GitHub Release')
   assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+})
+
+test('publish-linux-arm64 build steps receive no publishing credentials and upload stays step-scoped', () => {
+  const linuxArm64Job = job('publish-linux-arm64')
+  const untrustedSteps = [
+    'Resolve release target',
+    'Verify checked-out release tag commit',
+    'Verify public publishing access',
+    'Verify package version matches release tag',
+    'Install Linux ARM64 build and packaging dependencies',
+    'Run Rust clippy and unit tests for Linux shell',
+    'Build and package Linux ARM64 release artifacts',
+    'Run Linux ARM64 release smoke test',
+    'Verify .deb and .rpm in clean Ubuntu 24.04 and Fedora containers',
+    'Generate and verify Linux ARM64 update manifest',
+    'Sign Linux ARM64 update manifest',
+    'Trigger website rebuild after Linux ARM64 publish'
+  ]
+  for (const name of untrustedSteps) {
+    assertNoReleaseCredentials(stepEnv(step(linuxArm64Job, name)), `publish-linux-arm64.${name}`)
+  }
+  assertNoReleaseCredentials(stepUsing(linuxArm64Job, 'actions/checkout'), 'publish-linux-arm64 checkout')
+  assertNoReleaseCredentials(stepUsing(linuxArm64Job, 'actions/setup-node'), 'publish-linux-arm64 setup-node')
+
+  const detect = step(linuxArm64Job, 'Detect published Linux ARM64 assets')
+  assert.match(stepEnv(detect).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+  const upload = step(linuxArm64Job, 'Upload Linux ARM64 assets to public GitHub Release')
+  assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+})
+
+test('macos-direct build steps receive no publishing credentials and publish steps keep GH_TOKEN step-scoped', () => {
+  const preflightJob = job('preflight', macosLines)
+  for (const name of [
+    'Check release target and signing credentials',
+    'Verify public publishing access',
+    'Decide macOS Direct build and publish state'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(preflightJob, name)), `macos-direct.preflight.${name}`)
+  }
+  const detectPreflight = step(preflightJob, 'Detect published macOS Direct assets')
+  assert.match(stepEnv(detectPreflight).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+
+  const buildJob = job('build-direct', macosLines)
+  for (const name of [
+    'Verify checked-out release tag commit',
+    'Prepare Developer ID keychain and notarization key',
+    'Build Direct DMG (${{ matrix.arch }})',
+    'Run macOS Direct Release Gate (${{ matrix.arch }})',
+    'Clean up temporary signing credentials'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(buildJob, name)), `macos-direct.build-direct.${name}`)
+  }
+
+  const publishJob = job('publish-and-update-cask', macosLines)
+  for (const name of [
+    'Verify public publishing access',
+    'Generate and verify macOS Direct update manifests',
+    'Sign macOS Direct update manifests',
+    'Generate Casks/ferry.rb and SHA256SUMS-macos',
+    'Open Homebrew Tap PR when HOMEBREW_TAP_TOKEN is configured',
+    'Trigger website rebuild after macOS Direct publish'
+  ]) {
+    assertNoReleaseCredentials(stepEnv(step(publishJob, name)), `macos-direct.publish-and-update-cask.${name}`)
+  }
+
+  const upload = step(publishJob, 'Upload macOS Direct assets to public GitHub Release')
+  assert.match(stepEnv(upload).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
+  const notes = step(publishJob, 'Update public release notes with macOS downloads')
+  assert.match(stepEnv(notes).join('\n'), /^\s+GH_TOKEN: \$\{\{ secrets\.PUBLIC_RELEASE_TOKEN \}\}$/m)
 })

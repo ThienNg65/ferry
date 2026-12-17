@@ -1203,7 +1203,9 @@ export class SidecarUpdater extends EventEmitter {
         throw new Error('Extracted Linux update archive is missing Ferry binaries')
       }
       const swapScript = [
-        'while kill -0 "$1" 2>/dev/null; do sleep 0.1; done',
+        'trap \'rm -rf "$3"\' EXIT',
+        'i=0',
+        'while kill -0 "$1" 2>/dev/null; do i=$((i + 1)); if [ "$i" -ge 300 ]; then exit 1; fi; sleep 0.1; done',
         'rm -rf "$4"',
         'if mv "$2" "$4"; then',
         '  if mv "$3" "$2"; then',
@@ -1211,9 +1213,12 @@ export class SidecarUpdater extends EventEmitter {
         '    exec "$2/ferry" >/dev/null 2>&1 &',
         '  else',
         '    mv "$4" "$2"',
+        '    exit 1',
         '  fi',
+        'else',
+        '  exit 1',
         'fi'
-      ].join('; ')
+      ].join('\n')
       const child = this.deps.spawnImpl('/bin/sh', ['-c', swapScript, 'ferry-updater', String(process.pid), portableRoot, stagingDir, backupDir], {
         detached: true,
         stdio: 'ignore'

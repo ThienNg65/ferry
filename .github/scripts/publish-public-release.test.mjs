@@ -75,7 +75,7 @@ test('validatePublicReadme accepts the checked-in template and rejects private r
   assert.throws(() => validatePublicReadme('API: https://api.github.com/repos/ThienNg65/ferry/releases', 'ThienNg65/ferry'), /private source link/)
 })
 
-test('formatPublicReleaseBody lists Microsoft Store, Windows, and Linux x64 packages', () => {
+test('formatPublicReleaseBody lists Microsoft Store, Windows, Linux x64/arm64, and macOS packages', () => {
   const notes = '## 1.3.2 (2026-11-21)\n\n### Features\n\n* Added automated sync'
   const body = formatPublicReleaseBody(notes, '1.3.2')
   assert.match(body, /https:\/\/apps\.microsoft\.com\/detail\/9PJPWK568P53/)
@@ -84,6 +84,12 @@ test('formatPublicReleaseBody lists Microsoft Store, Windows, and Linux x64 pack
   assert.match(body, /`ferry_1\.3\.2_amd64\.deb`/)
   assert.match(body, /`ferry-1\.3\.2-1\.x86_64\.rpm`/)
   assert.match(body, /`Ferry-1\.3\.2-linux-x64\.tar\.gz`/)
+  assert.match(body, /`ferry_1\.3\.2_arm64\.deb`/)
+  assert.match(body, /`ferry-1\.3\.2-1\.aarch64\.rpm`/)
+  assert.match(body, /`Ferry-1\.3\.2-linux-arm64\.tar\.gz`/)
+  assert.match(body, /curl -fsSL https:\/\/www\.ferryssh\.com\/install\.sh \| sh/)
+  assert.match(body, /`Ferry-1\.3\.2-arm64\.dmg` under \*\*Assets\*\* \(Beta, Unsigned\)/)
+  assert.match(body, /`Ferry-1\.3\.2-x86_64\.dmg` under \*\*Assets\*\* \(Beta, Unsigned\)/)
 })
 
 test('buildPublicFileAdditions includes modified text and binary assets and skips unchanged files', () => {

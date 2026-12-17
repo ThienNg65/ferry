@@ -83,6 +83,15 @@ const LINUX_FULL = [
   'latest-linux-x64.yml.sig'
 ]
 
+const LINUX_ARM64_FULL = [
+  'Ferry-1.13.0-linux-arm64.tar.gz',
+  'ferry_1.13.0_arm64.deb',
+  'ferry-1.13.0-1.aarch64.rpm',
+  'SHA256SUMS-linux-arm64.txt',
+  'latest-linux-arm64.yml',
+  'latest-linux-arm64.yml.sig'
+]
+
 const MACOS_DIRECT_FULL = [
   'Ferry-1.13.0-arm64.dmg',
   'Ferry-1.13.0-x86_64.dmg',
@@ -100,6 +109,17 @@ test('linux-x64 channel classifies none, complete, and partial releases', () => 
   assert.equal(partial.state, 'partial')
   assert.deepEqual(partial.missing, ['latest-linux-x64.yml.sig'])
   const cli = runCli({ assets: LINUX_FULL.map((name) => ({ name })) }, ['--channel', 'linux-x64'])
+  assert.equal(cli.status, 0)
+  assert.equal(cli.output.trim(), 'published=true')
+})
+
+test('linux-arm64 channel classifies none, complete, and partial releases', () => {
+  assert.equal(classifyPublishedAssets([], 'linux-arm64').state, 'none')
+  assert.deepEqual(classifyPublishedAssets(LINUX_ARM64_FULL, 'linux-arm64'), { state: 'complete', missing: [] })
+  const partial = classifyPublishedAssets(LINUX_ARM64_FULL.filter((name) => name !== 'latest-linux-arm64.yml.sig'), 'linux-arm64')
+  assert.equal(partial.state, 'partial')
+  assert.deepEqual(partial.missing, ['latest-linux-arm64.yml.sig'])
+  const cli = runCli({ assets: LINUX_ARM64_FULL.map((name) => ({ name })) }, ['--channel', 'linux-arm64'])
   assert.equal(cli.status, 0)
   assert.equal(cli.output.trim(), 'published=true')
 })

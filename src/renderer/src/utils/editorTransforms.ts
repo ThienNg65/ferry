@@ -90,9 +90,36 @@ export function trimTrailingWhitespace(text: string): string {
   return text.replace(/[ \t]+(\r?\n|$)/g, '$1')
 }
 
+export function detectTextLineEnding(text: string): 'LF' | 'CRLF' | 'Mixed' {
+  let crlfCount = 0
+  let lfCount = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      if (i > 0 && text.charCodeAt(i - 1) === 13) {
+        crlfCount++
+      } else {
+        lfCount++
+      }
+    }
+  }
+  if (crlfCount > 0 && lfCount > 0) return 'Mixed'
+  return crlfCount > 0 ? 'CRLF' : 'LF'
+}
+
 export function convertLineEndings(text: string, target: 'LF' | 'CRLF'): string {
   const normalized = text.replace(/\r\n/g, '\n')
   return target === 'CRLF' ? normalized.replace(/\n/g, '\r\n') : normalized
+}
+
+export function formatTextForSave(
+  text: string,
+  lineEnding: 'LF' | 'CRLF' | 'Mixed',
+  hasBom: boolean
+): string {
+  const stripped = text.replace(/^\uFEFF/, '')
+  const targetEol: 'LF' | 'CRLF' = lineEnding === 'CRLF' ? 'CRLF' : 'LF'
+  const formatted = convertLineEndings(stripped, targetEol)
+  return hasBom ? `\uFEFF${formatted}` : formatted
 }
 
 export function sortLines(text: string, descending = false): string {

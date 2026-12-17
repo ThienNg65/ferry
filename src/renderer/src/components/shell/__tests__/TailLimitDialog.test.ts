@@ -89,16 +89,17 @@ describe('TailLimitDialog', () => {
 
     const tails = useTailStreamsStore()
     await tails.open('s1', '/var/log/a.log')
+    await tails.open('s1', '/var/log/a2.log')
     emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'preserved-line' })
     await new Promise((r) => setTimeout(r, 70))
 
-    // Try opening a 2nd log on the same site.
+    // Try opening a 3rd log on the same site.
     await tails.open('s1', '/var/log/b.log')
     const dialog = useTailLimitDialog()
     expect(dialog.isOpen.value).toBe(true)
 
     const wrapper = mount(TailLimitDialog, { global: { stubs } })
-    expect(wrapper.findAll('[data-live-tail-row]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-live-tail-row]')).toHaveLength(2)
     // All live logs are on s1, so "Stop all on other sites & open" is hidden.
     expect(wrapper.text()).not.toContain('Stop all on other sites')
 
@@ -113,7 +114,7 @@ describe('TailLimitDialog', () => {
     expect(api.invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.tailStop, 't-1')
     expect(tails.linesMap['t-1']).toEqual(['preserved-line'])
     expect(tails.statusMap['t-1']).toBe('ended')
-    expect(wrapper.findAll('[data-live-tail-row]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-live-tail-row]')).toHaveLength(1)
     expect((openBtn.element as HTMLButtonElement).disabled).toBe(false)
 
     await openBtn.trigger('click')
@@ -146,6 +147,7 @@ describe('TailLimitDialog', () => {
     const tails = useTailStreamsStore()
     await tails.open('s1', '/var/log/1.log')
     await tails.open('s2', '/var/log/2.log')
+    await tails.open('s2', '/var/log/3.log')
 
     const wrapper = mount(TailLimitDialog, { global: { stubs } })
     const stopOthersBtn = wrapper.findAll('button').find((b) => b.text().includes('Stop all on other sites'))!
@@ -154,7 +156,7 @@ describe('TailLimitDialog', () => {
     const clickPromise = stopOthersBtn.trigger('click')
     await flushPromises()
     // tail:start must NOT run before the stop resolves.
-    expect(order.filter((x) => x.startsWith('start:'))).toHaveLength(1)
+    expect(order.filter((x) => x.startsWith('start:'))).toHaveLength(2)
 
     resolveStop1()
     await clickPromise
@@ -162,9 +164,10 @@ describe('TailLimitDialog', () => {
 
     expect(order).toEqual([
       'start:/var/log/1.log',
+      'start:/var/log/2.log',
       'stop-begin:t-1',
       'stop-done:t-1',
-      'start:/var/log/2.log'
+      'start:/var/log/3.log'
     ])
     wrapper.unmount()
   })

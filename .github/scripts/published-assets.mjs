@@ -16,6 +16,14 @@ export const RELEASE_ASSET_CHANNELS = {
     { label: 'latest-linux-x64.yml', pattern: /^latest-linux-x64\.yml$/ },
     { label: 'latest-linux-x64.yml.sig', pattern: /^latest-linux-x64\.yml\.sig$/ }
   ],
+  'linux-arm64': [
+    { label: 'Ferry-*-linux-arm64.tar.gz', pattern: /^Ferry-.+-linux-arm64\.tar\.gz$/ },
+    { label: 'ferry_*_arm64.deb', pattern: /^ferry_.+_arm64\.deb$/ },
+    { label: 'ferry-*-1.aarch64.rpm', pattern: /^ferry-.+-1\.aarch64\.rpm$/ },
+    { label: 'SHA256SUMS-linux-arm64.txt', pattern: /^SHA256SUMS-linux-arm64\.txt$/ },
+    { label: 'latest-linux-arm64.yml', pattern: /^latest-linux-arm64\.yml$/ },
+    { label: 'latest-linux-arm64.yml.sig', pattern: /^latest-linux-arm64\.yml\.sig$/ }
+  ],
   'macos-direct': [
     { label: 'Ferry-*-arm64.dmg', pattern: /^Ferry-.+-arm64\.dmg$/ },
     { label: 'Ferry-*-x86_64.dmg', pattern: /^Ferry-.+-x86_64\.dmg$/ },
