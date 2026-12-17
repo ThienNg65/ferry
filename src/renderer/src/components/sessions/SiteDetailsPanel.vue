@@ -92,6 +92,7 @@ const rows = computed(() => {
       mono: Boolean(s.agentPath)
     })
   }
+  if (s.forwardAgent) out.push({ label: 'Agent forwarding', value: 'Enabled (trusted host)' })
   if (s.group) out.push({ label: 'Group', value: s.group })
   if (s.environment) out.push({ label: 'Environment', value: ENVIRONMENT_LABEL[s.environment] })
   if (s.remoteInitialPath) out.push({ label: 'Remote path', value: s.remoteInitialPath, mono: true })

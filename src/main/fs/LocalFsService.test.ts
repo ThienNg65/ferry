@@ -10,11 +10,13 @@ import {
   cleanupStagedDropPaths,
   copyLocal,
   finishStageDrop,
+  inspectTextBuffer,
   list,
   MAX_STAGE_DROP_BYTES,
   MAX_STAGE_DROP_DEPTH,
   MAX_STAGE_DROP_ENTRIES,
   openStageDropWriteStream,
+  readFileText,
   remove,
   rename,
   stageDroppedEntries,
@@ -783,5 +785,52 @@ describe('LocalFsService.list default directory', () => {
     vi.stubEnv('FERRY_DEFAULT_LOCAL_DIR', '/nonexistent-ferry-dir')
     const res = await list()
     expect(res.path).toBe(os.homedir())
+  })
+})
+
+describe('LocalFsService.inspectTextBuffer & readFileText EOL/BOM', () => {
+  const tempDirs: string[] = []
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()
+      if (dir) rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('detects LF, CRLF, Mixed line endings and UTF-8 BOM', () => {
+    expect(inspectTextBuffer(Buffer.from('echo hi\necho bye\n', 'utf8'))).toEqual({
+      content: 'echo hi\necho bye\n',
+      lineEnding: 'LF',
+      hasBom: false
+    })
+    expect(inspectTextBuffer(Buffer.from('a\r\nb\r\n', 'utf8'))).toEqual({
+      content: 'a\r\nb\r\n',
+      lineEnding: 'CRLF',
+      hasBom: false
+    })
+    expect(inspectTextBuffer(Buffer.from('a\r\nb\nc', 'utf8'))).toEqual({
+      content: 'a\r\nb\nc',
+      lineEnding: 'Mixed',
+      hasBom: false
+    })
+    const bomBuf = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('hello\r\n', 'utf8')])
+    expect(inspectTextBuffer(bomBuf)).toEqual({
+      content: 'hello\r\n',
+      lineEnding: 'CRLF',
+      hasBom: true
+    })
+  })
+
+  it('returns lineEnding and hasBom metadata from readFileText', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ferry-eol-'))
+    tempDirs.push(dir)
+    const filePath = path.join(dir, 'script.sh')
+    writeFileSync(filePath, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('#!/bin/sh\necho ok\n', 'utf8')]))
+
+    const res = await readFileText(filePath)
+    expect(res.content).toBe('#!/bin/sh\necho ok\n')
+    expect(res.lineEnding).toBe('LF')
+    expect(res.hasBom).toBe(true)
   })
 })

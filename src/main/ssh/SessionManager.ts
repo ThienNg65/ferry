@@ -61,6 +61,7 @@ interface ConnectInput {
   privateKeyPath?: string
   /** Overrides the platform-default ssh-agent socket/pipe path (agent auth only). */
   agentPath?: string
+  forwardAgent?: boolean
   password?: string
   passphrase?: string
   /** Decrypted jump-host chain, ordered hop 0 first, if this connect tunnels through one or more bastions. */
@@ -98,6 +99,7 @@ interface HopAuth {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   password?: string
   passphrase?: string
 }
@@ -379,6 +381,7 @@ export class SessionManager {
         authMethod: site.authMethod,
         privateKeyPath: site.privateKeyPath,
         agentPath: site.agentPath,
+        forwardAgent: site.forwardAgent,
         // Gated on the site's own authMethod, not just "is a password stored" —
         // otherwise a site switched to privateKey/agent auth would still hand a
         // leftover stored password to any keyboard-interactive prompt matching
@@ -585,6 +588,7 @@ export class SessionManager {
         config.passphrase = auth.passphrase
       }
     }
+    applyAgentForwarding(config, auth)
     return { config, hostKeyMismatch, agentIdentityCount }
   }
 
@@ -921,7 +925,7 @@ export class SessionManager {
           input.host,
           input.port,
           input.username,
-          { authMethod: input.authMethod, privateKeyPath: input.privateKeyPath, agentPath: input.agentPath, password: input.password, passphrase: input.passphrase },
+          { authMethod: input.authMethod, privateKeyPath: input.privateKeyPath, agentPath: input.agentPath, forwardAgent: input.forwardAgent, password: input.password, passphrase: input.passphrase },
           trustedHostKey,
           () => !aborted && this.sessions.get(sessionId) === entry,
           (fingerprint) => verifiedFingerprints.set(hops.length, fingerprint),
@@ -1187,6 +1191,24 @@ export class SessionManager {
   private broadcastProgress(sessionId: string, message: string): void {
     const payload = { sessionId, message }
     getHost().broadcast(EVENT_CHANNELS.sessionProgress, payload)
+  }
+}
+
+export function applyAgentForwarding(
+  config: ConnectConfig,
+  auth: Pick<HopAuth, 'authMethod' | 'agentPath' | 'forwardAgent'>,
+  platform: NodeJS.Platform = process.platform,
+  envSock: string | undefined = process.env.SSH_AUTH_SOCK
+): void {
+  if (!auth.forwardAgent) {
+    return
+  }
+  config.agentForward = true
+  if (!config.agent) {
+    const resolvedAgent = auth.agentPath || (platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : envSock)
+    if (resolvedAgent) {
+      config.agent = resolvedAgent
+    }
   }
 }
 

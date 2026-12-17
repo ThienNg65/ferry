@@ -20,7 +20,8 @@ const props = defineProps<{
   languageId: string
   indentMode: 'spaces' | 'tabs'
   tabSize: number
-  lineEnding: 'LF' | 'CRLF'
+  lineEnding: 'LF' | 'CRLF' | 'Mixed'
+  hasBom?: boolean
   fileSize: number | null
   errorCount: number
   warningCount: number
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   nextDiagnostic: []
   toggleIndentMode: []
   toggleLineEnding: []
+  toggleBom: []
   selectLanguage: [languageId: string]
 }>()
 
@@ -129,7 +131,14 @@ const statusPill = computed(() => {
         </button>
       </FeatureTooltip>
 
-      <span class="hidden sm:inline">UTF-8</span>
+      <button
+        type="button"
+        class="hidden rounded-xs px-1 font-mono hover:bg-muted hover:text-default focus-visible:outline-2 focus-visible:outline-primary sm:inline"
+        aria-label="Toggle UTF-8 BOM"
+        @click="emit('toggleBom')"
+      >
+        {{ hasBom ? 'UTF-8 BOM' : 'UTF-8' }}
+      </button>
 
       <UDropdownMenu :items="languageMenuItems">
         <button

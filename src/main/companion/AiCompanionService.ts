@@ -1104,6 +1104,7 @@ export class AiCompanionService {
         )
         if (!res.ok) {
           if (res.status === 429 && isBuiltin) {
+            await res.body?.cancel?.().catch(() => {})
             return {
               ok: false,
               provider: 'ferry-builtin',

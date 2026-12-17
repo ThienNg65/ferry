@@ -59,7 +59,9 @@ describe('RemoteShell.readFile', () => {
     await expect(result).resolves.toEqual({
       content: 'hello',
       truncated: false,
-      size: 5
+      size: 5,
+      lineEnding: 'LF',
+      hasBom: false
     })
     expect(sftp.createReadStream).toHaveBeenCalledWith('/srv/file.txt', { start: 0, end: 4 })
   })
@@ -91,7 +93,9 @@ describe('RemoteShell.readFile', () => {
     await expect(result).resolves.toEqual({
       content: 'hello',
       truncated: true,
-      size: 10
+      size: 10,
+      lineEnding: 'LF',
+      hasBom: false
     })
   })
 })

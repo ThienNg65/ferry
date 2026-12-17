@@ -17,6 +17,8 @@ import { invoke, IpcError } from '../../api'
 import { useLocalFsStore } from '../../stores/localFs.store'
 import { useRemoteFsStore } from '../../stores/remoteFs.store'
 import { useSessionsStore } from '../../stores/sessions.store'
+import { useSitesStore } from '../../stores/sites.store'
+import { formatCopiedPaths, type CopyPathMode, type SftpTargetInfo } from '../../utils/copyPath'
 import { useBookmarksStore } from '../../stores/bookmarks.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import { useTailStreamsStore } from '../../stores/tailStreams.store'
@@ -56,6 +58,7 @@ import TransferConflictDialog from './TransferConflictDialog.vue'
 
 const FilePreviewDialog = defineAsyncComponent(() => import('./FilePreviewDialog.vue'))
 const ChmodDialog = defineAsyncComponent(() => import('./ChmodDialog.vue'))
+const PropertiesDialog = defineAsyncComponent(() => import('./PropertiesDialog.vue'))
 const SyncDialog = defineAsyncComponent(() => import('./SyncDialog.vue'))
 const CompareDialog = defineAsyncComponent(() => import('./CompareDialog.vue'))
 const FileDiffModal = defineAsyncComponent(() => import('./FileDiffModal.vue'))
@@ -215,6 +218,8 @@ const renamingPath = ref<string | null>(null)
 let renameInFlight = false
 const chmodOpen = ref(false)
 const chmodTarget = ref<FileEntry | null>(null)
+const propertiesOpen = ref(false)
+const propertiesTarget = ref<FileEntry | null>(null)
 const editorDialog = useEditorDialog()
 const diffOpen = ref(false)
 const diffState = ref<{ sessionId: string; localPath: string; remotePath: string } | null>(null)
@@ -277,12 +282,63 @@ function onCopySelected(): void {
   onCopyEntries(visibleSelectedEntries.value)
 }
 
+const sitesStore = useSitesStore()
+
+const activeRemoteSite = computed(() => {
+  if (props.side !== 'remote' || !sessions.activeTab.siteId) return null
+  return sitesStore.sites.find((s) => s.id === sessions.activeTab.siteId) ?? null
+})
+
+const sftpTargetInfo = computed<SftpTargetInfo | undefined>(() => {
+  if (props.side !== 'remote') return undefined
+  if (activeRemoteSite.value) {
+    return {
+      host: activeRemoteSite.value.host,
+      port: activeRemoteSite.value.port,
+      username: activeRemoteSite.value.username
+    }
+  }
+  const qc = sessions.activeTab.quickConnectInput
+  if (qc) {
+    return { host: qc.host, port: qc.port, username: qc.username }
+  }
+  const hostLabel = sessions.activeTab.hostLabel
+  if (!hostLabel) return undefined
+  const atIdx = hostLabel.lastIndexOf('@')
+  if (atIdx > 0) {
+    return { username: hostLabel.slice(0, atIdx), host: hostLabel.slice(atIdx + 1) }
+  }
+  return { host: hostLabel }
+})
+
 function onCopyFromRow(entry: FileEntry): void {
   if (visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)) {
     onCopyEntries(visibleSelectedEntries.value)
     return
   }
   onCopyEntries([entry])
+}
+
+async function onCopyPath(mode: CopyPathMode, entry: FileEntry): Promise<void> {
+  const targets =
+    visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)
+      ? visibleSelectedEntries.value
+      : [entry]
+  const text = formatCopiedPaths(targets, mode, {
+    sftp: sftpTargetInfo.value,
+    web: {
+      webBaseUrl: activeRemoteSite.value?.webBaseUrl,
+      webRootPath: activeRemoteSite.value?.webRootPath
+    }
+  })
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    const label = targets.length > 1 ? `${targets.length} paths copied` : 'Path copied'
+    notify.success(label, text, { log: false })
+  } catch (e) {
+    notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
+  }
 }
 
 async function onPaste(): Promise<void> {
@@ -1275,6 +1331,11 @@ async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
   })
 }
 
+function onOpenProperties(entry: FileEntry): void {
+  propertiesTarget.value = entry
+  propertiesOpen.value = true
+}
+
 function onOpenChmod(entry: FileEntry): void {
   chmodTarget.value = entry
   chmodOpen.value = true
@@ -1536,6 +1597,9 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         :sort-column="store.sortColumn"
         :sort-direction="store.sortDirection"
         :can-paste="canPaste"
+        :has-sftp-target="Boolean(sftpTargetInfo?.host)"
+        :web-base-url="activeRemoteSite?.webBaseUrl"
+        :web-root-path="activeRemoteSite?.webRootPath"
         @select="onSelect"
         @select-many="(paths: string[]) => store.selectPaths(paths)"
         @open="onOpen"
@@ -1549,6 +1613,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @extract="onExtract"
         @compress="onCompress"
         @chmod="onOpenChmod"
+        @properties="onOpenProperties"
         @edit="onEdit"
         @hover-dir="onHoverDir"
         @drop-on="onDropOnFolder"
@@ -1556,6 +1621,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @diff="onDiffWithOpposite"
         @copy="onCopyFromRow"
         @paste="onPaste"
+        @copy-path="onCopyPath"
         @clear-filter="clearAndCollapseFilter(true)"
         @clear-visibility-filter="clearVisibilityFilter"
       />
@@ -1623,6 +1689,12 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @edit="onEdit"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />
+      <PropertiesDialog
+        v-model:open="propertiesOpen"
+        :entry="propertiesTarget"
+        :side="side"
+        :session-id="sessions.activeSessionId"
+      />
       <CompareDialog
         v-if="side === 'remote'"
         v-model:open="compareDialogOpen"

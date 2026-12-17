@@ -18,7 +18,7 @@ import {
   type InvokeChannel,
   type IpcResult
 } from '../../../shared/contract'
-import { createWKWebViewTransport, isWKWebViewHost } from './wkwebviewTransport'
+import { createNativeWebKitTransport, isNativeWebKitHost } from './wkwebviewTransport'
 
 declare const __FERRY_APP_VERSION__: string | undefined
 
@@ -924,7 +924,7 @@ export async function openExternal(url: string): Promise<void> {
       // Fall through to window.open if host does not support os.open
     }
   }
-  if (typeof window !== 'undefined' && isWKWebViewHost() && window.api?.openExternal) {
+  if (typeof window !== 'undefined' && isNativeWebKitHost() && window.api?.openExternal) {
     await window.api.openExternal(safeUrl)
     return
   }
@@ -949,7 +949,7 @@ export function installNeutralinoApi(): void {
   if (typeof window === 'undefined' || window.api) {
     return
   }
-  const transport = isWKWebViewHost() ? createWKWebViewTransport() : createDefaultTransport()
+  const transport = isNativeWebKitHost() ? createNativeWebKitTransport() : createDefaultTransport()
   window.api = createNeutralinoApi(transport)
   transport.init()
 }
