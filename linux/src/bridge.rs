@@ -119,10 +119,12 @@ impl Bridge {
             }
         }
         if let Some(channel) = object.get("event").and_then(Value::as_str) {
-            if let Some(serialized) = serialize_sidecar_event(channel, &object) {
-                if channel == "sidecar:directEndpoint" {
-                    *self.last_direct_endpoint_event.borrow_mut() = Some(serialized.clone());
-                }
+            let serialized = serialize_and_cache_sidecar_event(
+                &mut self.last_direct_endpoint_event.borrow_mut(),
+                channel,
+                &object,
+            );
+            if let Some(serialized) = serialized {
                 self.emit_raw("rpc_event", &serialized);
             }
         }
@@ -542,12 +544,20 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
     }
 }
 
-fn serialize_sidecar_event(channel: &str, object: &Value) -> Option<String> {
+fn serialize_and_cache_sidecar_event(
+    cache: &mut Option<String>,
+    channel: &str,
+    object: &Value,
+) -> Option<String> {
     let detail = json!({
         "channel": channel,
         "payload": object.get("payload").cloned().unwrap_or(Value::Null),
     });
-    serde_json::to_string(&detail).ok()
+    let serialized = serde_json::to_string(&detail).ok()?;
+    if channel == "sidecar:directEndpoint" {
+        *cache = Some(serialized.clone());
+    }
+    Some(serialized)
 }
 
 pub fn sidecar_disconnect_payload() -> String {
@@ -626,7 +636,12 @@ mod tests {
             "payload": { "port": 43123, "token": "local-token" }
         });
 
-        let serialized = serialize_sidecar_event("sidecar:directEndpoint", &event).unwrap();
+        let serialized = serialize_and_cache_sidecar_event(
+            &mut None,
+            "sidecar:directEndpoint",
+            &event,
+        )
+        .unwrap();
         let detail: Value = serde_json::from_str(&serialized).unwrap();
 
         assert_eq!(detail["channel"], "sidecar:directEndpoint");
@@ -639,11 +654,12 @@ mod tests {
         let first = json!({ "payload": { "port": 1000, "token": "first" } });
         let latest = json!({ "payload": { "port": 2000, "token": "latest" } });
 
-        let cached = serialize_sidecar_event("sidecar:directEndpoint", &first);
-        let cached = serialize_sidecar_event("sidecar:directEndpoint", &latest)
-            .or(cached)
-            .unwrap();
-        let detail: Value = serde_json::from_str(&cached).unwrap();
+        let mut cache = None;
+        serialize_and_cache_sidecar_event(&mut cache, "sidecar:directEndpoint", &first);
+        serialize_and_cache_sidecar_event(&mut cache, "sidecar:ready", &json!({ "payload": {} }));
+        serialize_and_cache_sidecar_event(&mut cache, "sidecar:directEndpoint", &latest);
+
+        let detail: Value = serde_json::from_str(cache.as_deref().unwrap()).unwrap();
 
         assert_eq!(detail["payload"]["port"], 2000);
         assert_eq!(detail["payload"]["token"], "latest");
