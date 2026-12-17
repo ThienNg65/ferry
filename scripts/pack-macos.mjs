@@ -174,20 +174,33 @@ function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex')
 }
 
-function notarizeAndStaple(dmgPath, appPath) {
+function notaryAuthArgs() {
   const profile = process.env.APPLE_NOTARY_PROFILE || ''
   const keyPath = process.env.APPLE_NOTARY_KEY_PATH || ''
   const keyId = process.env.APPLE_NOTARY_KEY_ID || ''
   const issuer = process.env.APPLE_NOTARY_ISSUER_ID || ''
-  const authArgs = profile
+  return profile
     ? ['--keychain-profile', profile]
     : keyPath && keyId && issuer
       ? ['--key', keyPath, '--key-id', keyId, '--issuer', issuer]
       : null
+}
+
+function notarizeAndStapleApp(appPath, workDir) {
+  const authArgs = notaryAuthArgs()
+  if (!authArgs) return false
+  const zipPath = join(workDir, 'Ferry-app-notarize.zip')
+  run('ditto', ['-c', '-k', '--keepParent', appPath, zipPath])
+  run('xcrun', ['notarytool', 'submit', zipPath, ...authArgs, '--wait'])
+  run('xcrun', ['stapler', 'staple', appPath])
+  return true
+}
+
+function notarizeAndStapleDmg(dmgPath) {
+  const authArgs = notaryAuthArgs()
   if (!authArgs) return false
   run('xcrun', ['notarytool', 'submit', dmgPath, ...authArgs, '--wait'])
   run('xcrun', ['stapler', 'staple', dmgPath])
-  run('xcrun', ['stapler', 'staple', appPath])
   return true
 }
 
@@ -320,6 +333,8 @@ async function main() {
       run('codesign', ['--force', '--sign', identity, ...keychainArgs, ...runtimeArgs, app])
       run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
 
+      const appNotarized = !adHoc && !skipNotarize ? notarizeAndStapleApp(app, work) : false
+
       const dmgName = `Ferry-${version}-${targetArch}.dmg`
       const dmgPath = join(outDir, dmgName)
       const dmgStage = join(work, 'dmg-stage')
@@ -332,7 +347,7 @@ async function main() {
         run('codesign', ['--force', '--sign', identity, ...keychainArgs, '--timestamp', dmgPath])
       }
 
-      const notarized = !adHoc && !skipNotarize ? notarizeAndStaple(dmgPath, app) : false
+      const notarized = appNotarized && notarizeAndStapleDmg(dmgPath)
       const dmgSha = sha256File(dmgPath)
       writeFileSync(join(outDir, `SHA256SUMS-macos-${targetArch}.txt`), `${dmgSha}  ${dmgName}\n`)
 

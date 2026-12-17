@@ -14,6 +14,7 @@ import {
   INVOKE_CHANNELS,
   type CopyManyResult,
   type DeleteManyResult,
+  type DirectorySizeResult,
   type FileEntry,
   type FileListResult,
   type FileReadResult,
@@ -325,5 +326,17 @@ export function registerFsHandlers(): void {
       requireNonEmptyString(sessionId, 'sessionId', channel),
       requireNonEmptyString(filePath, 'filePath', channel)
     )
+  })
+  handle<DirectorySizeResult>(INVOKE_CHANNELS.fsRemoteCalculateSize, (sessionId, dirPath, requestId) => {
+    const channel = INVOKE_CHANNELS.fsRemoteCalculateSize
+    return RemoteFs.calculateDirectorySizeRemote(
+      requireNonEmptyString(sessionId, 'sessionId', channel),
+      requireNonEmptyString(dirPath, 'dirPath', channel),
+      optionalString(requestId, 'requestId', channel)
+    )
+  })
+  handle<void>(INVOKE_CHANNELS.fsRemoteCancelCalculateSize, (requestId) => {
+    const channel = INVOKE_CHANNELS.fsRemoteCancelCalculateSize
+    RemoteFs.cancelCalculateDirectorySizeRemote(requireNonEmptyString(requestId, 'requestId', channel))
   })
 }

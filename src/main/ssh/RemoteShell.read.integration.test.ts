@@ -107,7 +107,9 @@ describe.skipIf(!serverAvailable)('Remote SFTP read integration', () => {
     expect(full).toEqual({
       content,
       truncated: false,
-      size: Buffer.byteLength(content)
+      size: Buffer.byteLength(content),
+      lineEnding: 'LF',
+      hasBom: false
     })
 
     const truncated = await shell.readFile(remotePath, 5, {
@@ -117,7 +119,9 @@ describe.skipIf(!serverAvailable)('Remote SFTP read integration', () => {
     expect(truncated).toEqual({
       content: 'hello',
       truncated: true,
-      size: Buffer.byteLength(content)
+      size: Buffer.byteLength(content),
+      lineEnding: 'LF',
+      hasBom: false
     })
   })
 
