@@ -2,12 +2,27 @@ import Cocoa
 import Security
 import WebKit
 
+private final class ReloadGuard {
+  private var lastReload: Date?
+  private let cooldown: TimeInterval = 30
+
+  func allow(now: Date = Date()) -> Bool {
+    if let lastReload, now.timeIntervalSince(lastReload) < cooldown {
+      return false
+    }
+    lastReload = now
+    return true
+  }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
-  private var window: NSWindow!
-  private var webView: DropWebView!
+  private var window: NSWindow?
+  private var webView: DropWebView?
   private let sidecar = Sidecar()
-  private var bridge: Bridge!
+  private var bridge: Bridge?
   private var bookmarks: BookmarkStore?
+  private var activityToken: NSObjectProtocol?
+  private let reloadGuard = ReloadGuard()
   private var restored: [String] = []
   private var lastZoomed = false
   private var closeRequested = false
@@ -15,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   private var awaitingTerminateReply = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    MainMenu.install()
     guard let res = ResourceLocator.resolve() else { fail("Ferry resources are missing."); return }
     guard let key = loadMasterKey() else { return }
 
@@ -25,24 +41,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     let store = BookmarkStore(directory: support)
     bookmarks = store
     restored = store.restoreAll()
-    bridge = Bridge(sidecar: sidecar, bookmarks: store)
+    let bridge = Bridge(sidecar: sidecar, bookmarks: store)
+    self.bridge = bridge
     let config = WKWebViewConfiguration()
     config.userContentController.add(bridge, name: "ferry")
     config.setURLSchemeHandler(AppSchemeHandler(root: res.rendererDir), forURLScheme: "ferry")
-    webView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+    let webView = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
     webView.bookmarks = store
     webView.navigationDelegate = self
     webView.uiDelegate = self
     #if FERRY_ENABLE_DEV_HOOKS
     if #available(macOS 13.3, *) { webView.isInspectable = ProcessInfo.processInfo.environment["FERRY_OUT"] != nil }
     #endif
-    window = NSWindow(contentRect: webView.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                      backing: .buffered, defer: false)
+    self.webView = webView
+
+    let window = NSWindow(
+      contentRect: webView.frame,
+      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+      backing: .buffered,
+      defer: false
+    )
     window.title = "Ferry"
     window.contentView = webView
     window.center()
     window.setFrameAutosaveName("FerryMainWindow")
     window.delegate = self
+    self.window = window
+
     bridge.webView = webView
     bridge.window = window
     bridge.onAppExit = { [weak self] in self?.handleAppExit() ?? false }
@@ -52,6 +77,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     } catch {
       fail("Could not start the Ferry sidecar: \(error.localizedDescription)"); return
     }
+
+    activityToken = ProcessInfo.processInfo.beginActivity(
+      options: [.userInitiatedAllowingIdleSystemSleep, .suddenTerminationDisabled],
+      reason: "Active SSH/SFTP sessions and background sidecar"
+    )
+
     webView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -113,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
       })()
       """
       let custom = env["FERRY_SELFTEST_JS"]
-      webView.callAsyncJavaScript(custom ?? js, in: nil, in: .page) { result in
+      self.webView?.callAsyncJavaScript(custom ?? js, in: nil, in: .page) { result in
         FileHandle.standardError.write(Data("SELFTEST \(result)\n".utf8))
       }
     }
@@ -121,15 +152,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   #endif
 
   func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-    guard let url = navigationAction.request.url, url.scheme == "ferry", url.host == "app" else {
+    guard let url = navigationAction.request.url else {
       decisionHandler(.cancel)
       return
     }
-    decisionHandler(.allow)
+    let scheme = url.scheme?.lowercased()
+    if (scheme == "ferry" && url.host == "app") || url.absoluteString == "about:blank" || scheme == "blob" {
+      decisionHandler(.allow)
+      return
+    }
+    if scheme == "https", let host = url.host, !host.isEmpty {
+      NSWorkspace.shared.open(url)
+    }
+    decisionHandler(.cancel)
   }
 
   func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    if let url = navigationAction.request.url,
+       url.scheme?.lowercased() == "https",
+       let host = url.host, !host.isEmpty {
+      NSWorkspace.shared.open(url)
+    }
     return nil
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    if reloadGuard.allow() {
+      webView.load(URLRequest(url: URL(string: "ferry://app/index.html")!))
+    } else {
+      renderRecoveryPage(in: webView, reason: "The Ferry interface process exited repeatedly.")
+    }
+  }
+
+  private func shouldIgnoreNavigationError(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return true }
+    if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return true }
+    if let failingURL = nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
+       !(failingURL.scheme?.lowercased() == "ferry" && failingURL.host == "app") {
+      return true
+    }
+    return false
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    if shouldIgnoreNavigationError(error) { return }
+    renderRecoveryPage(in: webView, reason: error.localizedDescription)
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    if shouldIgnoreNavigationError(error) { return }
+    renderRecoveryPage(in: webView, reason: error.localizedDescription)
+  }
+
+  private func renderRecoveryPage(in webView: WKWebView, reason: String) {
+    let escaped = reason
+      .replacingOccurrences(of: "&", with: "&amp;")
+      .replacingOccurrences(of: "<", with: "&lt;")
+      .replacingOccurrences(of: ">", with: "&gt;")
+    let html = """
+    <!doctype html>
+    <html>
+    <head><meta charset="utf-8"><title>Ferry Recovery</title>
+    <style>
+      body { font-family: -apple-system, sans-serif; background: #14161a; color: #e6e8ec; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+      main { max-width: 420px; text-align: center; padding: 24px; }
+      p { color: #a0a7b4; line-height: 1.5; }
+      button { margin-top: 16px; padding: 8px 18px; border-radius: 6px; border: none; background: #3b82f6; color: #fff; font-size: 14px; cursor: pointer; }
+    </style></head>
+    <body><main>
+      <h2>Ferry needs to reload</h2>
+      <p>\(escaped)</p>
+      <button onclick="location.href='ferry://app/index.html'">Reload Ferry</button>
+    </main></body>
+    </html>
+    """
+    webView.loadHTMLString(html, baseURL: URL(string: "ferry://app/"))
   }
 
   private func loadMasterKey() -> Data? {
@@ -190,11 +288,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
-    if closeRequested {
+    if closeRequested || bridge == nil {
       return true
     }
     closeRequested = true
-    bridge.emit("windowClose", json: Data("null".utf8))
+    bridge?.emit("windowClose", json: Data("null".utf8))
     DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak sender] in
       guard let self, let sender, !self.terminateRequested else { return }
       sender.close()
@@ -203,37 +301,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func windowWillMiniaturize(_ notification: Notification) {
-    bridge.emit("windowMinimize", json: Data("null".utf8))
+    bridge?.emit("windowMinimize", json: Data("null".utf8))
   }
 
   func windowDidDeminiaturize(_ notification: Notification) {
-    bridge.emit("windowRestore", json: Data("null".utf8))
+    bridge?.emit("windowRestore", json: Data("null".utf8))
   }
 
   func windowDidEnterFullScreen(_ notification: Notification) {
-    bridge.emit("windowFullScreenEnter", json: Data("null".utf8))
+    bridge?.emit("windowFullScreenEnter", json: Data("null".utf8))
   }
 
   func windowDidExitFullScreen(_ notification: Notification) {
-    bridge.emit("windowFullScreenExit", json: Data("null".utf8))
+    bridge?.emit("windowFullScreenExit", json: Data("null".utf8))
   }
 
   func windowDidResize(_ notification: Notification) {
-    guard !window.styleMask.contains(.fullScreen) else { return }
+    guard let window, !window.styleMask.contains(.fullScreen) else { return }
     let zoomed = window.isZoomed
     guard zoomed != lastZoomed else { return }
     lastZoomed = zoomed
-    bridge.emit(zoomed ? "windowMaximize" : "windowRestore", json: Data("null".utf8))
+    bridge?.emit(zoomed ? "windowMaximize" : "windowRestore", json: Data("null".utf8))
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    if terminateRequested || closeRequested {
+    if bridge == nil || !sidecar.isRunning || terminateRequested || closeRequested {
       return .terminateNow
     }
     terminateRequested = true
     closeRequested = true
     awaitingTerminateReply = true
-    bridge.emit("windowClose", json: Data("null".utf8))
+    bridge?.emit("windowClose", json: Data("null".utf8))
     DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
       _ = self?.handleAppExit()
     }
@@ -241,8 +339,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
   func applicationWillTerminate(_ notification: Notification) {
+    webView?.configuration.userContentController.removeScriptMessageHandler(forName: "ferry")
     sidecar.shutdown()
     bookmarks?.stopAll()
+    if let token = activityToken {
+      ProcessInfo.processInfo.endActivity(token)
+      activityToken = nil
+    }
   }
 }
