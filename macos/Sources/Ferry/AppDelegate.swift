@@ -2,13 +2,17 @@ import Cocoa
 import Security
 import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
   private var window: NSWindow!
   private var webView: DropWebView!
   private let sidecar = Sidecar()
   private var bridge: Bridge!
   private var bookmarks: BookmarkStore?
   private var restored: [String] = []
+  private var lastZoomed = false
+  private var closeRequested = false
+  private var terminateRequested = false
+  private var awaitingTerminateReply = false
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     guard let res = ResourceLocator.resolve() else { fail("Ferry resources are missing."); return }
@@ -37,8 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     window.title = "Ferry"
     window.contentView = webView
     window.center()
+    window.delegate = self
     bridge.webView = webView
     bridge.window = window
+    bridge.onAppExit = { [weak self] in self?.handleAppExit() ?? false }
 
     do {
       try sidecar.start(node: res.nodeBinary, script: res.sidecarScript, dataDir: support.path, key: key)
@@ -170,6 +176,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     NSApp.activate(ignoringOtherApps: true)
     alert.runModal()
     NSApp.terminate(nil)
+  }
+
+  private func handleAppExit() -> Bool {
+    closeRequested = true
+    if awaitingTerminateReply {
+      awaitingTerminateReply = false
+      NSApp.reply(toApplicationShouldTerminate: true)
+      return true
+    }
+    return false
+  }
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if closeRequested {
+      return true
+    }
+    closeRequested = true
+    bridge.emit("windowClose", json: Data("null".utf8))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak sender] in
+      guard let self, let sender, !self.terminateRequested else { return }
+      sender.close()
+    }
+    return false
+  }
+
+  func windowWillMiniaturize(_ notification: Notification) {
+    bridge.emit("windowMinimize", json: Data("null".utf8))
+  }
+
+  func windowDidDeminiaturize(_ notification: Notification) {
+    bridge.emit("windowRestore", json: Data("null".utf8))
+  }
+
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    bridge.emit("windowFullScreenEnter", json: Data("null".utf8))
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    bridge.emit("windowFullScreenExit", json: Data("null".utf8))
+  }
+
+  func windowDidResize(_ notification: Notification) {
+    guard !window.styleMask.contains(.fullScreen) else { return }
+    let zoomed = window.isZoomed
+    guard zoomed != lastZoomed else { return }
+    lastZoomed = zoomed
+    bridge.emit(zoomed ? "windowMaximize" : "windowRestore", json: Data("null".utf8))
+  }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if terminateRequested || closeRequested {
+      return .terminateNow
+    }
+    terminateRequested = true
+    closeRequested = true
+    awaitingTerminateReply = true
+    bridge.emit("windowClose", json: Data("null".utf8))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+      _ = self?.handleAppExit()
+    }
+    return .terminateLater
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

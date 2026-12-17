@@ -8,6 +8,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PUBLIC_README_TEMPLATE = resolve(REPO_ROOT, 'docs', 'public-release-template', 'README.md')
 
 export const PUBLIC_ASSET_FILES = [
+  ['public/demo.gif', 'assets/demo.gif'],
   ['public/files.jpg', 'assets/files.jpg'],
   ['public/sync.jpg', 'assets/sync.jpg'],
   ['public/monitor.jpg', 'assets/monitor.jpg'],

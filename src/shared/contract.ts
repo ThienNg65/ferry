@@ -160,6 +160,7 @@ export interface Site {
   privateKeyPath?: string
   /** Overrides the platform-default ssh-agent socket/pipe path (agent auth only) — e.g. a custom `SSH_AUTH_SOCK`, or the literal `pageant`. */
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
   webBaseUrl?: string
@@ -189,6 +190,7 @@ export interface SiteInput {
   authMethod: AuthMethod
   privateKeyPath?: string
   agentPath?: string
+  forwardAgent?: boolean
   remoteInitialPath?: string
   localInitialPath?: string
   webBaseUrl?: string
@@ -464,6 +466,14 @@ export interface FileEntry {
   symlinkBroken?: boolean
 }
 
+/** Result of on-demand remote directory size calculation. */
+export interface DirectorySizeResult {
+  totalBytes: number
+  fileCount: number
+  dirCount: number
+  method: 'du' | 'sftp'
+}
+
 /** Result of listing a directory — includes the resolved absolute path. */
 export interface FileListResult {
   path: string
@@ -471,11 +481,15 @@ export interface FileListResult {
 }
 
 /** Result of reading a text file's content for preview — capped, never the full file for huge logs. */
+export type TextLineEnding = 'LF' | 'CRLF' | 'Mixed'
+
 export interface FileReadResult {
   path: string
   content: string
   truncated: boolean
   size: number
+  lineEnding?: TextLineEnding
+  hasBom?: boolean
 }
 
 /** Maximum number of files and directories accepted in one staged OS drop. */
@@ -1311,6 +1325,8 @@ export const INVOKE_CHANNELS = {
   fsLocalReadFile: 'fs:local:readFile',
   fsLocalWriteFile: 'fs:local:writeFile',
   fsRemoteReadFile: 'fs:remote:readFile',
+  fsRemoteCalculateSize: 'fs:remote:calculateSize',
+  fsRemoteCancelCalculateSize: 'fs:remote:cancelCalculateSize',
   // transfers
   transferEnqueue: 'transfer:enqueue',
   transferCancel: 'transfer:cancel',

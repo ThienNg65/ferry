@@ -2,6 +2,8 @@ import { posix as pathPosix } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { Client, ClientChannel, SFTPWrapper, Stats } from 'ssh2'
 import { BoundedLineBuffer } from './BoundedLineBuffer'
+import type { TextLineEnding } from '../../shared/contract'
+import { inspectTextBuffer } from '../fs/LocalFsService'
 import { SshError } from './errors'
 import { withRetry } from './retry'
 import { shellEscape } from './shellEscape'
@@ -816,12 +818,15 @@ export class RemoteShell {
     remotePath: string,
     maxBytes: number,
     options: SftpReadStreamTimeouts & { signal?: AbortSignal } = {}
-  ): Promise<{ content: string; truncated: boolean; size: number }> {
+  ): Promise<{ content: string; truncated: boolean; size: number; lineEnding: TextLineEnding; hasBom: boolean }> {
     const { buffer, truncated, size } = await this.readFileBuffer(remotePath, maxBytes, undefined, options)
+    const inspected = inspectTextBuffer(buffer)
     return {
-      content: buffer.toString('utf-8'),
+      content: inspected.content,
       truncated,
-      size
+      size,
+      lineEnding: inspected.lineEnding,
+      hasBom: inspected.hasBom
     }
   }
 
