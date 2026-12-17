@@ -13,6 +13,7 @@ pub const ORIG_XDG_SET_ENV: &str = "FERRY_ORIG_XDG_CACHE_SET";
 pub const ORIG_XDG_VAL_ENV: &str = "FERRY_ORIG_XDG_CACHE_HOME";
 
 const BYPASS_STAMP: &str = "fontconfig-bypass";
+const BYPASS_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const ISOLATED_CACHE_SUBDIR: &str = "ferry/ui";
 const RELOAD_WINDOW: Duration = Duration::from_secs(30);
 const STALL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -126,7 +127,19 @@ pub fn record_bypass(state_root: &Path, fingerprint: &str) -> io::Result<()> {
 }
 
 pub fn bypass_matches(state_root: &Path, fingerprint: &str) -> bool {
-    fs::read_to_string(state_root.join(BYPASS_STAMP))
+    let stamp = state_root.join(BYPASS_STAMP);
+    if let Ok(meta) = fs::metadata(&stamp) {
+        if meta
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > BYPASS_TTL)
+        {
+            let _ = fs::remove_file(&stamp);
+            return false;
+        }
+    }
+    fs::read_to_string(&stamp)
         .map(|s| s.trim() == fingerprint)
         .unwrap_or(false)
 }

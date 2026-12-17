@@ -85,9 +85,31 @@ impl Bridge {
     pub fn forward_sidecar_message(&self, object: Value, raw_line: String) {
         if let Some(id) = object.get("id") {
             if object.get("result").is_some() || object.get("error").is_some() {
-                if let Some(id_str) = id.as_str() {
-                    if !self.in_flight_rpcs.borrow_mut().remove(id_str) {
-                        return;
+                let key = id
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| id.to_string());
+                if !self.in_flight_rpcs.borrow_mut().remove(&key) {
+                    return;
+                }
+                if object.get("result").is_none() {
+                    if let Some(err_val) = object.get("error") {
+                        let message = err_val
+                            .as_str()
+                            .map(str::to_string)
+                            .unwrap_or_else(|| err_val.to_string());
+                        let normalized = json!({
+                            "id": id,
+                            "result": {
+                                "ok": false,
+                                "code": "SIDECAR_ERROR",
+                                "message": message,
+                            }
+                        });
+                        if let Ok(serialized) = serde_json::to_string(&normalized) {
+                            self.emit_raw("rpc_reply", &serialized);
+                            return;
+                        }
                     }
                 }
                 self.emit_raw("rpc_reply", &raw_line);
@@ -200,19 +222,18 @@ impl Bridge {
                 let data = args.get("data").cloned().unwrap_or(Value::Null);
                 if event == "rpc_invoke" {
                     if let Some(rid) = data.get("id") {
-                        let rid_str = rid.as_str().map(str::to_string);
-                        if let Some(ref key) = rid_str {
-                            self.in_flight_rpcs.borrow_mut().insert(key.clone());
-                        }
+                        let key = rid
+                            .as_str()
+                            .map(str::to_string)
+                            .unwrap_or_else(|| rid.to_string());
+                        self.in_flight_rpcs.borrow_mut().insert(key.clone());
                         let sent = self.sidecar.send(&json!({
                             "id": rid,
                             "channel": data.get("channel").cloned().unwrap_or_else(|| json!("")),
                             "args": data.get("args").cloned().unwrap_or_else(|| json!([])),
                         }));
                         if !sent {
-                            if let Some(ref key) = rid_str {
-                                self.in_flight_rpcs.borrow_mut().remove(key);
-                            }
+                            self.in_flight_rpcs.borrow_mut().remove(&key);
                             self.reply(id, Value::Null, Some("Failed to send request to Ferry background process."));
                             return;
                         }

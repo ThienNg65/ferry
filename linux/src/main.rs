@@ -24,12 +24,20 @@ fn main() -> glib::ExitCode {
     let app = gtk4::Application::builder().application_id(APP_ID).build();
     let app_for_sigint = app.clone();
     glib::unix_signal_add_local(libc::SIGINT, move || {
-        app_for_sigint.quit();
+        if let Some(win) = app_for_sigint.active_window() {
+            win.close();
+        } else {
+            app_for_sigint.quit();
+        }
         glib::ControlFlow::Break
     });
     let app_for_sigterm = app.clone();
     glib::unix_signal_add_local(libc::SIGTERM, move || {
-        app_for_sigterm.quit();
+        if let Some(win) = app_for_sigterm.active_window() {
+            win.close();
+        } else {
+            app_for_sigterm.quit();
+        }
         glib::ControlFlow::Break
     });
 

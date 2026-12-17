@@ -336,9 +336,13 @@ impl Sidecar {
         }
         crate::watchdog::restore_user_env(&mut cmd);
 
+        let parent_pid = unsafe { libc::getpid() };
         unsafe {
-            cmd.pre_exec(|| {
+            cmd.pre_exec(move || {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                if libc::getppid() != parent_pid {
+                    libc::_exit(1);
+                }
                 Ok(())
             });
         }
@@ -358,6 +362,11 @@ impl Sidecar {
             let log_dir = data_dir.to_path_buf();
             thread::spawn(move || {
                 let mut log_file = open_sidecar_log(&log_dir);
+                let mut written_bytes = log_file
+                    .as_ref()
+                    .and_then(|f| f.metadata().ok())
+                    .map(|m| m.len())
+                    .unwrap_or(0);
                 let mut reader = BufReader::new(stderr);
                 let mut line = String::new();
                 while let Ok(n) = reader.read_line(&mut line) {
@@ -365,7 +374,14 @@ impl Sidecar {
                         break;
                     }
                     if let Some(ref mut file) = log_file {
-                        let _ = file.write_all(line.as_bytes());
+                        let next_bytes = written_bytes.saturating_add(line.len() as u64);
+                        if next_bytes <= MAX_SIDECAR_LOG_BYTES {
+                            if file.write_all(line.as_bytes()).is_ok() {
+                                written_bytes = next_bytes;
+                            }
+                        } else {
+                            log_file = None;
+                        }
                     }
                     line.clear();
                 }

@@ -129,28 +129,71 @@ fn emit_window_event(event: &str) {
     });
 }
 
+fn show_startup_error_and_quit(app: &gtk4::Application, detail: &str) {
+    eprintln!("Ferry cannot start: {}", detail);
+    let hold_guard = app.hold();
+    let app_clone = app.clone();
+    let dialog = gtk4::AlertDialog::builder()
+        .message("Ferry cannot start")
+        .detail(detail)
+        .buttons(["Quit"])
+        .modal(true)
+        .build();
+    dialog.choose(
+        None::<&gtk4::Window>,
+        gtk4::gio::Cancellable::NONE,
+        move |_| {
+            drop(hold_guard);
+            app_clone.quit();
+        },
+    );
+}
+
 pub fn build_window(app: &gtk4::Application) {
     let resources = match ResourcePaths::resolve() {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("Ferry cannot start: {}", e);
-            app.quit();
+            show_startup_error_and_quit(app, &e.to_string());
             return;
         }
     };
     let app_data_dir = match data_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("Ferry cannot create data directory: {}", e);
-            app.quit();
+            show_startup_error_and_quit(app, &format!("Could not create data directory: {}", e));
             return;
         }
     };
     let key = match load_or_create_master_key(&app_data_dir) {
         Ok(k) => k,
         Err(e) => {
-            eprintln!("Ferry cannot open credential vault key: {}", e);
-            app.quit();
+            show_startup_error_and_quit(app, &format!("Could not open credential vault key: {}", e));
+            return;
+        }
+    };
+
+    let sidecar = match Sidecar::start(
+        &resources,
+        &app_data_dir,
+        &key,
+        |obj, raw| {
+            ACTIVE_BRIDGE.with(|slot| {
+                if let Some(ref b) = *slot.borrow() {
+                    b.forward_sidecar_message(obj, raw);
+                }
+            });
+        },
+        || {
+            ACTIVE_BRIDGE.with(|slot| {
+                if let Some(ref b) = *slot.borrow() {
+                    b.handle_sidecar_exit();
+                }
+            });
+        },
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            show_startup_error_and_quit(app, &format!("Could not start Ferry sidecar: {}", e));
             return;
         }
     };
@@ -175,33 +218,6 @@ pub fn build_window(app: &gtk4::Application) {
         .default_height(800)
         .child(&webview)
         .build();
-
-    let sidecar = match Sidecar::start(
-        &resources,
-        &app_data_dir,
-        &key,
-        |obj, raw| {
-            ACTIVE_BRIDGE.with(|slot| {
-                if let Some(ref b) = *slot.borrow() {
-                    b.forward_sidecar_message(obj, raw);
-                }
-            });
-        },
-        || {
-            ACTIVE_BRIDGE.with(|slot| {
-                if let Some(ref b) = *slot.borrow() {
-                    b.handle_sidecar_exit();
-                }
-            });
-        },
-    ) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Could not start Ferry sidecar: {}", e);
-            app.quit();
-            return;
-        }
-    };
 
     let bridge = Bridge::attach(webview.clone(), window.clone(), sidecar.clone(), &content_manager);
     ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = Some(bridge));
