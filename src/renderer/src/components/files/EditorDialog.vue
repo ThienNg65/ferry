@@ -36,7 +36,7 @@ import {
   lineNumbers,
   rectangularSelection
 } from '@codemirror/view'
-import { INVOKE_CHANNELS, type FileReadResult } from '@shared/contract'
+import { INVOKE_CHANNELS, type FileReadResult, type TextLineEnding } from '@shared/contract'
 import { invoke } from '../../api'
 import { useConfirm } from '../../composables/useConfirm'
 import { useEditorDialog, VIRTUAL_TAB_META, type EditorTabDescriptor, type EditorVirtualId } from '../../composables/useEditorDialog'
@@ -60,7 +60,8 @@ import {
   applyFullTextReplace,
   applySelectionOrDocTransform,
   buildSnippetCompletionSource,
-  convertLineEndings,
+  detectTextLineEnding,
+  formatTextForSave,
   decodeBase64Utf8,
   dedupeLines,
   encodeBase64Utf8,
@@ -90,6 +91,10 @@ function parentLocalDir(localPath: string): string {
 interface TabBuffer {
   content: string
   savedContent: string
+  lineEnding: TextLineEnding
+  savedLineEnding: TextLineEnding
+  hasBom: boolean
+  savedHasBom: boolean
   loading: boolean
   saving: boolean
   fileSize: number | null
@@ -141,6 +146,10 @@ function ensureBuffer(key: string): TabBuffer {
     buffers[key] = {
       content: '',
       savedContent: '',
+      lineEnding: 'LF',
+      savedLineEnding: 'LF',
+      hasBom: false,
+      savedHasBom: false,
       loading: false,
       saving: false,
       fileSize: null,
@@ -171,7 +180,13 @@ const quickOpenInitial = ref('')
 
 function isTabDirty(key: string): boolean {
   const buf = buffers[key]
-  return Boolean(buf && !buf.loading && buf.content !== buf.savedContent)
+  return Boolean(
+    buf &&
+      !buf.loading &&
+      (buf.content !== buf.savedContent ||
+        buf.lineEnding !== buf.savedLineEnding ||
+        buf.hasBom !== buf.savedHasBom)
+  )
 }
 
 const isDirty = computed(() => (activeKey.value ? isTabDirty(activeKey.value) : false))
@@ -212,7 +227,8 @@ const tabBarItems = computed<EditorTabBarItem[]>(() =>
 )
 
 const cursorState = ref({ line: 1, col: 1, selectionLength: 0 })
-const lineEnding = computed<'LF' | 'CRLF'>(() => (contentModel.value.includes('\r\n') ? 'CRLF' : 'LF'))
+const lineEnding = computed<TextLineEnding>(() => activeBuffer.value?.lineEnding ?? 'LF')
+const hasBom = computed<boolean>(() => activeBuffer.value?.hasBom ?? false)
 
 const diagnosticsSummary = computed(() => {
   if (!prefs.config.lintOnType) return { errors: 0, warnings: 0 }
@@ -391,8 +407,16 @@ async function loadTab(tab: EditorTabDescriptor, forceReload = false): Promise<v
       await openExternalForTab(tab)
       return
     }
-    buf.content = res.content
-    buf.savedContent = res.content
+    const detectedBom = Boolean(res.hasBom) || res.content.startsWith('\uFEFF')
+    const withoutBom = res.content.startsWith('\uFEFF') ? res.content.slice(1) : res.content
+    const detectedLineEnding = res.lineEnding ?? detectTextLineEnding(withoutBom)
+    const normalized = withoutBom.replace(/\r\n/g, '\n')
+    buf.content = normalized
+    buf.savedContent = normalized
+    buf.lineEnding = detectedLineEnding
+    buf.savedLineEnding = detectedLineEnding
+    buf.hasBom = detectedBom
+    buf.savedHasBom = detectedBom
     buf.fileSize = res.size ?? res.content.length
   } catch (e) {
     if (token !== buf.loadToken) return
@@ -494,7 +518,7 @@ watch(
 async function onSave(): Promise<void> {
   const tab = activeTab.value
   const buf = activeBuffer.value
-  if (!tab || !buf || buf.loading || buf.saving || resolvingConflict.value || buf.content === buf.savedContent) return
+  if (!tab || !buf || buf.loading || buf.saving || resolvingConflict.value || !isTabDirty(tab.key)) return
 
   if (tab.kind === 'virtual' && tab.virtualId) {
     const nextText = buf.content
@@ -531,14 +555,20 @@ async function onSave(): Promise<void> {
 
   const token = buf.loadToken
   const path = tab.localTempPath
-  const submittedContent = buf.content
+  const submittedLineEnding: TextLineEnding = buf.lineEnding === 'CRLF' ? 'CRLF' : 'LF'
+  const submittedHasBom = buf.hasBom
+  const submittedEditorContent = buf.content
+  const submittedContent = formatTextForSave(submittedEditorContent, submittedLineEnding, submittedHasBom)
   const wasLocal = tab.kind === 'local'
   buf.saving = true
   try {
     await invoke<void>(INVOKE_CHANNELS.fsLocalWriteFile, { path, content: submittedContent })
     if (token === buf.loadToken) {
-      buf.savedContent = submittedContent
-      buf.fileSize = submittedContent.length
+      buf.savedContent = submittedEditorContent
+      buf.lineEnding = submittedLineEnding
+      buf.savedLineEnding = submittedLineEnding
+      buf.savedHasBom = submittedHasBom
+      buf.fileSize = new TextEncoder().encode(submittedContent).byteLength
       notify.success('Saved', wasLocal ? 'Changes saved to disk.' : 'Changes saved and uploading...')
     }
     if (wasLocal) {
@@ -651,10 +681,17 @@ async function onOverwriteServer(): Promise<void> {
   resolvingConflict.value = true
   try {
     if (isDirty.value && tab.localTempPath) {
-      const submittedContent = buf.content
+      const submittedLineEnding: TextLineEnding = buf.lineEnding === 'CRLF' ? 'CRLF' : 'LF'
+      const submittedHasBom = buf.hasBom
+      const submittedEditorContent = buf.content
+      const submittedContent = formatTextForSave(submittedEditorContent, submittedLineEnding, submittedHasBom)
       await invoke<void>(INVOKE_CHANNELS.fsLocalWriteFile, { path: tab.localTempPath, content: submittedContent })
       if (token !== buf.loadToken || activeTab.value?.key !== tab.key) return
-      buf.savedContent = submittedContent
+      buf.savedContent = submittedEditorContent
+      buf.lineEnding = submittedLineEnding
+      buf.savedLineEnding = submittedLineEnding
+      buf.savedHasBom = submittedHasBom
+      buf.fileSize = new TextEncoder().encode(submittedContent).byteLength
     }
     await invoke<void>(INVOKE_CHANNELS.editForceReupload, editId)
     if (token === buf.loadToken && activeTab.value?.key === tab.key) {
@@ -796,9 +833,13 @@ function onNextDiagnostic(): void {
 }
 
 function onToggleLineEnding(): void {
-  if (!view.value) return
-  const target = lineEnding.value === 'LF' ? 'CRLF' : 'LF'
-  applyFullTextReplace(view.value, convertLineEndings(view.value.state.doc.toString(), target))
+  if (!activeBuffer.value) return
+  activeBuffer.value.lineEnding = activeBuffer.value.lineEnding === 'LF' ? 'CRLF' : 'LF'
+}
+
+function onToggleBom(): void {
+  if (!activeBuffer.value) return
+  activeBuffer.value.hasBom = !activeBuffer.value.hasBom
 }
 
 function onAskCompanion(mode: CompanionEditorMode): void {
@@ -1190,6 +1231,7 @@ const modalTitle = computed(() => {
           :indent-mode="prefs.config.indentMode"
           :tab-size="prefs.config.tabSize"
           :line-ending="lineEnding"
+          :has-bom="hasBom"
           :file-size="activeBuffer?.fileSize ?? null"
           :error-count="diagnosticsSummary.errors"
           :warning-count="diagnosticsSummary.warnings"
@@ -1199,6 +1241,7 @@ const modalTitle = computed(() => {
           @next-diagnostic="onNextDiagnostic"
           @toggle-indent-mode="prefs.updateConfig({ indentMode: prefs.config.indentMode === 'spaces' ? 'tabs' : 'spaces' })"
           @toggle-line-ending="onToggleLineEnding"
+          @toggle-bom="onToggleBom"
           @select-language="(id) => { if (activeKey) ensureBuffer(activeKey).languageOverride = id }"
         />
 
