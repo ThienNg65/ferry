@@ -8,6 +8,7 @@ import {
   prependChangelog,
   validatePublicReadme,
   formatPublicReleaseBody,
+  computeGitBlobSha,
   buildPublicFileAdditions,
   PUBLIC_ASSET_FILES
 } from './publish-public-release.mjs'
@@ -124,4 +125,28 @@ test('buildPublicFileAdditions includes modified text and binary assets and skip
     assets: [{ path: 'assets/monitor.jpg', nextBase64: 'Bwc=', currentBase64: null }]
   })
   assert.deepEqual(both.map(item => item.path), ['CHANGELOG.md', 'README.md', 'assets/monitor.jpg'])
+})
+
+test('computeGitBlobSha matches git hash-object and buildPublicFileAdditions skips unchanged SHA assets', async () => {
+  const demoBuffer = await readFile(new URL('../../public/demo.gif', import.meta.url))
+  const demoSha = computeGitBlobSha(demoBuffer)
+  assert.match(demoSha, /^[0-9a-f]{40}$/)
+
+  const skipped = buildPublicFileAdditions({
+    currentChangelog: '# Changelog\n',
+    nextChangelog: '# Changelog\n',
+    currentReadme: '# Ferry\n',
+    nextReadme: '# Ferry\n',
+    assets: [{ path: 'assets/demo.gif', nextSha: demoSha, currentSha: demoSha, nextBase64: null }]
+  })
+  assert.deepEqual(skipped, [])
+
+  const updated = buildPublicFileAdditions({
+    currentChangelog: '# Changelog\n',
+    nextChangelog: '# Changelog\n',
+    currentReadme: '# Ferry\n',
+    nextReadme: '# Ferry\n',
+    assets: [{ path: 'assets/demo.gif', nextSha: demoSha, currentSha: '0'.repeat(40), nextBase64: 'R0lGODlh' }]
+  })
+  assert.deepEqual(updated, [{ path: 'assets/demo.gif', contents: 'R0lGODlh' }])
 })
