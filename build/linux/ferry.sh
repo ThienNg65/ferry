@@ -15,7 +15,8 @@ if [[ "$has_nvidia" -eq 1 && "$is_wayland" -eq 1 && -z "${WEBKIT_DISABLE_DMABUF_
   export WEBKIT_DISABLE_DMABUF_RENDERER=1
 fi
 
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+script_path="$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+script_dir="$(cd -- "$(dirname -- "$script_path")" && pwd -P)"
 
 if [[ -x "$script_dir/lib/ferry/ferry" ]]; then
   exec "$script_dir/lib/ferry/ferry" "$@"

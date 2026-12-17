@@ -41,6 +41,8 @@ const selfTestJs = `return (async () => {
   return JSON.stringify(result)
 })()`
 
+let childProcess = null
+let childExited = false
 const result = await new Promise((resolveRun) => {
   const child = spawn(exe, [], {
     env: {
@@ -51,13 +53,18 @@ const result = await new Promise((resolveRun) => {
     },
     stdio: ['ignore', 'pipe', 'pipe']
   })
+  childProcess = child
   let log = ''
   let settled = false
   const finish = (value) => {
     if (settled) return
     settled = true
     clearTimeout(timer)
-    child.kill()
+    child.stdout.off('data', onData)
+    child.stderr.off('data', onData)
+    if (!childExited) {
+      try { child.kill('SIGTERM') } catch {}
+    }
     resolveRun(value)
   }
   const timer = setTimeout(() => finish({ ok: false, log }), 60_000)
@@ -69,14 +76,34 @@ const result = await new Promise((resolveRun) => {
   child.stderr.on('data', onData)
   child.stdout.on('data', onData)
   child.on('error', (error) => finish({ ok: false, log: `${log}\n${error}` }))
-  child.on('exit', () => finish({ ok: false, log }))
+  child.on('exit', () => {
+    childExited = true
+    finish({ ok: false, log })
+  })
 })
+if (childProcess && !childExited) {
+  await new Promise((resolveExit) => {
+    const killTimer = setTimeout(() => {
+      if (!childExited) {
+        try { childProcess.kill('SIGKILL') } catch {}
+      }
+      resolveExit()
+    }, 5_000)
+    childProcess.once('exit', () => {
+      clearTimeout(killTimer)
+      resolveExit()
+    })
+  })
+}
+childProcess?.stdout?.destroy()
+childProcess?.stderr?.destroy()
+childProcess?.unref()
 
 try {
-  execFileSync('security', ['delete-generic-password', '-s', keychainService], { stdio: 'ignore' })
+  execFileSync('security', ['delete-generic-password', '-s', keychainService], { stdio: 'ignore', timeout: 30_000 })
 } catch {}
 try {
-  execFileSync('pkill', ['-f', nodeBin], { stdio: 'ignore' })
+  execFileSync('pkill', ['-f', nodeBin], { stdio: 'ignore', timeout: 30_000 })
 } catch {}
 
 if (!result.ok) {
@@ -103,3 +130,4 @@ if (payload.insecureRejected !== true) {
 }
 
 console.log('PASS  packaged macOS WKWebView opened an HTTPS URL through Launch Services')
+process.exit(0)
