@@ -123,4 +123,27 @@ describe('SessionManager close hooks', () => {
       sessions.delete('half-open')
     }
   })
+
+  it('cancels TransferQueue jobs during pre-close phase via registerSessionTeardown', async () => {
+    const { manager, entry, restore } = await setup('hooks-transfer')
+    const { TransferQueue } = await import('../transfer/TransferQueue')
+    const { TailManager } = await import('../tail/TailManager')
+    const { registerSessionTeardown } = await import('./registerSessionTeardown')
+    const phases: string[] = []
+    const transferSpy = vi.spyOn(TransferQueue.getInstance(), 'cancelAllForSession').mockImplementation(async (sid) => {
+      phases.push(`transfer:${sid}:${entry.status}`)
+    })
+    const tailSpy = vi.spyOn(TailManager.getInstance(), 'stopAllForSession').mockResolvedValue(undefined)
+    try {
+      registerSessionTeardown()
+      manager.close('hooks-transfer')
+      expect(phases).toEqual(['transfer:hooks-transfer:connected'])
+      expect(transferSpy).toHaveBeenCalledWith('hooks-transfer', undefined)
+      await manager.closeAll()
+    } finally {
+      transferSpy.mockRestore()
+      tailSpy.mockRestore()
+      restore()
+    }
+  })
 })

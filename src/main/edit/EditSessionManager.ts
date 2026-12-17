@@ -21,7 +21,9 @@ const WINDOWS_RESERVED_NAME_RE = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)/i
 
 const UNSAFE_OPEN_EXTENSIONS = new Set([
   '.exe', '.com', '.bat', '.cmd', '.msc', '.wsh',
-  '.hta', '.lnk', '.url', '.scr', '.js', '.jse', '.vbs', '.vbe', '.wsf', '.ps1', '.msi', '.msp', '.cpl', '.reg', '.jar'
+  '.hta', '.lnk', '.url', '.scr', '.js', '.jse', '.vbs', '.vbe', '.wsf', '.ps1', '.msi', '.msp', '.cpl', '.reg', '.jar',
+  '.command', '.tool', '.terminal', '.app', '.pkg', '.mpkg', '.dmg', '.workflow', '.scpt', '.scptd', '.applescript',
+  '.desktop', '.appimage', '.deb', '.rpm', '.sh', '.zsh', '.bash', '.fish', '.run'
 ])
 
 /** True when the OS default verb for this file would run code, so it must not be opened from a remote download. */
@@ -253,6 +255,8 @@ export class EditSessionManager {
         }
         if (process.platform === 'win32') {
           await fs.writeFile(`${localTempPath}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => undefined)
+        } else {
+          await fs.chmod(localTempPath, 0o600).catch(() => undefined)
         }
         if (!builtin) {
           await this.openTempExternally(localTempPath)

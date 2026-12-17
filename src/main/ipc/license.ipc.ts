@@ -12,7 +12,6 @@ import { LicenseService } from '../license/LicenseService'
 
 export function registerLicenseHandlers(): void {
   const service = LicenseService.getInstance()
-  service.start()
 
   handle<LicenseStatus>(INVOKE_CHANNELS.licenseGetStatus, () => service.getStatus())
 

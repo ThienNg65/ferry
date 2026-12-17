@@ -654,7 +654,7 @@ function openFullNotes(url?: string): void {
         isSplitMode
           ? [
               'relative z-20 flex h-full w-[380px] shrink-0 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
-              ui.showActivityRail ? 'ferry-panel' : 'border-l border-default bg-[var(--ferry-panel-bg)]'
+              ui.showActivityRail ? 'ferry-panel ferry-panel-soft' : 'border-l border-default bg-[var(--ferry-panel-bg)]'
             ]
           : 'ferry-overlay pointer-events-auto fixed top-10 right-0 bottom-0 z-40 flex w-[380px] max-w-[calc(100vw-0.5rem)] flex-col rounded-r-none border-r-0 border-b-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
       ]"

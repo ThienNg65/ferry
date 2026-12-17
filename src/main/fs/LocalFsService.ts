@@ -12,6 +12,7 @@ import type {
   FileEntry,
   FileListResult,
   FileReadResult,
+  TextLineEnding,
   LocalUploadScanResult,
   StageDropBeginRequest,
   StageDropBeginResult,
@@ -151,6 +152,29 @@ export async function rename(fromPath: string, toPath: string, replace?: boolean
   }
 }
 
+export function inspectTextBuffer(buffer: Buffer): {
+  content: string
+  lineEnding: TextLineEnding
+  hasBom: boolean
+} {
+  const hasBom = buffer.length >= 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf
+  const content = (hasBom ? buffer.subarray(3) : buffer).toString('utf-8')
+  let crlfCount = 0
+  let lfCount = 0
+  for (let i = 0; i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) {
+      if (i > 0 && content.charCodeAt(i - 1) === 13) {
+        crlfCount++
+      } else {
+        lfCount++
+      }
+    }
+  }
+  const lineEnding: TextLineEnding =
+    crlfCount > 0 && lfCount > 0 ? 'Mixed' : crlfCount > 0 ? 'CRLF' : 'LF'
+  return { content, lineEnding, hasBom }
+}
+
 /** Reads a local file's content as text, capped at MAX_TEXT_PREVIEW_BYTES. */
 export async function readFileText(filePath: string): Promise<FileReadResult> {
   const stats = await fs.stat(filePath)
@@ -159,11 +183,14 @@ export async function readFileText(filePath: string): Promise<FileReadResult> {
   try {
     const buffer = Buffer.alloc(length)
     const { bytesRead } = await handle.read(buffer, 0, length, 0)
+    const inspected = inspectTextBuffer(buffer.subarray(0, bytesRead))
     return {
       path: filePath,
-      content: buffer.subarray(0, bytesRead).toString('utf-8'),
+      content: inspected.content,
       truncated: stats.size > MAX_TEXT_PREVIEW_BYTES,
-      size: stats.size
+      size: stats.size,
+      lineEnding: inspected.lineEnding,
+      hasBom: inspected.hasBom
     }
   } finally {
     await handle.close()

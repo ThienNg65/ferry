@@ -37,11 +37,11 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
   const statusMap = ref<Record<string, TailStreamStatus>>({})
   const endedMap = ref<Record<string, boolean>>({})
   const errorMap = ref<Record<string, string | undefined>>({})
-  const unreadMap = ref<Record<string, number>>({})
-  const pinnedLinesMap = ref<Record<string, number[]>>({})
-  const startedAtMap = ref<Record<string, number>>({})
-  const droppedCountMap = ref<Record<string, number>>({})
-  const receivedCountMap = ref<Record<string, number>>({})
+  const unreadMap = shallowRef<Record<string, number>>({})
+  const pinnedLinesMap = shallowRef<Record<string, number[]>>({})
+  const startedAtMap = shallowRef<Record<string, number>>({})
+  const droppedCountMap = shallowRef<Record<string, number>>({})
+  const receivedCountMap = shallowRef<Record<string, number>>({})
   const openingCount = ref(0)
 
   const liveTabs = computed(() =>
@@ -122,13 +122,20 @@ export const useTailStreamsStore = defineStore('tailStreams', () => {
     }
     const addedCount = buffer.length
     const current = linesMap.value[tailId] || []
-    const next = current.concat(buffer)
     buffers.set(tailId, [])
 
-    const dropped = next.length > MAX_TAIL_LINES ? next.length - MAX_TAIL_LINES : 0
+    const totalLen = current.length + addedCount
+    const dropped = totalLen > MAX_TAIL_LINES ? totalLen - MAX_TAIL_LINES : 0
+    const next =
+      dropped === 0
+        ? current.concat(buffer)
+        : addedCount >= MAX_TAIL_LINES
+          ? buffer.slice(addedCount - MAX_TAIL_LINES)
+          : current.slice(dropped).concat(buffer)
+
     linesMap.value = {
       ...linesMap.value,
-      [tailId]: dropped > 0 ? next.slice(dropped) : next
+      [tailId]: next
     }
     receivedCountMap.value = {
       ...receivedCountMap.value,
