@@ -52,8 +52,8 @@ describe('resolveTheme', () => {
     const glassDark = resolveTheme('ferry', 'dark', true)
     const glassLight = resolveTheme('ferry', 'light', true)
 
-    expect(classicDark.background).toBe('#1e1e1e')
-    expect(glassDark.background).toBe('#0b0f19')
+    expect(classicDark.background).toBe('#121419')
+    expect(glassDark.background).toBe('#121419')
     expect(glassLight.background).toBe('#f8fafc')
     expect(contrastRatio(glassDark.foreground, glassDark.background)).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(glassLight.foreground, glassLight.background)).toBeGreaterThanOrEqual(4.5)

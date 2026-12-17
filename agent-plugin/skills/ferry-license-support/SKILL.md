@@ -31,7 +31,7 @@ Any write against production needs the human's explicit yes, given for that exac
 
 ## Secrets: the human runs these
 
-`reset-devices.mjs` needs `ADMIN_API_SECRET`. `mint-offline-token.mjs` needs the Ed25519 `LICENSE_PRIVATE_KEY` (env var or stdin only, never a file in the repo). Use the production key for production customers and the sandbox key for sandbox tests: a token signed with one fails in builds that trust the other.
+`reset-devices.mjs` needs `ADMIN_API_SECRET` and an explicit `--api <url>`: there is no default and no environment fallback, plain `http` is refused except for localhost, and `--max-devices` must be a whole number from 1 to 3000. `mint-offline-token.mjs` needs the Ed25519 `LICENSE_PRIVATE_KEY` (env var or stdin only, never a file in the repo). Use the production key for production customers and the sandbox key for sandbox tests: a token signed with one fails in builds that trust the other.
 
 Give the human the full command and let them run it in their own terminal, where they set the variable themselves. If they have already set it in the shell you share and tell you so, you may run the command, but never print, read back or log the variable.
 

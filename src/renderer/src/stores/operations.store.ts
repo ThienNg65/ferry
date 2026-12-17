@@ -4,6 +4,7 @@ import type { OperationEvent, OperationKind, OperationState } from '@shared/cont
 import { invoke, onEvent } from '../api'
 import { useNotify } from '../composables/useNotify'
 import { useCompanionStore } from './companion.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 
 /** How long a successfully-finished row lingers in the Activity list before auto-dropping. */
 const DONE_ROW_TTL_MS = 10_000
@@ -72,6 +73,10 @@ export const useOperationsStore = defineStore('operations', {
     ensureSubscription(): void {
       if (!this.unsubscribeSidecarDisconnected) {
         this.unsubscribeSidecarDisconnected = onEvent(EVENT_CHANNELS.sidecarDisconnected, () => {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
           for (const item of this.items.values()) {
             if (RUNNING_STATES.has(item.state)) {
               item.state = 'error'
@@ -99,6 +104,12 @@ export const useOperationsStore = defineStore('operations', {
           error: evt.error,
           ...(evt.summary ? { summary: evt.summary } : {})
         })
+        if (evt.state === 'error' && existing?.state !== 'error') {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+        }
         if (evt.state === 'error' && existing?.state !== 'error' && evt.error) {
           try {
             useCompanionStore().notifyWorkspaceError({

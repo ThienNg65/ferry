@@ -163,14 +163,16 @@ async function onKeyboardCancel(): Promise<void> {
         </p>
         <div class="flex items-start gap-2 rounded-md bg-muted p-2">
           <code class="min-w-0 flex-1 break-all font-mono text-xs text-highlighted">{{ sessions.pendingHostKeyPrompt?.fingerprint }}</code>
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :icon="copiedFingerprint ? 'i-lucide-check' : 'i-lucide-copy'"
-            :aria-label="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'"
-            @click="copyFingerprint"
-          />
+          <UTooltip :text="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="copiedFingerprint ? 'i-lucide-check' : 'i-lucide-copy'"
+              :aria-label="copiedFingerprint ? 'Copied fingerprint' : 'Copy fingerprint'"
+              @click="copyFingerprint"
+            />
+          </UTooltip>
         </div>
       </div>
     </template>

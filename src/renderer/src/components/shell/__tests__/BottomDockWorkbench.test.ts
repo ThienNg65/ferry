@@ -5,9 +5,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import BottomDock from '../BottomDock.vue'
 import FilePane from '../../files/FilePane.vue'
+import MonitorPanel from '../../monitor/MonitorPanel.vue'
 import { useUiStore } from '../../../stores/ui.store'
 import { useSessionsStore } from '../../../stores/sessions.store'
 import { useTransferQueueStore } from '../../../stores/transferQueue.store'
+import { useTailStreamsStore } from '../../../stores/tailStreams.store'
 import { useDockState } from '../../../composables/useDockState'
 
 let terminalMountCount = 0
@@ -126,6 +128,8 @@ describe('BottomDock Workbench dual-mode & FilePane remote-only toggle', () => {
     expect(w.get('.ferry-dock-shell').attributes('style')).not.toContain('display: none')
     expect(w.find('[role="tablist"][aria-label="Dock panels"]').exists()).toBe(false)
     expect(w.text()).toContain('Terminal')
+    expect(w.find('[aria-label="Hide panel"]').exists()).toBe(true)
+    expect(w.find('[aria-label="Close panel"]').exists()).toBe(false)
   })
 
   it('sets isMaximized when toolPlacement is full and Escape/collapseDock preserves toolPlacement', async () => {
@@ -251,5 +255,90 @@ describe('BottomDock Workbench dual-mode & FilePane remote-only toggle', () => {
     const btn = w.get('button[aria-label="Show Local pane"]')
     await btn.trigger('click')
     expect(ui.showLocalPane).toBe(true)
+  })
+
+  it('embeds Log Tail tabs inside the single 36px Workbench header and restores secondary bar in Classic', async () => {
+    const ui = useUiStore()
+    ui.applyLayoutPreset('workbench')
+    const dock = useDockState()
+    const tailStreams = useTailStreamsStore()
+    tailStreams.tabs = [
+      { tailId: 't1', sessionId: 's1', remotePath: '/var/log/app.log' },
+      { tailId: 't2', sessionId: 's1', remotePath: '/var/log/err.log' }
+    ]
+    tailStreams.activeTailId = 't1'
+
+    const w = mountDock()
+    dock.openDock('tail')
+    await nextTick()
+    await nextTick()
+
+    const toolbar = w.get('[role="toolbar"][aria-label="Log Tail controls"]')
+    expect(toolbar.find('[role="tablist"][aria-label="Open log tails"]').exists()).toBe(true)
+    expect(toolbar.find('[data-tail-tab-id="t1"]').exists()).toBe(true)
+    expect(toolbar.find('[aria-label="Close all tail tabs"]').exists()).toBe(true)
+    expect(w.findAll('[role="tablist"][aria-label="Open log tails"]')).toHaveLength(1)
+
+    ui.applyLayoutPreset('classic')
+    await nextTick()
+    await nextTick()
+
+    expect(w.find('[role="toolbar"][aria-label="Log Tail controls"]').exists()).toBe(false)
+    expect(w.findAll('[role="tablist"][aria-label="Open log tails"]')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('teleports MonitorPanel status and controls into BottomDock 36px header in Workbench mode', async () => {
+    const ui = useUiStore()
+    ui.applyLayoutPreset('workbench')
+    const dock = useDockState()
+
+    const w = mount(BottomDock, {
+      global: {
+        stubs: {
+          UIcon: true,
+          UTooltip: { template: '<div><slot /></div>' },
+          FeatureTooltip: { template: '<div><slot /></div>' },
+          HelpTooltip: true,
+          UChip: { template: '<div><slot /></div>' },
+          UBadge: { props: ['label'], template: '<span>{{ label }}</span>' },
+          UButton: {
+            props: ['ariaLabel', 'label'],
+            template: '<button type="button" :aria-label="ariaLabel"><slot />{{ label }}</button>'
+          },
+          USelect: { template: '<select />' },
+          UProgress: true,
+          ProBadge: true,
+          ProcessTable: true,
+          TerminalView: TerminalViewStub,
+          TransferQueue: true,
+          ActivityPanel: true,
+          LogTailViewer: true,
+          LogTailControls: true,
+          MonitorPanel,
+          OpenEditsPanel: true,
+          TunnelsPanel: true,
+          CompanionTrigger: true
+        }
+      }
+    })
+
+    dock.openDock('monitor')
+    await nextTick()
+    await nextTick()
+
+    const toolbar = w.get('[role="toolbar"][aria-label="Monitor controls"]')
+    expect(toolbar.find('[data-monitor-free-interval]').exists()).toBe(true)
+    expect(toolbar.find('[aria-label="Pause monitoring"]').exists()).toBe(true)
+    expect(w.get('.bg-muted\\/30').attributes('style')).toContain('display: none')
+
+    ui.applyLayoutPreset('classic')
+    await nextTick()
+    await nextTick()
+
+    expect(w.find('[role="toolbar"][aria-label="Monitor controls"]').exists()).toBe(false)
+    expect(w.get('.bg-muted\\/30').attributes('style') ?? '').not.toContain('display: none')
+    expect(w.find('[data-monitor-free-interval]').exists()).toBe(true)
+    w.unmount()
   })
 })

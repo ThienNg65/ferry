@@ -60,7 +60,7 @@ watch(
     <button
       type="button"
       :aria-label="ariaLabel"
-      class="relative inline-flex h-5 cursor-pointer items-center rounded px-1.5 text-muted transition-colors hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+      class="relative inline-flex h-5 cursor-pointer items-center rounded px-1.5 text-muted transition-colors max-md:min-h-11 max-md:min-w-11 max-md:justify-center hover:bg-elevated/70 hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
     >
       <UIcon name="i-lucide-bell" class="size-3" aria-hidden="true" />
       <span

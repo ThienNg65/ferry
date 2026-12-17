@@ -169,7 +169,7 @@ describe('Auto-update renderer UI', () => {
     expect(progressbar.attributes('aria-valuenow')).toBe('43')
     expect(progressbar.attributes('aria-valuemin')).toBe('0')
     expect(progressbar.attributes('aria-valuemax')).toBe('100')
-    expect(w.get('#settings-panel-updates').text()).toContain('43% · 5.0 MB / 12.0 MB')
+    expect(w.get('#settings-panel-updates').text()).toContain('43% - 5.0 MB / 12.0 MB')
 
     update.status = 'downloaded'
     await nextTick()

@@ -13,7 +13,7 @@ const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
   { feature: 'Saved Sites', free: 'Up to 4', pro: 'Unlimited' },
   { feature: 'Session Tabs', free: 'Up to 2', pro: 'Unlimited' },
   { feature: 'Live Server Logs', free: '1 active log', pro: 'Unlimited + filters' },
-  { feature: 'Companion AI', free: '3 / day', pro: 'Unlimited' },
+  { feature: 'Companion AI', free: '5 / day', pro: '75 / day' },
   { feature: 'Folder Sync', free: 'Not included', pro: 'Included' },
   { feature: 'Resource Monitor', free: '30s summary', pro: 'Live 1s + processes' },
   { feature: 'Tunnels, Jump Hosts & Proxies', free: 'Saved only', pro: 'Unlimited' },

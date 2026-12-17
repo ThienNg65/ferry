@@ -2,8 +2,8 @@
 
 **Effective Date:** 2026-12-04  
 **Policy Version:** 1.3  
-**Maintainer / Data Controller:** ThienNg65  
-**Contact:** [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues) · [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
+**Maintainer / Data Controller:** The Ferry Team  
+**Contact:** [support@ferryssh.com](mailto:support@ferryssh.com), [GitHub Issues](https://github.com/ThienNg65/ferry-release/issues), [GitHub Security Advisories](https://github.com/ThienNg65/ferry-release/security/advisories/new)
 
 Ferry is a local-first desktop SFTP/SSH client with a free tier for Windows and macOS. By default, Ferry operates entirely locally without user accounts, analytics, or advertising networks.
 
@@ -62,7 +62,7 @@ The Mac App Store build runs in the App Sandbox. Ferry can read or write local f
 
 **What never leaves your device.** SSH hosts, usernames, passwords, private keys, file names and transferred files are never sent to the license service, Paddle or Resend.
 
-**Deletion.** Send a privacy or deletion request through the private [GitHub Security Advisory](https://github.com/ThienNg65/ferry-release/security/advisories/new) form on `ThienNg65/ferry-release`, not a public issue (do not post your email address or license key publicly); the maintainer will follow up privately to remove trial or purchase records. Delete All Local Data in Settings keeps `license.json` so a purchased license is not lost; delete it manually from `%APPDATA%\Ferry` to remove it.
+**Deletion.** Send a privacy or deletion request through the private [GitHub Security Advisory](https://github.com/ThienNg65/ferry-release/security/advisories/new) form on `ThienNg65/ferry-release`, not a public issue (do not post your email address or license key publicly); the Ferry Team will follow up privately to remove trial or purchase records. Delete All Local Data in Settings keeps `license.json` so a purchased license is not lost; delete it manually from `%APPDATA%\Ferry` to remove it.
 
 ## 6. Changes to This Policy
 

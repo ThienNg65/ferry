@@ -102,15 +102,16 @@ async function copyText(label: string, value: string, copyKey: string): Promise<
           class="w-56"
           aria-label="Filter processes"
         />
-        <UButton
-          v-if="searchQuery"
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="Clear process filter"
-          @click="searchQuery = ''"
-        />
+        <UTooltip v-if="searchQuery" text="Clear process filter">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Clear process filter"
+            @click="searchQuery = ''"
+          />
+        </UTooltip>
       </div>
       <span class="text-2xs text-muted tabular-nums">
         <template v-if="searchQuery.trim()">

@@ -6,6 +6,7 @@ import { useNotify } from '../composables/useNotify'
 import { useDockState } from '../composables/useDockState'
 import { useLocalFsStore } from './localFs.store'
 import { useRemoteFsStore } from './remoteFs.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 
 const REFRESH_DEBOUNCE_MS = 100
 export const TRANSFER_BATCH_SETTLE_MS = 1000
@@ -59,6 +60,10 @@ function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<t
   const done = outcomes.filter((i) => i.state === 'done')
   const total = outcomes.length
   if (failed.length > 0) {
+    try {
+      useReviewPromptStore().recordTechnicalError()
+    } catch {
+    }
     const action = { label: 'Show', onClick: () => useDockState().openDock('transfers') }
     if (total === 1) {
       const only = failed[0]
@@ -72,6 +77,12 @@ function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<t
     }
   }
   if (done.length === 0) return
+  if (failed.length === 0) {
+    try {
+      useReviewPromptStore().recordTransferBatchSuccess(done.length)
+    } catch {
+    }
+  }
   if (done.length === 1) {
     const only = done[0]
     notify.success(

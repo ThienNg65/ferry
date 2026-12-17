@@ -55,7 +55,7 @@ async function copyDeviceId(): Promise<void> {
 
 <template>
   <div>
-    <SettingsRow label="Plan" description="Free includes 4 saved sites, 2 tabs, 1 live log, SFTP, and the SSH Terminal. Allowed at work.">
+    <SettingsRow label="Plan" description="Free includes 4 saved sites, 2 tabs, 1 live log, 5 AI chats/day, SFTP, and the SSH Terminal. Allowed at work.">
       <span class="rounded-md bg-primary/10 px-2 py-1 text-xs font-semibold text-primary" data-testid="license-tier">
         {{ license.tierLabel }}
       </span>
@@ -122,11 +122,13 @@ async function copyDeviceId(): Promise<void> {
     <SettingsRow label="Device ID" description="Share this with support if you need an offline token or a device reset.">
       <div class="flex items-center gap-2">
         <code class="max-w-48 truncate font-mono text-xs text-toned" :title="license.status.machineHash">{{ license.status.machineHash }}</code>
-        <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
-          <template #leading>
-            <CopyIcon copy-key="device-id" icon-class="size-4" />
-          </template>
-        </UButton>
+        <UTooltip text="Copy Device ID">
+          <UButton size="xs" color="neutral" variant="ghost" aria-label="Copy Device ID" @click="copyDeviceId">
+            <template #leading>
+              <CopyIcon copy-key="device-id" icon-class="size-4" />
+            </template>
+          </UButton>
+        </UTooltip>
       </div>
     </SettingsRow>
   </div>

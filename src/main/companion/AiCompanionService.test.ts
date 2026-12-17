@@ -655,6 +655,57 @@ describe('AiCompanionService', () => {
     expect(timeoutRes.error).toMatch(/timed out/i)
   })
 
+  it('cancels the final built-in Gemini 429 response body after retry', async () => {
+    const previousKey = process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+    process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = 'AIza-test-builtin'
+
+    const firstCancel = vi.fn().mockResolvedValue(undefined)
+    const finalCancel = vi.fn().mockResolvedValue(undefined)
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'retry-after': '0' }),
+        body: { cancel: firstCancel }
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: new Headers(),
+        body: { cancel: finalCancel }
+      })
+
+    try {
+      const svc = new AiCompanionService({
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        dnsLookupImpl: async () => [{ address: '142.250.1.1', family: 4 }],
+        retryDelayMs: 0,
+        getConfig: () => ({
+          provider: 'ferry-builtin',
+          endpoint: DEFAULT_GEMINI_ENDPOINT,
+          model: DEFAULT_GEMINI_MODEL,
+          hasApiKey: true,
+          apiKey: 'AIza-test-builtin'
+        })
+      })
+
+      const res = await svc.chat({
+        prompt: 'Hello',
+        context: { appVersion: '1.13.0', isConnected: false, theme: 'dark' }
+      })
+
+      expect(res.ok).toBe(false)
+      expect(res.rateLimited).toBe(true)
+      expect(res.error).toMatch(/Shared Free AI capacity/)
+      expect(firstCancel).toHaveBeenCalledOnce()
+      expect(finalCancel).toHaveBeenCalledOnce()
+      expect(fetchImpl).toHaveBeenCalledTimes(2)
+    } finally {
+      if (previousKey === undefined) delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+      else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = previousKey
+    }
+  })
+
   it('requires non-empty token for ferry-pro, normalizes /chat endpoint, and extracts embedded JSON / outputs[]', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
@@ -976,6 +1027,38 @@ describe('AiCompanionService', () => {
       setDefaultCACertificates(prevCerts)
       server.closeAllConnections?.()
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
+    }
+  })
+
+  it('testConnection uses built-in key for ferry-builtin even when saved provider is none and keeps find -exec ls read_only', async () => {
+    const prevKey = process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+    process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = 'AIza-test-builtin'
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ outputs: [{ text: JSON.stringify({ summary: 'OK' }) }] })
+    })
+    try {
+      const svc = new AiCompanionService({
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        dnsLookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+        getConfig: () => ({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+      })
+      const res = await svc.testConnection({
+        provider: 'ferry-builtin',
+        endpoint: 'https://generativelanguage.googleapis.com',
+        model: 'gemini-3.5-flash-lite',
+        apiKey: 'AIza-unrelated-byok-key'
+      })
+      expect(res.ok).toBe(true)
+      expect(fetchImpl).toHaveBeenCalledOnce()
+      expect(fetchImpl.mock.calls[0][1].headers['x-goog-api-key']).toBe('AIza-test-builtin')
+      expect(classifyCommandRisk('find /var/log -type f -exec ls -lh {} +')).toBe('read_only')
+      expect(classifyCommandRisk('find /var/log -type f -exec rm -rf {} +')).toBe('destructive')
+    } finally {
+      if (prevKey === undefined) delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+      else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = prevKey
     }
   })
 })

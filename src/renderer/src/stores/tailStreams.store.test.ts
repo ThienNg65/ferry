@@ -339,7 +339,7 @@ describe('tailStreams.store', () => {
     })
   })
 
-  it('enforces the 1-log Free cap on open() and restart(), supports stop() preserving lines, and unlocks on Pro', async () => {
+  it('enforces the 2-log Free cap on open() and restart(), supports stop() preserving lines, and unlocks on Pro', async () => {
     let seq = 0
     vi.mocked(api.invoke).mockImplementation((channel) => {
       if (channel === INVOKE_CHANNELS.tailStart) {
@@ -357,45 +357,46 @@ describe('tailStreams.store', () => {
     limitDialog.close()
 
     expect(await store.open('s1', '/var/log/1.log')).toBe(true)
+    expect(await store.open('s1', '/var/log/1b.log')).toBe(true)
 
     const blocked = await store.open('s2', '/var/log/2.log')
     expect(blocked).toBe(false)
     expect(limitDialog.isOpen.value).toBe(true)
     expect(limitDialog.pendingTarget.value).toEqual({ kind: 'open', sessionId: 's2', remotePath: '/var/log/2.log' })
-    expect(seq).toBe(1)
+    expect(seq).toBe(2)
 
     limitDialog.close()
 
-    // Add lines to t-1 then stop() it: tab and lines stay, liveTabs shrinks to 0.
+    // Add lines to t-1 then stop() it: tab and lines stay, liveTabs shrinks to 1.
     emitEvent(EVENT_CHANNELS.tailLine, { tailId: 't-1', line: 'kept line' })
     vi.advanceTimersByTime(50)
     await store.stop('t-1')
-    expect(store.tabs).toHaveLength(1)
+    expect(store.tabs).toHaveLength(2)
     expect(store.linesMap['t-1']).toEqual(['kept line'])
     expect(store.statusMap['t-1']).toBe('ended')
-    expect(store.liveTabs).toHaveLength(0)
-
-    // With 0 live logs, restarting ended t-1 succeeds; with 1 live log, opening another opens TailLimitDialog.
-    expect(await store.restart('t-1')).toBe(true)
     expect(store.liveTabs).toHaveLength(1)
+
+    // With 1 live log, restarting ended t-1 succeeds; with 2 live logs, opening another opens TailLimitDialog.
+    expect(await store.restart('t-1')).toBe(true)
+    expect(store.liveTabs).toHaveLength(2)
     const restartedTab = store.tabs.find((t) => t.remotePath === '/var/log/1.log')!
     await store.stop(restartedTab.tailId)
     expect(await store.open('s2', '/var/log/2.log')).toBe(true)
-    expect(store.liveTabs).toHaveLength(1)
+    expect(store.liveTabs).toHaveLength(2)
 
     limitDialog.close()
     expect(await store.restart(restartedTab.tailId)).toBe(false)
     expect(limitDialog.isOpen.value).toBe(true)
     expect(limitDialog.pendingTarget.value?.kind).toBe('restart')
 
-    // Restarting an ALREADY-live tab replaces itself (stays at 1) and passes the cap.
+    // Restarting an ALREADY-live tab replaces itself (stays at 2) and passes the cap.
     limitDialog.close()
-    expect(await store.restart('t-3')).toBe(true)
+    expect(await store.restart('t-2')).toBe(true)
 
     // Sidecar PRO_REQUIRED fallback (e.g. direct/raced IPC rejection) routes to TailLimitDialog.
     limitDialog.close()
     await store.stop('t-4')
-    vi.mocked(api.invoke).mockRejectedValueOnce(new api.IpcError('PRO_REQUIRED', '1 of 1 free live logs are running', undefined, 'log_tail'))
+    vi.mocked(api.invoke).mockRejectedValueOnce(new api.IpcError('PRO_REQUIRED', '2 of 2 free live logs are running', undefined, 'log_tail'))
     expect(await store.open('s2', '/var/log/5.log')).toBe(false)
     expect(limitDialog.isOpen.value).toBe(true)
 
@@ -404,5 +405,104 @@ describe('tailStreams.store', () => {
     useLicenseStore().status = { ...useLicenseStore().status, tier: 'personal', isPro: true }
     expect(await store.open('s2', '/var/log/6.log')).toBe(true)
     expect(await store.open('s2', '/var/log/7.log')).toBe(true)
+  })
+
+  describe('tail:ack flow control', () => {
+    let send: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      send = vi.fn()
+      vi.stubGlobal('window', { api: { send } })
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    async function openTail(tailId: string) {
+      vi.mocked(api.invoke).mockResolvedValue({ tailId })
+      const { useTailStreamsStore } = await import('./tailStreams.store')
+      const store = useTailStreamsStore()
+      await store.open('sess-1', '/var/log/app.log')
+      return store
+    }
+
+    it('acknowledges committed lines once per flush, with the byte total main reported', async () => {
+      await openTail('tail-ack')
+
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-ack', line: 'a', lines: ['a', 'b'], bytes: 100 })
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-ack', line: 'c', bytes: 200 })
+      expect(send).not.toHaveBeenCalled()
+
+      vi.advanceTimersByTime(50)
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-ack', bytes: 300 })
+
+      vi.advanceTimersByTime(500)
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('acknowledges pending bytes when tail:end flushes the buffer', async () => {
+      await openTail('tail-end')
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-end', line: 'a', bytes: 64 })
+      emitEvent(EVENT_CHANNELS.tailEnd, { tailId: 'tail-end' })
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-end', bytes: 64 })
+    })
+
+    it('acknowledges bytes it throws away on clear() so the stream is not left paused', async () => {
+      const store = await openTail('tail-clear')
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-clear', line: 'a', bytes: 77 })
+      store.clear('tail-clear')
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-clear', bytes: 77 })
+      vi.advanceTimersByTime(500)
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+
+    it('acknowledges late lines for a closed tail immediately instead of buffering them', async () => {
+      const store = await openTail('tail-closed')
+      await store.close('tail-closed')
+      send.mockClear()
+
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-closed', line: 'late', bytes: 42 })
+      expect(send).toHaveBeenCalledWith('tail:ack', { tailId: 'tail-closed', bytes: 42 })
+    })
+
+    it('sends nothing for line events that carry no byte count', async () => {
+      await openTail('tail-nobytes')
+      emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-nobytes', line: 'a' })
+      vi.advanceTimersByTime(100)
+      expect(send).not.toHaveBeenCalled()
+    })
+  })
+
+  it('caps rolling buffer at MAX_TAIL_LINES on overflow and large single batches', async () => {
+    vi.mocked(api.invoke).mockResolvedValue({ tailId: 'tail-cap' })
+    const { MAX_TAIL_LINES, useTailStreamsStore } = await import('./tailStreams.store')
+    const store = useTailStreamsStore()
+    await store.open('sess-1', '/var/log/cap.log')
+
+    const initial = Array.from({ length: MAX_TAIL_LINES }, (_, i) => `line-${i}`)
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-cap', line: initial[0], lines: initial })
+    vi.advanceTimersByTime(50)
+    expect(store.linesMap['tail-cap']).toHaveLength(MAX_TAIL_LINES)
+    expect(store.droppedCountMap['tail-cap']).toBe(0)
+
+    const overflow = Array.from({ length: 100 }, (_, i) => `extra-${i}`)
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-cap', line: overflow[0], lines: overflow })
+    vi.advanceTimersByTime(50)
+    expect(store.linesMap['tail-cap']).toHaveLength(MAX_TAIL_LINES)
+    expect(store.linesMap['tail-cap'][0]).toBe('line-100')
+    expect(store.linesMap['tail-cap'][MAX_TAIL_LINES - 1]).toBe('extra-99')
+    expect(store.droppedCountMap['tail-cap']).toBe(100)
+    expect(store.receivedCountMap['tail-cap']).toBe(MAX_TAIL_LINES + 100)
+
+    const huge = Array.from({ length: MAX_TAIL_LINES + 250 }, (_, i) => `huge-${i}`)
+    emitEvent(EVENT_CHANNELS.tailLine, { tailId: 'tail-cap', line: huge[0], lines: huge })
+    vi.advanceTimersByTime(50)
+    expect(store.linesMap['tail-cap']).toHaveLength(MAX_TAIL_LINES)
+    expect(store.linesMap['tail-cap'][0]).toBe('huge-250')
+    expect(store.linesMap['tail-cap'][MAX_TAIL_LINES - 1]).toBe(`huge-${MAX_TAIL_LINES + 249}`)
+    expect(store.droppedCountMap['tail-cap']).toBe(100 + MAX_TAIL_LINES + 250)
+    expect(store.receivedCountMap['tail-cap']).toBe(MAX_TAIL_LINES + 100 + MAX_TAIL_LINES + 250)
   })
 })

@@ -188,25 +188,39 @@ Settings → Billing → Actions usage report shows per-workflow minutes. Compar
   4. **Verify public publishing access**: verifies `ThienNg65/ferry-release` is public via the GitHub API.
   5. **Setup dependencies**: runs `./.github/actions/setup-node-deps`.
   6. **Verify package version matches release tag**: asserts `package.json`'s `version` equals `RELEASE_VERSION`.
-  7. **Pre-publish verification (fail closed)**:
+  7. **Detect published assets**: looks up the release `ThienNg65/ferry-release` already has for the tag (`gh release view --json assets`, piped through `.github/scripts/published-assets.mjs`) and exposes `published=true|false`. A missing release counts as not published; any other lookup failure stops the run. A release that has some but not all of `Ferry-Setup-*.exe`, `Ferry-Portable-*-win-x64.zip`, `latest.yml` and `latest.yml.sig` is a partial publish and fails the run, naming what is missing.
+  8. **Pre-publish verification (fail closed)**:
      - `npm run typecheck`
      - `npm test`
      - `node --test .github/scripts/*.test.mjs`
-  8. **Install and verify NSIS compiler**: installs `nsis.install` (`3.12.0`), verifies `makensis.exe /VERSION`, and exports `FERRY_MAKENSIS` and `FERRY_REQUIRE_NSIS=1`.
-  9. **Build, package, and smoke test**: runs `npm run package` and `npm run smoke:neutralino`.
-  10. *(Optional / Dormant)* **SignPath Authenticode signing** (runs only when `vars.SIGNPATH_ORGANIZATION_ID != ''`):
-      - Uploads `dist/Ferry-Setup-*.exe` via `actions/upload-artifact@v4`.
-      - Submits signing request via `signpath/github-action-submit-signing-request@v2` (`SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID`, `project-slug: ferry`, `signing-policy-slug: release-signing`).
+  9. **Install and verify NSIS compiler**: installs `nsis.install` (`3.12.0`), verifies `makensis.exe /VERSION`, and exports `FERRY_MAKENSIS` and `FERRY_REQUIRE_NSIS=1`. Skipped when assets are already published.
+  10. **Build, package, and smoke test**: runs `npm run package` and `npm run smoke:neutralino`. Skipped when assets are already published. `npm run package` refuses to run unless `bin/neutralino-win_x64.exe` matches the SHA-256 pinned in `scripts/lib/neutralinoBinary.mjs`.
+  11. *(Optional / Dormant)* **SignPath Authenticode signing** (runs only when `vars.SIGNPATH_ORGANIZATION_ID != ''` and nothing is published yet):
+      - Uploads `dist/Ferry-Setup-*.exe` via `actions/upload-artifact`.
+      - Submits signing request via `signpath/github-action-submit-signing-request` (`SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID`, `project-slug: ferry`, `signing-policy-slug: release-signing`).
       - Regenerates `dist/latest.yml` via `node ./.github/scripts/regenerate-update-yml.js`.
-  11. **Verify complete installer and update metadata**: asserts one `dist/Ferry-Setup-*.exe`, one `dist/Ferry-Portable-*-win-x64.zip`, nonempty `dist/latest.yml`, zero legacy `dist/Ferry-Neutralino-*` or `dist/latest-neutralino.yml` files, and runs `node ./.github/scripts/regenerate-update-yml.js --verify --version "$EXPECTED_VERSION"`.
-  12. **Generate and upload WinGet manifests** (stable `X.Y.Z` versions only, skipped for prereleases): computes the installer SHA-256, runs `scripts/generate-winget-manifest.mjs`, and uploads `winget-manifests-<version>` via `actions/upload-artifact@v4`.
-  13. **Create verified public changelog commit**: runs `node .github/scripts/publish-public-release.mjs` using `RELEASE_TOKEN || GITHUB_TOKEN` and `PUBLIC_RELEASE_TOKEN`.
-  14. **Publish signed-commit-backed public GitHub Release**: verifies any existing tag in `ThienNg65/ferry-release` points to `VERIFIED_SHA`, then creates or updates the release and uploads `Ferry-Setup-*.exe`, `Ferry-Portable-*-win-x64.zip`, and `latest.yml` using `PUBLIC_RELEASE_TOKEN`.
-  15. **Trigger website rebuild**: sends a `POST` request to `secrets.VERCEL_DEPLOY_HOOK_URL` if configured.
-  16. **Publish legacy bridge release**: unless `vars.PUBLISH_LEGACY_FERRY == 'false'`, uploads the same release assets to `${{ github.repository }}` (`ThienNg65/ferry`) using `RELEASE_TOKEN || GITHUB_TOKEN`.
+  12. **Download published assets** (only when assets are already published): `gh release download` fetches the four assets into `dist/`, so the steps below work on exactly the files users already have.
+  13. **Verify complete installer and update metadata** (both paths): asserts one `dist/Ferry-Setup-*.exe`, one `dist/Ferry-Portable-*-win-x64.zip`, nonempty `dist/latest.yml`, zero legacy `dist/Ferry-Neutralino-*` or `dist/latest-neutralino.yml` files, and runs `node ./.github/scripts/regenerate-update-yml.js --verify --version "$EXPECTED_VERSION"`.
+  14. **Sign update manifest**: signs `dist/latest.yml` into `dist/latest.yml.sig` (see "Update manifest signing"). Skipped when assets are already published, so the published signature is never replaced.
+  15. **Generate and upload WinGet manifests** (stable `X.Y.Z` versions only, skipped for prereleases): computes the installer SHA-256, runs `scripts/generate-winget-manifest.mjs`, and uploads `winget-manifests-<version>` via `actions/upload-artifact`.
+  16. **Create verified public changelog commit**: runs `node .github/scripts/publish-public-release.mjs` using `RELEASE_TOKEN || GITHUB_TOKEN` and `PUBLIC_RELEASE_TOKEN`.
+  17. **Publish signed-commit-backed public GitHub Release**: verifies any existing tag in `ThienNg65/ferry-release` points to `VERIFIED_SHA`. It creates the release with the four assets, or edits the title and notes of an existing release. It uploads assets only when nothing is published yet, and never with `--clobber`.
+  18. **Trigger website rebuild**: sends a `POST` request to `secrets.VERCEL_DEPLOY_HOOK_URL` if configured.
+  19. **Publish legacy bridge release**: unless `vars.PUBLISH_LEGACY_FERRY == 'false'`, uploads to `${{ github.repository }}` (`ThienNg65/ferry`) using `RELEASE_TOKEN || GITHUB_TOKEN` only the assets that release does not already have, never replacing one.
+- **Action pinning**: every `uses:` in every workflow and in `.github/actions/` is a full commit SHA followed by a `# vX` comment, enforced by `.github/scripts/release-idempotent-workflow.test.mjs`. Dependabot (`.github/dependabot.yml`) opens one grouped `ci: bump ...` pull request a week for the workflows and the local composite action, rewriting both the SHA and the comment. Review it like any change to the release pipeline: these actions run with the release secrets, so read what the new version changed before merging. A new folder under `.github/actions/` must be added to the `directories` list (a test fails otherwise). To bump one by hand, resolve the new tag with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>` (use the `^{}` line for annotated tags), replace the SHA, and keep the comment in step.
 
 #### Manual Recovery (`workflow_dispatch`)
-If `publish-assets` fails after Release Please has already created `ferry-vX.Y.Z`, re-run **Release** from the GitHub Actions UI using **Run workflow** and provide the existing tag name (e.g. `ferry-v1.4.0`). The `release-please` and `sync-public-readme` jobs are skipped, while `publish-assets` checks out the exact immutable tag, re-runs all checks and packaging, and idempotently uploads/updates the release assets.
+If `publish-assets` fails after Release Please has already created `ferry-vX.Y.Z`, re-run **Release** from the GitHub Actions UI using **Run workflow** and provide the existing tag name (e.g. `ferry-v1.4.0`). The `release-please` and `sync-public-readme` jobs are skipped, while `publish-assets` checks out the exact immutable tag and re-runs the typecheck and tests.
+
+What happens next depends on what `ThienNg65/ferry-release` already holds for that tag:
+
+| Release state | Recovery behaviour |
+|---|---|
+| No release, or a release with none of the four assets | Builds, smoke tests, signs and uploads as a normal run |
+| All four assets (`Ferry-Setup-*.exe`, `Ferry-Portable-*-win-x64.zip`, `latest.yml`, `latest.yml.sig`) | Downloads them, re-verifies them, and only fills the gaps (release notes, WinGet manifests, the legacy bridge feed). No build, no smoke test, no signing, no upload to the public release |
+| Some but not all of the four | Fails with the missing names. Delete the incomplete release by hand, then re-run |
+
+Published assets are never replaced: a rebuild is not byte-identical, and users may already have downloaded the original, so replacing it would invalidate the hash and signature they hold. If a published asset is genuinely wrong, delete the release by hand and re-run; the next run builds a new one.
 
 #### Secrets & Variables Scope
 - `GITHUB_TOKEN` / `secrets.RELEASE_TOKEN`: Release Please PR/tag management and legacy bridge release asset uploads in `ThienNg65/ferry`.
@@ -215,7 +229,64 @@ If `publish-assets` fails after Release Please has already created `ferry-vX.Y.Z
 - `secrets.VERCEL_DEPLOY_HOOK_URL`: Optional website rebuild trigger after public release publication.
 - `secrets.FERRY_LICENSE_PUBLIC_KEY`: Ed25519 SPKI public key embedded in the sidecar. Required when `FERRY_RELEASE_BUILD=1`; the build rejects private keys.
 - `secrets.FERRY_LICENSE_API_URL`: License service base URL embedded in the sidecar. Must use `https://` when `FERRY_RELEASE_BUILD=1`.
+- `secrets.FERRY_UPDATE_PUBLIC_KEY`: Ed25519 SPKI public key the updater uses to verify `latest.yml.sig`. Embedded in the sidecar; required when `FERRY_RELEASE_BUILD=1` (also for `msix.yml`). Must be a dedicated key, not the license key.
+- `secrets.UPDATE_SIGNING_PRIVATE_KEY`: The matching Ed25519 private key (PKCS8 PEM). Read only by the "Sign update manifest" step, never written to disk. The release fails when it is missing.
 - `vars.PUBLISH_LEGACY_FERRY`: Set to `'false'` only when disabling legacy bridge asset uploads to `ThienNg65/ferry`.
+
+#### Update manifest signing
+
+##### What
+Two halves of one Ed25519 keypair, plus the file they produce.
+
+| Name | Kind | Who uses it | Where it lives |
+|---|---|---|---|
+| `UPDATE_SIGNING_PRIVATE_KEY` | Private (PKCS8 PEM). Never share it. | Only the "Sign update manifest" step in `release.yml`. It is never written to disk. | GitHub secret on `ThienNg65/ferry`, plus a copy in the password manager |
+| `FERRY_UPDATE_PUBLIC_KEY` | Public (SPKI PEM). Safe to expose. | The sidecar build (`vite.sidecar.config.mts`) embeds it in the app. `release.yml` and `msix.yml` read it from the secret. | GitHub secret on `ThienNg65/ferry`, and baked into every release build |
+| `latest.yml.sig` | Release asset (86 characters) | The updater in the installed app | Published next to `latest.yml` on the release |
+
+`latest.yml.sig` is a base64url Ed25519 signature over the exact bytes of `latest.yml`. The private key creates it at release time. The public key, built into the app, checks it.
+
+These keys are **only** for auto-update. They are unrelated to licensing and subscriptions, which use `FERRY_LICENSE_PUBLIC_KEY` and the license API. They must also be a separate keypair from the license key.
+
+##### Why
+`latest.yml` tells the updater which installer to download and which SHA-512 it must have. The installer and its hash come from the same feed, so anyone who can change the feed can change both and the hash check still passes. The signature adds a secret that the feed does not hold. Without the private key, a changed `latest.yml` fails verification and the app refuses to update.
+
+Using a dedicated keypair keeps the blast radius small: a leaked update key cannot mint licenses, and a leaked license key cannot sign updates.
+
+##### How to get the two keys
+1. **Generate the pair once**, in your own terminal so the private key never appears in a chat or a CI log:
+   ```powershell
+   node scripts/license/generate-keypair.mjs
+   ```
+   It prints four blocks. Use only these two and ignore `KEY_ENCRYPTION_SECRET` and `KEY_DERIVATION_SECRET`, which belong to the website:
+
+   | Printed block | Becomes |
+   |---|---|
+   | `LICENSE_PRIVATE_KEY` | `UPDATE_SIGNING_PRIVATE_KEY` |
+   | `LICENSE_PUBLIC_KEY` | `FERRY_UPDATE_PUBLIC_KEY` |
+
+   Run it fresh. Do not reuse your existing license keypair.
+2. **Back up the private key** in the password manager before doing anything else. It cannot be recovered from the public key or from GitHub, which never shows a secret again after it is saved.
+3. **Add both as repository secrets** on `ThienNg65/ferry`: Settings, Secrets and variables, Actions, New repository secret. Paste each value whole, including the `-----BEGIN ...-----` and `-----END ...-----` lines.
+4. **Check them** by running a release. The "Sign update manifest" step must pass and `latest.yml.sig` must appear in the release assets. The step also verifies the new signature against `FERRY_UPDATE_PUBLIC_KEY`, so a private key that does not pair with the public key fails the release instead of publishing an update nobody can install.
+
+##### How it behaves
+| Situation | Result |
+|---|---|
+| Release build with both secrets set | `latest.yml.sig` is created, published, and verified by the app on every update check |
+| Release build without `FERRY_UPDATE_PUBLIC_KEY` | The build fails with "FERRY_RELEASE_BUILD=1 requires FERRY_UPDATE_PUBLIC_KEY" |
+| Release without `UPDATE_SIGNING_PRIVATE_KEY` | "Sign update manifest" fails and nothing is uploaded |
+| Dev build, local run, ordinary PR CI | No key is embedded and the check is skipped, so nothing changes |
+| App released before this feature | Ignores the `.sig` and installs the first signed release through the existing SHA-512 check |
+| Installed app, `.sig` missing, malformed or not matching | The update check fails with "Update manifest signature is invalid (...)" and the security log records `updater.manifest_signature_invalid` |
+
+Verification runs before the manifest is parsed, uses the same host and redirect checks as the manifest fetch, and caps the `.sig` at 1 KB.
+
+##### Operating the keys
+- **Rotation:** ship the new public key in a release signed with the old key, wait until users have updated, and only then switch `UPDATE_SIGNING_PRIVATE_KEY`. Switching both at once strands every client that still embeds the old key.
+- **Lost private key:** nothing can sign a manifest that installed apps will accept. Those apps cannot update themselves and users must reinstall from the website. Generate a new pair, ship it in a fresh installer and rotate from there.
+- **Leaked private key:** an attacker would also need to control the release feed, but treat it as serious. Rotate as above and ship the new public key quickly; installed apps keep trusting the old key until they update.
+- **Failure symptoms:** "UPDATE_SIGNING_PRIVATE_KEY is not configured" or "does not match FERRY_UPDATE_PUBLIC_KEY" means the secrets are missing or are not a pair. Fix them and re-run **Release** with the existing tag.
 
 ---
 

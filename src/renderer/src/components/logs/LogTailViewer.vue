@@ -3,6 +3,7 @@ import { ref as moduleRef } from 'vue'
 
 const FONT_SIZE_KEY = 'ferry:tail:fontSize'
 const WRAP_LINES_KEY = 'ferry:tail:wrapLines'
+const RAW_FORMAT_KEY = 'ferry:tail:rawFormat'
 type TailFontSize = 'sm' | 'md' | 'lg'
 
 function loadFontSize(): TailFontSize {
@@ -22,8 +23,17 @@ function loadWrapLines(): boolean {
   }
 }
 
+function loadRawFormat(): boolean {
+  try {
+    return localStorage.getItem(RAW_FORMAT_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 const fontSize = moduleRef<TailFontSize>(loadFontSize())
 const wrapLines = moduleRef<boolean>(loadWrapLines())
+const rawFormat = moduleRef<boolean>(loadRawFormat())
 </script>
 
 <script setup lang="ts">
@@ -40,11 +50,12 @@ import {
   extractJsonPayload,
   getLogLevelStyles,
   logDateKey,
+  parseLogLevel,
   parseTimestampPrefix,
   timestampDisplayTokens,
   tokenizeLogLine
 } from '../../utils/logParser'
-import { reconcileTailLines, type TailLineCache } from '../../utils/tailLineCache'
+import { reconcileTailLines, type ParsedTailLine, type TailLineCache } from '../../utils/tailLineCache'
 import LogSearchBar from './LogSearchBar.vue'
 import LogLineInspector from './LogLineInspector.vue'
 import LogRail from './LogRail.vue'
@@ -95,13 +106,18 @@ const levelFilterRef = ref<HTMLElement | null>(null)
 const levelFilterIndicator = useTravelingIndicator({
   containerRef: levelFilterRef,
   activeSelector: 'button[aria-pressed="true"]',
-  watchSource: [levelFilter, () => filterOptions.value.map((opt) => opt.count).join(',')],
+  watchSource: [levelFilter, rawFormat],
   axis: 'x',
   mode: 'pill',
   pillRadius: '4px'
 })
 const pinnedOnly = ref(false)
 const selectedOriginalIndex = ref<number | null>(null)
+const droppedCount = computed(() => tailStreams.droppedCountMap[props.tailId] || 0)
+
+function lineOriginalIndex(item: ParsedTailLine): number {
+  return item.sequence - droppedCount.value
+}
 
 function setFontSize(size: TailFontSize): void {
   fontSize.value = size
@@ -119,6 +135,22 @@ function toggleWrap(): void {
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+}
+
+async function toggleRawFormat(): Promise<void> {
+  rawFormat.value = !rawFormat.value
+  if (rawFormat.value) {
+    levelFilter.value = 'all'
+  }
+  try {
+    localStorage.setItem(RAW_FORMAT_KEY, String(rawFormat.value))
+  } catch {
+  }
+  dividerMeasuredKeys.clear()
+  await nextTick()
+  if (isUnmounted || !isActive.value) return
+  rowVirtualizer.value.measure()
+  if (autoScroll.value) scheduleScrollToBottom()
 }
 
 const fontSizeClass = computed(() => {
@@ -185,11 +217,14 @@ let cachedTailId: string | null = null
 const parsedLines = computed(() => {
   const tailId = props.tailId
   // Hidden tabs skip re-parsing (and don't track the line buffer); they catch up on activation.
-  if (!isActive.value && parsedCache && cachedTailId === tailId) return parsedCache.items
+  if (!isActive.value && parsedCache && cachedTailId === tailId && parsedCache.rawFormat === rawFormat.value) {
+    return parsedCache.items
+  }
   parsedCache = reconcileTailLines(
     lines.value,
     tailStreams.droppedCountMap[tailId] || 0,
-    cachedTailId === tailId ? parsedCache : null
+    cachedTailId === tailId ? parsedCache : null,
+    rawFormat.value
   )
   cachedTailId = tailId
   return parsedCache.items
@@ -197,6 +232,9 @@ const parsedLines = computed(() => {
 
 // Counts per level
 const levelCounts = computed(() => {
+  if (rawFormat.value) {
+    return { errors: 0, warns: 0, infos: 0, debugs: 0 }
+  }
   let errors = 0
   let warns = 0
   let infos = 0
@@ -220,23 +258,25 @@ const searchRegex = computed<RegExp | null>(() => {
 // Filtered Lines according to selected level, pins, and search filter mode
 const filteredLines = computed(() => {
   let all = parsedLines.value
-  switch (levelFilter.value) {
-    case 'error':
-      all = all.filter((l) => l.level === 'error')
-      break
-    case 'warn':
-      all = all.filter((l) => l.level === 'error' || l.level === 'warn')
-      break
-    case 'info':
-      all = all.filter((l) => l.level === 'info')
-      break
-    case 'debug':
-      all = all.filter((l) => l.level === 'debug')
-      break
+  if (!rawFormat.value) {
+    switch (levelFilter.value) {
+      case 'error':
+        all = all.filter((l) => l.level === 'error')
+        break
+      case 'warn':
+        all = all.filter((l) => l.level === 'error' || l.level === 'warn')
+        break
+      case 'info':
+        all = all.filter((l) => l.level === 'info')
+        break
+      case 'debug':
+        all = all.filter((l) => l.level === 'debug')
+        break
+    }
   }
 
   if (pinnedOnly.value && pinnedSet.value.size > 0) {
-    all = all.filter((l) => pinnedSet.value.has(l.originalIndex))
+    all = all.filter((l) => pinnedSet.value.has(lineOriginalIndex(l)))
   }
 
   if (filterOnly.value && searchRegex.value) {
@@ -254,6 +294,7 @@ const filteredLines = computed(() => {
 // A date divider sits above the first visible line of each day (keyed by sequence, which is stable across evictions).
 const dateKeyCache = new Map<number, { text: string; key: string | null }>()
 const dateDividers = computed<Array<string | null>>(() => {
+  if (rawFormat.value) return []
   let previous: string | null = null
   const live = new Set<number>()
   const out = filteredLines.value.map((l) => {
@@ -427,8 +468,20 @@ const rowVirtualizer = useVirtualizer(
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
 
-function measureRow(el: Element | ComponentPublicInstance | null): void {
-  if (el instanceof Element) {
+const dividerMeasuredKeys = new Set<number>()
+
+function measureRow(el: Element | ComponentPublicInstance | null, sequence: number, hasDivider: boolean): void {
+  if (!(el instanceof Element)) return
+  if (wrapLines.value) {
+    rowVirtualizer.value.measureElement(el)
+    return
+  }
+  if (hasDivider) {
+    dividerMeasuredKeys.add(sequence)
+    rowVirtualizer.value.measureElement(el)
+    return
+  }
+  if (dividerMeasuredKeys.delete(sequence)) {
     rowVirtualizer.value.measureElement(el)
   }
 }
@@ -437,14 +490,14 @@ function measureRow(el: Element | ComponentPublicInstance | null): void {
 watch([fontSize, wrapLines], async () => {
   await nextTick()
   rowVirtualizer.value.measure()
-  if (autoScroll.value) scrollToBottom()
+  if (autoScroll.value) scheduleScrollToBottom()
 })
 
 // Selected Line & Inspector
 const selectedFilteredIndex = computed(() =>
   selectedOriginalIndex.value === null
     ? -1
-    : filteredLines.value.findIndex((l) => l.originalIndex === selectedOriginalIndex.value)
+    : filteredLines.value.findIndex((l) => lineOriginalIndex(l) === selectedOriginalIndex.value)
 )
 const selectedItem = computed(() =>
   selectedFilteredIndex.value >= 0 ? filteredLines.value[selectedFilteredIndex.value] : null
@@ -460,7 +513,7 @@ function stepSelectedLine(delta: -1 | 1): void {
   if (idx === -1) return
   const nextIdx = idx + delta
   if (nextIdx < 0 || nextIdx >= filteredLines.value.length) return
-  selectedOriginalIndex.value = filteredLines.value[nextIdx].originalIndex
+  selectedOriginalIndex.value = lineOriginalIndex(filteredLines.value[nextIdx])
   autoScroll.value = false
   rowVirtualizer.value.scrollToIndex(nextIdx, { align: 'auto' })
 }
@@ -502,6 +555,25 @@ function toggleAutoScroll(): void {
   }
 }
 
+let scrollRafId: number | null = null
+let thumbRafId: number | null = null
+
+function scheduleThumbUpdate(): void {
+  if (thumbRafId !== null) return
+  thumbRafId = requestAnimationFrame(() => {
+    thumbRafId = null
+    if (!isUnmounted && isActive.value) updateThumb()
+  })
+}
+
+function scheduleScrollToBottom(): void {
+  if (scrollRafId !== null) return
+  scrollRafId = requestAnimationFrame(() => {
+    scrollRafId = null
+    if (!isUnmounted && isActive.value && autoScroll.value) scrollToBottom()
+  })
+}
+
 // The rolling buffer length stays capped; count actual arrivals rather than growth.
 watch(
   () => tailStreams.receivedCountMap[props.tailId] || 0,
@@ -511,9 +583,7 @@ watch(
       newLinesCount.value = 0
     } else if (added > 0 && autoScroll.value) {
       if (isActive.value) {
-        void nextTick(() => {
-          if (autoScroll.value && isActive.value) scrollToBottom()
-        })
+        scheduleScrollToBottom()
       }
     } else if (added > 0) {
       newLinesCount.value += added
@@ -522,8 +592,20 @@ watch(
 )
 
 watch(isActive, async (active) => {
-  if (!active) return
+  if (!active) {
+    if (scrollRafId !== null) {
+      cancelAnimationFrame(scrollRafId)
+      scrollRafId = null
+    }
+    if (thumbRafId !== null) {
+      cancelAnimationFrame(thumbRafId)
+      thumbRafId = null
+    }
+    return
+  }
   await nextTick()
+  if (isUnmounted || !isActive.value) return
+  dividerMeasuredKeys.clear()
   rowVirtualizer.value.measure()
   if (autoScroll.value) {
     scrollToBottom()
@@ -578,7 +660,7 @@ async function copyText(text: string, title: string, description?: string, copyK
 
 function explainLogEntry(originalIndex: number, lineText: string): void {
   const contextLines = parsedLines.value
-    .filter((l) => Math.abs(l.originalIndex - originalIndex) <= 3)
+    .filter((l) => Math.abs(lineOriginalIndex(l) - originalIndex) <= 3)
     .map((l) => l.text)
   void companion.explainLogLine({
     remotePath: currentTab.value?.remotePath ?? '',
@@ -623,10 +705,21 @@ function onExport(): void {
   notify.success('Log exported', `${filteredLines.value.length.toLocaleString()} lines saved`)
 }
 
-function hasJsonLine(text: string): boolean {
-  if (text.length > MAX_JSON_LINE_LENGTH) return false
-  if (!text.includes('{') && !text.trimStart().startsWith('[')) return false
-  return extractJsonPayload(text) !== null
+const jsonLineCache = new Map<number, { text: string; isJson: boolean }>()
+
+function hasJsonLine(sequence: number, text: string): boolean {
+  if (rawFormat.value) return false
+  const hit = jsonLineCache.get(sequence)
+  if (hit && hit.text === text) return hit.isJson
+  let isJson = false
+  if (text.length <= MAX_JSON_LINE_LENGTH && (text.includes('{') || text.trimStart().startsWith('['))) {
+    isJson = extractJsonPayload(text) !== null
+  }
+  if (jsonLineCache.size > MAX_TAIL_LINES * 2) {
+    jsonLineCache.clear()
+  }
+  jsonLineCache.set(sequence, { text, isJson })
+  return isJson
 }
 
 // Keyboard shortcuts
@@ -698,7 +791,9 @@ function onWindowKeydown(e: KeyboardEvent): void {
   }
 }
 
-watch(totalSize, () => void nextTick(updateThumb))
+watch(totalSize, () => {
+  if (isActive.value) scheduleThumbUpdate()
+})
 
 let scrollObserver: ResizeObserver | null = null
 let lastScrollWidth = 0
@@ -750,6 +845,8 @@ function releaseControls(): void {
 
 onUnmounted(() => {
   isUnmounted = true
+  if (scrollRafId !== null) cancelAnimationFrame(scrollRafId)
+  if (thumbRafId !== null) cancelAnimationFrame(thumbRafId)
   window.removeEventListener('keydown', onWindowKeydown)
   scrollObserver?.disconnect()
   clearInterval(rateTimer)
@@ -768,6 +865,11 @@ const menuItems = computed(() => [
       label: wrapLines.value ? 'Turn off line wrap' : 'Wrap long lines',
       icon: 'i-lucide-wrap-text',
       onSelect: toggleWrap
+    },
+    {
+      label: rawFormat.value ? 'Enable log formatting' : 'Raw log format',
+      icon: rawFormat.value ? 'i-lucide-check' : 'i-lucide-file-text',
+      onSelect: () => void toggleRawFormat()
     },
     { label: 'Copy visible lines', icon: 'i-lucide-copy', onSelect: onCopyAll },
     { label: 'Copy file path', icon: 'i-lucide-link', onSelect: onCopyPath },
@@ -825,6 +927,7 @@ watchEffect(() => {
     >
       <div class="ml-auto flex max-w-full flex-wrap items-center gap-2">
         <div
+          v-if="!rawFormat"
           ref="levelFilterRef"
           role="group"
           aria-label="Filter by log level"
@@ -867,6 +970,24 @@ watchEffect(() => {
             </span>
           </button>
         </div>
+
+        <UTooltip :text="rawFormat ? 'Show formatted log (colors & levels)' : 'Show raw original log (no color formatting)'">
+          <button
+            type="button"
+            aria-label="Raw log format"
+            :aria-pressed="rawFormat"
+            class="flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors"
+            :class="
+              rawFormat
+                ? 'border-primary/40 bg-primary/15 font-semibold text-primary'
+                : 'border-transparent bg-muted/60 text-muted hover:text-default'
+            "
+            @click="toggleRawFormat"
+          >
+            <UIcon name="i-lucide-file-text" class="size-3.5" />
+            <span>Raw</span>
+          </button>
+        </UTooltip>
 
         <FeatureTooltip v-if="pinnedCount > 0" tooltip-id="logPinnedOnly">
           <button
@@ -912,22 +1033,24 @@ watchEffect(() => {
           <div
             v-for="virtualRow in virtualRows"
             :key="String(virtualRow.key)"
-            :ref="measureRow"
+            :ref="(el) => measureRow(el, filteredLines[virtualRow.index]?.sequence ?? -1, !rawFormat && Boolean(dateDividers[virtualRow.index]))"
             v-memo="[
               virtualRow.start,
               virtualRow.index,
               filteredLines[virtualRow.index],
-              selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex,
-              pinnedSet.has(filteredLines[virtualRow.index].originalIndex),
+              lineOriginalIndex(filteredLines[virtualRow.index]),
+              selectedOriginalIndex === lineOriginalIndex(filteredLines[virtualRow.index]),
+              pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index])),
               searchIndex.lineMatchStarts[virtualRow.index],
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? activeMatchIndex : -1,
               searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
               keywordRegex,
               wrapLines,
-              dateDividers[virtualRow.index]
+              rawFormat,
+              rawFormat ? null : dateDividers[virtualRow.index]
             ]"
             role="option"
-            :aria-selected="selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex"
+            :aria-selected="selectedOriginalIndex === lineOriginalIndex(filteredLines[virtualRow.index])"
             :data-index="virtualRow.index"
             :style="{
               position: 'absolute',
@@ -940,7 +1063,7 @@ watchEffect(() => {
             class="group"
           >
             <div
-              v-if="dateDividers[virtualRow.index]"
+              v-if="!rawFormat && dateDividers[virtualRow.index]"
               class="flex h-5 items-center gap-2 px-3 text-2xs font-medium text-muted select-none"
             >
               <span class="tabular-nums">{{ dateDividers[virtualRow.index] }}</span>
@@ -949,23 +1072,25 @@ watchEffect(() => {
             <div
               class="flex items-start cursor-pointer transition-colors"
               :class="[
-                selectedOriginalIndex === filteredLines[virtualRow.index].originalIndex
+                selectedOriginalIndex === lineOriginalIndex(filteredLines[virtualRow.index])
                   ? 'bg-primary/10 ring-1 ring-inset ring-primary/30'
-                  : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
+                  : rawFormat
+                    ? 'hover:bg-muted/40'
+                    : [getLogLevelStyles(filteredLines[virtualRow.index].level).bgClass, 'hover:bg-muted/40']
               ]"
-              @click="selectLine(filteredLines[virtualRow.index].originalIndex)"
+              @click="selectLine(lineOriginalIndex(filteredLines[virtualRow.index]))"
             >
             <!-- Left border color accent bar -->
             <div
               class="self-stretch w-1 shrink-0"
-              :class="getLogLevelStyles(filteredLines[virtualRow.index].level).borderClass"
+              :class="rawFormat ? 'border-l-2 border-transparent' : getLogLevelStyles(filteredLines[virtualRow.index].level).borderClass"
             />
 
             <!-- Line number gutter -->
             <div
               class="w-12 shrink-0 select-none pr-2.5 text-right font-mono text-2xs leading-[inherit] tabular-nums text-muted border-r border-default/20"
             >
-              {{ filteredLines[virtualRow.index].originalIndex + 1 }}
+              {{ lineOriginalIndex(filteredLines[virtualRow.index]) + 1 }}
             </div>
 
             <!-- Log line content area -->
@@ -973,9 +1098,45 @@ watchEffect(() => {
               class="flex-1 min-w-0 pl-2 pr-14"
               :class="[
                 wrapLines ? 'whitespace-pre-wrap break-words' : 'whitespace-pre',
-                getLogLevelStyles(filteredLines[virtualRow.index].level).textClass
+                rawFormat ? 'text-default' : getLogLevelStyles(filteredLines[virtualRow.index].level).textClass
               ]"
             >
+              <template v-if="rawFormat">
+                <span v-if="!(searchIndex.lineMatchStarts[virtualRow.index] >= 0) && !keywordRegex">{{ filteredLines[virtualRow.index].text }}</span>
+                <template
+                  v-else
+                  v-for="tokenized in [
+                    tokenizeLogLine(
+                      filteredLines[virtualRow.index].text,
+                      searchIndex.lineMatchStarts[virtualRow.index] >= 0 ? searchRegex : null,
+                      keywordRegex,
+                      searchIndex.lineMatchStarts[virtualRow.index],
+                      activeMatchIndex,
+                      true
+                    )
+                  ]"
+                  :key="'raw-tok'"
+                >
+                  <template v-for="(rTok, rIdx) in tokenized.restTokens" :key="rIdx">
+                    <mark
+                      v-if="rTok.isMatch"
+                      :data-active-match="rTok.isActiveMatch ? 'true' : undefined"
+                      :class="
+                        rTok.isActiveMatch
+                          ? 'bg-warning text-neutral-950 font-bold rounded-xs px-0.5 shadow-sm ring-2 ring-primary'
+                          : 'bg-warning/40 text-default rounded-xs px-0.5 ring-1 ring-warning/40'
+                      "
+                    >{{ rTok.text }}</mark>
+                    <mark
+                      v-else-if="rTok.keywordGroup !== null"
+                      class="rounded-xs px-0.5 text-inherit"
+                      :class="KEYWORD_CLASSES[rTok.keywordGroup]"
+                    >{{ rTok.text }}</mark>
+                    <span v-else>{{ rTok.text }}</span>
+                  </template>
+                </template>
+              </template>
+              <template v-else>
               <!-- Log Level Badge -->
               <span
                 v-if="getLogLevelStyles(filteredLines[virtualRow.index].level).badgeText"
@@ -993,7 +1154,7 @@ watchEffect(() => {
 
               <!-- JSON Indicator Chip -->
               <span
-                v-if="hasJsonLine(filteredLines[virtualRow.index].text)"
+                v-if="hasJsonLine(filteredLines[virtualRow.index].sequence, filteredLines[virtualRow.index].text)"
                 class="inline-block rounded bg-primary/10 px-1 py-0.2 mr-1.5 font-mono text-2xs leading-none font-semibold text-primary ring-1 ring-primary/20 align-middle select-none"
               >
                 JSON
@@ -1045,29 +1206,30 @@ watchEffect(() => {
                   <span v-else :class="rTok.dim ? 'opacity-60' : ''">{{ rTok.text }}</span>
                 </template>
               </template>
+              </template>
             </div>
 
             <!-- Row Quick Hover Actions (sticky right) -->
             <div
               class="sticky right-1.5 ml-auto -my-1 flex items-center gap-0.5 self-center rounded bg-default/90 px-1 py-0.5 shadow-xs ring-1 ring-muted transition-opacity"
               :class="
-                pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
+                pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index]))
                   ? 'opacity-100'
                   : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
               "
               @click.stop
             >
-              <UTooltip :text="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'">
+              <UTooltip :text="pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index])) ? 'Unpin line' : 'Pin line'">
                 <button
                   type="button"
-                  :aria-label="pinnedSet.has(filteredLines[virtualRow.index].originalIndex) ? 'Unpin line' : 'Pin line'"
+                  :aria-label="pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index])) ? 'Unpin line' : 'Pin line'"
                   class="inline-flex size-6 items-center justify-center rounded transition-colors cursor-pointer"
                   :class="
-                    pinnedSet.has(filteredLines[virtualRow.index].originalIndex)
+                    pinnedSet.has(lineOriginalIndex(filteredLines[virtualRow.index]))
                       ? 'text-primary hover:bg-primary/10'
                       : 'text-muted hover:text-default hover:bg-muted'
                   "
-                  @click="tailStreams.togglePin(tailId, filteredLines[virtualRow.index].originalIndex)"
+                  @click="tailStreams.togglePin(tailId, lineOriginalIndex(filteredLines[virtualRow.index]))"
                 >
                   <UIcon name="i-lucide-bookmark" class="size-3.5" />
                 </button>
@@ -1117,6 +1279,7 @@ watchEffect(() => {
           :items="filteredLines"
           :matched-indices="matchedIndices"
           :pinned="pinnedSet"
+          :dropped="droppedCount"
           :thumb-top="thumb.top"
           :thumb-height="thumb.height"
           @jump="jumpToIndex"
@@ -1140,16 +1303,16 @@ watchEffect(() => {
       <Transition name="slide-right">
         <LogLineInspector
           v-if="selectedItem"
-          :line-number="selectedItem.originalIndex + 1"
+          :line-number="lineOriginalIndex(selectedItem) + 1"
           :text="selectedItem.text"
-          :level="selectedItem.level"
-          :pinned="pinnedSet.has(selectedItem.originalIndex)"
+          :level="rawFormat ? parseLogLevel(selectedItem.text) : selectedItem.level"
+          :pinned="pinnedSet.has(lineOriginalIndex(selectedItem))"
           :has-prev="selectedFilteredIndex > 0"
           :has-next="selectedFilteredIndex < filteredLines.length - 1"
           @prev="stepSelectedLine(-1)"
           @next="stepSelectedLine(1)"
-          @toggle-pin="tailStreams.togglePin(tailId, selectedItem.originalIndex)"
-          @explain="explainLogEntry(selectedItem.originalIndex, selectedItem.text)"
+          @toggle-pin="tailStreams.togglePin(tailId, lineOriginalIndex(selectedItem))"
+          @explain="explainLogEntry(lineOriginalIndex(selectedItem), selectedItem.text)"
           @close="selectedOriginalIndex = null"
         />
       </Transition>
@@ -1185,9 +1348,9 @@ watchEffect(() => {
         <UTooltip :text="`Rolling buffer: ${lines.length.toLocaleString()} / ${MAX_TAIL_LINES.toLocaleString()} lines (${bufferPct}%)`">
           <div class="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
             <div
-              class="h-full rounded-full transition-[width,background-color] duration-300"
+              class="h-full w-full origin-left transition-[transform,background-color] duration-[var(--ferry-motion-standard)]"
               :class="bufferPct >= 90 ? 'bg-warning' : 'bg-primary/70'"
-              :style="{ width: `${bufferPct}%` }"
+              :style="{ transform: `scaleX(${bufferPct / 100})` }"
             />
           </div>
         </UTooltip>

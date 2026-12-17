@@ -1,9 +1,9 @@
 import { EventEmitter } from 'events'
-import { createHash, randomBytes } from 'crypto'
-import { copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, type WriteStream } from 'fs'
+import { createHash, createPublicKey, randomBytes, verify as verifySignature } from 'crypto'
+import { accessSync, constants, copyFileSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, type WriteStream } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { spawn, type ChildProcess } from 'child_process'
+import { execFileSync, spawn, type ChildProcess } from 'child_process'
 import { logAppEvent } from '../host/appLog'
 import { host } from '../host/host'
 import { logSecurityEvent } from '../host/securityLog'
@@ -11,6 +11,9 @@ import { logSecurityEvent } from '../host/securityLog'
 export const DEFAULT_UPDATE_FEED_URL =
   'https://github.com/ThienNg65/ferry-release/releases/latest/download'
 export const UPDATE_MANIFEST_FILE = 'latest.yml'
+export const UPDATE_MANIFEST_SIGNATURE_FILE = `${UPDATE_MANIFEST_FILE}.sig`
+
+declare const __FERRY_UPDATE_PUBLIC_KEY__: string | undefined
 export const FALLBACK_APP_VERSION = '0.0.0'
 
 const TRUSTED_GITHUB_HOSTS = new Set([
@@ -20,8 +23,38 @@ const TRUSTED_GITHUB_HOSTS = new Set([
 ])
 const TRUSTED_GITHUB_REPO_PREFIX = '/ThienNg65/ferry-release/'
 
-export function isFerryInstallerName(fileName: string): boolean {
-  return /^Ferry-Setup-[A-Za-z0-9._-]+\.exe$/i.test(fileName)
+export function resolveUpdateManifestFile(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): string {
+  if (platform === 'linux') {
+    return arch === 'arm64' ? 'latest-linux-arm64.yml' : 'latest-linux-x64.yml'
+  }
+  if (platform === 'darwin') {
+    return arch === 'arm64' ? 'latest-mac-arm64.yml' : 'latest-mac-x86_64.yml'
+  }
+  return UPDATE_MANIFEST_FILE
+}
+
+export function isFerryInstallerName(
+  fileName: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): boolean {
+  if (platform === 'win32') {
+    return /^Ferry-Setup-[A-Za-z0-9._-]+\.exe$/i.test(fileName)
+  }
+  if (platform === 'linux') {
+    return arch === 'arm64'
+      ? /^Ferry-[A-Za-z0-9._-]+-linux-arm64\.tar\.gz$/.test(fileName)
+      : /^Ferry-[A-Za-z0-9._-]+-linux-x64\.tar\.gz$/.test(fileName)
+  }
+  if (platform === 'darwin') {
+    return arch === 'arm64'
+      ? /^Ferry-[A-Za-z0-9._-]+-arm64\.dmg$/.test(fileName)
+      : /^Ferry-[A-Za-z0-9._-]+-x86_64\.dmg$/.test(fileName)
+  }
+  return false
 }
 
 export function isValidSha512Base64(value: string): boolean {
@@ -144,7 +177,11 @@ function assignManifestField(target: ParsedManifestEntry, key: string, value: st
 }
 
 /** Parses standard Neutralino `latest*.yml` fields without pulling in a YAML dependency. */
-export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
+export function parseUpdateManifest(
+  yamlText: string,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): UpdateManifest | null {
   const top: Record<string, string> = Object.create(null)
   const files: ParsedManifestEntry[] = []
   let inFiles = false
@@ -228,7 +265,7 @@ export function parseUpdateManifest(yamlText: string): UpdateManifest | null {
   const matchingFile =
     files.find((f) => {
       const candidate = (f.path || f.url)?.trim()
-      return candidate ? isFerryInstallerName(path.basename(candidate)) : false
+      return candidate ? isFerryInstallerName(path.basename(candidate), platform, arch) : false
     }) ?? files[0]
 
   if (installerPath && sha512) {
@@ -316,13 +353,18 @@ export function compareSemver(a: string, b: string): number {
 export interface SidecarUpdaterDeps {
   feedUrl?: string
   downloadDir?: string
+  platform?: NodeJS.Platform
+  arch?: string
+  execPath?: string
   fetchImpl?: typeof fetch
   createWriteStreamImpl?: typeof createWriteStream
   spawnImpl?: typeof spawn
+  execFileSyncImpl?: typeof execFileSync
   exitImpl?: (code: number) => void
   manifestTimeoutMs?: number
   downloadIdleTimeoutMs?: number
   exitDelayMs?: number
+  updatePublicKey?: string
 }
 
 export interface CheckForUpdatesResult {
@@ -335,6 +377,43 @@ const DEFAULT_DOWNLOAD_IDLE_TIMEOUT_MS = 30_000
 const DEFAULT_EXIT_DELAY_MS = 1_500
 const MAX_REDIRECTS = 5
 const MAX_MANIFEST_BYTES = 64 * 1024
+const MAX_MANIFEST_SIGNATURE_BYTES = 1024
+const ED25519_SIGNATURE_BASE64URL = /^[A-Za-z0-9_-]{86}$/
+
+class ResponseTooLargeError extends Error {}
+
+function embeddedUpdatePublicKey(): string {
+  return typeof __FERRY_UPDATE_PUBLIC_KEY__ === 'string' ? __FERRY_UPDATE_PUBLIC_KEY__ : ''
+}
+
+async function readBoundedBody(res: Response, maxBytes: number, label: string): Promise<Buffer> {
+  if (!res.body) {
+    const bytes = Buffer.from(await res.text(), 'utf8')
+    if (bytes.length > maxBytes) {
+      throw new ResponseTooLargeError(`${label} exceeded ${maxBytes} bytes`)
+    }
+    return bytes
+  }
+  const reader = res.body.getReader()
+  const chunks: Buffer[] = []
+  let totalBytes = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const chunk = Buffer.from(value)
+      totalBytes += chunk.length
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new ResponseTooLargeError(`${label} exceeded ${maxBytes} bytes`)
+      }
+      chunks.push(chunk)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks, totalBytes)
+}
 const MAX_INSTALLER_BYTES = 512 * 1024 * 1024
 
 type ExitShutdownHandler = (code: number) => Promise<void> | void
@@ -497,9 +576,13 @@ export class SidecarUpdater extends EventEmitter {
     const envFeedUrl = !host().isPackaged ? process.env['FERRY_UPDATE_FEED_URL'] : undefined
     this.deps = {
       feedUrl: deps.feedUrl ?? (envFeedUrl || DEFAULT_UPDATE_FEED_URL),
+      platform: deps.platform ?? process.platform,
+      arch: deps.arch ?? process.arch,
+      execPath: deps.execPath ?? process.execPath,
       fetchImpl: deps.fetchImpl ?? fetch,
       createWriteStreamImpl: deps.createWriteStreamImpl ?? createWriteStream,
       spawnImpl: deps.spawnImpl ?? spawn,
+      execFileSyncImpl: deps.execFileSyncImpl ?? execFileSync,
       exitImpl:
         deps.exitImpl ??
         ((code) => {
@@ -511,7 +594,8 @@ export class SidecarUpdater extends EventEmitter {
         }),
       manifestTimeoutMs: deps.manifestTimeoutMs ?? DEFAULT_MANIFEST_TIMEOUT_MS,
       downloadIdleTimeoutMs: deps.downloadIdleTimeoutMs ?? DEFAULT_DOWNLOAD_IDLE_TIMEOUT_MS,
-      exitDelayMs: deps.exitDelayMs ?? DEFAULT_EXIT_DELAY_MS
+      exitDelayMs: deps.exitDelayMs ?? DEFAULT_EXIT_DELAY_MS,
+      updatePublicKey: deps.updatePublicKey ?? embeddedUpdatePublicKey()
     }
     this.reapStaleTempFiles()
   }
@@ -662,64 +746,97 @@ export class SidecarUpdater extends EventEmitter {
     throw new Error(`Too many redirects (${MAX_REDIRECTS}) while fetching update`)
   }
 
+  private assertManifestSignature(
+    publicKeyPem: string,
+    manifestBytes: Buffer,
+    signature: Buffer | null,
+    problem: string | null
+  ): void {
+    const reject = (reason: string): never => {
+      logSecurityEvent('updater.manifest_signature_invalid', { reason })
+      throw new Error(`Update manifest signature is invalid (${reason}); refusing to update`)
+    }
+    if (problem || !signature) {
+      return reject(problem ?? 'missing')
+    }
+    const encoded = signature.toString('utf8').trim()
+    if (!ED25519_SIGNATURE_BASE64URL.test(encoded)) {
+      return reject('malformed')
+    }
+    let ok = false
+    try {
+      ok = verifySignature(null, manifestBytes, createPublicKey(publicKeyPem), Buffer.from(encoded, 'base64url'))
+    } catch {
+      return reject('verification error')
+    }
+    if (!ok) {
+      return reject('does not match')
+    }
+  }
+
   private async fetchManifest(): Promise<UpdateManifest> {
     const base = this.getFeedBase()
     const feedOrigin = new URL(base).origin
+    const manifestFile = resolveUpdateManifestFile(this.deps.platform, this.deps.arch)
+    const signatureFile = `${manifestFile}.sig`
     const controller = new AbortController()
     const timer = setTimeout(
       () => controller.abort(new Error(`Update manifest request timed out after ${this.deps.manifestTimeoutMs}ms`)),
       this.deps.manifestTimeoutMs
     )
-    let manifestText: string
+    let manifestBytes: Buffer
+    let signature: Buffer | null = null
+    let signatureProblem: string | null = null
     try {
       const res = await this.fetchWithValidatedRedirects(
-        `${base}/${UPDATE_MANIFEST_FILE}`,
+        `${base}/${manifestFile}`,
         controller.signal,
         feedOrigin
       )
       if (res.status === 404) {
         await res.body?.cancel().catch(() => undefined)
-        throw new Error(`No update manifest (${UPDATE_MANIFEST_FILE}) found on release feed`)
+        throw new Error(`No update manifest (${manifestFile}) found on release feed`)
       }
       if (!res.ok) {
         await res.body?.cancel().catch(() => undefined)
         throw new Error(`Update manifest fetch failed (${res.status} ${res.statusText})`)
       }
-      if (res.body) {
-        const reader = res.body.getReader()
-        const chunks: Buffer[] = []
-        let totalBytes = 0
-        try {
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            const chunk = Buffer.from(value)
-            totalBytes += chunk.length
-            if (totalBytes > MAX_MANIFEST_BYTES) {
-              await reader.cancel().catch(() => undefined)
-              throw new Error(`Update manifest (${UPDATE_MANIFEST_FILE}) exceeded ${MAX_MANIFEST_BYTES} bytes`)
-            }
-            chunks.push(chunk)
+      manifestBytes = await readBoundedBody(res, MAX_MANIFEST_BYTES, `Update manifest (${manifestFile})`)
+      if (this.deps.updatePublicKey) {
+        const sigRes = await this.fetchWithValidatedRedirects(
+          `${base}/${signatureFile}`,
+          controller.signal,
+          feedOrigin
+        )
+        if (!sigRes.ok) {
+          await sigRes.body?.cancel().catch(() => undefined)
+          signatureProblem = sigRes.status === 404 ? 'missing' : `unavailable (${sigRes.status})`
+        } else {
+          try {
+            signature = await readBoundedBody(
+              sigRes,
+              MAX_MANIFEST_SIGNATURE_BYTES,
+              `Update manifest signature (${signatureFile})`
+            )
+          } catch (e) {
+            if (!(e instanceof ResponseTooLargeError)) throw e
+            signatureProblem = 'oversized'
           }
-        } finally {
-          reader.releaseLock()
-        }
-        manifestText = Buffer.concat(chunks, totalBytes).toString('utf8')
-      } else {
-        manifestText = await res.text()
-        if (Buffer.byteLength(manifestText, 'utf8') > MAX_MANIFEST_BYTES) {
-          throw new Error(`Update manifest (${UPDATE_MANIFEST_FILE}) exceeded ${MAX_MANIFEST_BYTES} bytes`)
         }
       }
     } finally {
       clearTimeout(timer)
     }
-    const parsed = parseUpdateManifest(manifestText)
+    if (this.deps.updatePublicKey) {
+      this.assertManifestSignature(this.deps.updatePublicKey, manifestBytes, signature, signatureProblem)
+    }
+    const manifestText = manifestBytes.toString('utf8')
+    const parsed = parseUpdateManifest(manifestText, this.deps.platform, this.deps.arch)
     if (!parsed) {
-      throw new Error(`Invalid update manifest in ${UPDATE_MANIFEST_FILE}`)
+      throw new Error(`Invalid update manifest in ${manifestFile}`)
     }
     const safeName = path.basename(parsed.path)
-    if (!isFerryInstallerName(safeName)) {
+    if (!isFerryInstallerName(safeName, this.deps.platform, this.deps.arch)) {
       throw new Error(`Refusing unexpected installer in update manifest: ${safeName}`)
     }
     this.resolveInstallerUrl(parsed.path, safeName)
@@ -728,7 +845,7 @@ export class SidecarUpdater extends EventEmitter {
 
   private async downloadAndVerify(manifest: UpdateManifest): Promise<string> {
     const safeName = path.basename(manifest.path)
-    if (!isFerryInstallerName(safeName)) {
+    if (!isFerryInstallerName(safeName, this.deps.platform, this.deps.arch)) {
       throw new Error(`Invalid installer filename in update manifest: ${manifest.path}`)
     }
     if (!isValidSha512Base64(manifest.sha512)) {
@@ -999,19 +1116,30 @@ export class SidecarUpdater extends EventEmitter {
         version: this.downloadedVersion
       })
 
-      const args = ['--updated']
-      if (isSilent) {
-        args.push('/S')
+      if (this.deps.platform === 'darwin') {
+        const child = this.deps.spawnImpl('open', [installerPath], {
+          detached: true,
+          stdio: 'ignore'
+        })
+        await waitForChildSpawn(child)
+        child.unref()
+      } else if (this.deps.platform === 'linux') {
+        await this.launchLinuxUpdate(installerPath)
+      } else {
+        const args = ['--updated']
+        if (isSilent) {
+          args.push('/S')
+        }
+        if (isForceRunAfter) {
+          args.push('--force-run')
+        }
+        const child = this.deps.spawnImpl(installerPath, args, {
+          detached: true,
+          stdio: 'ignore'
+        })
+        await waitForChildSpawn(child)
+        child.unref()
       }
-      if (isForceRunAfter) {
-        args.push('--force-run')
-      }
-      const child = this.deps.spawnImpl(installerPath, args, {
-        detached: true,
-        stdio: 'ignore'
-      })
-      await waitForChildSpawn(child)
-      child.unref()
 
       this.exitTimer = setTimeout(() => {
         this.exitTimer = null
@@ -1019,6 +1147,82 @@ export class SidecarUpdater extends EventEmitter {
       }, this.deps.exitDelayMs)
     } finally {
       this.installPending = false
+    }
+  }
+
+  private resolveWritableLinuxPortableRoot(): string | null {
+    const execPath = this.deps.execPath
+    const binDir = path.dirname(execPath)
+    const ferryLibDir = path.dirname(binDir)
+    const libDir = path.dirname(ferryLibDir)
+    if (
+      path.basename(execPath) !== 'node' ||
+      path.basename(binDir) !== 'bin' ||
+      path.basename(ferryLibDir) !== 'ferry' ||
+      path.basename(libDir) !== 'lib'
+    ) {
+      return null
+    }
+    const portableRoot = path.dirname(libDir)
+    if (!existsSync(path.join(portableRoot, 'ferry')) || existsSync(path.join(ferryLibDir, '.packaged'))) {
+      return null
+    }
+    try {
+      accessSync(path.dirname(portableRoot), constants.W_OK)
+      accessSync(portableRoot, constants.W_OK)
+      return portableRoot
+    } catch {
+      return null
+    }
+  }
+
+  private async launchLinuxUpdate(installerPath: string): Promise<void> {
+    const portableRoot = this.resolveWritableLinuxPortableRoot()
+    if (!portableRoot) {
+      const child = this.deps.spawnImpl('xdg-open', [path.dirname(installerPath)], {
+        detached: true,
+        stdio: 'ignore'
+      })
+      await waitForChildSpawn(child)
+      child.unref()
+      return
+    }
+    const parentDir = path.dirname(portableRoot)
+    const stagingDir = mkdtempSync(path.join(parentDir, '.ferry-update-'))
+    const backupDir = `${portableRoot}.bak.${process.pid}`
+    try {
+      this.deps.execFileSyncImpl('tar', ['-xzf', installerPath, '--strip-components=1', '-C', stagingDir], {
+        stdio: 'ignore'
+      })
+      if (!existsSync(path.join(stagingDir, 'ferry')) || !existsSync(path.join(stagingDir, 'lib', 'ferry', 'bin', 'node'))) {
+        throw new Error('Extracted Linux update archive is missing Ferry binaries')
+      }
+      const swapScript = [
+        'trap \'rm -rf "$3"\' EXIT',
+        'i=0',
+        'while kill -0 "$1" 2>/dev/null; do i=$((i + 1)); if [ "$i" -ge 300 ]; then exit 1; fi; sleep 0.1; done',
+        'rm -rf "$4"',
+        'if mv "$2" "$4"; then',
+        '  if mv "$3" "$2"; then',
+        '    rm -rf "$4"',
+        '    exec "$2/ferry" >/dev/null 2>&1 &',
+        '  else',
+        '    mv "$4" "$2"',
+        '    exit 1',
+        '  fi',
+        'else',
+        '  exit 1',
+        'fi'
+      ].join('\n')
+      const child = this.deps.spawnImpl('/bin/sh', ['-c', swapScript, 'ferry-updater', String(process.pid), portableRoot, stagingDir, backupDir], {
+        detached: true,
+        stdio: 'ignore'
+      })
+      await waitForChildSpawn(child)
+      child.unref()
+    } catch (err) {
+      rmSync(stagingDir, { recursive: true, force: true })
+      throw err
     }
   }
 

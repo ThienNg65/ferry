@@ -2,31 +2,59 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
-## Unreleased
+## [1.13.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.12.0...ferry-v1.13.0) (2026-12-15)
 
-### Added
 
-- Local-first **Privacy Policy** (`PRIVACY.md`), **Terms of Service** (`TERMS.md`), and **Third-Party Licenses** (`THIRD_PARTY_LICENSES.txt` + `npm run licenses:generate`), all bundled into packaged/NSIS distributions.
-- First-run **Terms & Privacy** acceptance modal (`LegalConsentDialog`) recording `{ version, acceptedAt }`, with an `autoCheckUpdates` toggle and deferred startup update checks until accepted.
-- **Privacy & Legal** tab in Settings with policy/license viewers, configurable transfer/operation history retention (`30 days`, `90 days` default, `1 year`, `Unlimited`), **Export My Data** (JSON excluding passwords/passphrases), **Delete All Data**, and **Trusted SSH Hosts** management.
-- `Home`, `End`, `PageUp`, and `PageDown` (with `Shift+` range selection) keyboard navigation in file panes.
+### Features
 
-### Changed
+* **distribution:** add Linux WebKitGTK shell, packaging, and macOS Direct DMG ([#438](https://github.com/ThienNg65/ferry/issues/438)) ([1de53ad](https://github.com/ThienNg65/ferry/commit/1de53ad51cc743e2f4dce5abf1bb6270d5de4019))
+* **release:** wire Linux x64 and gated macOS Direct publishing ([#461](https://github.com/ThienNg65/ferry/issues/461)) ([408c455](https://github.com/ThienNg65/ferry/commit/408c45541613a083c14836792b691c44448ad915))
+* **ui:** refine flat-edged prism glass panels, analogous ambient wash, and frosted overlays ([b54a48d](https://github.com/ThienNg65/ferry/commit/b54a48d7b29d1211809e830a77662493fcd2c8f8))
+* **updater:** support signed cross-platform direct updates for Linux and macOS ([#440](https://github.com/ThienNg65/ferry/issues/440)) ([78dfd03](https://github.com/ThienNg65/ferry/commit/78dfd036fa5cd313de808a65ed83123b20149d3a))
 
-- Switched Ferry to a genuine native OS window frame on Neutralinojs `6.10.0` (`borderless: false`, `hidden: true`), removing the custom `TitleBar` and `WindowResizeHandles` components and consolidating header controls into `SiteTabBar`.
-- Synced Windows 10/11 dark/light framing (`DWMWA_USE_IMMUTABLE_DARK_MODE`) and Windows 11 caption color (`DWMWA_CAPTION_COLOR`) to `SiteTabBar` before first paint, added multi-monitor `Screen.AllScreens` startup clamping, `Alt+F4` / close bounds persistence, and `F11` fullscreen toggle.
-- Prevented dual-pane toolbar and breadcrumb clipping on narrow split panes by collapsing `Filter (Ctrl+F)` into an expandable search button and hiding idle breadcrumb action buttons from layout flow.
-- The file lists now take most of the window: the bottom panel starts collapsed and opens when a transfer starts, the active pane is highlighted, and there is a Compact row-density setting.
-- File lists are easier to scan: shorter dates, aligned size and date columns, sentence-case headers, and a title bar and site tabs that read as one band.
-- Upgraded readable low-contrast `text-dimmed` UI labels to `text-muted` across dialogs, title bar, bottom dock, monitor, and log viewers.
+
+### Bug Fixes
+
+* **license:** use stable OS machine identifiers ([#427](https://github.com/ThienNg65/ferry/issues/427)) ([44ddcb2](https://github.com/ThienNg65/ferry/commit/44ddcb20775145ec240387e5f2f2b5ef1906a9a6))
+* **macos:** bound sidecar shutdown and handle EOF ([#363](https://github.com/ThienNg65/ferry/issues/363)) ([2b2ad44](https://github.com/ThienNg65/ferry/commit/2b2ad4405f446cf9f6caa9a73270b5d412775f30))
+* **macos:** gate dev hooks from release builds and validate WKScriptMessage origin ([#333](https://github.com/ThienNg65/ferry/issues/333)) ([3014731](https://github.com/ThienNg65/ferry/commit/3014731029d0774cb054a3d627df5e1249935794))
+* **msix:** set Package/Properties/DisplayName to Ferry - SSH Client ([#421](https://github.com/ThienNg65/ferry/issues/421)) ([2cac337](https://github.com/ThienNg65/ferry/commit/2cac3371947c494860a046601bbf468c3dfea899))
+* **sidecar:** use platform opener for external files ([#285](https://github.com/ThienNg65/ferry/issues/285)) ([c7e2fa8](https://github.com/ThienNg65/ferry/commit/c7e2fa8873efc7ea9d321661f06dfce946c65eb3))
+
+
+### Documentation
+
+* **release:** replace legacy v0.18.1 bridge guidance in public README template ([#155](https://github.com/ThienNg65/ferry/issues/155)) ([#236](https://github.com/ThienNg65/ferry/issues/236)) ([f1a004b](https://github.com/ThienNg65/ferry/commit/f1a004b1e02fbb75ca08461d6b19c2999c209665))
+
+## [1.12.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.11.0...ferry-v1.12.0) (2026-12-12)
+
+
+### Features
+
+* **Workbench & AI Companion:** Updated the Ambient Inset Workbench layout and AI Companion experience ([#416](https://github.com/ThienNg65/ferry/issues/416)).
+* **Site Management:** Redesigned the site management interface with a global status indicator and smooth scroll fade ([#412](https://github.com/ThienNg65/ferry/issues/412)).
+* **Signed App Updates:** Added cryptographic Ed25519 signature verification for update manifests ([#401](https://github.com/ThienNg65/ferry/issues/401)).
+* **Microsoft Store:** Added an in-app review prompt with automatic cooldowns on errors ([#418](https://github.com/ThienNg65/ferry/issues/418)).
+
+
+### Improvements
+
+* **File Browser Layout:** Moved file navigation next to the path bar and anchored panel collapse controls to their edges ([#411](https://github.com/ThienNg65/ferry/issues/411)).
+* **Interface Polish:** Improved tooltips, keyboard focus rings, delayed loading indicators, quiet prefetching, and smoother pane resizing ([#410](https://github.com/ThienNg65/ferry/issues/410)).
+* **Responsive File Panes:** Refined narrow file pane headers, active pane highlights, and keyboard focus behavior ([#419](https://github.com/ThienNg65/ferry/issues/419)).
+
+
+### Bug Fixes
+
+* **Live Log Tailing:** Added renderer acknowledgement throttling so high-volume log tails stay responsive ([#400](https://github.com/ThienNg65/ferry/issues/400)).
+* **Transfers & Remote Editing:** Stopped stalled edit re-uploads cleanly instead of hanging ([#399](https://github.com/ThienNg65/ferry/issues/399)), and checked SFTP liveness per channel rather than per request ([#397](https://github.com/ThienNg65/ferry/issues/397)).
+* **Session & License Stability:** Preserved cleanup state across disconnects and failed reconnects ([#395](https://github.com/ThienNg65/ferry/issues/395)), kept proxy banners intact while absorbing late SSH stream errors ([#392](https://github.com/ThienNg65/ferry/issues/392)), and revalidated licenses hourly while the app remains open ([#393](https://github.com/ThienNg65/ferry/issues/393)).
+
 
 ### Security
 
-- Added secret-redacted JSON-line security logging (`security.log`, 1 MB rotation) for SSH host key events, failed connections, updater rejections, blocked paths, and invalid IPC payloads.
-- Enforced `https://` and origin allowlisting in the sidecar auto-updater for packaged builds, and rejected control characters (`\r`, `\n`, `\0`) in HTTP `CONNECT` proxy headers.
-- Hardened remote-edit temp file naming against path traversal and Windows reserved device names, capped drag-and-drop staging to 1,000 entries, and added runtime validation across IPC handlers (including a 5 MB limit on `sitesImportJson`).
-- Protected log tail regex search against ReDoS (256-char limit, nested/brace quantifier rejection, and per-line length/match caps).
-- Disabled Neutralino production file logging, ignored `.tmp/` and `*.tmp` in `.gitignore`, removed unused `@codemirror/*` direct dependencies, and resolved production dependency vulnerabilities via `npm audit fix`.
+* **Editor Macros:** Executed user macros inside an isolated QuickJS sandbox instead of `new Function` ([#407](https://github.com/ThienNg65/ferry/issues/407)).
+* **Host & Proxy Hardening:** Closed security gaps in external file opening, proxy secret handling, AI quota checks, and the dock resizer ([#396](https://github.com/ThienNg65/ferry/issues/396)).
 
 ## [1.11.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.10.1...ferry-v1.11.0) (2026-12-09)
 

@@ -101,12 +101,7 @@ function onRailKeydown(event: KeyboardEvent): void {
 <template>
   <nav
     aria-label="Workspace navigation"
-    class="flex w-12 shrink-0 flex-col items-center justify-between border-r py-2"
-    :class="
-      ui.glassUiEnabled
-        ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]'
-        : 'border-muted bg-muted'
-    "
+    class="flex w-11 shrink-0 flex-col items-center justify-between bg-transparent py-1"
     @keydown="onRailKeydown"
   >
     <div class="flex flex-col items-center gap-1.5">

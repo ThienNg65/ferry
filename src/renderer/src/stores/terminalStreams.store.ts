@@ -10,6 +10,7 @@ import { TerminalEchoPredictor, updatePendingUtf8, type BufferSnapshot } from '.
 import { terminalKeyAction } from '../utils/terminalKeys'
 import { useNotify } from '../composables/useNotify'
 import { useUiStore } from './ui.store'
+import { useReviewPromptStore } from './reviewPrompt.store'
 
 interface TerminalInstance {
   terminalId: string
@@ -560,6 +561,10 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             }
             const input: TerminalInputEvent = { terminalId: inst.terminalId, data }
             window.api.send(SEND_CHANNELS.terminalInput, input)
+            try {
+              useReviewPromptStore().markTerminalInput()
+            } catch {
+            }
             if (!useUiStore().terminalPredictiveEcho) {
               return
             }

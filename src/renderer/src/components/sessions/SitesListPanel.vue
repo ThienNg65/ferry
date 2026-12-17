@@ -11,7 +11,6 @@ import { useConfirm } from '../../composables/useConfirm'
 import { useDebouncedRef } from '../../composables/useDebouncedRef'
 import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { onTablistKeydown } from '../../utils/tablistKeys'
-import { clearPendingSharedElementFlip } from '../../utils/sharedElementFlip'
 import { ENVIRONMENT_LABEL } from '../../utils/environment'
 import SiteRow from './SiteRow.vue'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
@@ -65,13 +64,6 @@ onMounted(() => {
 const noSites = computed(() => !sites.loading && sites.sites.length === 0)
 const activeTabSiteId = computed(() => sessions.activeTab?.siteId ?? null)
 
-function siteIcon(site: Site): string {
-  if (site.jumpHosts && site.jumpHosts.length > 0) return 'i-lucide-waypoints'
-  if (site.authMethod === 'privateKey') return 'i-lucide-key-round'
-  if (site.authMethod === 'agent') return 'i-lucide-shield-check'
-  return 'i-lucide-server'
-}
-
 function isSiteOpenInTab(siteId: string): boolean {
   return sessions.tabs.some((t) => t.siteId === siteId && t.status === 'connected')
 }
@@ -122,9 +114,6 @@ function openExportSshDialog(siteIds?: string[]): void {
 }
 
 function onSitesListKeydown(event: KeyboardEvent): void {
-  if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
-    clearPendingSharedElementFlip()
-  }
   onTablistKeydown(event, !selectMode.value, true, '[data-site-row]')
 }
 
@@ -306,6 +295,26 @@ function toggleSelected(id: string, checked: boolean | 'indeterminate'): void {
 
 const searchQuery = ref('')
 const { debounced: debouncedSearch } = useDebouncedRef(searchQuery, 120)
+type SearchInputRef = { inputRef?: HTMLInputElement; $el?: HTMLElement }
+const sidebarSearchInputRef = ref<SearchInputRef | null>(null)
+const cardSearchInputRef = ref<SearchInputRef | null>(null)
+
+function clearSearch(): void {
+  searchQuery.value = ''
+  void nextTick(() => {
+    const field = props.variant === 'sidebar' ? sidebarSearchInputRef.value : cardSearchInputRef.value
+    const target =
+      field?.inputRef ??
+      (field?.$el instanceof HTMLInputElement ? field.$el : field?.$el?.querySelector('input'))
+    target?.focus()
+  })
+}
+
+function onSearchEsc(event: KeyboardEvent): void {
+  if (!searchQuery.value) return
+  event.stopPropagation()
+  clearSearch()
+}
 
 const filteredSites = computed(() => {
   const q = debouncedSearch.value.trim().toLowerCase()
@@ -418,38 +427,38 @@ defineExpose({
 <template>
   <div v-if="variant === 'sidebar'" class="flex h-full min-h-0 flex-col">
     <div
-      class="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2"
+      class="flex shrink-0 items-center justify-between gap-1.5 border-b px-3 py-2.5"
       :class="ui.glassUiEnabled ? 'border-[var(--ferry-glass-chrome-border)]' : 'border-muted'"
     >
       <div class="flex min-w-0 items-center gap-1.5">
-        <h2 id="sites-heading" class="truncate text-xs font-semibold text-highlighted">Sites</h2>
+        <h2 id="sites-heading" class="truncate text-xs font-semibold tracking-[-0.01em] text-highlighted">Sites</h2>
         <span v-if="sites.sites.length > 0" class="font-mono text-2xs tabular-nums text-muted">
           {{ sites.sites.length }}
         </span>
       </div>
       <div class="flex shrink-0 items-center" :class="isCompact ? 'gap-1' : 'gap-0.5'">
-        <UButton
-          v-if="showQuickConnectAction"
-          icon="i-lucide-plug"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          aria-label="Quick Connect"
-          title="Quick Connect (new tab)"
-          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          @click="emit('quickConnect')"
-        />
-        <UButton
-          v-if="sites.sites.length > 0"
-          :icon="selectMode ? 'i-lucide-x' : 'i-lucide-check-square'"
-          size="xs"
-          variant="ghost"
-          :color="selectMode ? 'primary' : 'neutral'"
-          :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
-          :title="selectMode ? 'Cancel selection' : 'Select sites'"
-          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          @click="toggleSelectMode"
-        />
+        <UTooltip v-if="showQuickConnectAction" text="Quick Connect (new tab)">
+          <UButton
+            icon="i-lucide-plug"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            aria-label="Quick Connect"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            @click="emit('quickConnect')"
+          />
+        </UTooltip>
+        <UTooltip v-if="sites.sites.length > 0" :text="selectMode ? 'Cancel selection' : 'Select sites'">
+          <UButton
+            :icon="selectMode ? 'i-lucide-x' : 'i-lucide-check-square'"
+            size="xs"
+            variant="ghost"
+            :color="selectMode ? 'primary' : 'neutral'"
+            :aria-label="selectMode ? 'Cancel selection' : 'Select sites'"
+            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+            @click="toggleSelectMode"
+          />
+        </UTooltip>
         <UDropdownMenu :items="importExportMenuItems">
           <FeatureTooltip tooltip-id="sitesImportExport">
             <UButton
@@ -462,38 +471,45 @@ defineExpose({
             />
           </FeatureTooltip>
         </UDropdownMenu>
-        <UButton
-          icon="i-lucide-plus"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          aria-label="Add site"
-          title="Add site"
-          :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-          @click="openCreateDialog"
-        />
-        <template v-if="showPinControls">
+        <UTooltip text="Add site">
           <UButton
-            icon="i-lucide-pin"
-            size="xs"
-            :variant="pinned ? 'soft' : 'ghost'"
-            :color="pinned ? 'primary' : 'neutral'"
-            aria-label="Pin Sites sidebar"
-            :aria-pressed="pinned"
-            :title="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'"
-            :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-            @click="emit('togglePin')"
-          />
-          <UButton
-            icon="i-lucide-panel-left-close"
+            icon="i-lucide-plus"
             size="xs"
             variant="ghost"
             color="neutral"
-            aria-label="Close Sites sidebar"
-            title="Close Sites sidebar (Ctrl+B)"
+            aria-label="Add site"
             :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-            @click="emit('closeSidebar')"
+            @click="openCreateDialog"
           />
+        </UTooltip>
+        <template v-if="showPinControls">
+          <span
+            class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
+            aria-hidden="true"
+          />
+          <UTooltip :text="pinned ? 'Unpin Sites sidebar' : 'Pin Sites sidebar'">
+            <UButton
+              icon="i-lucide-pin"
+              size="xs"
+              :variant="pinned ? 'soft' : 'ghost'"
+              :color="pinned ? 'primary' : 'neutral'"
+              aria-label="Pin Sites sidebar"
+              :aria-pressed="pinned"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              @click="emit('togglePin')"
+            />
+          </UTooltip>
+          <UTooltip text="Close Sites sidebar (Ctrl+B)">
+            <UButton
+              icon="i-lucide-panel-left-close"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              aria-label="Close Sites sidebar"
+              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+              @click="emit('closeSidebar')"
+            />
+          </UTooltip>
         </template>
       </div>
     </div>
@@ -511,7 +527,7 @@ defineExpose({
       <div v-else-if="sites.error && sites.sites.length === 0" class="flex flex-col gap-3 p-2">
         <UAlert role="alert" color="error" variant="soft" title="Could not load saved sites" :description="sites.error" />
         <div class="flex justify-end">
-          <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" @click="sites.fetchSites()">Retry</UButton>
+          <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" :class="isCompact ? 'min-h-11 px-3' : ''" @click="sites.fetchSites()">Retry</UButton>
         </div>
       </div>
       <div v-else-if="sites.sites.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 px-3 py-6 text-center">
@@ -528,39 +544,48 @@ defineExpose({
         </div>
       </div>
       <template v-else>
-        <UInput
-          v-model="searchQuery"
-          icon="i-lucide-search"
-          placeholder="Filter sites…"
-          aria-label="Search saved sites"
-          size="xs"
-          class="mb-2 w-full shrink-0"
-          :ui="{ trailing: 'pe-1' }"
-          @keydown.esc.stop="searchQuery = ''"
-        >
-          <template v-if="searchQuery.length > 0" #trailing>
-            <UButton
-              type="button"
-              icon="i-lucide-x"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              aria-label="Clear search"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-              @click="searchQuery = ''"
-            />
-          </template>
-        </UInput>
+        <div role="search" class="mb-2 block shrink-0">
+          <UInput
+            ref="sidebarSearchInputRef"
+            v-model="searchQuery"
+            icon="i-lucide-search"
+            placeholder="Filter sites…"
+            aria-label="Search saved sites"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            enterkeyhint="search"
+            size="xs"
+            class="w-full"
+            :ui="{ trailing: 'pe-1' }"
+            @keydown.esc="onSearchEsc"
+          >
+            <template v-if="searchQuery.length > 0" #trailing>
+              <UTooltip text="Clear search">
+                <UButton
+                  type="button"
+                  icon="i-lucide-x"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  aria-label="Clear search"
+                  :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                  @click="clearSearch"
+                />
+              </UTooltip>
+            </template>
+          </UInput>
+        </div>
         <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
           <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-          <UButton :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="searchQuery = ''">Clear</UButton>
+          <UButton :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" color="neutral" variant="outline" @click="clearSearch">Clear</UButton>
         </div>
         <div
           v-if="selectMode"
-          class="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md bg-muted px-2 py-1.5 text-xs text-default"
+          class="mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-[var(--ferry-radius-control)] bg-muted px-2 py-1.5 text-xs text-default"
         >
           <div class="flex items-center gap-1.5">
-            <span role="status" aria-live="polite">{{ selectedSiteIds.size }} selected</span>
+            <span role="status" aria-live="polite" class="tabular-nums">{{ selectedSiteIds.size }} selected</span>
             <UButton
               v-if="filteredSites.length > 0"
               :label="allFilteredSelected ? 'None' : 'All'"
@@ -572,26 +597,30 @@ defineExpose({
             />
           </div>
           <div class="flex items-center gap-1">
-            <UButton
-              icon="i-lucide-file-code-2"
-              size="xs"
-              color="neutral"
-              variant="soft"
-              aria-label="Export SSH config"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-              :disabled="selectedSiteIds.size === 0"
-              @click="openExportSshDialog(Array.from(selectedSiteIds))"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              size="xs"
-              color="error"
-              variant="soft"
-              aria-label="Delete selected"
-              :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
-              :disabled="selectedSiteIds.size === 0"
-              @click="openBulkDeleteConfirm"
-            />
+            <UTooltip text="Export SSH config">
+              <UButton
+                icon="i-lucide-file-code-2"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                aria-label="Export SSH config"
+                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                :disabled="selectedSiteIds.size === 0"
+                @click="openExportSshDialog(Array.from(selectedSiteIds))"
+              />
+            </UTooltip>
+            <UTooltip text="Delete selected">
+              <UButton
+                icon="i-lucide-trash-2"
+                size="xs"
+                color="error"
+                variant="soft"
+                aria-label="Delete selected"
+                :class="isCompact ? 'min-h-11 min-w-11 justify-center' : ''"
+                :disabled="selectedSiteIds.size === 0"
+                @click="openBulkDeleteConfirm"
+              />
+            </UTooltip>
           </div>
         </div>
         <div
@@ -599,14 +628,14 @@ defineExpose({
           @keydown="onSitesListKeydown"
         >
           <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
-            <h3 v-if="section.name" class="mt-2 px-2 text-2xs font-medium text-muted first:mt-0">
-              {{ section.name }}
-            </h3>
+            <div v-if="section.name" class="mt-2.5 flex items-center justify-between px-2 first:mt-0">
+              <h3 class="text-2xs font-medium text-muted">{{ section.name }}</h3>
+              <span class="font-mono text-3xs tabular-nums text-muted">{{ section.sites.length }}</span>
+            </div>
             <ul class="flex flex-col gap-0.5">
               <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
                 <SiteRow
                   :site="site"
-                  :icon="siteIcon(site)"
                   :selected="selectedSiteId === site.id"
                   :select-mode="selectMode"
                   :checked="selectedIds.has(site.id)"
@@ -641,11 +670,16 @@ defineExpose({
   <UCard
     v-else
     :class="ui.glassUiEnabled ? 'ferry-glass-card' : ''"
-    :ui="noSites ? { root: 'h-full flex flex-col', body: 'flex flex-1 flex-col justify-center' } : undefined"
+    :ui="noSites ? { root: 'h-full flex flex-col', body: 'flex flex-1 flex-col justify-center' } : { root: 'h-full flex flex-col', body: 'flex-1 flex flex-col min-h-0' }"
   >
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h1 id="sites-heading" class="text-lg font-semibold text-highlighted">Sites</h1>
+        <div class="flex items-center gap-2">
+          <h1 id="sites-heading" class="text-base font-semibold tracking-[-0.015em] text-highlighted">Sites</h1>
+          <span v-if="sites.sites.length > 0" class="font-mono text-2xs tabular-nums text-muted">
+            {{ sites.sites.length }}
+          </span>
+        </div>
         <div class="flex flex-wrap items-center gap-1.5">
           <UButton
             v-if="sites.sites.length > 0"
@@ -653,6 +687,7 @@ defineExpose({
             size="sm"
             variant="ghost"
             color="neutral"
+            class="max-md:min-h-11"
             @click="toggleSelectMode"
           />
           <UDropdownMenu :items="importExportMenuItems">
@@ -664,12 +699,13 @@ defineExpose({
                 size="sm"
                 variant="ghost"
                 color="neutral"
+                class="max-md:min-h-11"
               >
                 <span class="sr-only sm:not-sr-only">Import / Export</span>
               </UButton>
             </FeatureTooltip>
           </UDropdownMenu>
-          <UButton v-if="sites.sites.length > 0" icon="i-lucide-plus" size="sm" @click="openCreateDialog">
+          <UButton v-if="sites.sites.length > 0" icon="i-lucide-plus" size="sm" class="max-md:min-h-11" @click="openCreateDialog">
             Add site
           </UButton>
         </div>
@@ -688,7 +724,7 @@ defineExpose({
     <div v-else-if="sites.error && sites.sites.length === 0" class="flex flex-col gap-3 py-2">
       <UAlert role="alert" color="error" variant="soft" title="Could not load saved sites" :description="sites.error" />
       <div class="flex justify-end">
-        <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" @click="sites.fetchSites()">Retry</UButton>
+        <UButton size="sm" variant="outline" icon="i-lucide-refresh-cw" class="max-md:min-h-11" @click="sites.fetchSites()">Retry</UButton>
       </div>
     </div>
     <div v-else-if="sites.sites.length === 0" class="flex flex-col items-center gap-3 py-7 text-center">
@@ -702,51 +738,62 @@ defineExpose({
         </p>
       </div>
       <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
-        <UButton icon="i-lucide-plus" size="sm" @click="openCreateDialog">Add site</UButton>
-        <UButton icon="i-lucide-import" size="sm" color="neutral" variant="outline" @click="importOpen = true">
+        <UButton icon="i-lucide-plus" size="sm" class="max-md:min-h-11" @click="openCreateDialog">Add site</UButton>
+        <UButton icon="i-lucide-import" size="sm" color="neutral" variant="outline" class="max-md:min-h-11" @click="importOpen = true">
           Import sessions
         </UButton>
       </div>
     </div>
     <template v-else>
-      <UInput
-        v-model="searchQuery"
-        icon="i-lucide-search"
-        placeholder="Search sites by name, host, user, or group…"
-        aria-label="Search saved sites"
-        size="sm"
-        class="mb-2.5 w-full"
-        :ui="{ trailing: 'pe-1' }"
-        @keydown.esc.stop="searchQuery = ''"
-      >
-        <template v-if="searchQuery.length > 0" #trailing>
-          <UButton
-            type="button"
-            icon="i-lucide-x"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Clear search"
-            @click="searchQuery = ''"
-          />
-        </template>
-      </UInput>
+      <div role="search" class="mb-2.5 block">
+        <UInput
+          ref="cardSearchInputRef"
+          v-model="searchQuery"
+          icon="i-lucide-search"
+          placeholder="Search sites by name, host, user, or group…"
+          aria-label="Search saved sites"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          enterkeyhint="search"
+          size="sm"
+          class="w-full"
+          :ui="{ trailing: 'pe-1' }"
+          @keydown.esc="onSearchEsc"
+        >
+          <template v-if="searchQuery.length > 0" #trailing>
+            <UTooltip text="Clear search">
+              <UButton
+                type="button"
+                icon="i-lucide-x"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                class="max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+                aria-label="Clear search"
+                @click="clearSearch"
+              />
+            </UTooltip>
+          </template>
+        </UInput>
+      </div>
       <div v-if="filteredSites.length === 0" role="status" aria-live="polite" class="flex flex-col items-center gap-2 py-4 text-center">
         <p class="text-xs text-muted">No sites match "{{ debouncedSearch }}".</p>
-        <UButton size="xs" color="neutral" variant="outline" @click="searchQuery = ''">Clear search</UButton>
+        <UButton size="xs" color="neutral" variant="outline" class="max-md:min-h-11 max-md:px-3" @click="clearSearch">Clear search</UButton>
       </div>
       <div
         v-if="selectMode"
-        class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-2.5 py-1.5 text-xs text-default"
+        class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[var(--ferry-radius-control)] bg-muted px-2.5 py-1.5 text-xs text-default"
       >
         <div class="flex items-center gap-2">
-          <span role="status" aria-live="polite">{{ selectedSiteIds.size }} selected</span>
+          <span role="status" aria-live="polite" class="tabular-nums">{{ selectedSiteIds.size }} selected</span>
           <UButton
             v-if="filteredSites.length > 0"
             :label="allFilteredSelected ? 'Deselect all' : 'Select all'"
             size="xs"
             color="neutral"
             variant="ghost"
+            class="max-md:min-h-11 max-md:px-3"
             @click="toggleSelectAllFiltered"
           />
         </div>
@@ -757,6 +804,7 @@ defineExpose({
             size="xs"
             color="neutral"
             variant="soft"
+            class="max-md:min-h-11 max-md:px-3"
             :disabled="selectedSiteIds.size === 0"
             @click="openExportSshDialog(Array.from(selectedSiteIds))"
           />
@@ -766,6 +814,7 @@ defineExpose({
             size="xs"
             color="error"
             variant="soft"
+            class="max-md:min-h-11 max-md:px-3"
             :disabled="selectedSiteIds.size === 0"
             @click="openBulkDeleteConfirm"
           />
@@ -776,14 +825,14 @@ defineExpose({
         @keydown="onSitesListKeydown"
       >
         <div v-for="section in groupedSites" :key="section.name ?? ''" class="flex flex-col gap-1">
-          <h2 v-if="section.name" class="mt-2 px-2 text-xs font-medium text-muted first:mt-0">
-            {{ section.name }}
-          </h2>
+          <div v-if="section.name" class="mt-2.5 flex items-center justify-between px-2 first:mt-0">
+            <h2 class="text-xs font-medium text-muted">{{ section.name }}</h2>
+            <span class="font-mono text-3xs tabular-nums text-muted">{{ section.sites.length }}</span>
+          </div>
           <ul class="flex flex-col gap-1">
             <ContextMenu v-for="site in section.sites" :key="site.id" :items="siteMenuItems(site)">
               <SiteRow
                 :site="site"
-                :icon="siteIcon(site)"
                 :selected="selectedSiteId === site.id"
                 :select-mode="selectMode"
                 :checked="selectedIds.has(site.id)"

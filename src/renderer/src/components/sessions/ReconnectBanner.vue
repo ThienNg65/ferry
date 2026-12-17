@@ -44,13 +44,23 @@ async function onReconnectQuickConnect(): Promise<void> {
 <template>
   <UCard
     v-if="activeTabSite || showQuickConnectBanner"
-    :class="ui.glassUiEnabled ? 'ferry-glass-card border-primary/40' : 'border-primary/40 bg-primary/5'"
+    :class="[
+      ui.glassUiEnabled ? 'ferry-glass-card' : '',
+      sessions.status === 'error'
+        ? ui.glassUiEnabled ? 'border-error/45' : 'border-error/40 bg-error/5'
+        : ui.glassUiEnabled ? 'border-primary/40' : 'border-primary/40 bg-primary/5'
+    ]"
   >
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex min-w-0 items-center gap-3">
-        <UIcon name="i-lucide-plug-zap" class="size-5 shrink-0 text-primary" aria-hidden="true" />
+        <UIcon
+          name="i-lucide-plug-zap"
+          class="size-5 shrink-0"
+          :class="sessions.status === 'error' ? 'text-error' : 'text-primary'"
+          aria-hidden="true"
+        />
         <div class="min-w-0">
-          <div class="truncate text-sm font-medium text-highlighted">
+          <div class="truncate text-row font-medium text-highlighted">
             {{
               sessions.status === 'error'
                 ? sessions.activeTab.hadConnected
@@ -62,14 +72,14 @@ async function onReconnectQuickConnect(): Promise<void> {
             }}
             {{ activeTabSite ? activeTabSite.name : (sessions.activeTab.label || activeTabQuickConnect?.host) }}
           </div>
-          <div class="break-words [overflow-wrap:anywhere] text-xs text-muted">
+          <div class="break-words [overflow-wrap:anywhere] font-mono text-2xs tabular-nums text-muted">
             <template v-if="activeTabSite">
               {{ activeTabSite.username }}@{{ activeTabSite.host }}:{{ activeTabSite.port }}
             </template>
             <template v-else-if="activeTabQuickConnect">
               {{ activeTabQuickConnect.username }}@{{ activeTabQuickConnect.host }}:{{ activeTabQuickConnect.port }}
             </template>
-            <span v-if="sessions.statusMessage" role="alert" class="text-error">: {{ sessions.statusMessage }}</span>
+            <span v-if="sessions.statusMessage" role="alert" class="font-sans text-error">: {{ sessions.statusMessage }}</span>
           </div>
         </div>
       </div>
@@ -81,6 +91,7 @@ async function onReconnectQuickConnect(): Promise<void> {
             size="sm"
             color="neutral"
             variant="outline"
+            class="max-md:min-h-11"
             :disabled="sessions.connecting"
             @click="sessions.reconnectAll()"
           >
@@ -89,6 +100,7 @@ async function onReconnectQuickConnect(): Promise<void> {
           <UButton
             icon="i-lucide-play"
             size="sm"
+            class="max-md:min-h-11"
             :loading="sessions.connecting"
             :aria-busy="sessions.connecting || undefined"
             @click="emit('connectSite', activeTabSite)"
@@ -102,6 +114,7 @@ async function onReconnectQuickConnect(): Promise<void> {
             size="sm"
             color="neutral"
             variant="outline"
+            class="max-md:min-h-11"
             :disabled="sessions.connecting"
             @click="emit('editQuickConnect')"
           >
@@ -110,6 +123,7 @@ async function onReconnectQuickConnect(): Promise<void> {
           <UButton
             icon="i-lucide-play"
             size="sm"
+            class="max-md:min-h-11"
             :loading="sessions.connecting"
             :aria-busy="sessions.connecting || undefined"
             @click="onReconnectQuickConnect"

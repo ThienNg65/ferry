@@ -234,14 +234,16 @@ function riskClass(risk: CompanionCommandRisk): string {
       >
         Generate
       </UButton>
-      <UButton
-        icon="i-lucide-x"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        aria-label="Close quick command bar"
-        @click="emit('close')"
-      />
+      <UTooltip text="Close quick command bar">
+        <UButton
+          icon="i-lucide-x"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          aria-label="Close quick command bar"
+          @click="emit('close')"
+        />
+      </UTooltip>
     </div>
 
     <!-- Parameterized snippet prompt -->

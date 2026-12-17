@@ -456,4 +456,29 @@ describe('AppSettingsStore', () => {
       delete (internalStore as unknown as Record<string, unknown>).store
     }
   })
+
+  it('defaults to ferry-builtin when built-in key exists and persists explicit none off state', () => {
+    const prevKey = process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+    process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = 'AIza-test-builtin'
+    try {
+      const store = new AppSettingsStore()
+      expect(store.getCompanionAiConfig()).toMatchObject({ provider: 'ferry-builtin', hasApiKey: false })
+      expect(store.getDecryptedCompanionAiConfig()).toMatchObject({
+        provider: 'ferry-builtin',
+        apiKey: 'AIza-test-builtin'
+      })
+
+      expect(store.setCompanionAiConfig({ provider: 'none', endpoint: '', model: '' })).toEqual({
+        provider: 'none',
+        endpoint: '',
+        model: '',
+        hasApiKey: false
+      })
+      expect(store.getCompanionAiConfig().provider).toBe('none')
+      expect(store.getDecryptedCompanionAiConfig()).toBeNull()
+    } finally {
+      if (prevKey === undefined) delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+      else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = prevKey
+    }
+  })
 })

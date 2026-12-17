@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Ferry
+GenericName=SSH and SFTP Client
+Comment=Fast native SSH, SFTP, and terminal workspace
+Exec=ferry %U
+Icon=com.ferryssh.Ferry
+Terminal=false
+Categories=Network;RemoteAccess;TerminalEmulator;
+Keywords=ssh;sftp;terminal;scp;remote;server;
+StartupNotify=true
+StartupWMClass=com.ferryssh.Ferry

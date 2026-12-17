@@ -1,9 +1,34 @@
 import { createHash } from 'crypto'
 import { execFileSync } from 'child_process'
+import { readFileSync } from 'fs'
 import * as os from 'os'
 import { resolveWindowsRegPath } from '../host/windowsSystemBinary'
 
 let cached: string | null = null
+
+function readLinuxMachineId(): string | null {
+  for (const path of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
+    try {
+      const id = readFileSync(path, 'utf8').trim()
+      if (id) return id
+    } catch {
+    }
+  }
+  return null
+}
+
+function readMacMachineId(): string | null {
+  try {
+    const output = execFileSync('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], {
+      encoding: 'utf8',
+      timeout: 5000
+    })
+    const match = /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(output)
+    return match?.[1] || null
+  } catch {
+    return null
+  }
+}
 
 function readRawMachineId(): string {
   if (process.platform === 'win32') {
@@ -18,6 +43,17 @@ function readRawMachineId(): string {
     } catch {
     }
   }
+
+  if (process.platform === 'darwin') {
+    const id = readMacMachineId()
+    if (id) return id
+  }
+
+  if (process.platform === 'linux') {
+    const id = readLinuxMachineId()
+    if (id) return id
+  }
+
   return `${os.hostname()}:${os.userInfo().username}`
 }
 

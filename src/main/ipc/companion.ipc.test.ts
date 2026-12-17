@@ -136,14 +136,15 @@ describe('companion.ipc & settingsSetUiPref', () => {
 
   describe('free AI chat quota refund', () => {
     const DAY = '2026-12-10'
+    let reserve: ReturnType<typeof vi.spyOn>
     let refund: ReturnType<typeof vi.spyOn>
 
     beforeEach(async () => {
       const { LicenseService } = await import('../license/LicenseService')
       const license = LicenseService.getInstance()
-      vi.spyOn(license, 'reserveFreeAiChat').mockReturnValue(DAY)
+      reserve = vi.spyOn(license, 'reserveFreeAiChat').mockReturnValue(DAY)
       refund = vi.spyOn(license, 'refundFreeAiChat').mockImplementation(() => undefined)
-      appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'gemini' })
+      appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'ferry-builtin' })
     })
 
     const chatWith = (impl: (stream: (text: string) => void) => unknown) => {
@@ -185,6 +186,12 @@ describe('companion.ipc & settingsSetUiPref', () => {
       await chatWith(() => ({ ok: true, text: 'done' }))
       expect(refund).not.toHaveBeenCalled()
     })
+
+    it('skips quota reservation for BYOK gemini provider', async () => {
+      appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'gemini' })
+      await chatWith(() => ({ ok: true, text: 'done' }))
+      expect(reserve).not.toHaveBeenCalled()
+    })
   })
 
   describe('Mac App Store build', () => {
@@ -214,11 +221,24 @@ describe('companion.ipc & settingsSetUiPref', () => {
     })
   })
 
-  it('offers every provider outside the Mac App Store build', async () => {
+  it('offers every provider outside the Mac App Store build when built-in key is set and omits ferry-builtin without it', async () => {
     appSettingsMock.getCompanionAiConfig.mockReturnValue({ provider: 'none', endpoint: '', model: '', hasApiKey: false })
+    const prevKey = process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+    delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
     expect(await invoke(INVOKE_CHANNELS.companionAiGetConfig)).toMatchObject({
       ok: true,
       data: { availableProviders: ['none', 'gemini', 'ferry-pro'] }
     })
+
+    process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = 'AIza-test-builtin'
+    try {
+      expect(await invoke(INVOKE_CHANNELS.companionAiGetConfig)).toMatchObject({
+        ok: true,
+        data: { availableProviders: ['none', 'ferry-builtin', 'gemini', 'ferry-pro'] }
+      })
+    } finally {
+      if (prevKey === undefined) delete process.env.FERRY_TEST_BUILTIN_GEMINI_KEY
+      else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = prevKey
+    }
   })
 })

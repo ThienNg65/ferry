@@ -351,7 +351,7 @@ describe('CompanionPanel', () => {
     wrapper.unmount()
   })
 
-  it('shows the daily Free AI chat counter for Gemini and an Upgrade link when exhausted', async () => {
+  it('shows the daily Free AI chat counter for built-in AI, Upgrade link when exhausted, and Unlimited for BYOK', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 11, 4, 15, 0, 0))
     const { useLicenseStore } = await import('../../../stores/license.store')
@@ -361,30 +361,33 @@ describe('CompanionPanel', () => {
     upgrade.close()
 
     const s = useCompanionStore()
-    s.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+    s.aiConfig = { provider: 'ferry-builtin', endpoint: 'https://example.test', model: 'gemini-3.5-flash-lite', hasApiKey: false }
     s.openPanel('chat')
     license.status = {
       ...license.status,
       tier: 'free',
       isPro: false,
-      aiChatsUsedToday: 10,
-      aiChatsDailyLimit: 10,
+      aiChatsUsedToday: 5,
+      aiChatsDailyLimit: 5,
       aiChatsDay: '2026-12-04'
     }
 
     const wrapper = mount(CompanionPanel, { global: { stubs } })
     const counter = wrapper.find('[data-ai-quota-counter]')
     expect(counter.exists()).toBe(true)
-    expect(counter.text()).toContain('0 / 10 free AI chats left today')
+    expect(counter.text()).toContain('0 / 5 free AI chats left today')
     await counter.find('button').trigger('click')
     expect(upgrade.isOpen.value).toBe(true)
     expect(upgrade.feature.value).toBe('companion_ai')
 
-    // Stale aiChatsDay resets count to 0 -> 10 / 10 left.
-    license.status = { ...license.status, aiChatsDay: '2026-12-03', aiChatsUsedToday: 10 }
+    license.status = { ...license.status, aiChatsDay: '2026-12-03', aiChatsUsedToday: 5 }
     await nextTick()
-    expect(wrapper.find('[data-ai-quota-counter]').text()).toContain('10 / 10 free AI chats left today')
+    expect(wrapper.find('[data-ai-quota-counter]').text()).toContain('5 / 5 free AI chats left today')
     expect(wrapper.find('[data-ai-quota-counter] button').exists()).toBe(false)
+
+    s.aiConfig = { provider: 'gemini', endpoint: 'https://example.test', model: 'gemini-4-hydrogen', hasApiKey: true }
+    await nextTick()
+    expect(wrapper.find('[data-ai-quota-counter]').text()).toContain('Unlimited (Your Gemini key)')
     wrapper.unmount()
   })
 })

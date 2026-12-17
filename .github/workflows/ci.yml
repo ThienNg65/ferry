@@ -24,9 +24,9 @@ jobs:
       macos: ${{ steps.filter.outputs.macos }}
       windows: ${{ steps.filter.outputs.windows }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -37,6 +37,10 @@ jobs:
               - 'src/renderer/src/main.ts'
               - 'scripts/pack-macos.mjs'
               - 'scripts/smoke-macos-external-url.mjs'
+              - 'src/sidecar/nodeHost.ts'
+              - 'src/sidecar/nodeHost.test.ts'
+              - 'scripts/smoke-macos-package.mjs'
+              - '.github/workflows/ci.yml'
             windows:
               - 'src/main/host/**'
               - 'src/main/fs/**'
@@ -54,18 +58,24 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-node-deps
 
       - name: Cache standalone Node binaries for macOS packaging
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/node
           key: macos-node-24.22.3
 
-      - name: Build sandboxed universal macOS app
-        run: npm run pack:macos
+      - name: Verify platform opener and macOS Launch Services
+        run: npm test -- src/sidecar/nodeHost.test.ts
+
+      - name: Build isolated ad-hoc macOS app with development hooks
+        run: node scripts/pack-macos.mjs --dev-hooks
+
+      - name: Smoke test packaged renderer and sidecar RPC
+        run: node scripts/smoke-macos-package.mjs
 
       - name: Smoke test external HTTPS URL through Launch Services
         run: node scripts/smoke-macos-external-url.mjs
@@ -74,7 +84,7 @@ jobs:
     if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-node-deps
 
@@ -101,9 +111,9 @@ jobs:
     if: github.event.pull_request.draft == false && startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
 
@@ -115,7 +125,7 @@ jobs:
     if: github.event.pull_request.draft == false && !startsWith(github.head_ref, 'release-please--') && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:')) && (needs.changes.outputs.windows == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:full'))
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/setup-node-deps
 
@@ -167,9 +177,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           cache: npm
@@ -183,8 +193,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes ksh
           version="$(ksh --version 2>&1 || true)"
-          printf '%s\\n' "$version"
-          printf '%s\\n' "$version" | grep -q '93u+m'
+          printf '%s\n' "$version"
+          printf '%s\n' "$version" | grep -q '93u+m'
 
       - name: Verify ksh93 printf path decoding
         env:

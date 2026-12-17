@@ -163,15 +163,18 @@ describe('useTravelingIndicator', () => {
     })
 
     expect(api.visible.value).toBe(true)
-    expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0) scaleX(80)')
+    expect(api.indicatorStyle.value.width).toBe('80px')
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0)')
     expect(api.indicatorStyle.value.transition).toBe('none')
     expect(observerInstances).toHaveLength(1)
 
     active.value = 'b'
     await nextTick()
 
-    expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0) scaleX(100)')
+    expect(api.indicatorStyle.value.width).toBe('100px')
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0)')
     expect(api.indicatorStyle.value.transition).toContain('transform var(--ferry-motion-spring)')
+    expect(api.indicatorStyle.value.transition).toContain('width var(--ferry-motion-spring)')
   })
 
   it('ignores duplicate ResizeObserver ticks with unchanged geometry and snaps on real resizes', async () => {
@@ -194,7 +197,8 @@ describe('useTravelingIndicator', () => {
 
     rects.b = makeRect(88, 0, 124, 32)
     observer.trigger()
-    expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0) scaleX(124)')
+    expect(api.indicatorStyle.value.width).toBe('124px')
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(88px, 0, 0)')
     expect(api.indicatorStyle.value.transition).toBe('none')
   })
 
@@ -211,7 +215,8 @@ describe('useTravelingIndicator', () => {
 
     expect(api.visible.value).toBe(false)
     expect(api.indicatorStyle.value.opacity).toBe('0')
-    expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0) scaleX(80)')
+    expect(api.indicatorStyle.value.width).toBe('80px')
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(0px, 0, 0)')
     expect(api.indicatorStyle.value.transition).toBe(
       'opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
     )
@@ -220,7 +225,8 @@ describe('useTravelingIndicator', () => {
     await nextTick()
 
     expect(api.visible.value).toBe(true)
-    expect(api.indicatorStyle.value.transform).toBe('translate3d(196px, 0, 0) scaleX(70)')
+    expect(api.indicatorStyle.value.width).toBe('70px')
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(196px, 0, 0)')
     expect(api.indicatorStyle.value.transition).toBe(
       'opacity var(--ferry-motion-fast) var(--ferry-motion-ease-out)'
     )
@@ -244,7 +250,7 @@ describe('useTravelingIndicator', () => {
       await nextTick()
       expect(api.visible.value).toBe(false)
       expect(api.indicatorStyle.value.transition).toBe(
-        'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
+        'transform var(--ferry-motion-spring) var(--ferry-motion-ease-spring), width var(--ferry-motion-spring) var(--ferry-motion-ease-spring), opacity var(--ferry-motion-instant) var(--ferry-motion-ease-exit)'
       )
 
       vi.advanceTimersByTime(440)
@@ -344,5 +350,55 @@ describe('useTravelingIndicator', () => {
     const observer = observerInstances[0]
     wrapper.unmount()
     expect(observer.disconnected).toBe(true)
+  })
+
+  it('prefers transform-immune layout offsets over CSS-transformed getBoundingClientRect when offset metrics exist', () => {
+    let api!: ReturnType<typeof useTravelingIndicator>
+    const Host = defineComponent({
+      setup() {
+        const containerRef = ref<HTMLElement | null>(null)
+        const active = ref('a')
+        api = useTravelingIndicator({ containerRef, watchSource: active, inset: 14 })
+        return () =>
+          h(
+            'div',
+            {
+              ref: (el) => {
+                const node = el as HTMLElement | null
+                containerRef.value = node
+                if (node) {
+                  setRectGetter(node, () => makeRect(10, 0, 480, 32))
+                  Object.defineProperty(node, 'clientWidth', { value: 480, configurable: true })
+                  Object.defineProperty(node, 'clientHeight', { value: 32, configurable: true })
+                }
+              }
+            },
+            [
+              h('div', {
+                role: 'tab',
+                'aria-selected': 'true',
+                ref: (el) => {
+                  const node = el as HTMLElement | null
+                  const host = node?.parentElement as HTMLElement | null
+                  if (node && host) {
+                    // Simulate a transformed rect during TransitionGroup FLIP / scale-in
+                    setRectGetter(node, () => makeRect(346, 0, 268, 31))
+                    Object.defineProperty(node, 'offsetParent', { value: host, configurable: true })
+                    Object.defineProperty(node, 'offsetLeft', { value: 210, configurable: true })
+                    Object.defineProperty(node, 'offsetTop', { value: 0, configurable: true })
+                    Object.defineProperty(node, 'offsetWidth', { value: 276, configurable: true })
+                    Object.defineProperty(node, 'offsetHeight', { value: 32, configurable: true })
+                  }
+                }
+              })
+            ]
+          )
+      }
+    })
+
+    const w = mount(Host)
+    wrappers.push(w)
+    expect(api.indicatorStyle.value.transform).toBe('translate3d(224px, 0, 0)')
+    expect(api.indicatorStyle.value.width).toBe('248px')
   })
 })
