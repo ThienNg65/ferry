@@ -413,6 +413,7 @@ function watchUploadLiveness(
     deadlineTimer.unref?.()
   }
   source.on('data', armIdle)
+  source.pause()
   armIdle()
   return stop
 }

@@ -602,6 +602,37 @@ describe('RemoteFsService edit upload liveness', () => {
     }
   })
 
+  it('delivers every byte when the SSH channel opens after the local file stream is ready', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-late-pipe-'))
+    const localFile = join(dir, 'edit.txt')
+    await writeFile(localFile, 'changed é')
+    const received: Buffer[] = []
+    const shell = {
+      execStream: vi.fn(async (_cmd: string, opts: { stdinStream: Readable }) => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        const sink = new Writable({
+          write(chunk: Buffer, _encoding, callback) {
+            received.push(Buffer.from(chunk))
+            callback()
+          }
+        })
+        await new Promise<void>((resolve, reject) => {
+          sink.on('finish', resolve)
+          sink.on('error', reject)
+          opts.stdinStream.pipe(sink)
+        })
+        return { code: 0, stderr: '' }
+      })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+    try {
+      await uploadForEditSudo('sess-1', localFile, '/etc/app.conf')
+      expect(Buffer.concat(received).toString('utf8')).toBe('changed é')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('stops a sudo upload whose stdin stalls', async () => {
     const { dir, localFile } = await bigLocalFile(512 * 1024)
     const shell = {
