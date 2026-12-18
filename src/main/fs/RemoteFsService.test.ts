@@ -3,10 +3,12 @@ import { mkdtemp, readFile, readFile as readLocalFile, writeFile, rm } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Readable, Writable } from 'node:stream'
-import { commitRemoteFile, copyRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiff, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
+import { commitRemoteFile, copyRemote, diskUsageRemote, downloadForEdit, downloadForEditSudo, listRemote, readRemoteBufferForDiff, readRemoteBufferForDiffSudo, removeRemote, renameRemote, statRemoteForEdit, statRemoteSudo, uploadForEdit, uploadForEditSudo } from './RemoteFsService'
 import { SshError } from '../ssh/errors'
 import { DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS } from '../ssh/sftpReadStream'
 import { SessionManager } from '../ssh/SessionManager'
+import { buildPosixShCommand } from '../ssh/shellEscape'
+import { decodeOctalVar, expectPosixShSafe, HOSTILE_VALUES } from '../ssh/posixShInvariant.testUtil'
 
 vi.mock('../ssh/SessionManager', () => ({
   SessionManager: {
@@ -187,13 +189,14 @@ describe('RemoteFsService permission & sudo safety', () => {
     try {
       await expect(uploadForEditSudo('sess-1', localFile, '/etc/service.conf')).rejects.toThrow('Operation not permitted')
       expect(streamedPayload).toBe('updated')
-      expect(commands[0]).toContain('sudo -n sh -c')
-      expect(commands[0]).toContain('umask 077')
-      expect(commands[0]).toContain('readlink')
-      expect(commands[0]).toContain('mktemp')
-      expect(commands[0]).toContain('chmod --reference')
-      expect(commands[0]).toContain('chown --reference')
-      expect(commands[0]).toContain('mv -f')
+      expect(commands[0]).toContain('sudo -n sh -c "$script" sh "$target"')
+      const script = decodeOctalVar(commands[0], 'script')
+      expect(script).toContain('umask 077')
+      expect(script).toContain('readlink')
+      expect(script).toContain('mktemp')
+      expect(script).toContain('chmod --reference')
+      expect(script).toContain('chown --reference')
+      expect(script).toContain('mv -f')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -763,8 +766,18 @@ describe('RemoteFsService POSIX rename fallback', () => {
 
     const okRes = await readRemoteBufferForDiffSudo('sess-1', '/etc/shadow', 1024)
     expect(okRes).toEqual({ size: 11, isDir: false, buffer: Buffer.from('root-secret') })
-    expect(execWithStdin).toHaveBeenNthCalledWith(1, "sudo -n stat -L -c '%F|%s' -- '/etc/shadow'", undefined, undefined)
-    expect(execWithStdin).toHaveBeenNthCalledWith(2, "sudo -n cat -- '/etc/shadow'", undefined, { maxOutputBytes: 1025 })
+    expect(execWithStdin).toHaveBeenNthCalledWith(
+      1,
+      buildPosixShCommand('sudo -n stat -L -c "%F|%s" -- "$target"', { target: '/etc/shadow' }),
+      undefined,
+      undefined
+    )
+    expect(execWithStdin).toHaveBeenNthCalledWith(
+      2,
+      buildPosixShCommand('sudo -n cat -- "$target"', { target: '/etc/shadow' }),
+      undefined,
+      { maxOutputBytes: 1025 }
+    )
 
     const bigRes = await readRemoteBufferForDiffSudo('sess-1', '/var/log/huge.log', 1024)
     expect(bigRes).toEqual({ size: 2_000_000, isDir: false })
@@ -840,11 +853,11 @@ describe('RemoteFsService.copyRemote', () => {
       { sourcePath: '/srv/dir/my folder', targetPath: '/srv/dir/my folder (1)' }
     ])
     expect(shell.exec).toHaveBeenCalledWith(
-      "cp -Rp -- '/srv/dir/notes.txt' '/srv/dir/notes (1).txt'",
+      buildPosixShCommand('cp -Rp -- "$src" "$dest"', { src: '/srv/dir/notes.txt', dest: '/srv/dir/notes (1).txt' }),
       expect.any(Object)
     )
     expect(shell.exec).toHaveBeenCalledWith(
-      "cp -Rp -- '/srv/dir/my folder' '/srv/dir/my folder (1)'",
+      buildPosixShCommand('cp -Rp -- "$src" "$dest"', { src: '/srv/dir/my folder', dest: '/srv/dir/my folder (1)' }),
       expect.any(Object)
     )
   })
@@ -1320,5 +1333,102 @@ describe('RemoteFsService.downloadForEdit cancellation', () => {
     vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => makeShell(4, Buffer.from('0123456789')) } as any)
     const grownRes = await readRemoteBufferForDiff('sess-1', '/srv/growing.txt', 8)
     expect(grownRes).toEqual({ size: 9, isDir: false })
+  })
+})
+
+describe('RemoteFsService remote commands run under /bin/sh', () => {
+  const fileStat = { isDirectory: () => false, isSymbolicLink: () => false }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it.each(HOSTILE_VALUES)('copyRemote builds cp from octal-encoded values for %j', async (hostile) => {
+    const name = hostile.replace('/tmp/', '')
+    const src = `/srv/dir/${name}`
+    const sftp = {
+      open: vi.fn((_p: string, flags: string, cb: (err: Error | null, h: Buffer) => void) => cb(null, Buffer.from(flags))),
+      close: vi.fn((_h: Buffer, cb: () => void) => cb()),
+      unlink: vi.fn((_p: string, cb: () => void) => cb()),
+      ext_copy_data: vi.fn((_s: Buffer, _so: number, _l: number, _d: Buffer, _do: number, cb: (err?: Error | null) => void) =>
+        cb(new Error('EOPNOTSUPP'))
+      )
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => ({ isDirectory: () => true, isSymbolicLink: () => false })),
+      unlink: vi.fn(async () => undefined),
+      readdir: vi.fn(async () => [{ filename: name }]),
+      lstat: vi.fn(async (p: string) => {
+        if (p === src) return fileStat
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async (_cmd: string, _opts?: unknown) => ({ code: 0, stdout: '', stderr: '' }))
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    const res = await copyRemote('sess-1', [src], '/srv/dir')
+
+    expect(res.failures).toEqual([])
+    expect(shell.exec).toHaveBeenCalledTimes(1)
+    const cmd = shell.exec.mock.calls[0][0] as string
+    expect(cmd).toContain('cp -Rp -- "$src" "$dest"')
+    expectPosixShSafe(cmd, [src, res.copied[0].targetPath])
+  })
+
+  it.each(HOSTILE_VALUES)('diskUsageRemote builds both df calls from an octal-encoded target for %j', async (hostile) => {
+    const exec = vi.fn(async () => ({ code: 0, stdout: '', stderr: '' }))
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => ({ exec }) } as any)
+
+    await diskUsageRemote(`df-${hostile}`, hostile)
+
+    expect(exec).toHaveBeenCalledTimes(1)
+    const cmd = (exec.mock.calls[0] as unknown as [string])[0]
+    expect(cmd).toContain('df -Pk -- "$target"')
+    expect(cmd).toContain('df -Pi -- "$target"')
+    expectPosixShSafe(cmd, [hostile.trim()])
+  })
+
+  it.each(HOSTILE_VALUES)('the sudo stat, cat, download and upload paths encode %j', async (hostile) => {
+    const execWithStdin = vi.fn(async (cmd: string) => ({
+      code: 0,
+      stdout: Buffer.from(cmd.includes('stat -L -c "%F|%s"') ? 'regular file|3\n' : cmd.includes('%Y') ? '1 3\n' : 'abc'),
+      stderr: ''
+    }))
+    const execStream = vi.fn(async (_cmd: string, opts: { stdoutStream?: Writable; stdinStream?: NodeJS.ReadableStream }) => {
+      if (opts.stdoutStream) {
+        opts.stdoutStream.end()
+        await new Promise((r) => opts.stdoutStream?.on('finish', r))
+      }
+      if (opts.stdinStream) {
+        for await (const _chunk of opts.stdinStream) {
+          void _chunk
+        }
+      }
+      return { code: 0, stderr: '' }
+    })
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => ({ execWithStdin, execStream }) } as any)
+    const dir = await mkdtemp(join(tmpdir(), 'ferry-sudo-hostile-'))
+    const localFile = join(dir, 'f.txt')
+    await writeFile(localFile, 'body')
+
+    try {
+      await statRemoteSudo('sess-1', hostile)
+      await readRemoteBufferForDiffSudo('sess-1', hostile, 1024)
+      await downloadForEditSudo('sess-1', hostile, localFile)
+      await uploadForEditSudo('sess-1', localFile, hostile)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+
+    const commands = [
+      ...execWithStdin.mock.calls.map((call) => call[0] as string),
+      ...execStream.mock.calls.map((call) => call[0] as string)
+    ]
+    expect(commands).toHaveLength(5)
+    for (const cmd of commands) {
+      expectPosixShSafe(cmd, [hostile])
+      expect(cmd).toContain('sudo -n ')
+    }
   })
 })

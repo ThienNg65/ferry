@@ -2,7 +2,7 @@ import { host } from '../host/host'
 import { BoundedLineBuffer } from '../ssh/BoundedLineBuffer'
 import { SessionManager } from '../ssh/SessionManager'
 import { isTransient } from '../ssh/errors'
-import { shellEscape } from '../ssh/shellEscape'
+import { buildPosixShCommand } from '../ssh/shellEscape'
 import { FlowControl } from '../terminal/FlowControl'
 import {
   EVENT_CHANNELS,
@@ -220,7 +220,10 @@ export class TailManager {
     }
     try {
       const shell = SessionManager.getInstance().shell(entry.sessionId)
-      const command = `printf '${PID_MARKER}%s\\n' $$; exec tail -n ${historyLines} -F -- ${shellEscape(entry.remotePath)}`
+      const command = buildPosixShCommand(
+        `printf "${PID_MARKER}%s\\n" $$; exec tail -n ${historyLines} -F -- "$target"`,
+        { target: entry.remotePath }
+      )
       const exitCode = await shell.execLines(command, {
         signal: entry.controller.signal,
         timeoutMs: null,
@@ -363,7 +366,10 @@ export class TailManager {
     try {
       const shell = SessionManager.getInstance().shell(entry.sessionId)
       const killPromise = shell
-        .exec(`kill ${entry.remotePid} 2>/dev/null || true`, { attempts: 1, timeoutMs: KILL_REMOTE_TIMEOUT_MS })
+        .exec(buildPosixShCommand('kill "$pid" 2>/dev/null || true', { pid: String(entry.remotePid) }), {
+          attempts: 1,
+          timeoutMs: KILL_REMOTE_TIMEOUT_MS
+        })
         .then(() => undefined, () => undefined)
       let timer: ReturnType<typeof setTimeout> | null = null
       const deadline = new Promise<void>((resolve) => {

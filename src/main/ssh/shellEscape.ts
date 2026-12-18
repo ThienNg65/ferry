@@ -17,5 +17,8 @@ export function buildPosixShCommand(scriptBody: string, vars: Record<string, str
     return `${name}=$(printf %b "${encoded}"; printf .); ${name}=\${${name}%.}`
   })
   const fullScript = [...assignments, scriptBody].join('; ')
+  if (/['\n]|\\\\/.test(fullScript)) {
+    throw new Error('Remote script must not contain a single quote, newline or double backslash; pass it as a variable and use eval "$script"')
+  }
   return `/bin/sh -c '${fullScript}'`
 }

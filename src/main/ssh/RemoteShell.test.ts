@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MAX_BUFFERED_LINE_BYTES, TRUNCATED_LINE_SUFFIX } from './BoundedLineBuffer'
 import { SshError } from './errors'
 import { RemoteShell } from './RemoteShell'
+import { expectPosixShSafe, HOSTILE_VALUES } from './posixShInvariant.testUtil'
 
 class MockChannel extends EventEmitter {
   readonly stderr = new EventEmitter()
@@ -745,5 +746,45 @@ describe('RemoteShell P3-2/P3-3 hardening', () => {
   it.each(['//', '/..', '/tmp/..', '.', '..'])('deleteRecursive rejects normalized root/dot path "%s"', async (badPath) => {
     const { shell } = createHarness()
     await expect(shell.deleteRecursive(badPath)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+  })
+})
+
+describe('RemoteShell commands run under /bin/sh', () => {
+  it.each(HOSTILE_VALUES)('mkdirRecursive encodes %j', async (hostile) => {
+    const { shell } = createHarness()
+    const exec = vi.spyOn(shell, 'exec').mockResolvedValue({ stdout: '', stderr: '', code: 0 })
+
+    await shell.mkdirRecursive(hostile)
+
+    expect(exec).toHaveBeenCalledTimes(1)
+    const command = exec.mock.calls[0][0]
+    expect(command).toContain('mkdir -p -- "$target"')
+    expectPosixShSafe(command, [hostile])
+  })
+
+  it.each(HOSTILE_VALUES)('deleteRecursive encodes %j', async (hostile) => {
+    const { shell } = createHarness()
+    const exec = vi.spyOn(shell, 'exec').mockResolvedValue({ stdout: '', stderr: '', code: 0 })
+
+    const target = `/tmp/${hostile.replace('/tmp/', '')}`
+    await shell.deleteRecursive(target)
+
+    expectPosixShSafe(exec.mock.calls[0][0], [target])
+  })
+
+  it.each(HOSTILE_VALUES)('openShellAt encodes the start directory %j and avoids fish-hostile syntax', async (hostile) => {
+    const commands: string[] = []
+    const client = {
+      exec: (command: string, _opts: unknown, callback: (error: Error | undefined, stream: ClientChannel) => void): void => {
+        commands.push(command)
+        callback(undefined, new MockChannel() as unknown as ClientChannel)
+      }
+    } as unknown as Client
+
+    await new RemoteShell(client).openShellAt(hostile, { cols: 80, rows: 24 })
+
+    expect(commands).toHaveLength(1)
+    expect(commands[0]).toContain('cd "$dir" 2>/dev/null; exec "${SHELL:-/bin/sh}" -l')
+    expectPosixShSafe(commands[0], [hostile])
   })
 })

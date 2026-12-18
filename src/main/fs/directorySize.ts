@@ -1,7 +1,7 @@
 import type { DirectorySizeResult } from '../../shared/contract'
 import { SshError } from '../ssh/errors'
 import type { RemoteShell } from '../ssh/RemoteShell'
-import { shellEscape } from '../ssh/shellEscape'
+import { buildPosixShCommand } from '../ssh/shellEscape'
 
 const DU_TIMEOUT_MS = 30_000
 
@@ -68,10 +68,9 @@ export async function calculateRemoteDirectorySize(
     throw new SshError('CANCELLED', 'Directory size calculation cancelled')
   }
   const cleanPath = dirPath.trim() || '/'
-  const quoted = shellEscape(cleanPath)
 
   try {
-    const duBytes = await shell.exec(`du -sb -- ${quoted} 2>/dev/null`, {
+    const duBytes = await shell.exec(buildPosixShCommand('du -sb -- "$target" 2>/dev/null', { target: cleanPath }), {
       timeoutMs: DU_TIMEOUT_MS,
       signal
     })
@@ -87,7 +86,7 @@ export async function calculateRemoteDirectorySize(
   }
 
   try {
-    const duKb = await shell.exec(`du -sk -- ${quoted} 2>/dev/null`, {
+    const duKb = await shell.exec(buildPosixShCommand('du -sk -- "$target" 2>/dev/null', { target: cleanPath }), {
       timeoutMs: DU_TIMEOUT_MS,
       signal
     })
@@ -110,10 +109,12 @@ async function countRemoteEntriesViaExec(
   dirPath: string,
   signal?: AbortSignal
 ): Promise<{ fileCount: number; dirCount: number }> {
-  const quoted = shellEscape(dirPath)
   try {
     const res = await shell.exec(
-      `find ${quoted} -mindepth 1 \\( -type d -printf 'd\\n' -o -type f -printf 'f\\n' \\) 2>/dev/null | awk '{c[$1]++} END {print c["f"]+0, c["d"]+0}'`,
+      buildPosixShCommand(
+        'find "$target" -mindepth 1 \\( -type d -printf "d\\n" -o -type f -printf "f\\n" \\) 2>/dev/null | awk "$program"',
+        { target: dirPath, program: '{c[$1]++} END {print c["f"]+0, c["d"]+0}' }
+      ),
       { timeoutMs: DU_TIMEOUT_MS, signal }
     )
     if (res.code === 0 && res.stdout.trim()) {

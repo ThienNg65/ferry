@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import * as path from 'path'
 import { describe, expect, it } from 'vitest'
 import { shellOctalEscape } from '../ssh/shellEscape'
+import { expectPosixShSafe } from '../ssh/posixShInvariant.testUtil'
 import { buildExtractCommand } from './UnzipService'
 
 function hasShell(): boolean {
@@ -24,6 +25,10 @@ describe('buildExtractCommand', () => {
 
   it.runIf(hasShell())('is safe against a target directory containing a double quote and a payload', () => {
     assertPayloadNotExecuted(buildExtractCommand('tar', '/tmp/archive.tar', '/tmp/"$(echo INJECTED)"target'))
+  })
+
+  it.each(['zip', 'tar', 'targz', 'tarbz2'] as const)('builds a quote-free /bin/sh command for %s', (kind) => {
+    expectPosixShSafe(buildExtractCommand(kind, '/tmp/a.arc', '/tmp/out'), ['/tmp/a.arc', '/tmp/out'])
   })
 
   it('rejects relative paths, .. segments, NUL bytes, and root targetDir', () => {

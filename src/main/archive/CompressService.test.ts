@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildCompressCommand, compressLocal, compressRemote, splitRemotePath } from './CompressService'
 import { SessionManager } from '../ssh/SessionManager'
 import { SshError } from '../ssh/errors'
+import { decodeOctalVar, expectPosixShSafe, HOSTILE_VALUES } from '../ssh/posixShInvariant.testUtil'
 
 // Fault-inject the actual writable boundary; keep the original writer for real ZIP tests.
 vi.mock('fs', async (importOriginal) => {
@@ -303,7 +304,22 @@ describe('buildCompressCommand', () => {
 
   it('separates the source argument from zip flags with `--` so a leading-dash basename cannot be parsed as an option', () => {
     const command = buildCompressCommand('/tmp/-Tinject', '/tmp/out.zip', '.ferry-zip-test')
-    expect(command).toMatch(/zip -rq -MM \S+ -- \S+/)
+    expect(decodeOctalVar(command, 'script')).toMatch(/zip -rq -MM \S+ -- \S+/)
+  })
+
+  it.each(HOSTILE_VALUES)('runs under /bin/sh with every path octal-encoded for %j', (hostile) => {
+    const name = hostile.replace('/tmp/', '')
+    const source = `/srv/in/${name}`
+    const dest = `/srv/out/${name}.zip`
+    const command = buildCompressCommand(source, dest, `.ferry-zip-${name}`)
+
+    expectPosixShSafe(command, [name, `${name}.zip`])
+    expect(command).toContain('eval "$script"')
+    expect(decodeOctalVar(command, 'source_name')).toBe(name)
+    expect(decodeOctalVar(command, 'destination_name')).toBe(`${name}.zip`)
+    expect(decodeOctalVar(command, 'cwd')).toBe('/srv/in')
+    expect(decodeOctalVar(command, 'destination_dir')).toBe('/srv/out')
+    expect(decodeOctalVar(command, 'stage_name')).toBe(`.ferry-zip-${name}`)
   })
 })
 

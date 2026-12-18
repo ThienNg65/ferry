@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RemoteShell, SftpEntry } from '../ssh/RemoteShell'
 import { SshError } from '../ssh/errors'
+import { expectPosixShSafe, HOSTILE_VALUES } from '../ssh/posixShInvariant.testUtil'
 import {
   calculateDirectorySizeViaSftp,
   calculateRemoteDirectorySize,
@@ -78,7 +79,7 @@ describe('calculateDirectorySizeViaSftp', () => {
 describe('calculateRemoteDirectorySize', () => {
   it('uses du -sb when available and falls back to du -sk then SFTP', async () => {
     const execMock = vi.fn(async (cmd: string) => {
-      if (cmd.startsWith('du -sb')) return { stdout: '2048\t/srv\n', stderr: '', code: 0 }
+      if (cmd.includes('du -sb')) return { stdout: '2048\t/srv\n', stderr: '', code: 0 }
       return { stdout: '3 1\n', stderr: '', code: 0 }
     })
     const execShell = {
@@ -92,7 +93,7 @@ describe('calculateRemoteDirectorySize', () => {
       method: 'du'
     })
 
-    const findCall = execMock.mock.calls.find(([cmd]) => cmd.startsWith('find '))
+    const findCall = execMock.mock.calls.find(([cmd]) => cmd.includes('find '))
     expect(findCall?.[0]).toContain('\\(')
     expect(findCall?.[0]).toContain('\\)')
     expect(findCall?.[0]).toContain('\\n')
@@ -110,5 +111,27 @@ describe('calculateRemoteDirectorySize', () => {
       dirCount: 0,
       method: 'sftp'
     })
+  })
+
+  it.each(HOSTILE_VALUES)('runs du, du -sk and find under /bin/sh for the hostile path %j', async (hostile) => {
+    const commands: string[] = []
+    const shell = {
+      exec: vi.fn(async (cmd: string) => {
+        commands.push(cmd)
+        if (cmd.includes('du -sb')) return { stdout: '', stderr: '', code: 1 }
+        if (cmd.includes('du -sk')) return { stdout: '4\t/x\n', stderr: '', code: 0 }
+        return { stdout: '2 1\n', stderr: '', code: 0 }
+      })
+    } as unknown as RemoteShell
+
+    await calculateRemoteDirectorySize(shell, hostile)
+
+    expect(commands).toHaveLength(3)
+    expect(commands[0]).toContain('du -sb -- "$target"')
+    expect(commands[1]).toContain('du -sk -- "$target"')
+    expect(commands[2]).toContain('find "$target" -mindepth 1')
+    for (const cmd of commands) {
+      expectPosixShSafe(cmd, [hostile.trim()])
+    }
   })
 })

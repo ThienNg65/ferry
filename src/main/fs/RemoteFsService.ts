@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto'
 import { once } from 'events'
 import { unlink as unlinkLocal } from 'fs/promises'
 import * as path from 'path'
-import { shellEscape } from '../ssh/shellEscape'
+import { buildPosixShCommand } from '../ssh/shellEscape'
 import { createReadStream, createWriteStream } from 'fs'
 import type { SFTPWrapper, Stats } from 'ssh2'
 import { SessionManager } from '../ssh/SessionManager'
@@ -523,12 +523,12 @@ function throwSudoError(code: number | null, stderr: string): never {
 
 async function sudoExec(
   shell: RemoteShell,
-  command: string,
+  body: string,
+  vars: Record<string, string>,
   input?: Buffer,
-  prefix = '',
   opts?: { timeoutMs?: number; signal?: AbortSignal; maxOutputBytes?: number }
 ): Promise<Buffer> {
-  const result = await shell.execWithStdin(`${prefix}sudo -n ${command}`, input, opts)
+  const result = await shell.execWithStdin(buildPosixShCommand(`sudo -n ${body}`, vars), input, opts)
   if (result.code !== 0) {
     throwSudoError(result.code, result.stderr)
   }
@@ -538,7 +538,7 @@ async function sudoExec(
 export async function statRemoteSudo(sessionId: string, remotePath: string): Promise<RemoteEditStatResult> {
   try {
     const shell = SessionManager.getInstance().shell(sessionId)
-    const out = (await sudoExec(shell, `stat -L -c '%Y %s' -- ${shellEscape(remotePath)}`)).toString().trim()
+    const out = (await sudoExec(shell, 'stat -L -c "%Y %s" -- "$target"', { target: remotePath })).toString().trim()
     const [mtime, size] = out.split(' ').map(Number)
     if (!Number.isFinite(mtime) || !Number.isFinite(size)) {
       return { kind: 'error', message: `Invalid stat output for "${remotePath}"` }
@@ -565,7 +565,7 @@ export async function downloadForEditSudo(
   const shell = SessionManager.getInstance().shell(sessionId)
   const stdoutStream = createWriteStream(localPath, { mode: 0o600 })
   try {
-    const res = await shell.execStream(`sudo -n cat -- ${shellEscape(remotePath)}`, {
+    const res = await shell.execStream(buildPosixShCommand('sudo -n cat -- "$target"', { target: remotePath }), {
       stdoutStream,
       signal
     })
@@ -595,7 +595,7 @@ export async function readRemoteBufferForDiffSudo(
   const shell = SessionManager.getInstance().shell(sessionId)
   let statOut: string
   try {
-    statOut = (await sudoExec(shell, `stat -L -c '%F|%s' -- ${shellEscape(remotePath)}`)).toString('utf-8').trim()
+    statOut = (await sudoExec(shell, 'stat -L -c "%F|%s" -- "$target"', { target: remotePath })).toString('utf-8').trim()
   } catch (e) {
     if (e instanceof SshError && /no such file/i.test(e.message)) {
       throw new SshError('NOT_FOUND', `"${remotePath}" not found`)
@@ -618,7 +618,7 @@ export async function readRemoteBufferForDiffSudo(
     return { size: 0, isDir: false, buffer: Buffer.alloc(0) }
   }
   try {
-    const buffer = await sudoExec(shell, `cat -- ${shellEscape(remotePath)}`, undefined, '', {
+    const buffer = await sudoExec(shell, 'cat -- "$target"', { target: remotePath }, undefined, {
       maxOutputBytes: maxBytes + 1
     })
     if (buffer.length > maxBytes) {
@@ -668,7 +668,7 @@ export async function uploadForEditSudo(
 ): Promise<void> {
   const shell = SessionManager.getInstance().shell(sessionId)
   const stdinStream = createReadStream(localPath)
-  const cmd = `sudo -n sh -c ${shellEscape(SUDO_UPLOAD_SCRIPT)} sh ${shellEscape(remotePath)}`
+  const cmd = buildPosixShCommand('sudo -n sh -c "$script" sh "$target"', { script: SUDO_UPLOAD_SCRIPT, target: remotePath })
   const stopWatching = watchUploadLiveness(stdinStream, timeouts, (error) => stdinStream.destroy(error))
   try {
     const res = await shell.execStream(cmd, {
@@ -1067,7 +1067,7 @@ export async function copyRemote(
       if (!copied) {
         let execRes: { code: number | null; stderr: string } | null = null
         try {
-          execRes = await shell.exec(`cp -Rp -- ${shellEscape(src)} ${shellEscape(destPath)}`, {
+          execRes = await shell.exec(buildPosixShCommand('cp -Rp -- "$src" "$dest"', { src, dest: destPath }), {
             timeoutMs: 120_000,
             signal: options?.signal
           })
@@ -1136,8 +1136,10 @@ export async function diskUsageRemote(sessionId: string, targetPath: string): Pr
   }
 
   try {
-    const quoted = shellEscape(cleanTarget)
-    const cmd = `df -Pk -- ${quoted} 2>/dev/null || df -Pk / 2>/dev/null; echo @@@; df -Pi -- ${quoted} 2>/dev/null || true`
+    const cmd = buildPosixShCommand(
+      'df -Pk -- "$target" 2>/dev/null || df -Pk / 2>/dev/null; echo @@@; df -Pi -- "$target" 2>/dev/null || true',
+      { target: cleanTarget }
+    )
     const res = await shell.exec(cmd, { timeoutMs: DISK_USAGE_TIMEOUT_MS })
     const [pkText, piText] = splitSections(res.stdout, 2)
     const parsed = parseDiskUsage(pkText, piText)

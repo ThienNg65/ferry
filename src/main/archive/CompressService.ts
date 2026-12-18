@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto'
 import { renameRemote } from '../fs/RemoteFsService'
 import { SessionManager } from '../ssh/SessionManager'
 import { SshError } from '../ssh/errors'
-import { shellEscape } from '../ssh/shellEscape'
+import { buildPosixShCommand } from '../ssh/shellEscape'
 import type { UnzipResult } from '../../shared/contract'
 
 /** Sentinel printed to stderr when the remote host has no `zip` binary. */
@@ -138,29 +138,20 @@ export async function compressLocal(
 }
 
 /**
- * Builds the remote `zip` invocation for {@link compressRemote}. The inner
- * command is assembled with each path already `shellEscape()`'d, then the
- * WHOLE inner command is `shellEscape()`'d again as a single argument to the
- * outer `sh -c`. Wrapping it in a hand-built double-quoted string instead
- * (as this used to do) is unsafe: `$(...)`/backticks are still live inside a
- * double-quoted string, so a path containing one would execute before ever
- * reaching the inner shell, regardless of its own nested single-quoting.
+ * Builds the remote `zip` invocation for {@link compressRemote}. Every path is
+ * octal-encoded into a shell variable by {@link buildPosixShCommand} and the
+ * script itself is passed as a variable too, so the account's login shell
+ * (which may be fish or csh) only ever sees quote-free, newline-free text and
+ * a path containing `$(...)`, backticks or quotes can never be evaluated.
  */
 export function buildCompressCommand(sourcePath: string, destZipPath: string, stagingName: string): string {
   const { dir, base } = splitRemotePath(sourcePath)
-  const cwd = shellEscape(dir)
-  const source = shellEscape(base)
   const destination = splitRemotePath(destZipPath)
-  const destDir = shellEscape(destination.dir)
-  const destName = shellEscape(destination.base)
   // The remote shell only prepares an archive. Losing the SSH channel
   // cannot allow a detached process to replace the user's destination.
   const inner = [
-    `command -v zip >/dev/null 2>&1 || { echo ${shellEscape(COMPRESS_TOOL_MISSING_SENTINEL)} >&2; exit 127; }`,
-    `cd -P -- ${cwd} || exit 1`,
-    `source_name=${source}`,
-    `destination_name=${destName}`,
-    `destination_dir=${destDir}`,
+    `command -v zip >/dev/null 2>&1 || { echo "${COMPRESS_TOOL_MISSING_SENTINEL}" >&2; exit 127; }`,
+    'cd -P -- "$cwd" || exit 1',
     'destination_dir=$(cd -P -- "$destination_dir" && printf "%s." "$PWD") || exit 1',
     'destination_dir=${destination_dir%.}',
     'destination="${destination_dir%/}/$destination_name"',
@@ -172,7 +163,6 @@ export function buildCompressCommand(sourcePath: string, destZipPath: string, st
     '  source_dir=${source_dir%.}',
     '  case "$destination" in "${source_dir%/}/"*) echo "Destination cannot be inside the source directory" >&2; exit 1;; esac',
     'fi',
-    `stage_name=${shellEscape(stagingName)}`,
     'staging="${destination_dir%/}/$stage_name"',
     '(umask 077 && mkdir -- "$staging") || exit 1',
     'prepared=0',
@@ -185,7 +175,14 @@ export function buildCompressCommand(sourcePath: string, destZipPath: string, st
     'prepared=1'
   ].join('\n')
 
-  return `sh -c ${shellEscape(inner)}`
+  return buildPosixShCommand('eval "$script"', {
+    script: inner,
+    cwd: dir,
+    source_name: base,
+    destination_dir: destination.dir,
+    destination_name: destination.base,
+    stage_name: stagingName
+  })
 }
 
 /**

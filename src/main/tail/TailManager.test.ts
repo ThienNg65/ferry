@@ -4,6 +4,12 @@ import { SshError } from '../ssh/errors'
 import { EVENT_CHANNELS } from '../../shared/contract'
 import type { ExecLinesOptions, ExecResult } from '../ssh/RemoteShell'
 import { sanitizeHistoryLines } from './TailManager'
+import { buildPosixShCommand } from '../ssh/shellEscape'
+import { expectPosixShSafe, HOSTILE_VALUES } from '../ssh/posixShInvariant.testUtil'
+
+function killCommand(pid: number): string {
+  return buildPosixShCommand('kill "$pid" 2>/dev/null || true', { pid: String(pid) })
+}
 
 import { testHost } from '../host/testHost.setup'
 import { setHost } from '../host/host'
@@ -149,8 +155,27 @@ describe('TailManager', () => {
     await manager.stop('tail-1')
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
+    expect(execCommands).toEqual([killCommand(4242)])
     expect(endEvents()).toEqual([{ tailId: 'tail-1', error: undefined }])
+  })
+
+  it.each(HOSTILE_VALUES)('starts and kills the tail under /bin/sh for the hostile path %j', async (hostile) => {
+    execLinesImpl = async (command, opts) => {
+      opts.onLine('FERRYPID:4242')
+      return abortablePendingExec(command, opts)
+    }
+    const manager = TailManager.getInstance()
+
+    manager.start('tail-hostile', 'session-1', hostile, 250)
+    await vi.advanceTimersByTimeAsync(16)
+    await manager.stop('tail-hostile')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(execLinesCommands).toHaveLength(1)
+    expectPosixShSafe(execLinesCommands[0], [hostile])
+    expect(execLinesCommands[0]).toContain('exec tail -n 250 -F -- "$target"')
+    expect(execCommands).toHaveLength(1)
+    expectPosixShSafe(execCommands[0])
   })
 
   it('emits tail:ready on first stdout line if PID_MARKER was not seen', async () => {
@@ -242,7 +267,7 @@ describe('TailManager', () => {
     expect(lineEvents()).toEqual([{ tailId: 'tail-spoof', line: 'FERRYPID:99999', bytes: 14 }])
     await manager.stop('tail-spoof')
     await vi.advanceTimersByTimeAsync(0)
-    expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
+    expect(execCommands).toEqual([killCommand(4242)])
   })
 
   it('caps reconnects when tail exits immediately with null exit code after printing FERRYPID', async () => {
@@ -379,7 +404,7 @@ describe('TailManager', () => {
     expect(execLinesCommands).toHaveLength(1)
     expect(endEvents()).toEqual([])
     await manager.stop('tail-5')
-    expect(execCommands).toEqual(['kill 4242 2>/dev/null || true'])
+    expect(execCommands).toEqual([killCommand(4242)])
     expect(endEvents()).toEqual([{ tailId: 'tail-5', error: undefined }])
   })
 

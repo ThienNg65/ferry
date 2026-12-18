@@ -6,7 +6,7 @@ import type { TextLineEnding } from '../../shared/contract'
 import { inspectTextBuffer } from '../fs/LocalFsService'
 import { SshError } from './errors'
 import { withRetry } from './retry'
-import { shellEscape } from './shellEscape'
+import { buildPosixShCommand } from './shellEscape'
 import { monitorSftpReadStream, type SftpReadStreamTimeouts } from './sftpReadStream'
 
 /** Result of a buffered remote command. */
@@ -44,16 +44,6 @@ export interface ExecLinesOptions extends Omit<RemoteOptions, 'timeoutMs' | 'max
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
-
-/**
- * Encodes path bytes for a fixed POSIX shell script without interpolating
- * untrusted path characters into the account shell's command syntax.
- */
-function shellOctalEscape(value: string): string {
-  return Array.from(Buffer.from(value, 'utf8'), (byte) =>
-    `\\0${byte.toString(8).padStart(3, '0')}`
-  ).join('')
-}
 
 /** A directory entry as reported over SFTP. */
 export interface SftpEntry {
@@ -580,7 +570,7 @@ export class RemoteShell {
 
   openShellAt(cwd: string, opts: { cols: number; rows: number }): Promise<ClientChannel> {
     return new Promise((resolve, reject) => {
-      const command = `cd ${shellEscape(cwd)} 2>/dev/null; exec "\${SHELL:-/bin/sh}" -l`
+      const command = buildPosixShCommand('cd "$dir" 2>/dev/null; exec "${SHELL:-/bin/sh}" -l', { dir: cwd })
       this.client.exec(command, { pty: { term: 'xterm-256color', cols: opts.cols, rows: opts.rows } }, (err, stream) => {
         if (err) {
           reject(new SshError('SSH_EXEC', err.message))
@@ -919,7 +909,7 @@ export class RemoteShell {
   /** Creates a remote directory and any missing parent directories (`mkdir -p`; no error if it already exists). */
   async mkdirRecursive(remotePath: string): Promise<void> {
     try {
-      const result = await this.exec(`mkdir -p -- ${shellEscape(remotePath)}`)
+      const result = await this.exec(buildPosixShCommand('mkdir -p -- "$target"', { target: remotePath }))
       if (result.code === 0) {
         return
       }
@@ -1084,9 +1074,7 @@ export class RemoteShell {
   async deleteRecursive(remotePath: string, remoteCwd?: string): Promise<void> {
     const targetPath = this.resolveDeletePath(remotePath, remoteCwd)
     const commandTarget = pathPosix.isAbsolute(targetPath) ? targetPath : `./${targetPath}`
-    const encodedTarget = shellOctalEscape(commandTarget)
     const command = [
-      `target=$(printf %b "${encodedTarget}"; printf .); target=\${target%.}`,
       'target_entry=$target',
       'while [ "${target_entry%/}" != "$target_entry" ]; do target_entry=${target_entry%/}; done',
       'if [ "$target_entry" != "$target" ]; then if [ -L "$target_entry" ] || [ -d "$target_entry" ]; then target=$target_entry; elif [ -e "$target_entry" ]; then exit 75; fi; fi',
@@ -1095,7 +1083,7 @@ export class RemoteShell {
     ].join('; ')
     // Run the POSIX preflight explicitly; the account shell may be fish or csh.
     // The path is octal-encoded, so the outer single-quoted wrapper contains no raw user data.
-    const shellCommand = `/bin/sh -c '${command}'`
+    const shellCommand = buildPosixShCommand(command, { target: commandTarget })
 
     try {
       const result = await this.exec(shellCommand, { timeoutMs: 5 * 60 * 1000 })
