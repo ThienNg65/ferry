@@ -715,7 +715,10 @@ export const useSessionsStore = defineStore('sessions', {
           // Non-fatal in isolated store tests.
         }
         if (e instanceof IpcError && e.code === 'HOST_KEY_MISMATCH') {
-          tab.pendingHostKeyMismatch = { message: e.message, request, label, hostLabel, siteId, hostKey: e.hostKey }
+          const safeRequest: ConnectRequest = 'quickConnect' in request
+            ? { quickConnect: sanitizeQuickConnectInput(request.quickConnect) as QuickConnectInput }
+            : request
+          tab.pendingHostKeyMismatch = { message: e.message, request: safeRequest, label, hostLabel, siteId, hostKey: e.hostKey }
         } else {
           notify.error('Connection failed', tab.statusMessage)
         }
@@ -799,7 +802,15 @@ export const useSessionsStore = defineStore('sessions', {
       }
       tab.pendingHostKeyMismatch = null
       this.setActiveTab(tabId)
-      await this.openSession(pending.request, pending.label, pending.hostLabel, pending.siteId, pending.hostKey)
+      const request: ConnectRequest = 'quickConnect' in pending.request
+        ? {
+            quickConnect: {
+              ...pending.request.quickConnect,
+              ...ephemeralQuickSecrets.get(tabId)
+            }
+          }
+        : pending.request
+      await this.openSession(request, pending.label, pending.hostLabel, pending.siteId, pending.hostKey)
     },
 
     /** User declined a changed host key — just clears the warning, leaving the tab in its error state. */
