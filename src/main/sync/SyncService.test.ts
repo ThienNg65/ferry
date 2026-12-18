@@ -154,6 +154,20 @@ describe('runSync approval and recovery', () => {
     expect(await readFile(join(localPath, 'extra', 'new.txt'), 'utf8')).toBe('unreviewed')
   })
 
+  it('rejects a stale plan whose deletion count is unchanged but whose deletion paths differ', async () => {
+    await writeFile(join(localPath, 'extra-a.txt'), 'reviewed')
+    const approved = await previewSync(options)
+    expect(approved.toDelete).toEqual(['extra-a.txt'])
+    await rm(join(localPath, 'extra-a.txt'))
+    await writeFile(join(localPath, 'extra-b.txt'), 'unreviewed')
+
+    await expect(runSync(options, approved, {
+      signal: new AbortController().signal,
+      reportProgress: vi.fn()
+    })).rejects.toThrow(/Preview again/)
+    expect(await readFile(join(localPath, 'extra-b.txt'), 'utf8')).toBe('unreviewed')
+  })
+
   it('previews and unlinks local directory links and broken links before queuing transfers', async () => {
     const target = join(localPath, 'outside')
     const missingTarget = join(localPath, 'missing')
