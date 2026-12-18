@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -133,6 +134,11 @@ export function prependChangelog(existing, notes, version) {
   return { content: `${header}\n\n${notes}\n\n${previous}`.replace(/\n*$/, '\n'), changed: true }
 }
 
+export function computeGitBlobSha(buffer) {
+  const header = Buffer.from(`blob ${buffer.length}\0`, 'utf8')
+  return createHash('sha1').update(header).update(buffer).digest('hex')
+}
+
 export function buildPublicFileAdditions({
   currentChangelog,
   nextChangelog,
@@ -154,7 +160,9 @@ export function buildPublicFileAdditions({
     })
   }
   for (const asset of assets) {
-    if (asset.nextBase64 && asset.nextBase64 !== (asset.currentBase64 ?? null)) {
+    const unchangedBySha = Boolean(asset.nextSha) && asset.nextSha === (asset.currentSha ?? null)
+    const unchangedByBase64 = asset.nextBase64 === (asset.currentBase64 ?? null)
+    if (!unchangedBySha && asset.nextBase64 && !unchangedByBase64) {
       additions.push({
         path: asset.path,
         contents: asset.nextBase64
@@ -188,10 +196,29 @@ async function github(path, token, options = {}) {
 async function fetchRepoFileBase64(repo, filePath, token, { optional = false } = {}) {
   try {
     const file = await github(`/repos/${repo}/contents/${filePath}?ref=main`, token)
-    if (file.encoding !== 'base64' || typeof file.content !== 'string') {
-      throw new Error(`Unexpected ${filePath} encoding`)
+    if (file.encoding === 'base64' && typeof file.content === 'string') {
+      return file.content.replace(/\s+/g, '')
     }
-    return file.content.replace(/\s+/g, '')
+    if (file.encoding === 'none' && typeof file.sha === 'string' && file.sha) {
+      const blob = await github(`/repos/${repo}/git/blobs/${file.sha}`, token)
+      if (blob.encoding === 'base64' && typeof blob.content === 'string') {
+        return blob.content.replace(/\s+/g, '')
+      }
+    }
+    throw new Error(`Unexpected ${filePath} encoding`)
+  } catch (error) {
+    if (optional && error.status === 404) return null
+    throw error
+  }
+}
+
+async function fetchRepoFileSha(repo, filePath, token, { optional = false } = {}) {
+  try {
+    const file = await github(`/repos/${repo}/contents/${filePath}?ref=main`, token)
+    if (typeof file.sha !== 'string' || !file.sha) {
+      throw new Error(`Unexpected ${filePath} metadata`)
+    }
+    return file.sha
   } catch (error) {
     if (optional && error.status === 404) return null
     throw error
@@ -206,9 +233,15 @@ async function fetchRepoTextFile(repo, filePath, token, options) {
 async function collectPublicAssetSyncEntries(publicRepo, publicToken, repoRoot = REPO_ROOT) {
   return Promise.all(
     PUBLIC_ASSET_FILES.map(async ([localRel, remotePath]) => {
-      const nextBase64 = (await readFile(resolve(repoRoot, localRel))).toString('base64')
-      const currentBase64 = await fetchRepoFileBase64(publicRepo, remotePath, publicToken, { optional: true })
-      return { path: remotePath, nextBase64, currentBase64 }
+      const buffer = await readFile(resolve(repoRoot, localRel))
+      const nextSha = computeGitBlobSha(buffer)
+      const currentSha = await fetchRepoFileSha(publicRepo, remotePath, publicToken, { optional: true })
+      return {
+        path: remotePath,
+        nextSha,
+        currentSha,
+        nextBase64: nextSha === currentSha ? null : buffer.toString('base64')
+      }
     })
   )
 }
