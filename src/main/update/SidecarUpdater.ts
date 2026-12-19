@@ -775,7 +775,7 @@ export class SidecarUpdater extends EventEmitter {
   }
 
   private async fetchManifest(): Promise<UpdateManifest> {
-    const updatePublicKey = this.deps.updatePublicKey.trim()
+    const updatePublicKey = this.deps.updatePublicKey?.trim() ?? ''
     if (host().isPackaged && !updatePublicKey) {
       logSecurityEvent('updater.manifest_signature_key_missing', { packaged: true })
       throw new Error('Refusing update: packaged builds require an Ed25519 update manifest public key')
