@@ -124,6 +124,22 @@ describe('SidecarUpdater manifest signature', () => {
     expect(logSecurityEvent).toHaveBeenCalledWith('updater.manifest_signature_key_missing', { packaged: true })
   })
 
+  it('rejects a packaged build when the update public key is undefined', async () => {
+    const feed = makeFeed()
+    const updater = new SidecarUpdater({
+      feedUrl: 'https://example.invalid/releases',
+      platform: 'win32',
+      fetchImpl: feed.fetchImpl,
+      updatePublicKey: undefined
+    })
+    updater.autoDownload = false
+
+    await expect(updater.checkForUpdates()).rejects.toThrow(/packaged builds require an Ed25519 update manifest public key/i)
+
+    expect(feed.requested).toEqual([])
+    expect(logSecurityEvent).toHaveBeenCalledWith('updater.manifest_signature_key_missing', { packaged: true })
+  })
+
   it('skips verification without a key in an unpackaged development build', async () => {
     setHost({ ...testHost, isPackaged: false, appVersion: '0.22.0' })
     const feed = makeFeed()
