@@ -5,6 +5,7 @@ import { useEditorPrefsStore } from './editorPrefs.store'
 import { clearDirtyUiPrefs, isDirtyUiPref, readStored, writeStored } from '../utils/uiPref'
 import { clampColumnWidth, parseColumnPrefs, type ColumnKey, type ColumnPrefs } from '../utils/columnPrefs'
 import { generateAnalogousHex, generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
+import { NOEL_CAMPAIGN_ID, isNoelSeason } from '../utils/season'
 import {
   DEFAULT_FONT_ID,
   DEFAULT_FONT_SIZE,
@@ -62,6 +63,8 @@ const SITES_SIDEBAR_PINNED_KEY = 'ferry:ui:sitesSidebarPinned'
 const SITES_SIDEBAR_WIDTH_KEY = 'ferry:ui:sitesSidebarWidth'
 const TOOL_PLACEMENT_KEY = 'ferry:ui:toolPlacement'
 const LAYOUT_PICKER_SEEN_KEY = 'ferry:ui:layoutPickerSeen'
+const NOEL_THEME_KEY = 'ferry:ui:noelTheme'
+const NOEL_NOTICE_KEY = 'ferry:ui:noelNoticeDismissed'
 /** Matches this app's own default `--color-brand-500` (see main.css) — picking this preset is a no-op vs. today's look. */
 export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
@@ -205,6 +208,8 @@ interface UiState {
   sitesSidebarWidth: number
   toolPlacement: ToolPlacement
   layoutPickerSeen: boolean
+  noelThemeEnabled: boolean
+  noelNoticeDismissed: boolean
   /** Live open state of the Left Sites Sidebar when connected (per-launch, not persisted). */
   sitesSidebarOpen: boolean
   /** Active full-screen surface in compact (< 768px) mode (per-launch, not persisted). */
@@ -289,6 +294,14 @@ function syncDocumentFavicon(glassEnabled: boolean): void {
   if (!link) return
   link.type = glassEnabled ? 'image/svg+xml' : 'image/x-icon'
   link.href = glassEnabled ? './ferry-glass.svg' : './favicon-classic.ico'
+}
+
+function applySeasonAttr(active: boolean): void {
+  if (typeof document === 'undefined') return
+  const dataset = document.documentElement?.dataset
+  if (!dataset) return
+  if (active) dataset.season = 'noel'
+  else delete dataset.season
 }
 
 function applyGlassUiClass(enabled: boolean): void {
@@ -411,6 +424,8 @@ export const useUiStore = defineStore('ui', {
     sitesSidebarWidth: loadSitesSidebarWidth(),
     toolPlacement: loadToolPlacement(),
     layoutPickerSeen: readStored(LAYOUT_PICKER_SEEN_KEY) === 'true',
+    noelThemeEnabled: readStored(NOEL_THEME_KEY) !== 'false',
+    noelNoticeDismissed: readStored(NOEL_NOTICE_KEY) === NOEL_CAMPAIGN_ID,
     sitesSidebarOpen: readStored(SITES_SIDEBAR_PINNED_KEY) === 'true',
     compactSurface: 'sites',
     compactFileSide: 'remote',
@@ -423,6 +438,7 @@ export const useUiStore = defineStore('ui', {
       (state.showLocalPane
         ? Math.min(state.paneWidth.local, state.paneWidth.remote)
         : state.paneWidth.remote) < COMPACT_HEADER_PX,
+    noelThemeActive: (state): boolean => state.noelThemeEnabled && isNoelSeason(),
     sitesSidebarMode: (state): SitesSidebarMode =>
       !state.sitesSidebarEnabled ? 'page' : state.sitesSidebarPinned ? 'pinned' : 'auto',
     terminalAppearance: (state): TerminalAppearance => ({
@@ -541,6 +557,20 @@ export const useUiStore = defineStore('ui', {
 
     initGlassUi(): void {
       applyGlassUiClass(this.glassUiEnabled)
+      applySeasonAttr(this.noelThemeActive)
+    },
+
+    setNoelThemeEnabled(enabled: boolean): void {
+      clearAccentThemeSyncTimer()
+      this.noelThemeEnabled = enabled
+      writeStored(NOEL_THEME_KEY, String(enabled))
+      applySeasonAttr(this.noelThemeActive)
+      void applyTheme(this.theme)
+    },
+
+    dismissNoelNotice(): void {
+      this.noelNoticeDismissed = true
+      writeStored(NOEL_NOTICE_KEY, NOEL_CAMPAIGN_ID)
     },
 
     setGlassUiEnabled(enabled: boolean): void {
@@ -612,8 +642,11 @@ export const useUiStore = defineStore('ui', {
       this.sitesSidebarWidth = loadSitesSidebarWidth()
       this.toolPlacement = loadToolPlacement()
       this.layoutPickerSeen = readStored(LAYOUT_PICKER_SEEN_KEY) === 'true'
+      this.noelThemeEnabled = readStored(NOEL_THEME_KEY) !== 'false'
+      this.noelNoticeDismissed = readStored(NOEL_NOTICE_KEY) === NOEL_CAMPAIGN_ID
 
       applyGlassUiClass(this.glassUiEnabled)
+      applySeasonAttr(this.noelThemeActive)
       applyAccentColor(this.accentColor)
       void applyTheme(this.theme)
       useEditorPrefsStore().hydrateFromPrefs(prefs)

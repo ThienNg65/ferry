@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { clampDockHeight, clampDockWidth, COMPACT_HEADER_PX, DEFAULT_DOCK_WIDTH, MIN_DOCK_HEIGHT, MIN_DOCK_WIDTH, UNMEASURED_PANE_WIDTH } from './ui.store'
 
 describe('clampDockHeight', () => {
@@ -391,6 +391,63 @@ describe('ui store layout state', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe('Noel season', () => {
+    async function noelStore(now: Date, stored: Record<string, string> = {}) {
+      const { vi } = await import('vitest')
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(now)
+      const dataset: Record<string, string> = {}
+      vi.stubGlobal('document', {
+        documentElement: {
+          dataset,
+          classList: { toggle: () => false, contains: () => false },
+          style: { setProperty: vi.fn() }
+        },
+        querySelector: () => null
+      })
+      const made = await freshStore(stored)
+      return { ...made, dataset }
+    }
+
+    afterEach(async () => {
+      const { vi } = await import('vitest')
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    it('defaults to enabled and not dismissed', async () => {
+      const { ui } = await noelStore(new Date(2026, 11, 24, 12))
+      expect(ui.noelThemeEnabled).toBe(true)
+      expect(ui.noelNoticeDismissed).toBe(false)
+    })
+
+    it('sets data-season in season and clears it when the user turns the theme off', async () => {
+      const { ui, data, dataset } = await noelStore(new Date(2026, 11, 24, 12))
+      ui.initGlassUi()
+      expect(dataset.season).toBe('noel')
+      ui.setNoelThemeEnabled(false)
+      expect(data.get('ferry:ui:noelTheme')).toBe('false')
+      expect(dataset.season).toBeUndefined()
+      const restarted = await freshStore({ 'ferry:ui:noelTheme': 'false' })
+      expect(restarted.ui.noelThemeEnabled).toBe(false)
+    })
+
+    it('stays off outside the season even when enabled', async () => {
+      const { ui, dataset } = await noelStore(new Date(2027, 2, 1, 12))
+      ui.initGlassUi()
+      expect(ui.noelThemeEnabled).toBe(true)
+      expect(ui.noelThemeActive).toBe(false)
+      expect(dataset.season).toBeUndefined()
+    })
+
+    it('persists the notice dismissal with the campaign id', async () => {
+      const { ui, data } = await noelStore(new Date(2026, 11, 24, 12))
+      ui.dismissNoelNotice()
+      expect(ui.noelNoticeDismissed).toBe(true)
+      expect(data.get('ferry:ui:noelNoticeDismissed')).toBe('2026')
+    })
   })
 
   it('persists dismissGlassUiPromo, harmonizes terminalAppearance, syncs favicon, and resets cleanly on resetGlassUi', async () => {
