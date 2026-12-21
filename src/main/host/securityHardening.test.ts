@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -74,26 +75,31 @@ describe('Security Hardening', () => {
 
   it('enforces HTTPS and trusted origins in SidecarUpdater when packaged', async () => {
     setHost({ ...testHost, dataDir: tmpDir, isPackaged: true })
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
     const fetchSpy = vi.fn()
     const updater = new SidecarUpdater({
       feedUrl: 'http://evil.example.com/updates',
+      updatePublicKey: publicPem,
       fetchImpl: fetchSpy as unknown as typeof fetch
     })
     await expect(updater.checkForUpdates()).rejects.toThrow(/non-HTTPS/i)
     expect(fetchSpy).not.toHaveBeenCalled()
 
     const validSha512 = `${'A'.repeat(86)}==`
-    const untrustedManifestFetch = vi.fn(async () =>
-      new Response(
-        `version: 9.9.9\npath: https://attacker.example.com/Ferry-Setup-9.9.9.exe\nsha512: ${validSha512}\n`,
-        {
-          status: 200
-        }
-      )
+    const manifestBytes = Buffer.from(
+      `version: 9.9.9\npath: https://attacker.example.com/Ferry-Setup-9.9.9.exe\nsha512: ${validSha512}\n`
+    )
+    const sig = sign(null, manifestBytes, privateKey).toString('base64url')
+    const untrustedManifestFetch = vi.fn(async (input: string | URL | Request) =>
+      String(input).endsWith('.sig')
+        ? new Response(sig, { status: 200 })
+        : new Response(new Uint8Array(manifestBytes), { status: 200 })
     )
     const updater2 = new SidecarUpdater({
       feedUrl: 'https://github.com/ThienNg65/ferry-release/releases/latest/download',
       platform: 'win32',
+      updatePublicKey: publicPem,
       fetchImpl: untrustedManifestFetch as unknown as typeof fetch
     })
     await expect(updater2.checkForUpdates()).rejects.toThrow(/untrusted installer origin/i)
@@ -101,17 +107,27 @@ describe('Security Hardening', () => {
 
   it('ignores FERRY_UPDATE_FEED_URL override in packaged builds', async () => {
     setHost({ ...testHost, dataDir: tmpDir, isPackaged: true })
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
     const prevEnv = process.env['FERRY_UPDATE_FEED_URL']
     process.env['FERRY_UPDATE_FEED_URL'] = 'https://evil-override.example.com/updates'
     const requestedUrls: string[] = []
     try {
+      const manifestBytes = Buffer.from(
+        'version: 0.0.1\npath: Ferry-Setup-0.0.1.exe\nsha512: ' + 'A'.repeat(86) + '==\n'
+      )
+      const sig = sign(null, manifestBytes, privateKey).toString('base64url')
       const fetchSpy = vi.fn(async (input: string | URL | Request) => {
-        requestedUrls.push(String(input))
-        return new Response('version: 0.0.1\npath: Ferry-Setup-0.0.1.exe\nsha512: ' + 'A'.repeat(86) + '==\n', {
-          status: 200
-        })
+        const url = String(input)
+        requestedUrls.push(url)
+        return url.endsWith('.sig')
+          ? new Response(sig, { status: 200 })
+          : new Response(new Uint8Array(manifestBytes), { status: 200 })
       })
-      const updater = new SidecarUpdater({ fetchImpl: fetchSpy as unknown as typeof fetch })
+      const updater = new SidecarUpdater({
+        updatePublicKey: publicPem,
+        fetchImpl: fetchSpy as unknown as typeof fetch
+      })
       await updater.checkForUpdates().catch(() => undefined)
       expect(requestedUrls[0]).toMatch(/^https:\/\/github\.com\/ThienNg65\/ferry-release\//)
     } finally {

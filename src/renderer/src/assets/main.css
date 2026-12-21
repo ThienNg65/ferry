@@ -702,6 +702,21 @@ html.dark.ferry-glass {
   --ferry-surface-bar: var(--ferry-glass-chrome-bg);
   --ferry-surface-subtle: var(--ferry-surface-recessed);
 }
+html.ferry-glass.ferry-season-christmas {
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 68% 58% at 16% 12%, color-mix(in oklab, #0f766e calc(20% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 64% 54% at 84% 16%, color-mix(in oklab, #38bdf8 calc(16% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 56% 48% at 82% 86%, color-mix(in oklab, #f59e0b calc(10% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 72%);
+  --ferry-ambient-mesh: var(--ferry-ambient-wash);
+}
+
+html.dark.ferry-glass.ferry-season-christmas {
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 68% 58% at 16% 12%, color-mix(in oklab, #15803d calc(22% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 64% 54% at 84% 16%, color-mix(in oklab, #38bdf8 calc(15% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 56% 48% at 82% 86%, color-mix(in oklab, #f59e0b calc(9% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 72%);
+  --ferry-ambient-mesh: var(--ferry-ambient-wash);
+}
 
 body {
   font-family: var(--font-sans);
@@ -1087,7 +1102,8 @@ html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  html.ferry-glass {
+  html.ferry-glass,
+  html.ferry-glass.ferry-season-christmas {
     --ferry-caption-bg: #eceef2;
     --ferry-ambient-wash: none;
     --ferry-panel-bg: #ffffff;
@@ -1110,7 +1126,8 @@ html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
     --ferry-surface-subtle: #eceef2;
   }
 
-  html.dark.ferry-glass {
+  html.dark.ferry-glass,
+  html.dark.ferry-glass.ferry-season-christmas {
     --ferry-caption-bg: #090a0d;
     --ferry-ambient-wash: none;
     --ferry-panel-bg: #121419;
@@ -1143,13 +1160,19 @@ html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
   html.ferry-glass nav[aria-label="Workspace navigation"] button[aria-pressed="true"] {
     box-shadow: none;
   }
+
+  .ferry-snow-layer {
+    display: none;
+  }
 }
 
 @media (forced-colors: active) {
   :root,
   .dark,
   html.ferry-glass,
-  html.dark.ferry-glass {
+  html.dark.ferry-glass,
+  html.ferry-glass.ferry-season-christmas,
+  html.dark.ferry-glass.ferry-season-christmas {
     --ferry-ambient-wash: none;
     --ferry-panel-sheen: none;
   }
@@ -1174,5 +1197,37 @@ html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
 
   .ferry-segmented-label {
     min-height: 44px;
+  }
+}
+@keyframes ferry-snow-fall {
+  0% {
+    transform: translate3d(0, -16px, 0);
+  }
+  100% {
+    transform: translate3d(var(--drift, 14px), 106vh, 0);
+  }
+}
+
+.ferry-snow-flake {
+  position: absolute;
+  top: -16px;
+  opacity: var(--flake-opacity-light, 0.28);
+  will-change: transform;
+  animation-name: ferry-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+html.dark .ferry-snow-flake {
+  opacity: var(--flake-opacity-dark, 0.34);
+}
+
+.ferry-snow-paused .ferry-snow-flake {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ferry-snow-layer {
+    display: none;
   }
 }

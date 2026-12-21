@@ -716,3 +716,111 @@ describe('ui store layout state', () => {
     expect(setProperty).toHaveBeenCalledWith('--ferry-accent-analog', expect.stringMatching(/^#[0-9a-f]{6}$/i))
   })
 })
+
+describe('seasonal theme preference', () => {
+  it('defaults seasonalThemeEnabled to true and applies ferry-season-christmas within active window', async () => {
+    const { vi } = await import('vitest')
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useUiStore } = await import('./ui.store')
+    const classes = new Set<string>(['ferry-glass'])
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+      clear: () => { storage.clear() }
+    })
+    vi.stubGlobal('document', {
+      documentElement: {
+        classList: {
+          toggle: (cls: string, force?: boolean) => {
+            const on = force === undefined ? !classes.has(cls) : force
+            if (on) classes.add(cls)
+            else classes.delete(cls)
+            return on
+          },
+          contains: (cls: string) => classes.has(cls)
+        },
+        style: { setProperty: vi.fn() }
+      }
+    })
+    vi.stubGlobal('window', { innerHeight: 900, innerWidth: 1280 })
+
+    setActivePinia(createPinia())
+    const ui = useUiStore()
+    expect(ui.seasonalThemeEnabled).toBe(true)
+
+    ui.initSeasonalTheme(Date.parse('2026-12-24T12:00:00Z'))
+    expect(ui.activeSeasonId).toBe('christmas')
+    expect(classes.has('ferry-season-christmas')).toBe(true)
+    expect(classes.has('ferry-glass')).toBe(true)
+
+    ui.setSeasonalThemeEnabled(false)
+    expect(storage.get('ferry:ui:seasonalTheme')).toBe('false')
+    expect(ui.activeSeasonId).toBeNull()
+    expect(classes.has('ferry-season-christmas')).toBe(false)
+    expect(classes.has('ferry-glass')).toBe(true)
+
+    ui.toggleSeasonalTheme()
+    expect(storage.get('ferry:ui:seasonalTheme')).toBe('true')
+    expect(ui.activeSeasonId).toBe('christmas')
+    expect(classes.has('ferry-season-christmas')).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('never applies ferry-season-christmas outside the active window even when enabled', async () => {
+    const { vi } = await import('vitest')
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useUiStore } = await import('./ui.store')
+    const classes = new Set<string>(['ferry-glass'])
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+      clear: () => { storage.clear() }
+    })
+    vi.stubGlobal('document', {
+      documentElement: {
+        classList: {
+          toggle: (cls: string, force?: boolean) => {
+            const on = force === undefined ? !classes.has(cls) : force
+            if (on) classes.add(cls)
+            else classes.delete(cls)
+            return on
+          },
+          contains: (cls: string) => classes.has(cls)
+        },
+        style: { setProperty: vi.fn() }
+      }
+    })
+    vi.stubGlobal('window', { innerHeight: 900, innerWidth: 1280 })
+
+    setActivePinia(createPinia())
+    const ui = useUiStore()
+    expect(ui.seasonalThemeEnabled).toBe(true)
+    ui.initSeasonalTheme(Date.parse('2027-01-03T00:00:00Z'))
+    expect(ui.activeSeasonId).toBeNull()
+    expect(classes.has('ferry-season-christmas')).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('defaults corrupted ferry:ui:seasonalTheme localStorage values safely to true', async () => {
+    const { vi } = await import('vitest')
+    const { createPinia, setActivePinia } = await import('pinia')
+    const { useUiStore } = await import('./ui.store')
+    const storage = new Map<string, string>([['ferry:ui:seasonalTheme', 'corrupted-value']])
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+      clear: () => { storage.clear() }
+    })
+    vi.stubGlobal('window', { innerHeight: 900, innerWidth: 1280 })
+
+    setActivePinia(createPinia())
+    const ui = useUiStore()
+    expect(ui.seasonalThemeEnabled).toBe(true)
+    vi.unstubAllGlobals()
+  })
+})

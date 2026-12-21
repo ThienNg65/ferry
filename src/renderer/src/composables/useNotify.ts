@@ -14,6 +14,7 @@ export interface SuccessOptions {
 export interface ErrorOptions {
   transient?: boolean
   action?: NotificationAction
+  toast?: boolean
 }
 
 let lastAnnouncement = ''
@@ -71,15 +72,17 @@ export function useNotify() {
             }
           ]
         : []
-      toast.add({
-        id: `notify:error:${title}`,
-        title,
-        description,
-        color: 'error',
-        icon: 'i-lucide-alert-circle',
-        duration: opts.transient ? TRANSIENT_ERROR_MS : 0,
-        actions: [copy, ...extra]
-      })
+      if (opts.toast !== false) {
+        toast.add({
+          id: `notify:error:${title}`,
+          title,
+          description,
+          color: 'error',
+          icon: 'i-lucide-alert-circle',
+          duration: opts.transient ? TRANSIENT_ERROR_MS : 0,
+          actions: [copy, ...extra]
+        })
+      }
       if (!opts.transient) {
         history.add({ kind: 'error', title, description, unread: true, action: opts.action })
         try {
@@ -87,6 +90,9 @@ export function useNotify() {
         } catch {
         }
       }
+    },
+    dismiss(title: string): void {
+      toast.remove(`notify:error:${title}`)
     },
     prompt(title: string, description: string, actions: Array<{ label: string; onClick: () => void }>): void {
       const { id } = toast.add({
