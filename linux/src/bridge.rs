@@ -21,6 +21,7 @@ pub struct Bridge {
     window: gtk4::ApplicationWindow,
     sidecar: Arc<Sidecar>,
     in_flight_rpcs: RefCell<HashSet<String>>,
+    last_direct_endpoint_event: RefCell<Option<String>>,
     doc_generation: Cell<u64>,
     closing: Cell<bool>,
 }
@@ -37,6 +38,7 @@ impl Bridge {
             window,
             sidecar,
             in_flight_rpcs: RefCell::new(HashSet::new()),
+            last_direct_endpoint_event: RefCell::new(None),
             doc_generation: Cell::new(0),
             closing: Cell::new(false),
         });
@@ -117,11 +119,12 @@ impl Bridge {
             }
         }
         if let Some(channel) = object.get("event").and_then(Value::as_str) {
-            let detail = json!({
-                "channel": channel,
-                "payload": object.get("payload").cloned().unwrap_or(Value::Null),
-            });
-            if let Ok(serialized) = serde_json::to_string(&detail) {
+            let serialized = serialize_and_cache_sidecar_event(
+                &mut self.last_direct_endpoint_event.borrow_mut(),
+                channel,
+                &object,
+            );
+            if let Some(serialized) = serialized {
                 self.emit_raw("rpc_event", &serialized);
             }
         }
@@ -193,6 +196,9 @@ impl Bridge {
                         if let Some(b) = weak.upgrade() {
                             if b.sidecar.is_running() {
                                 b.emit_raw("sidecar:ready", "{}");
+                                if let Some(event) = b.last_direct_endpoint_event.borrow().clone() {
+                                    b.emit_raw("rpc_event", &event);
+                                }
                             }
                         }
                     });
@@ -538,6 +544,22 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
     }
 }
 
+fn serialize_and_cache_sidecar_event(
+    cache: &mut Option<String>,
+    channel: &str,
+    object: &Value,
+) -> Option<String> {
+    let detail = json!({
+        "channel": channel,
+        "payload": object.get("payload").cloned().unwrap_or(Value::Null),
+    });
+    let serialized = serde_json::to_string(&detail).ok()?;
+    if channel == "sidecar:directEndpoint" {
+        *cache = Some(serialized.clone());
+    }
+    Some(serialized)
+}
+
 pub fn sidecar_disconnect_payload() -> String {
     serde_json::to_string(SIDECAR_EXTENSION_ID).unwrap_or_else(|_| "\"js.ferry.sidecar\"".to_string())
 }
@@ -606,6 +628,42 @@ fn open_external_https_checked(url: &str) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serializes_direct_endpoint_event_for_replay() {
+        let event = json!({
+            "event": "sidecar:directEndpoint",
+            "payload": { "port": 43123, "token": "local-token" }
+        });
+
+        let serialized = serialize_and_cache_sidecar_event(
+            &mut None,
+            "sidecar:directEndpoint",
+            &event,
+        )
+        .unwrap();
+        let detail: Value = serde_json::from_str(&serialized).unwrap();
+
+        assert_eq!(detail["channel"], "sidecar:directEndpoint");
+        assert_eq!(detail["payload"]["port"], 43123);
+        assert_eq!(detail["payload"]["token"], "local-token");
+    }
+
+    #[test]
+    fn serializes_direct_endpoint_updates_without_losing_latest_payload() {
+        let first = json!({ "payload": { "port": 1000, "token": "first" } });
+        let latest = json!({ "payload": { "port": 2000, "token": "latest" } });
+
+        let mut cache = None;
+        serialize_and_cache_sidecar_event(&mut cache, "sidecar:directEndpoint", &first);
+        serialize_and_cache_sidecar_event(&mut cache, "sidecar:ready", &json!({ "payload": {} }));
+        serialize_and_cache_sidecar_event(&mut cache, "sidecar:directEndpoint", &latest);
+
+        let detail: Value = serde_json::from_str(cache.as_deref().unwrap()).unwrap();
+
+        assert_eq!(detail["payload"]["port"], 2000);
+        assert_eq!(detail["payload"]["token"], "latest");
+    }
 
     #[test]
     fn resolves_live_and_fallback_window_sizes() {

@@ -34,6 +34,8 @@ import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
 import TailLimitDialog from './components/shell/TailLimitDialog.vue'
 import { useCompanionStore } from './stores/companion.store'
 import SiteTabBar from './components/shell/SiteTabBar.vue'
+import SeasonalSnowOverlay from './components/shell/SeasonalSnowOverlay.vue'
+import HolidayPromoBanner from './components/shell/HolidayPromoBanner.vue'
 import ActivityRail from './components/shell/ActivityRail.vue'
 import BottomStatusBar from './components/shell/BottomStatusBar.vue'
 import SitesSidebar from './components/sessions/SitesSidebar.vue'
@@ -204,6 +206,7 @@ const editorDialog = useEditorDialog()
 const notify = useNotify()
 
 ui.initGlassUi()
+ui.initSeasonalTheme()
 ui.initAccentColor()
 const initialThemeSync = ui.initTheme()
 
@@ -579,11 +582,13 @@ watch(
     <div :id="NOTIFY_LIVE_REGION_ID" class="sr-only" aria-live="polite" />
     <CopyConfirmation />
     <div v-if="ui.glassUiEnabled" class="ferry-ambient-canvas" aria-hidden="true" />
+    <SeasonalSnowOverlay />
     <div
       class="relative z-10 flex h-full flex-col text-default"
       :class="ui.glassUiEnabled ? 'bg-transparent' : !isCompact && ui.showActivityRail ? 'bg-[var(--ferry-tray-base)]' : 'bg-[var(--ferry-panel-bg)]'"
     >
       <SiteTabBar />
+      <HolidayPromoBanner :suppressed="needsLegalConsent" />
       <UAlert
         v-if="sessions.sidecarDisconnectedReason"
         color="error"
