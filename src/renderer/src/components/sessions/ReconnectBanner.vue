@@ -43,7 +43,7 @@ async function onReconnectQuickConnect(): Promise<void> {
 
 <template>
   <UCard
-    v-if="activeTabSite || showQuickConnectBanner"
+    v-if="!sessions.sidecarDisconnectedReason && (activeTabSite || showQuickConnectBanner)"
     :class="[
       ui.glassUiEnabled ? 'ferry-glass-card' : '',
       sessions.status === 'error'
