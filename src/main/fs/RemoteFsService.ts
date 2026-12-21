@@ -853,6 +853,9 @@ async function streamRemoteFileCopy(
   destPath: string,
   signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw new SshError('CANCELLED', 'Copy cancelled')
+  }
   await new Promise<void>((resolve, reject) => {
     const readStream = sftp.createReadStream(srcPath)
     // Match writeRemoteFile: autoClose: false preserves Node's 'finish' event on ssh2 write streams.
@@ -869,7 +872,21 @@ async function streamRemoteFileCopy(
     const hasDestinationHandle = (): boolean =>
       opened || Boolean((writeStream as unknown as { handle?: unknown }).handle)
 
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+    const stopIdleWatchdog = (): void => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = null
+      readStream.removeListener('data', resetIdleWatchdog)
+    }
+    const resetIdleWatchdog = (): void => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => {
+        fail(new SshError('SSH_TIMEOUT', `Copy stalled: no data transferred for ${DEFAULT_SFTP_READ_IDLE_TIMEOUT_MS}ms`, true))
+      }, DEFAULT_SFTP_READ_IDLE_TIMEOUT_MS)
+      idleTimer.unref?.()
+    }
     const cleanup = (): void => {
+      stopIdleWatchdog()
       signal?.removeEventListener('abort', onAbort)
       readStream.unpipe(writeStream)
       readStream.destroy()
@@ -934,9 +951,12 @@ async function streamRemoteFileCopy(
         return
       }
       settled = true
+      stopIdleWatchdog()
       signal?.removeEventListener('abort', onAbort)
       resolve()
     })
+    readStream.on('data', resetIdleWatchdog)
+    resetIdleWatchdog()
     readStream.pipe(writeStream)
   })
 }

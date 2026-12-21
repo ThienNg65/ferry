@@ -2,6 +2,13 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
+## [1.15.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.14.1...ferry-v1.15.0) (2026-12-21)
+
+
+### Features
+
+* **ui:** add reusable Holiday Seasonal Theme and Lifetime 25% Holiday Discount promo ([#510](https://github.com/ThienNg65/ferry/issues/510)) ([89d474b](https://github.com/ThienNg65/ferry/commit/89d474b989f7faba37e6a70c3446d3a12aef6270))
+
 ## [1.14.1](https://github.com/ThienNg65/ferry/compare/ferry-v1.14.0...ferry-v1.14.1) (2026-12-17)
 
 

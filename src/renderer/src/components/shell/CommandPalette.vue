@@ -104,6 +104,14 @@ const groups = computed<PaletteGroup[]>(() => {
       icon: 'i-lucide-sun-moon',
       onSelect: () => run(() => ui.toggleTheme())
     },
+    ...(ui.detectedSeasonId
+      ? [{
+          id: 'act-seasonal-theme',
+          label: ui.seasonalThemeEnabled ? 'Turn off Seasonal theme' : 'Turn on Seasonal theme',
+          icon: 'i-lucide-snowflake',
+          onSelect: () => run(() => ui.toggleSeasonalTheme())
+        }]
+      : []),
     {
       id: 'act-local-pane',
       label: ui.showLocalPane ? 'Hide Local pane' : 'Show Local pane',
