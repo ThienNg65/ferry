@@ -117,6 +117,22 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['during the holiday discount', new Date('2026-12-24T12:00:00Z'), true],
+    ['after the holiday discount ends', new Date('2027-01-03T12:00:00Z'), false]
+  ])('shows the Lifetime holiday price only %s', (_name, now, shown) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(now)
+    try {
+      useUpgradeDialog().open()
+      const wrapper = mount(UpgradeProDialog, { global: { stubs } })
+      expect(wrapper.text().includes('$29.25')).toBe(shown)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('SiteTabBar shows Upgrade on Free, Trial pill opening UpgradeProDialog on Trial, and Pro badge opening License settings on Pro', async () => {
     const license = useLicenseStore()
     const upgrade = useUpgradeDialog()

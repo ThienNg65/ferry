@@ -5,11 +5,16 @@ import CopyIcon from './CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import SettingsRow from './SettingsRow.vue'
+import { HOLIDAY_DISCOUNT, isHolidayDiscountActive } from '../../utils/season'
 
 const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
 const license = useLicenseStore()
 const notify = useNotify()
+
+const buyDescription = isHolidayDiscountActive()
+  ? `Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund. Holiday: Lifetime ${HOLIDAY_DISCOUNT.lifetimePrice} (${HOLIDAY_DISCOUNT.percent}% off) until ${HOLIDAY_DISCOUNT.endsLabel}.`
+  : 'Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund.'
 
 const email = ref('')
 const key = ref('')
@@ -103,7 +108,7 @@ async function copyDeviceId(): Promise<void> {
         </form>
       </SettingsRow>
 
-      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund.">
+      <SettingsRow label="Buy Ferry Pro" :description="buyDescription">
         <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>

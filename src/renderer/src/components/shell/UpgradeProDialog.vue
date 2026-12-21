@@ -6,6 +6,7 @@ import { useLicenseStore } from '../../stores/license.store'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
+import { HOLIDAY_DISCOUNT, isHolidayDiscountActive } from '../../utils/season'
 
 const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
@@ -23,6 +24,7 @@ const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
 const dialog = useUpgradeDialog()
 const license = useLicenseStore()
 const notify = useNotify()
+const holidayActive = isHolidayDiscountActive()
 
 const email = ref('')
 const key = ref('')
@@ -77,7 +79,10 @@ async function activateKey(): Promise<void> {
           Everything you have saved stays yours: you can still view, connect, edit, delete and export it.
         </p>
         <p class="rounded-md border border-primary/25 bg-primary/8 px-3 py-2 text-xs font-medium text-highlighted">
-          Pro from $4.99/mo, $29.99/yr, or $39 Lifetime (all future updates included). 7-day refund.
+        </p>
+        <p v-if="holidayActive" class="flex items-center gap-1.5 text-xs font-medium text-highlighted">
+          <UIcon name="i-lucide-gift" class="size-3.5 shrink-0 text-primary" />
+          Holiday discount: {{ HOLIDAY_DISCOUNT.percent }}% off Lifetime ({{ HOLIDAY_DISCOUNT.lifetimePrice }}, was {{ HOLIDAY_DISCOUNT.lifetimeOriginalPrice }}) until {{ HOLIDAY_DISCOUNT.endsLabel }}.
         </p>
 
         <div class="overflow-hidden rounded-lg border border-default">
