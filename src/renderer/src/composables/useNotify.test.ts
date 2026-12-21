@@ -46,6 +46,17 @@ describe('useNotify', () => {
     expect(useNotificationsStore().entries[0]).toMatchObject({ kind: 'error', unread: true })
   })
 
+  it('error with toast:false logs an unread entry without showing a toast', () => {
+    useNotify().error('Connection lost', 'site: dropped', { toast: false })
+    expect(toastMock.add).not.toHaveBeenCalled()
+    expect(useNotificationsStore().entries[0]).toMatchObject({ kind: 'error', title: 'Connection lost', unread: true })
+  })
+
+  it('dismiss removes the matching error toast id', () => {
+    useNotify().dismiss('Connection lost')
+    expect(toastMock.remove).toHaveBeenCalledWith('notify:error:Connection lost')
+  })
+
   it('error with action adds it to the toast actions and the entry', () => {
     const onClick = vi.fn()
     useNotify().error('Transfers failed', 'x', { action: { label: 'Show', onClick } })

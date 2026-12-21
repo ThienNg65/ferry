@@ -1104,6 +1104,17 @@ async function saveNetwork(): Promise<void> {
                   @update:model-value="(v: boolean) => ui.setGlassUiEnabled(!v)"
                 />
               </SettingsRow>
+              <SettingsRow
+                v-if="ui.detectedSeasonId"
+                label="Seasonal theme"
+                description="Show festive Winter Frost & Pine styling and subtle snowfall during holiday windows."
+              >
+                <USwitch
+                  :model-value="ui.seasonalThemeEnabled"
+                  aria-label="Seasonal theme"
+                  @update:model-value="(v: boolean) => ui.setSeasonalThemeEnabled(v)"
+                />
+              </SettingsRow>
               <SettingsRow label="Theme" description="Light or dark appearance (also in the command palette).">
                 <URadioGroup
                   :model-value="ui.theme"

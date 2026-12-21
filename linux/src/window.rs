@@ -37,6 +37,7 @@ const RECOVERY_HTML: &str = r#"<!doctype html>
 thread_local! {
     static RELOAD_GUARD: RefCell<ReloadGuard> = const { RefCell::new(ReloadGuard::new()) };
     static ACTIVE_BRIDGE: RefCell<Option<Rc<Bridge>>> = const { RefCell::new(None) };
+    static PENDING_DIRECT_ENDPOINT: RefCell<Option<(serde_json::Value, String)>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +84,10 @@ impl CloseGuard {
         }
         false
     }
+}
+
+fn is_direct_endpoint_event(object: &serde_json::Value) -> bool {
+    object.get("event").and_then(serde_json::Value::as_str) == Some("sidecar:directEndpoint")
 }
 
 fn maximized_change_event(
@@ -178,8 +183,12 @@ pub fn build_window(app: &gtk4::Application) {
         &key,
         |obj, raw| {
             ACTIVE_BRIDGE.with(|slot| {
-                if let Some(ref b) = *slot.borrow() {
-                    b.forward_sidecar_message(obj, raw);
+                if let Some(ref bridge) = *slot.borrow() {
+                    bridge.forward_sidecar_message(obj, raw);
+                } else if is_direct_endpoint_event(&obj) {
+                    PENDING_DIRECT_ENDPOINT.with(|pending| {
+                        *pending.borrow_mut() = Some((obj, raw));
+                    });
                 }
             });
         },
@@ -220,7 +229,11 @@ pub fn build_window(app: &gtk4::Application) {
         .build();
 
     let bridge = Bridge::attach(webview.clone(), window.clone(), sidecar.clone(), &content_manager);
-    ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = Some(bridge));
+    ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&bridge)));
+    let pending_endpoint = PENDING_DIRECT_ENDPOINT.with(|pending| pending.borrow_mut().take());
+    if let Some((object, raw)) = pending_endpoint {
+        bridge.forward_sidecar_message(object, raw);
+    }
 
     attach_drop_target(&webview);
     attach_navigation_policy(&webview);
@@ -385,6 +398,18 @@ fn attach_crash_recovery(webview: &WebView) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifies_direct_endpoint_events_for_startup_buffering() {
+        assert!(is_direct_endpoint_event(&serde_json::json!({
+            "event": "sidecar:directEndpoint",
+            "payload": { "port": 1234, "token": "token" }
+        })));
+        assert!(!is_direct_endpoint_event(&serde_json::json!({
+            "event": "sidecar:ready",
+            "payload": {}
+        })));
+    }
 
     #[test]
     fn maps_maximized_and_fullscreen_events() {
