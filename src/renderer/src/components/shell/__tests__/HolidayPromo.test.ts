@@ -1,0 +1,198 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { mount, type VueWrapper } from '@vue/test-utils'
+import HolidayPromoBanner from '../HolidayPromoBanner.vue'
+import UpgradeProDialog from '../UpgradeProDialog.vue'
+import LicensePanel from '../LicensePanel.vue'
+import SiteTabBar from '../SiteTabBar.vue'
+import { useLicenseStore } from '../../../stores/license.store'
+import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
+import { openExternal } from '../../../bridge/neutralinoApi'
+
+vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+
+vi.mock('../../../api', () => ({
+  invoke: vi.fn(async () => ({})),
+  onEvent: vi.fn(() => () => {})
+}))
+
+vi.mock('../../../bridge/neutralinoApi', () => ({
+  openExternal: vi.fn(async () => {})
+}))
+
+vi.mock('../../../composables/useNotify', () => ({
+  useNotify: () => ({ success: vi.fn(), error: vi.fn(), prompt: vi.fn() })
+}))
+
+const stubs = {
+  UModal: {
+    props: ['open', 'title', 'description'],
+    emits: ['update:open'],
+    template: '<div v-if="open" data-upgrade-modal><h2>{{ title }}</h2><slot name="body" /><slot name="footer" /></div>'
+  },
+  UButton: {
+    props: ['type', 'disabled', 'loading'],
+    emits: ['click'],
+    template: '<button :type="type || \'button\'" :disabled="disabled || loading" @click="$emit(\'click\', $event)"><slot /></button>'
+  },
+  UInput: {
+    props: ['modelValue', 'id', 'type', 'placeholder'],
+    emits: ['update:modelValue'],
+    template: '<input :id="id" :type="type || \'text\'" :value="modelValue" :placeholder="placeholder" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+  },
+  UIcon: { template: '<span />' },
+  UTooltip: { template: '<span><slot /></span>' },
+  FeatureTooltip: { template: '<span><slot /></span>' },
+  UDropdownMenu: { template: '<div><slot /></div>' },
+  ContextMenu: { template: '<div><slot /></div>' },
+  FerryLogo: { template: '<span />' },
+  CompanionTrigger: { template: '<span />' },
+  CopyIcon: { template: '<span />' },
+  ProBadge: { template: '<span>PRO</span>' }
+}
+
+describe('Holiday discount promo eligibility, banner, and synced copy', () => {
+  const wrappers: VueWrapper[] = []
+
+  function track<T extends VueWrapper>(w: T): T {
+    wrappers.push(w)
+    return w
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
+    setActivePinia(createPinia())
+    localStorage.clear()
+    vi.clearAllMocks()
+    useUpgradeDialog().close()
+  })
+
+  afterEach(() => {
+    while (wrappers.length) wrappers.pop()?.unmount()
+    vi.useRealTimers()
+  })
+
+  it('shows banner, -25% pill, and $29.25 pricing for Free users and persists dismissal', async () => {
+    const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
+    license.status = { ...license.status, tier: 'free', isPro: false, storeBuild: false }
+
+    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(true)
+    expect(banner.text()).toContain('Holiday Discount: 25% off')
+    expect(banner.text()).toContain('$29.25')
+
+    await banner.get('[data-holiday-promo-cta]').trigger('click')
+    expect(upgrade.isOpen.value).toBe(true)
+
+    const bar = track(mount(SiteTabBar, { global: { stubs } }))
+    expect(bar.find('[data-topbar-upgrade] [data-holiday-discount-pill]').exists()).toBe(true)
+    expect(bar.find('[data-topbar-upgrade] [data-holiday-discount-pill]').text()).toContain('-25%')
+
+    const dialog = track(mount(UpgradeProDialog, { global: { stubs } }))
+    expect(dialog.text()).toContain('Holiday Discount: 25% off')
+    expect(dialog.text()).toContain('$29.25')
+    const unlockBtn = dialog.findAll('button').find((b) => b.text().includes('Unlock Pro'))!
+    await unlockBtn.trigger('click')
+    expect(openExternal).toHaveBeenCalledWith('https://www.ferryssh.com/pricing')
+
+    const panel = track(mount(LicensePanel, { global: { stubs } }))
+    expect(panel.text()).toContain('$29.25')
+
+    await banner.get('[data-holiday-promo-dismiss]').trigger('click')
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+    expect(localStorage.getItem('ferry:promo:dismissed:holiday-2026')).toBe('1')
+  })
+
+  it('shows banner, -25% pill, and holiday dialog copy for Trial users', () => {
+    const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
+    license.status = {
+      ...license.status,
+      tier: 'trial',
+      isPro: true,
+      source: 'trial',
+      trialActive: true,
+      trialDaysLeft: 5,
+      storeBuild: false
+    }
+    upgrade.open()
+
+    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(true)
+
+    const bar = track(mount(SiteTabBar, { global: { stubs } }))
+    expect(bar.find('[data-topbar-trial] [data-holiday-discount-pill]').exists()).toBe(true)
+
+    const dialog = track(mount(UpgradeProDialog, { global: { stubs } }))
+    expect(dialog.text()).toContain('$29.25')
+  })
+
+  it('never shows holiday promo banner or -25% pill to Paid Pro/Lifetime users', () => {
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      tier: 'personal',
+      isPro: true,
+      source: 'license',
+      trialActive: false,
+      storeBuild: false
+    }
+
+    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+
+    const bar = track(mount(SiteTabBar, { global: { stubs } }))
+    expect(bar.find('[data-holiday-discount-pill]').exists()).toBe(false)
+  })
+
+  it('suppresses all holiday discount promos and discounted copy on Mac App Store builds', () => {
+    const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      storeBuild: true
+    }
+    upgrade.open()
+
+    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+
+    const bar = track(mount(SiteTabBar, { global: { stubs } }))
+    expect(bar.find('[data-holiday-discount-pill]').exists()).toBe(false)
+
+    const dialog = track(mount(UpgradeProDialog, { global: { stubs } }))
+    expect(dialog.text()).not.toContain('$29.25')
+    expect(dialog.text()).not.toContain('Holiday Discount')
+
+    const panel = track(mount(LicensePanel, { global: { stubs } }))
+    expect(panel.text()).not.toContain('$29.25')
+  })
+
+  it('respects suppressed prop and automatically reverts to standard $39 copy after expiry', () => {
+    const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
+    license.status = { ...license.status, tier: 'free', isPro: false, storeBuild: false }
+
+    const suppressedBanner = track(mount(HolidayPromoBanner, { props: { suppressed: true }, global: { stubs } }))
+    expect(suppressedBanner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+
+    vi.setSystemTime(new Date('2027-01-03T00:00:00Z'))
+    upgrade.open()
+
+    const expiredBanner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    expect(expiredBanner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+
+    const dialog = track(mount(UpgradeProDialog, { global: { stubs } }))
+    expect(dialog.text()).toContain('$39 Lifetime')
+    expect(dialog.text()).not.toContain('$29.25')
+
+    const panel = track(mount(LicensePanel, { global: { stubs } }))
+    expect(panel.text()).toContain('$39 one-time')
+    expect(panel.text()).not.toContain('$29.25')
+  })
+})
