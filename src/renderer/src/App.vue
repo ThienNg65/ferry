@@ -28,6 +28,7 @@ import { useDockState } from './composables/useDockState'
 import { NOTIFY_LIVE_REGION_ID, useNotify } from './composables/useNotify'
 import { useUpdateStore } from './stores/update.store'
 import { useReviewPromptStore } from './stores/reviewPrompt.store'
+import { shouldShowHolidayNotice } from './utils/season'
 import CopyConfirmation from './components/shell/CopyConfirmation.vue'
 import { useLicenseStore } from './stores/license.store'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
@@ -53,6 +54,7 @@ const LegalConsentDialog = defineAsyncComponent(() => import('./components/shell
 const CompanionPanel = defineAsyncComponent(() => import('./components/companion/CompanionPanel.vue'))
 const EditorDialog = defineAsyncComponent(() => import('./components/files/EditorDialog.vue'))
 const ReviewPromptCard = defineAsyncComponent(() => import('./components/shell/ReviewPromptCard.vue'))
+const NoelNoticeCard = defineAsyncComponent(() => import('./components/shell/NoelNoticeCard.vue'))
 
 // Only ever rendered once connected — deferring these keeps their whole
 // subtree (FileList/FileRow/FilePreviewDialog/TransferQueue/TerminalView/...)
@@ -83,6 +85,18 @@ const needsLegalConsent = computed(
     (!settingsStore.termsAcceptance || settingsStore.termsAcceptance.version !== LEGAL_POLICY_VERSION)
 )
 const isConnected = computed(() => sessions.status === 'connected')
+const showNoelNotice = computed(() =>
+  shouldShowHolidayNotice({
+    nowMs: Date.now(),
+    dismissed: ui.noelNoticeDismissed,
+    storeBuild: licenseStore.storeBuild,
+    isPro: licenseStore.isPro,
+    tier: licenseStore.status.tier,
+    licenseLoaded: licenseStore.loaded,
+    legalConsentPending: !settingsStore.loaded || needsLegalConsent.value,
+    reviewPromptVisible: reviewPrompt.visible
+  })
+)
 const isConnecting = computed(() => sessions.connecting && sessions.status === 'connecting')
 const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!isConnected.value || ui.sitesSidebarOpen))
 
@@ -839,5 +853,6 @@ watch(
     <ConnectionModals />
     <CompanionPanel v-if="companion.hasOpenedOnce && effectiveCompanionMode === 'overlay'" mode="overlay" />
     <ReviewPromptCard v-if="reviewPrompt.hasShownOnce || reviewPrompt.visible" />
+    <NoelNoticeCard v-if="showNoelNotice" />
   </UApp>
 </template>

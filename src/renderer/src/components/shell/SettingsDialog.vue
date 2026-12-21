@@ -57,6 +57,7 @@ import {
   type BandwidthUnit
 } from '../../utils/bandwidth'
 import { onTablistKeydown } from '../../utils/tablistKeys'
+import { isNoelSeason } from '../../utils/season'
 import { onDialogTabKeydown } from '../../composables/useDialogFocusTrap'
 
 type TabId = SettingsTabId
@@ -79,6 +80,7 @@ const editorPrefs = useEditorPrefsStore()
 const editorDialog = useEditorDialog()
 const licenseStore = useLicenseStore()
 const upgradeDialog = useUpgradeDialog()
+const noelSeason = isNoelSeason()
 
 const allTabs: { id: TabId; label: string; icon: string }[] = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
@@ -1095,6 +1097,17 @@ async function saveNetwork(): Promise<void> {
                   :model-value="!ui.glassUiEnabled"
                   aria-label="Reduce transparency"
                   @update:model-value="(v: boolean) => ui.setGlassUiEnabled(!v)"
+                />
+              </SettingsRow>
+              <SettingsRow
+                v-if="noelSeason"
+                label="Holiday theme (Noel)"
+                description="Seasonal pine and gold ambient wash. Ends Jan 2."
+              >
+                <USwitch
+                  :model-value="ui.noelThemeEnabled"
+                  aria-label="Holiday theme (Noel)"
+                  @update:model-value="(v: boolean) => ui.setNoelThemeEnabled(v)"
                 />
               </SettingsRow>
               <SettingsRow label="Theme" description="Light or dark appearance (also in the command palette).">
