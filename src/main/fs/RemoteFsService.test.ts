@@ -1341,10 +1341,8 @@ describe('RemoteFsService.copyRemote stream watchdog', () => {
     }
     vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
 
-    const result = await copyRemote('sess-1', ['/srv/source.txt'], '/srv/dest', { signal: controller.signal })
-
-    expect(result.copied).toEqual([])
-    expect(result.failures[0].error).toMatch(/cancel/i)
+    await expect(copyRemote('sess-1', ['/srv/source.txt'], '/srv/dest', { signal: controller.signal }))
+      .rejects.toMatchObject({ code: 'CANCELLED' })
     expect(sftp.createReadStream).not.toHaveBeenCalled()
     expect(sftp.createWriteStream).not.toHaveBeenCalled()
   })
