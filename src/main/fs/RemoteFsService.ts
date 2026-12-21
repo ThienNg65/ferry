@@ -853,10 +853,6 @@ async function streamRemoteFileCopy(
     throw new SshError('CANCELLED', 'Copy cancelled')
   }
   await new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new SshError('CANCELLED', 'Copy cancelled'))
-      return
-    }
     const readStream = sftp.createReadStream(srcPath)
     // Match writeRemoteFile: autoClose: false preserves Node's 'finish' event on ssh2 write streams.
     // Use 'wx' so streaming fallback never silently overwrites an existing destination.

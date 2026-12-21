@@ -16,7 +16,7 @@ describe('RemoteFsService.copyRemote stream fallback watchdog', () => {
     vi.clearAllMocks()
   })
 
-  it('does not create SFTP streams for a pre-aborted copy', async () => {
+  it('rejects a pre-aborted copy before opening SFTP streams', async () => {
     const controller = new AbortController()
     controller.abort()
     const sftp = {
@@ -32,10 +32,45 @@ describe('RemoteFsService.copyRemote stream fallback watchdog', () => {
     }
     vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
 
-    const result = await copyRemote('session', ['/srv/source.txt'], '/srv/dest', { signal: controller.signal })
+    await expect(
+      copyRemote('session', ['/srv/source.txt'], '/srv/dest', { signal: controller.signal })
+    ).rejects.toMatchObject({ code: 'CANCELLED', message: 'Copy cancelled' })
 
-    expect(result.copied).toEqual([])
-    expect(result.failures[0].error).toMatch(/cancelled/i)
+    expect(sftp.createReadStream).not.toHaveBeenCalled()
+    expect(sftp.createWriteStream).not.toHaveBeenCalled()
+  })
+
+  it('rejects inside streamRemoteFileCopy before creating streams when aborted after fallback begins', async () => {
+    const controller = new AbortController()
+    let sftpCalls = 0
+    const sftp = {
+      createReadStream: vi.fn(() => new PassThrough()),
+      createWriteStream: vi.fn(() => new Writable({ write(_chunk, _encoding, callback) { callback() } }))
+    }
+    const shell = {
+      sftp: vi.fn(async () => {
+        sftpCalls += 1
+        if (sftpCalls === 2) controller.abort()
+        return sftp
+      }),
+      stat: vi.fn(async () => ({ isDirectory: () => true })),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async (path: string) => {
+        if (path === '/srv/source.txt') return { isDirectory: () => false, isSymbolicLink: () => false }
+        throw new SshError('NOT_FOUND', 'missing')
+      }),
+      exec: vi.fn(async () => {
+        throw new SshError('SSH_EXEC', 'Channel open failure')
+      }),
+      unlink: vi.fn(async () => undefined)
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    await expect(
+      copyRemote('session', ['/srv/source.txt'], '/srv/dest', { signal: controller.signal })
+    ).rejects.toMatchObject({ code: 'CANCELLED', message: 'Copy cancelled' })
+
+    expect(sftpCalls).toBe(2)
     expect(sftp.createReadStream).not.toHaveBeenCalled()
     expect(sftp.createWriteStream).not.toHaveBeenCalled()
   })
