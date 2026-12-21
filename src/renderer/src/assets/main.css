@@ -703,6 +703,24 @@ html.dark.ferry-glass {
   --ferry-surface-subtle: var(--ferry-surface-recessed);
 }
 
+html.ferry-glass[data-season='noel'] {
+  --ferry-caption-bg: color-mix(in srgb, #1e7f5a 7%, #eceef2);
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 68% 58% at 16% 12%, color-mix(in oklab, #1e7f5a calc(20% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 62% 54% at 86% 84%, color-mix(in oklab, #c99a3e calc(12% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 56% 48% at 78% 14%, color-mix(in oklab, #9fd0e8 calc(14% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%);
+  --ferry-ambient-mesh: var(--ferry-ambient-wash);
+}
+
+html.dark.ferry-glass[data-season='noel'] {
+  --ferry-caption-bg: color-mix(in srgb, #166f4d 9%, #090a0d);
+  --ferry-ambient-wash:
+    radial-gradient(ellipse 68% 58% at 16% 12%, color-mix(in oklab, #166f4d calc(22% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%),
+    radial-gradient(ellipse 62% 54% at 86% 84%, color-mix(in oklab, #c99a3e calc(10% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 72%),
+    radial-gradient(ellipse 56% 48% at 78% 14%, color-mix(in oklab, #4a89a8 calc(11% * var(--ferry-ambient-strength, 1)), transparent) 0%, transparent 70%);
+  --ferry-ambient-mesh: var(--ferry-ambient-wash);
+}
+
 body {
   font-family: var(--font-sans);
   background-color: var(--ferry-tray-base);
@@ -1143,13 +1161,25 @@ html.dark.ferry-glass [role="switch"] [data-slot="thumb"] {
   html.ferry-glass nav[aria-label="Workspace navigation"] button[aria-pressed="true"] {
     box-shadow: none;
   }
+
+  html.ferry-glass[data-season='noel'] {
+    --ferry-caption-bg: #eceef2;
+    --ferry-ambient-wash: none;
+  }
+
+  html.dark.ferry-glass[data-season='noel'] {
+    --ferry-caption-bg: #090a0d;
+    --ferry-ambient-wash: none;
+  }
 }
 
 @media (forced-colors: active) {
   :root,
   .dark,
   html.ferry-glass,
-  html.dark.ferry-glass {
+  html.dark.ferry-glass,
+  html.ferry-glass[data-season='noel'],
+  html.dark.ferry-glass[data-season='noel'] {
     --ferry-ambient-wash: none;
     --ferry-panel-sheen: none;
   }
