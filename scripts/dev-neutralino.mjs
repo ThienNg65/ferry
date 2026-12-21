@@ -16,13 +16,18 @@ function runNpm(args) {
 }
 
 function runNpx(args) {
+  const env = {
+    ...process.env,
+    FERRY_DISABLE_AUTO_UPDATE: process.env.FERRY_DISABLE_AUTO_UPDATE ?? '1'
+  }
   if (process.platform === 'win32') {
     return spawn('cmd.exe', ['/d', '/c', 'npx.cmd', '--registry=https://registry.npmjs.org', ...args], {
       cwd: rootDir,
-      stdio: 'inherit'
+      stdio: 'inherit',
+      env
     })
   }
-  return spawn('npx', ['--registry=https://registry.npmjs.org', ...args], { cwd: rootDir, stdio: 'inherit' })
+  return spawn('npx', ['--registry=https://registry.npmjs.org', ...args], { cwd: rootDir, stdio: 'inherit', env })
 }
 
 runNpm(['run', 'build'])

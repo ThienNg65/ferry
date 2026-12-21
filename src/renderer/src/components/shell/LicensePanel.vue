@@ -1,15 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useLicenseStore } from '../../stores/license.store'
 import CopyIcon from './CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
 import SettingsRow from './SettingsRow.vue'
+import { useHolidayPromo } from '../../composables/useHolidayPromo'
 
 const PRICING_URL = 'https://www.ferryssh.com/pricing'
 
 const license = useLicenseStore()
 const notify = useNotify()
+const holidayPromo = useHolidayPromo()
+const buyDescription = computed(() => {
+  const c = holidayPromo.campaign.value
+  if (holidayPromo.isPromoActive.value && c) {
+    return `${c.label}: Lifetime ${c.discountedPrice} one-time (regular ${c.regularPrice}, all future updates included). Cheaper than 1 year of Pro Yearly (${c.yearlyReferencePrice}/yr). Monthly $4.99. Automatic local PPP pricing at checkout. 7-day refund. Ends ${c.endsAtLabel}.`
+  }
+  return 'Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund.'
+})
 
 const email = ref('')
 const key = ref('')
@@ -103,7 +112,7 @@ async function copyDeviceId(): Promise<void> {
         </form>
       </SettingsRow>
 
-      <SettingsRow label="Buy Ferry Pro" description="Monthly ($4.99), Yearly ($29.99), or Lifetime ($39 one-time, all future updates). 7-day refund.">
+      <SettingsRow label="Buy Ferry Pro" :description="buyDescription">
         <UButton color="neutral" variant="outline" icon="i-lucide-external-link" @click="openExternal(PRICING_URL)">
           See pricing
         </UButton>

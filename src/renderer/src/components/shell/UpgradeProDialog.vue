@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { PRO_FEATURE_META } from '@shared/license'
 import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
+import { useHolidayPromo } from '../../composables/useHolidayPromo'
 import { useLicenseStore } from '../../stores/license.store'
 import { useNotify } from '../../composables/useNotify'
 import { openExternal } from '../../bridge/neutralinoApi'
@@ -23,6 +24,7 @@ const COMPARISON_ROWS: Array<{ feature: string; free: string; pro: string }> = [
 const dialog = useUpgradeDialog()
 const license = useLicenseStore()
 const notify = useNotify()
+const holidayPromo = useHolidayPromo()
 
 const email = ref('')
 const key = ref('')
@@ -76,7 +78,26 @@ async function activateKey(): Promise<void> {
         <p class="text-xs text-muted">
           Everything you have saved stays yours: you can still view, connect, edit, delete and export it.
         </p>
-        <p class="rounded-md border border-primary/25 bg-primary/8 px-3 py-2 text-xs font-medium text-highlighted">
+        <div
+          v-if="holidayPromo.isPromoActive.value && holidayPromo.campaign.value"
+          data-upgrade-pricing-callout
+          class="flex flex-col gap-1 rounded-md border border-emerald-600/35 bg-emerald-500/10 px-3 py-2 text-xs text-highlighted"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="rounded-full bg-emerald-700 px-2 py-0.5 text-2xs font-semibold text-white dark:bg-emerald-500/25 dark:text-emerald-300">
+              {{ holidayPromo.campaign.value.label }}
+            </span>
+            <span class="font-semibold">
+              {{ holidayPromo.campaign.value.discountedPrice }} Lifetime
+              <span class="font-normal line-through text-muted">{{ holidayPromo.campaign.value.regularPrice }}</span>
+              one-time (all future updates included)
+            </span>
+          </div>
+          <p class="text-muted">
+            Cheaper than 1 year of Pro Yearly ({{ holidayPromo.campaign.value.yearlyReferencePrice }}/yr). Monthly $4.99/mo. Automatic local PPP pricing applied at checkout. 7-day refund. Ends {{ holidayPromo.campaign.value.endsAtLabel }}.
+          </p>
+        </div>
+        <p v-else data-upgrade-pricing-callout class="rounded-md border border-primary/25 bg-primary/8 px-3 py-2 text-xs font-medium text-highlighted">
           Pro from $4.99/mo, $29.99/yr, or $39 Lifetime (all future updates included). 7-day refund.
         </p>
 
@@ -128,7 +149,16 @@ async function activateKey(): Promise<void> {
         </UButton>
         <div class="flex items-center gap-2">
           <UButton color="neutral" variant="ghost" @click="dialog.close()">Not now</UButton>
-          <UButton icon="i-lucide-crown" @click="openExternal(PRICING_URL)">Unlock Pro ($39 once or $4.99/mo)</UButton>
+          <UButton
+            icon="i-lucide-crown"
+            @click="openExternal(holidayPromo.isPromoActive.value && holidayPromo.campaign.value ? holidayPromo.campaign.value.pricingUrl : PRICING_URL)"
+          >
+            {{
+              holidayPromo.isPromoActive.value && holidayPromo.campaign.value
+                ? `Unlock Pro (${holidayPromo.campaign.value.discountedPrice} Lifetime, ${holidayPromo.campaign.value.percent}% off)`
+                : 'Unlock Pro ($39 once or $4.99/mo)'
+            }}
+          </UButton>
         </div>
       </div>
     </template>
