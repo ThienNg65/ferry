@@ -807,7 +807,7 @@ export class SidecarUpdater extends EventEmitter {
         throw new Error(`Update manifest fetch failed (${res.status} ${res.statusText})`)
       }
       manifestBytes = await readBoundedBody(res, MAX_MANIFEST_BYTES, `Update manifest (${manifestFile})`)
-      if (this.deps.updatePublicKey) {
+      if (updatePublicKey) {
         const sigRes = await this.fetchWithValidatedRedirects(
           `${base}/${signatureFile}`,
           controller.signal,
@@ -832,8 +832,8 @@ export class SidecarUpdater extends EventEmitter {
     } finally {
       clearTimeout(timer)
     }
-    if (this.deps.updatePublicKey) {
-      this.assertManifestSignature(this.deps.updatePublicKey, manifestBytes, signature, signatureProblem)
+    if (updatePublicKey) {
+      this.assertManifestSignature(updatePublicKey, manifestBytes, signature, signatureProblem)
     }
     const manifestText = manifestBytes.toString('utf8')
     const parsed = parseUpdateManifest(manifestText, this.deps.platform, this.deps.arch)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createHash } from 'crypto'
+import { createHash, generateKeyPairSync, sign } from 'crypto'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync, type WriteStream } from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -17,18 +17,23 @@ describe('SidecarUpdater installer write failures', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
   function makeUpdater(makeStream: (filePath: string) => WriteStream): SidecarUpdater {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
     const payload = Buffer.from('MZ-fault-injection-installer')
     const sha512 = createHash('sha512').update(payload).digest('base64')
-    const yaml = `version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`
-    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
-      String(input).endsWith('latest.yml')
-        ? new Response(yaml, { status: 200 })
-        : new Response(new Uint8Array(payload), { status: 200 })
-    ) as unknown as typeof fetch
+    const manifestBytes = Buffer.from(`version: 0.24.0\npath: Ferry-Setup-0.24.0.exe\nsha512: ${sha512}\n`)
+    const sig = sign(null, manifestBytes, privateKey).toString('base64url')
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('latest.yml')) return new Response(new Uint8Array(manifestBytes), { status: 200 })
+      if (url.endsWith('latest.yml.sig')) return new Response(sig, { status: 200 })
+      return new Response(new Uint8Array(payload), { status: 200 })
+    }) as unknown as typeof fetch
     return new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
       downloadDir: dir,
       platform: 'win32',
+      updatePublicKey: publicPem,
       fetchImpl,
       createWriteStreamImpl: ((filePath: string) => makeStream(filePath)) as typeof import('fs').createWriteStream
     })
