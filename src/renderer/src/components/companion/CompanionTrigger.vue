@@ -4,6 +4,7 @@ import { useCompanionStore } from '../../stores/companion.store'
 import { useUiStore } from '../../stores/ui.store'
 import { useTransferQueueStore } from '../../stores/transferQueue.store'
 import CompanionAvatar from './CompanionAvatar.vue'
+import SantaHatBadge from '../shell/SantaHatBadge.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -182,7 +183,7 @@ onBeforeUnmount(() => {
         type="button"
         :aria-label="tooltipText"
         :aria-expanded="companion.open"
-        class="inline-flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+        class="relative inline-flex size-6 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary"
         :class="[
           companion.open
             ? 'bg-[color-mix(in_oklab,var(--ferry-companion-accent,var(--ui-color-primary-500))_15%,transparent)] text-[var(--ferry-companion-accent,var(--ui-color-primary-500))]'
@@ -198,6 +199,11 @@ onBeforeUnmount(() => {
           :size="16"
           :prod="companion.isProd"
           :noticing="companion.hasNotice"
+        />
+        <SantaHatBadge
+          v-if="ui.activeSeasonId === 'christmas'"
+          :size="12"
+          class="absolute -top-1.5 -right-1 rotate-12"
         />
       </button>
     </UTooltip>
