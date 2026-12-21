@@ -16,11 +16,15 @@ vi.mock('../../api', () => ({
   }
 }))
 
+const mockNotifyError = vi.fn()
+const mockNotifyDismiss = vi.fn()
+
 vi.mock('../../composables/useNotify', () => ({
   useNotify: () => ({
     success: vi.fn(),
-    error: vi.fn(),
-    prompt: vi.fn()
+    error: mockNotifyError,
+    prompt: vi.fn(),
+    dismiss: mockNotifyDismiss
   })
 }))
 
@@ -1175,5 +1179,83 @@ describe('sessions.store quick connect and promotion', () => {
     await expect(store.closeTab(tabId)).resolves.toBeUndefined()
     expect(mockTailStreams.closeForSession).toHaveBeenCalledWith(firstSid)
     expect(vi.mocked(api.invoke)).toHaveBeenCalledWith(INVOKE_CHANNELS.sessionClose, firstSid)
+  })
+
+  it('deduplicates overlapping connection error notifications across active tab, background tab, and sidecar disconnect', async () => {
+    const handlers = new Map<string, (evt: unknown) => void>()
+    vi.mocked(api.onEvent).mockImplementation((channel, cb) => {
+      handlers.set(channel, cb as (evt: unknown) => void)
+      return () => {}
+    })
+
+    const { useSessionsStore } = await import('../sessions.store')
+    const { useCompanionStore } = await import('../companion.store')
+    const companion = useCompanionStore()
+    const notifySpy = vi.spyOn(companion, 'notifyWorkspaceError')
+    const clearSpy = vi.spyOn(companion, 'clearErrorNotice')
+    const store = useSessionsStore()
+    store.ensureStatusSubscription()
+
+    const site: Site = {
+      id: 'site-1',
+      name: 'Prod',
+      host: 'prod.example.com',
+      port: 22,
+      username: 'root',
+      authMethod: 'agent',
+      hasPassword: false,
+      hasPassphrase: false,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z'
+    }
+    mockSites.sites = [site]
+    store.activeTab.siteId = 'site-1'
+    store.activeTab.sessionId = 'sess-active'
+    store.activeTab.status = 'connected'
+    store.activeTab.label = 'Prod'
+
+    handlers.get(EVENT_CHANNELS.sessionStatus)?.({
+      sessionId: 'sess-active',
+      status: 'error',
+      message: 'Connection closed unexpectedly'
+    })
+    expect(mockNotifyError).toHaveBeenCalledWith('Connection lost', 'Prod: Connection closed unexpectedly', { toast: false })
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({ scopeKey: 'sess-active', suppressNotice: true }))
+
+    mockNotifyError.mockClear()
+    notifySpy.mockClear()
+
+    store.openNewTab()
+    const bgTab = store.tabs[0]
+    bgTab.sessionId = 'sess-bg'
+    bgTab.status = 'connected'
+    bgTab.label = 'Staging'
+    handlers.get(EVENT_CHANNELS.sessionStatus)?.({
+      sessionId: 'sess-bg',
+      status: 'error',
+      message: 'Connection closed unexpectedly'
+    })
+    expect(mockNotifyError).toHaveBeenCalledWith('Connection lost', 'Staging: Connection closed unexpectedly', undefined)
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({ scopeKey: 'sess-bg', suppressNotice: true }))
+
+    mockNotifyError.mockClear()
+    notifySpy.mockClear()
+    mockNotifyDismiss.mockClear()
+    clearSpy.mockClear()
+
+    handlers.get(EVENT_CHANNELS.sidecarDisconnected)?.({ reason: 'Neutralino server went offline' })
+    expect(mockNotifyDismiss).toHaveBeenCalledWith('Connection lost')
+    expect(mockNotifyDismiss).toHaveBeenCalledWith('Connection failed')
+    expect(clearSpy).toHaveBeenCalledOnce()
+
+    store.activeTab.sessionId = 'sess-late'
+    store.activeTab.status = 'connected'
+    handlers.get(EVENT_CHANNELS.sessionStatus)?.({
+      sessionId: 'sess-late',
+      status: 'error',
+      message: 'Connection closed unexpectedly'
+    })
+    expect(mockNotifyError).not.toHaveBeenCalled()
+    expect(notifySpy).not.toHaveBeenCalled()
   })
 })

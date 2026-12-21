@@ -10,7 +10,7 @@ vi.mock('../composables/useNotify', () => ({ useNotify: vi.fn() }))
 
 it('marks a remote-changed edit dirty until overwrite succeeds', () => {
   setActivePinia(createPinia())
-  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn() }
+  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn(), dismiss: vi.fn() }
   vi.mocked(useNotify).mockReturnValue(notify)
   const store = useEditSessionsStore()
   store.hydrated = true
@@ -41,7 +41,7 @@ it('marks a remote-changed edit dirty until overwrite succeeds', () => {
 
 it('keeps an interrupted editor save unsaved and tells the user how to retry', () => {
   setActivePinia(createPinia())
-  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn() }
+  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn(), dismiss: vi.fn() }
   vi.mocked(useNotify).mockReturnValue(notify)
   const store = useEditSessionsStore()
   store.hydrated = true
@@ -70,7 +70,7 @@ it('keeps an interrupted editor save unsaved and tells the user how to retry', (
 
 it('marks open edits sessionClosed and resets hydrated on sidecar:disconnected (P1-1)', () => {
   setActivePinia(createPinia())
-  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn() }
+  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn(), dismiss: vi.fn() }
   vi.mocked(useNotify).mockReturnValue(notify)
   const store = useEditSessionsStore()
   store.hydrated = true
@@ -96,7 +96,7 @@ it('merges live edit:event state during hydrate() instead of clobbering it (P3-4
   const { invoke, onEvent: onEventMock } = await import('../api')
   const { INVOKE_CHANNELS } = await import('@shared/contract')
   setActivePinia(createPinia())
-  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn() }
+  const notify = { success: vi.fn(), error: vi.fn(), prompt: vi.fn(), dismiss: vi.fn() }
   vi.mocked(useNotify).mockReturnValue(notify)
   vi.mocked(onEventMock).mockClear()
 

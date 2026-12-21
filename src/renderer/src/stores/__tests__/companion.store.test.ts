@@ -563,6 +563,25 @@ describe('companion.store remediation behaviors', () => {
       expect(store.lastTransferErrorRecord?.error).toBe('Auth failed')
       store.clearWorkspaceError('tab-1')
       expect(store.lastTransferErrorRecord).toBeNull()
+
+      store.clearErrorNotice()
+      store.quietMode = false
+      store.contextualTips = true
+      store.open = false
+      store.notifyWorkspaceError({ scopeKey: 'tab-1', category: 'ssh-connect', error: 'Dropped', suppressNotice: true })
+      expect(store.lastTransferErrorRecord?.error).toBe('Dropped')
+      expect(store.transferTipTimer).toBeNull()
+      expect(store.notice).toBeNull()
+
+      store.notice = {
+        id: 'notice-err',
+        kind: 'transfer-error',
+        title: 'Connection ran into an issue',
+        body: 'Want help?',
+        ctaLabel: 'Investigate'
+      }
+      store.clearErrorNotice()
+      expect(store.notice).toBeNull()
     } finally {
       ;(window as { api?: unknown }).api = prevApi
     }
