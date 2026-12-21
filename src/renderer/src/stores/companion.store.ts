@@ -828,6 +828,16 @@ export const useCompanionStore = defineStore('companion', {
       }
     },
 
+    clearErrorNotice(): void {
+      if (this.transferTipTimer) {
+        clearTimeout(this.transferTipTimer)
+        this.transferTipTimer = null
+      }
+      if (this.notice?.kind === 'transfer-error') {
+        this.notice = null
+      }
+    },
+
     notifyWorkspaceError(input: {
       scopeKey?: string
       category: CompanionErrorCategory
@@ -838,6 +848,7 @@ export const useCompanionStore = defineStore('companion', {
       operationKind?: OperationKind
       label?: string
       hostLabel?: string
+      suppressNotice?: boolean
     }): void {
       const trimmed = input.error.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 500)
       if (!trimmed) return
@@ -876,7 +887,7 @@ export const useCompanionStore = defineStore('companion', {
         body: trimmed
       })
 
-      if (this.quietMode || !this.contextualTips || this.open) return
+      if (input.suppressNotice || this.quietMode || !this.contextualTips || this.open) return
 
       const now = Date.now()
       if (now - this.lastTransferTipAt < TRANSFER_TIP_COOLDOWN_MS) return
@@ -891,7 +902,7 @@ export const useCompanionStore = defineStore('companion', {
       if (this.transferTipTimer) clearTimeout(this.transferTipTimer)
       this.transferTipTimer = setTimeout(() => {
         this.transferTipTimer = null
-        if (this.quietMode || !this.contextualTips || this.open) return
+        if (input.suppressNotice || this.quietMode || !this.contextualTips || this.open) return
         if (this.notice === null) {
           this.lastTransferTipAt = Date.now()
           this.notice = {
