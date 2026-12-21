@@ -90,16 +90,24 @@ describe('SidecarUpdater cross-platform direct updates', () => {
   })
 
   it('rejects cross-OS installer artifact in Linux manifest', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
     const payload = Buffer.from('MZ-wrong-os')
     const sha512 = createHash('sha512').update(payload).digest('base64')
-    const manifest = `version: 1.13.0\npath: Ferry-Setup-1.13.0.exe\nsha512: ${sha512}\n`
-    const fetchMock = vi.fn(async () => new Response(manifest, { status: 200 })) as unknown as typeof fetch
+    const manifestBytes = Buffer.from(`version: 1.13.0\npath: Ferry-Setup-1.13.0.exe\nsha512: ${sha512}\n`)
+    const sig = sign(null, manifestBytes, privateKey).toString('base64url')
+    const fetchMock = vi.fn(async (input: string | URL | Request) =>
+      String(input).endsWith('.sig')
+        ? new Response(sig, { status: 200 })
+        : new Response(new Uint8Array(manifestBytes), { status: 200 })
+    ) as unknown as typeof fetch
 
     const updater = new SidecarUpdater({
       feedUrl: 'https://example.invalid/releases',
       downloadDir: tmpDir,
       platform: 'linux',
       arch: 'x64',
+      updatePublicKey: publicPem,
       fetchImpl: fetchMock
     })
 
@@ -107,12 +115,16 @@ describe('SidecarUpdater cross-platform direct updates', () => {
   })
 
   it('stages writable Linux portable tar.gz swap and falls back to xdg-open when non-portable', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
     const payload = Buffer.from('TARGZ-linux-portable')
     const sha512 = createHash('sha512').update(payload).digest('base64')
-    const manifest = `version: 1.13.0\npath: Ferry-1.13.0-linux-x64.tar.gz\nsha512: ${sha512}\n`
+    const manifestBytes = Buffer.from(`version: 1.13.0\npath: Ferry-1.13.0-linux-x64.tar.gz\nsha512: ${sha512}\n`)
+    const sig = sign(null, manifestBytes, privateKey).toString('base64url')
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input)
-      if (url.endsWith('/latest-linux-x64.yml')) return new Response(manifest, { status: 200 })
+      if (url.endsWith('/latest-linux-x64.yml')) return new Response(new Uint8Array(manifestBytes), { status: 200 })
+      if (url.endsWith('/latest-linux-x64.yml.sig')) return new Response(sig, { status: 200 })
       if (url.endsWith('/Ferry-1.13.0-linux-x64.tar.gz')) return new Response(new Uint8Array(payload), { status: 200 })
       return new Response('not found', { status: 404 })
     }) as unknown as typeof fetch
@@ -138,6 +150,7 @@ describe('SidecarUpdater cross-platform direct updates', () => {
       platform: 'linux',
       arch: 'x64',
       execPath,
+      updatePublicKey: publicPem,
       fetchImpl: fetchMock,
       execFileSyncImpl: execFileSyncMock as unknown as typeof import('child_process').execFileSync,
       spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
@@ -163,6 +176,7 @@ describe('SidecarUpdater cross-platform direct updates', () => {
       platform: 'linux',
       arch: 'x64',
       execPath: '/opt/ferry/node',
+      updatePublicKey: publicPem,
       fetchImpl: fetchMock,
       spawnImpl: fallbackSpawn.spawnMock as unknown as typeof import('child_process').spawn,
       exitImpl: vi.fn(),
@@ -176,12 +190,16 @@ describe('SidecarUpdater cross-platform direct updates', () => {
   })
 
   it('bounds Linux swapScript wait loop and cleans up stagingDir on failure', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString()
     const payload = Buffer.from('TARGZ-linux-portable')
     const sha512 = createHash('sha512').update(payload).digest('base64')
-    const manifest = `version: 1.13.0\npath: Ferry-1.13.0-linux-x64.tar.gz\nsha512: ${sha512}\n`
+    const manifestBytes = Buffer.from(`version: 1.13.0\npath: Ferry-1.13.0-linux-x64.tar.gz\nsha512: ${sha512}\n`)
+    const sig = sign(null, manifestBytes, privateKey).toString('base64url')
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input)
-      if (url.endsWith('/latest-linux-x64.yml')) return new Response(manifest, { status: 200 })
+      if (url.endsWith('/latest-linux-x64.yml')) return new Response(new Uint8Array(manifestBytes), { status: 200 })
+      if (url.endsWith('/latest-linux-x64.yml.sig')) return new Response(sig, { status: 200 })
       if (url.endsWith('/Ferry-1.13.0-linux-x64.tar.gz')) return new Response(new Uint8Array(payload), { status: 200 })
       return new Response('not found', { status: 404 })
     }) as unknown as typeof fetch
@@ -207,6 +225,7 @@ describe('SidecarUpdater cross-platform direct updates', () => {
       platform: 'linux',
       arch: 'x64',
       execPath,
+      updatePublicKey: publicPem,
       fetchImpl: fetchMock,
       execFileSyncImpl: execFileSyncMock as unknown as typeof import('child_process').execFileSync,
       spawnImpl: spawnMock as unknown as typeof import('child_process').spawn,
