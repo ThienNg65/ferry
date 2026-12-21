@@ -393,6 +393,16 @@ export const useSessionsStore = defineStore('sessions', {
       this.pendingKeyboardPrompts = []
       this.pendingHostKeyPrompts = []
       try {
+        const notify = useNotify()
+        notify.dismiss('Connection lost')
+        notify.dismiss('Connection failed')
+      } catch {
+      }
+      try {
+        useCompanionStore().clearErrorNotice()
+      } catch {
+      }
+      try {
         useReviewPromptStore().recordTechnicalError()
       } catch {
       }
@@ -442,7 +452,16 @@ export const useSessionsStore = defineStore('sessions', {
         }
         tab.statusMessage = evt.message ?? null
         if (wasConnected && evt.status === 'error') {
-          notify.error('Connection lost', tab.label ? `${tab.label}: ${evt.message ?? ''}` : evt.message)
+          if (this.sidecarDisconnectedReason) return
+          const showsReconnectBanner =
+            tab.tabId === this.activeTabId &&
+            ((tab.siteId !== null && useSitesStore().sites.some((s) => s.id === tab.siteId)) ||
+              (Boolean(tab.quickConnectInput) && tab.hadConnected))
+          notify.error(
+            'Connection lost',
+            tab.label ? `${tab.label}: ${evt.message ?? ''}` : evt.message,
+            showsReconnectBanner ? { toast: false } : undefined
+          )
           try {
             useReviewPromptStore().recordTechnicalError()
           } catch {
@@ -452,7 +471,8 @@ export const useSessionsStore = defineStore('sessions', {
               scopeKey: evt.sessionId,
               category: 'ssh-connect',
               hostLabel: tab.hostLabel ?? tab.label ?? undefined,
-              error: evt.message || 'SSH connection dropped unexpectedly'
+              error: evt.message || 'SSH connection dropped unexpectedly',
+              suppressNotice: true
             })
           } catch {
             // Non-fatal in isolated store tests.
@@ -700,24 +720,32 @@ export const useSessionsStore = defineStore('sessions', {
               : /\b(jump\s*host|bastion|hop\s*\d)\b/i.test(errMsg)
                 ? 'bastion'
                 : 'ssh-connect'
-        try {
-          useReviewPromptStore().recordTechnicalError()
-        } catch {
-        }
-        try {
-          useCompanionStore().notifyWorkspaceError({
-            scopeKey: tab.tabId,
-            category,
-            hostLabel: hostLabel || label,
-            error: errMsg
-          })
-        } catch {
-          // Non-fatal in isolated store tests.
+        const sidecarDown = Boolean(this.sidecarDisconnectedReason)
+        if (!sidecarDown) {
+          try {
+            useReviewPromptStore().recordTechnicalError()
+          } catch {
+          }
+          try {
+            useCompanionStore().notifyWorkspaceError({
+              scopeKey: tab.tabId,
+              category,
+              hostLabel: hostLabel || label,
+              error: errMsg,
+              suppressNotice: true
+            })
+          } catch {
+            // Non-fatal in isolated store tests.
+          }
         }
         if (e instanceof IpcError && e.code === 'HOST_KEY_MISMATCH') {
           tab.pendingHostKeyMismatch = { message: e.message, request, label, hostLabel, siteId, hostKey: e.hostKey }
-        } else {
-          notify.error('Connection failed', tab.statusMessage)
+        } else if (!sidecarDown) {
+          const showsReconnectBanner =
+            tab.tabId === this.activeTabId &&
+            ((siteId !== null && useSitesStore().sites.some((s) => s.id === siteId)) ||
+              (Boolean(tab.quickConnectInput) && tab.hadConnected))
+          notify.error('Connection failed', tab.statusMessage, showsReconnectBanner ? { toast: false } : undefined)
         }
         throw e
       } finally {

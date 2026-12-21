@@ -5,6 +5,7 @@ import { useEditorPrefsStore } from './editorPrefs.store'
 import { clearDirtyUiPrefs, isDirtyUiPref, readStored, writeStored } from '../utils/uiPref'
 import { clampColumnWidth, parseColumnPrefs, type ColumnKey, type ColumnPrefs } from '../utils/columnPrefs'
 import { generateAnalogousHex, generateShadeRamp, isWarmAccent } from '../utils/colorRamp'
+import { getActiveSeason, SEASONS, type SeasonId } from '../utils/seasonalTheme'
 import {
   DEFAULT_FONT_ID,
   DEFAULT_FONT_SIZE,
@@ -53,6 +54,7 @@ const DOCK_WIDTH_KEY = 'ferry:ui:dockWidth'
 const ACCENT_KEY = 'ferry:ui:accentColor'
 const LOCAL_PANE_WIDTH_KEY = 'ferry:ui:localPaneWidth'
 const GLASS_UI_KEY = 'ferry:ui:glassUi'
+const SEASONAL_THEME_KEY = 'ferry:ui:seasonalTheme'
 const GLASS_PROMO_DISMISSED_KEY = 'ferry:ui:glassUiPromoDismissed'
 const COMPANION_LAYOUT_KEY = 'ferry:ui:companionLayoutMode'
 const LAYOUT_PRESET_KEY = 'ferry:ui:layoutPreset'
@@ -192,6 +194,8 @@ interface UiState {
   localPaneWidth: number
   glassUiEnabled: boolean
   glassUiPromoDismissed: boolean
+  seasonalThemeEnabled: boolean
+  detectedSeasonId: SeasonId | null
   companionLayoutMode: CompanionLayoutMode
   terminalScheme: string
   terminalFont: string
@@ -298,6 +302,13 @@ function applyGlassUiClass(enabled: boolean): void {
   }
 }
 
+function applySeasonalClass(seasonId: SeasonId | null): void {
+  if (typeof document === 'undefined') return
+  for (const season of SEASONS) {
+    document.documentElement.classList.toggle(season.rootClass, season.id === seasonId)
+  }
+}
+
 let accentThemeSyncTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearAccentThemeSyncTimer(): void {
@@ -356,6 +367,10 @@ function loadGlassUiPromoDismissed(): boolean {
   return readStored(GLASS_PROMO_DISMISSED_KEY) === 'true'
 }
 
+function loadSeasonalThemeEnabled(): boolean {
+  return readStored(SEASONAL_THEME_KEY) !== 'false'
+}
+
 function loadTerminalScheme(): string {
   const stored = readStored(TERM_SCHEME_KEY)
   return stored && isSchemeId(stored) ? stored : DEFAULT_SCHEME_ID
@@ -398,6 +413,8 @@ export const useUiStore = defineStore('ui', {
     localPaneWidth: loadLocalPaneWidth(),
     glassUiEnabled: loadGlassUiEnabled(),
     glassUiPromoDismissed: loadGlassUiPromoDismissed(),
+    seasonalThemeEnabled: loadSeasonalThemeEnabled(),
+    detectedSeasonId: null,
     companionLayoutMode: readStored(COMPANION_LAYOUT_KEY) === 'overlay' ? 'overlay' : 'split',
     terminalScheme: loadTerminalScheme(),
     terminalFont: loadTerminalFont(),
@@ -425,6 +442,8 @@ export const useUiStore = defineStore('ui', {
         : state.paneWidth.remote) < COMPACT_HEADER_PX,
     sitesSidebarMode: (state): SitesSidebarMode =>
       !state.sitesSidebarEnabled ? 'page' : state.sitesSidebarPinned ? 'pinned' : 'auto',
+    activeSeasonId: (state): SeasonId | null =>
+      state.seasonalThemeEnabled ? state.detectedSeasonId : null,
     terminalAppearance: (state): TerminalAppearance => ({
       fontFamily: buildFontFamily(state.terminalFont, state.terminalFontCustom),
       fontSize: state.terminalFontSize,
@@ -556,6 +575,24 @@ export const useUiStore = defineStore('ui', {
       writeStored(GLASS_PROMO_DISMISSED_KEY, 'true')
     },
 
+    initSeasonalTheme(nowMs?: number): void {
+      this.detectedSeasonId = getActiveSeason(nowMs)?.id ?? null
+      applySeasonalClass(this.activeSeasonId)
+    },
+
+    setSeasonalThemeEnabled(enabled: boolean, nowMs?: number): void {
+      this.seasonalThemeEnabled = enabled
+      writeStored(SEASONAL_THEME_KEY, String(enabled))
+      if (nowMs !== undefined) {
+        this.detectedSeasonId = getActiveSeason(nowMs)?.id ?? null
+      }
+      applySeasonalClass(this.activeSeasonId)
+    },
+
+    toggleSeasonalTheme(nowMs?: number): void {
+      this.setSeasonalThemeEnabled(!this.seasonalThemeEnabled, nowMs)
+    },
+
     /** Resets Glass UI state and root class after `localStorage.clear()` without re-writing storage keys. */
     resetGlassUi(): void {
       clearAccentThemeSyncTimer()
@@ -599,6 +636,7 @@ export const useUiStore = defineStore('ui', {
       this.localPaneWidth = loadLocalPaneWidth()
       this.glassUiEnabled = loadGlassUiEnabled()
       this.glassUiPromoDismissed = loadGlassUiPromoDismissed()
+      this.seasonalThemeEnabled = loadSeasonalThemeEnabled()
       this.companionLayoutMode = readStored(COMPANION_LAYOUT_KEY) === 'overlay' ? 'overlay' : 'split'
       this.terminalScheme = loadTerminalScheme()
       this.terminalFont = loadTerminalFont()
@@ -614,6 +652,7 @@ export const useUiStore = defineStore('ui', {
       this.layoutPickerSeen = readStored(LAYOUT_PICKER_SEEN_KEY) === 'true'
 
       applyGlassUiClass(this.glassUiEnabled)
+      applySeasonalClass(this.activeSeasonId)
       applyAccentColor(this.accentColor)
       void applyTheme(this.theme)
       useEditorPrefsStore().hydrateFromPrefs(prefs)
