@@ -244,6 +244,8 @@ describe('actions on a selected row apply to the whole selection', () => {
   })
 
   it('asks before moving on Production', async () => {
+    notifySuccess.mockClear()
+    confirmMock.mockClear()
     const companion = useCompanionStore()
     vi.spyOn(companion, 'isProd', 'get').mockReturnValue(true)
     await moveSelectionInto(remoteFolder)
