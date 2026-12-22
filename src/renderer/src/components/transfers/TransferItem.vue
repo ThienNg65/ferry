@@ -87,17 +87,17 @@ const progressRightLabel = computed(() => {
 </script>
 
 <template>
-  <div class="border-b border-muted text-xs" :class="error ? 'cursor-pointer' : ''" @click="toggle">
-    <div class="relative flex h-9 items-center gap-2 px-3">
+  <div class="@container border-b border-muted text-xs" :class="error ? 'cursor-pointer' : ''" @click="toggle">
+    <div class="relative flex h-9 items-center gap-2 px-3 @max-xl:h-auto @max-xl:flex-wrap @max-xl:justify-end @max-xl:py-1">
       <span
-        class="flex min-w-0 flex-1 items-center gap-1.5"
+        class="flex min-w-0 flex-1 items-center gap-1.5 @max-xl:basis-full"
         :title="kind === 'upload' ? `${localPath} → ${remotePath}` : `${remotePath} → ${localPath}`"
       >
         <UIcon
           :name="kind === 'upload' ? 'i-lucide-upload' : 'i-lucide-download'"
           class="size-3.5 shrink-0 text-muted"
         />
-        <span class="min-w-0 shrink truncate font-medium text-highlighted">{{ fileName }}</span>
+        <span class="min-w-0 max-w-full shrink-0 truncate font-medium text-highlighted">{{ fileName }}</span>
         <span v-if="dirPath" class="min-w-0 shrink-[4] truncate text-muted">in {{ dirPath }}</span>
       </span>
       <button
