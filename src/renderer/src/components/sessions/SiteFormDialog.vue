@@ -71,6 +71,7 @@ const form = reactive<SiteInput>({
   group: ''
 })
 const environment = ref<SiteEnvironment | 'none'>('none')
+const portInput = ref(String(form.port))
 
 function emptyHop(): JumpHopForm {
   return {
@@ -403,7 +404,6 @@ const authMethodIndex = computed(() => {
   const idx = authOptions.findIndex((o) => o.value === form.authMethod)
   return idx >= 0 ? idx : 0
 })
-const portInput = ref(String(form.port))
 type InputFieldRef = { inputRef?: HTMLInputElement; $el?: HTMLElement }
 const hostInputRef = ref<InputFieldRef | null>(null)
 const portInputRef = ref<InputFieldRef | null>(null)
