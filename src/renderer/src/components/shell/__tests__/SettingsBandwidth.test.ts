@@ -194,4 +194,55 @@ describe('SettingsDialog bandwidth speed limit units', () => {
 
     expect(notifyMocks.error).not.toHaveBeenCalled()
   })
+
+  it('allows Pro users to enable the default proxy and reveal its fields', async () => {
+    const license = useLicenseStore()
+    license.status.isPro = true
+    const guard = vi.spyOn(license, 'guard')
+    wrapper = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
+    await flushPromises()
+
+    await wrapper.get('#settings-tab-network').trigger('click')
+    await flushPromises()
+    await wrapper.get('input[aria-label="Enable default proxy"]').setValue(true)
+    await flushPromises()
+
+    expect(guard).toHaveBeenCalledWith('proxy_profile')
+    expect(wrapper.find('input[aria-label="Proxy host"]').exists()).toBe(true)
+  })
+
+  it('keeps the generic save error notification for non-entitlement failures', async () => {
+    const license = useLicenseStore()
+    license.status.isPro = true
+    vi.mocked(invoke).mockImplementation(async (channel) => {
+      if (channel === INVOKE_CHANNELS.settingsGet) {
+        return {
+          openTabSiteIds: [],
+          bandwidthLimitKBps: storedLimitKBps,
+          defaultProxy: null,
+          autoCheckUpdates: true,
+          historyRetentionDays: 90
+        } as never
+      }
+      if (channel === INVOKE_CHANNELS.knownHostsList) return [] as never
+      if (channel === INVOKE_CHANNELS.settingsSetDefaultProxy) {
+        throw new Error('Proxy settings unavailable')
+      }
+      return undefined as never
+    })
+
+    wrapper = mount(SettingsDialog, { props: { open: true }, global: { stubs } })
+    await flushPromises()
+    await wrapper.get('#settings-tab-network').trigger('click')
+    await flushPromises()
+    await wrapper.get('input[aria-label="Enable default proxy"]').setValue(true)
+    await flushPromises()
+    await wrapper.get('input[aria-label="Proxy host"]').setValue('proxy.example.com')
+    await flushPromises()
+    await wrapper.findAll('button').find((button) => button.text().trim() === 'Save')!.trigger('click')
+    await flushPromises()
+
+    expect(notifyMocks.error).toHaveBeenCalledWith('Failed to save settings', 'Proxy settings unavailable')
+  })
+
 })
