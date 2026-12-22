@@ -59,6 +59,7 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     vi.clearAllMocks()
     useUpgradeDialog().close()
     useSettingsDialog().close()
+    useLicenseStore().loaded = true
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 })
     window.dispatchEvent(new Event('resize'))
   })
