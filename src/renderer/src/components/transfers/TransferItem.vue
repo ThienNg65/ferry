@@ -68,7 +68,10 @@ function formatEta(ms: number): string {
   return s < 60 ? `${s}s left` : `${Math.round(s / 60)}m left`
 }
 
+const interrupted = computed(() => props.state === 'paused' && Boolean(props.error))
+
 const progressRightLabel = computed(() => {
+  if (interrupted.value) return ''
   if (props.state !== 'progress') {
     return props.state
   }
@@ -131,8 +134,8 @@ const progressRightLabel = computed(() => {
     </div>
     <UProgress :model-value="percent" :color="statusColor" size="xs" />
     <div class="flex items-center justify-between text-meta text-toned">
-      <span v-if="error" class="text-error truncate">{{ error }}</span>
-      <span v-else class="whitespace-nowrap tabular-nums">{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
+      <span v-if="error && !interrupted" class="text-error truncate">{{ error }}</span>
+      <span v-else class="whitespace-nowrap tabular-nums" :title="error">{{ interrupted ? 'Interrupted · ' : '' }}{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
       <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>
       <span v-else class="font-mono tabular-nums">{{ progressRightLabel }}</span>
     </div>
