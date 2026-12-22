@@ -152,6 +152,19 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     bar.unmount()
   })
 
+  it('does not flash licensing actions before license status has loaded', async () => {
+    const license = useLicenseStore()
+    license.loaded = false
+
+    const bar = mount(SiteTabBar, { global: { stubs } })
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+
+    license.loaded = true
+    await flushPromises()
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(true)
+    bar.unmount()
+  })
+
   it('SiteTabBar hides Upgrade, Trial, and Pro actions in Mac App Store builds', async () => {
     const license = useLicenseStore()
     license.status = {
