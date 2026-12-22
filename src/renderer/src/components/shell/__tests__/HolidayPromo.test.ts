@@ -65,6 +65,7 @@ describe('Holiday discount promo eligibility, banner, and synced copy', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
     setActivePinia(createPinia())
+    useLicenseStore().loaded = true
     localStorage.clear()
     useReviewPromptStore().persisted.sshSuccessCount = 1
     vi.clearAllMocks()
