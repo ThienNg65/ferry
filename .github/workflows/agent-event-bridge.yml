@@ -1,52 +1,125 @@
-name: ThienLabs Agent Event Bridge
+name: Ferry Scrum Event Bridge
 
 on:
-  repository_dispatch:
-    types: [thienlabs-director-decision, thienlabs-task-request]
+  issues:
+    types: [opened, edited, labeled]
+  issue_comment:
+    types: [created]
+  pull_request:
+    types: [opened, synchronize, closed]
+  pull_request_review:
+    types: [submitted]
+  check_suite:
+    types: [completed]
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
-  forward-event:
+  emit-scrum-event:
     runs-on: ubuntu-latest
     steps:
-      - name: Capture a durable event manifest
+      - name: Filter and dispatch ferry-scrum-event to ThienLabs
+        uses: actions/github-script@d7906e4ad0b7e22a4d4d4ec025d9f5b3f883e94b # v7.0.1
         env:
-          EVENT_JSON: ${{ toJson(github.event) }}
-        run: |
-          mkdir -p thienlabs-event
-          printf '%s' "$EVENT_JSON" > thienlabs-event/event.json
-          node -e "const e=require('./thienlabs-event/event.json'); if(!e.client_payload || !e.client_payload.event_version) process.exit(1); console.log('Validated event:', e.action, e.client_payload.event_type || e.client_payload.decision || 'task');"
-
-      - name: Preserve the event for an agent runner
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          DISPATCH_TOKEN: ${{ secrets.TOKEN }}
         with:
-          name: thienlabs-agent-event-${{ github.run_id }}
-          path: thienlabs-event/event.json
-          retention-days: 30
+          github-token: ${{ env.DISPATCH_TOKEN }}
+          script: |
+            const name = context.eventName;
+            const action = context.payload.action || "completed";
+            const eventType = `${name}.${action}`;
+            let issueNumber = 0;
+            let prNumber = null;
+            let headSha = null;
+            let entityId = String(context.runId);
 
-      - name: Forward to the configured agent runner
-        if: vars.THIENLABS_AGENT_RUNNER_URL != ''
-        env:
-          RUNNER_URL: ${{ vars.THIENLABS_AGENT_RUNNER_URL }}
-          RUNNER_TOKEN: ${{ secrets.THIENLABS_AGENT_RUNNER_TOKEN }}
-          EVENT_JSON: ${{ toJson(github.event) }}
-        run: |
-          if [ -z "$RUNNER_TOKEN" ]; then
-            echo "::error::THIENLABS_AGENT_RUNNER_URL is configured but THIENLABS_AGENT_RUNNER_TOKEN is missing."
-            exit 1
-          fi
-          printf '%s' "$EVENT_JSON" > thienlabs-event/event.json
-          curl --fail-with-body --silent --show-error \
-            --request POST "$RUNNER_URL" \
-            --header "Authorization: Bearer $RUNNER_TOKEN" \
-            --header "Content-Type: application/json" \
-            --data-binary @thienlabs-event/event.json
-          echo "Event forwarded to the configured agent runner."
+            if (name === "issues") {
+              issueNumber = context.payload.issue.number;
+              entityId = String(context.payload.issue.id);
+            } else if (name === "issue_comment") {
+              if (context.payload.issue.pull_request) {
+                core.notice("Ignoring PR discussion comment.");
+                return;
+              }
+              const body = context.payload.comment.body || "";
+              if (!body.includes("thienlabs-checkpoint:v1")) {
+                core.notice("Ignoring non-checkpoint issue comment.");
+                return;
+              }
+              issueNumber = context.payload.issue.number;
+              entityId = String(context.payload.comment.id);
+            } else if (name === "pull_request") {
+              const pr = context.payload.pull_request;
+              if (pr.draft && action !== "closed") {
+                core.notice("Ignoring draft PR event.");
+                return;
+              }
+              const match = (pr.body || "").match(/Closes\s+#(\d+)/i);
+              if (!match) {
+                core.notice("PR does not reference Closes #<N>; skipping.");
+                return;
+              }
+              issueNumber = Number(match[1]);
+              prNumber = pr.number;
+              headSha = pr.head.sha;
+              entityId = String(pr.id);
+            } else if (name === "pull_request_review") {
+              const pr = context.payload.pull_request;
+              const match = (pr.body || "").match(/Closes\s+#(\d+)/i);
+              if (!match) {
+                core.notice("PR review does not reference Closes #<N>; skipping.");
+                return;
+              }
+              issueNumber = Number(match[1]);
+              prNumber = pr.number;
+              headSha = pr.head.sha;
+              entityId = String(context.payload.review.id);
+            } else if (name === "check_suite") {
+              const prs = context.payload.check_suite.pull_requests || [];
+              if (prs.length === 0) {
+                core.notice("No PRs attached to check_suite; skipping.");
+                return;
+              }
+              prNumber = prs[0].number;
+              headSha = context.payload.check_suite.head_sha;
+              entityId = String(context.payload.check_suite.id);
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+              });
+              const match = (pr.body || "").match(/Closes\s+#(\d+)/i);
+              if (!match) {
+                core.notice("Check suite PR does not reference Closes #<N>; skipping.");
+                return;
+              }
+              issueNumber = Number(match[1]);
+            }
 
-      - name: Report queued state when no runner is configured
-        if: vars.THIENLABS_AGENT_RUNNER_URL == ''
-        run: |
-          echo "No THIENLABS_AGENT_RUNNER_URL is configured. Event manifest uploaded and retained for 30 days; the event remains queued for an executor." >> "$GITHUB_STEP_SUMMARY"
+            if (!issueNumber) {
+              core.notice("No issue_number resolved; skipping.");
+              return;
+            }
+
+            const repoSlug = `${context.repo.owner}/${context.repo.repo}`;
+            const idempotencyKey = `${repoSlug}#${issueNumber}:${eventType}:${entityId}:${headSha || "none"}`;
+
+            await github.rest.repos.createDispatchEvent({
+              owner: "ThienNg65",
+              repo: "ThienLabs",
+              event_type: "ferry-scrum-event",
+              client_payload: {
+                event_version: 1,
+                event_type: eventType,
+                repo: repoSlug,
+                issue_number: issueNumber,
+                pr_number: prNumber,
+                head_sha: headSha,
+                entity_id: entityId,
+                actor: context.actor,
+                idempotency_key: idempotencyKey,
+                occurred_at: new Date().toISOString()
+              }
+            });
+            core.info(`Dispatched ferry-scrum-event (${idempotencyKey}) to ThienNg65/ThienLabs.`);
