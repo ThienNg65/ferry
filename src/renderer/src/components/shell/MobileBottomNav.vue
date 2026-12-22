@@ -38,7 +38,7 @@ const license = useLicenseStore()
 const layoutPicker = useLayoutPickerDialog()
 
 const moreOpen = ref(false)
-const isConnected = computed(() => sessions.status === 'connected')
+const workspaceAvailable = computed(() => sessions.workspaceAvailable)
 
 const navRef = ref<HTMLElement | null>(null)
 const navIndicator = useTravelingIndicator({
@@ -150,7 +150,7 @@ function openUtility(action: () => void): void {
       <button
         type="button"
         aria-label="Files"
-        :disabled="!isConnected"
+        :disabled="!workspaceAvailable"
         :aria-current="ui.compactSurface === 'files' ? 'page' : undefined"
         class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'files' ? 'text-primary' : 'text-muted hover:text-highlighted'"
@@ -163,7 +163,7 @@ function openUtility(action: () => void): void {
       <button
         type="button"
         aria-label="Terminal"
-        :disabled="!isConnected"
+        :disabled="!workspaceAvailable"
         :aria-current="ui.compactSurface === 'terminal' ? 'page' : undefined"
         class="flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'terminal' ? 'text-primary' : 'text-muted hover:text-highlighted'"
@@ -176,7 +176,7 @@ function openUtility(action: () => void): void {
       <button
         type="button"
         aria-label="Logs"
-        :disabled="!isConnected"
+        :disabled="!workspaceAvailable"
         :aria-current="ui.compactSurface === 'tail' ? 'page' : undefined"
         class="relative flex min-h-11 min-w-11 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md text-2xs font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
         :class="ui.compactSurface === 'tail' ? 'text-primary' : 'text-muted hover:text-highlighted'"
@@ -207,7 +207,7 @@ function openUtility(action: () => void): void {
           <div class="grid w-64 grid-cols-2 gap-2 p-2 text-xs">
             <button
               type="button"
-              :disabled="!isConnected"
+              :disabled="!workspaceAvailable"
               class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('monitor', 'monitor')"
             >
@@ -217,7 +217,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              :disabled="!isConnected"
+              :disabled="!workspaceAvailable"
               class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('tunnels', 'tunnels')"
             >
@@ -230,7 +230,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              :disabled="!isConnected"
+              :disabled="!workspaceAvailable"
               class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('transfers', 'transfers')"
             >
@@ -242,7 +242,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              :disabled="!isConnected"
+              :disabled="!workspaceAvailable"
               class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('activity', 'activity')"
             >
@@ -254,7 +254,7 @@ function openUtility(action: () => void): void {
             </button>
             <button
               type="button"
-              :disabled="!isConnected"
+              :disabled="!workspaceAvailable"
               class="flex min-h-11 items-center gap-2 rounded-md px-2.5 text-left font-medium text-default transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               @click="selectSurface('edits', 'edits')"
             >
@@ -304,7 +304,7 @@ function openUtility(action: () => void): void {
               <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
               <span>{{ !license.isPro ? 'Upgrade' : license.status.tier === 'trial' ? 'Trial' : 'Pro' }}</span>
               <span
-                v-if="holidayPromo.isPromoActive.value && holidayPromo.campaign.value"
+                v-if="holidayPromo.showBanner.value && holidayPromo.campaign.value"
                 data-holiday-discount-pill
                 class="ml-auto rounded-full bg-emerald-700 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-white dark:bg-emerald-500/25 dark:text-emerald-300"
               >

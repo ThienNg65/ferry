@@ -67,9 +67,10 @@ function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<t
     const action = { label: 'Show', onClick: () => useDockState().openDock('transfers') }
     if (total === 1) {
       const only = failed[0]
+      const name = basename(only.remotePath || only.localPath)
       notify.error(
         only.kind === 'download' ? 'Download failed' : 'Upload failed',
-        only.error ?? basename(only.remotePath || only.localPath),
+        name && only.error ? `${name}: ${only.error}` : (only.error ?? name),
         { action }
       )
     } else {
@@ -169,6 +170,11 @@ interface TransferQueueState {
   unsubscribeSidecarDisconnected: (() => void) | null
 }
 
+function waitingFirst(items: Map<string, TransferItemState>): TransferItemState[] {
+  const moving = (item: TransferItemState): number => Number(item.state === 'started' || item.state === 'progress')
+  return [...items.values()].sort((a, b) => moving(a) - moving(b))
+}
+
 export const useTransferQueueStore = defineStore('transferQueue', {
   state: (): TransferQueueState => ({
     items: new Map(),
@@ -178,19 +184,47 @@ export const useTransferQueueStore = defineStore('transferQueue', {
 
   getters: {
     list: (state): TransferItemState[] => Array.from(state.items.values()).reverse(),
-    summary(): { filesDone: number; filesTotal: number; percent: number } {
+    summary(): {
+      filesDone: number
+      filesTotal: number
+      percent: number
+      running: number
+      waiting: number
+      failed: number
+      timeLeftMs: number
+    } {
+      let running = 0
+      let waiting = 0
+      let failed = 0
+      let bytesLeft = 0
+      let bytesPerSec = 0
       let filesDone = 0
       let filesTotal = 0
       let bytes = 0
       let totalBytes = 0
       for (const item of this.items.values()) {
         if (item.state === 'cancelled') continue
+        if (item.state === 'started' || item.state === 'progress') running += 1
+        else if (item.state === 'queued' || item.state === 'paused') waiting += 1
+        else if (item.state === 'error') failed += 1
+        if (item.state === 'queued' || item.state === 'started' || item.state === 'progress') {
+          bytesLeft += Math.max(0, item.totalBytes - item.bytesTransferred)
+          bytesPerSec += item.bytesPerSec ?? 0
+        }
         filesDone += item.filesDone
         filesTotal += item.filesTotal
         bytes += item.bytesTransferred
         totalBytes += item.totalBytes
       }
-      return { filesDone, filesTotal, percent: totalBytes > 0 ? Math.min(100, Math.round((bytes / totalBytes) * 100)) : 0 }
+      return {
+        filesDone,
+        filesTotal,
+        percent: totalBytes > 0 ? Math.min(100, Math.round((bytes / totalBytes) * 100)) : 0,
+        running,
+        waiting,
+        failed,
+        timeLeftMs: bytesPerSec > 0 ? Math.round((bytesLeft / bytesPerSec) * 1000) : 0
+      }
     },
     /** Transfers currently queued or moving bytes — drives the dock tab badge. */
     activeCount: (state): number => {
@@ -353,6 +387,30 @@ export const useTransferQueueStore = defineStore('transferQueue', {
         const item = this.items.get(transferId)
         if (item) item.error = msg
         useNotify().error('Retry transfer failed', msg)
+      }
+    },
+
+    async retryAllFailed(): Promise<void> {
+      for (const item of [...this.items.values()]) {
+        if (item.state === 'error' && !item.reconnectRequired) {
+          await this.retry(item.transferId, Boolean(item.restartRequired))
+        }
+      }
+    },
+
+    async pauseAll(): Promise<void> {
+      for (const item of waitingFirst(this.items)) {
+        if (item.state === 'queued' || item.state === 'started' || item.state === 'progress') {
+          await this.pause(item.transferId)
+        }
+      }
+    },
+
+    async cancelAll(): Promise<void> {
+      for (const item of waitingFirst(this.items)) {
+        if (['queued', 'started', 'progress', 'paused'].includes(item.state)) {
+          await this.cancel(item.transferId)
+        }
       }
     },
 
