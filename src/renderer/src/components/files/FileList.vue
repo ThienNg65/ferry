@@ -211,7 +211,7 @@ const columnMenuItems = computed(() => {
   const keys: { key: ColumnKey; label: string }[] = [
     { key: 'size', label: 'Size' },
     { key: 'modified', label: 'Modified' },
-    ...(props.side === 'remote' ? [{ key: 'permissions' as const, label: 'Permissions' }] : [])
+    ...(props.side === 'remote' ? [{ key: 'permissions' as const, label: 'Owner access' }] : [])
   ]
   return keys.map(({ key, label }) => ({
     type: 'checkbox' as const,
@@ -349,7 +349,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
           :class="COLUMN_HIDE.remote.permissions"
         >
           <span class="absolute inset-y-0 -left-1 w-2 cursor-col-resize rounded-full transition-colors hover:bg-primary/50" @pointerdown.stop.prevent="startResize('permissions', $event)" />
-          Permissions
+          Owner access
         </span>
         <span role="columnheader" aria-label="Actions" class="flex w-14 shrink-0 justify-end">
           <UDropdownMenu :items="columnMenuItems">
