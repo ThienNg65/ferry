@@ -7,6 +7,7 @@ import {
   decodeB64Deep,
   encodeB64Deep,
   registerBeforeWindowClose,
+  registerWindowCloseGuard,
   type NeutralinoTransport
 } from './neutralinoApi'
 
@@ -311,6 +312,43 @@ describe('neutralinoApi', () => {
     const secondClose = await api.invoke(INVOKE_CHANNELS.windowClose)
     expect(secondClose).toEqual(ok(undefined))
     expect(transport.exitApp).toHaveBeenCalledTimes(2)
+  })
+
+  it('lets the window close guard keep the window open, and closes when the guard fails', async () => {
+    const { transport } = createFakeTransport()
+    const api = createNeutralinoApi(transport)
+
+    const unregister = registerWindowCloseGuard(async () => false)
+    expect(await api.invoke(INVOKE_CHANNELS.windowClose)).toEqual(ok(undefined))
+    expect(transport.exitApp).not.toHaveBeenCalled()
+    unregister()
+
+    const unregisterFailing = registerWindowCloseGuard(async () => {
+      throw new Error('broken')
+    })
+    await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(transport.exitApp).toHaveBeenCalledTimes(1)
+    unregisterFailing()
+  })
+
+  it('closes on a second request when the guard is stuck without a dialog, and waits when one is open', async () => {
+    const { transport } = createFakeTransport()
+    const api = createNeutralinoApi(transport)
+    const guard = vi.fn(() => new Promise<boolean>(() => {}))
+    const unregister = registerWindowCloseGuard(guard)
+    const querySelector = vi.fn((): object | null => ({}))
+    vi.stubGlobal('document', { querySelector })
+
+    void api.invoke(INVOKE_CHANNELS.windowClose)
+    await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(transport.exitApp).not.toHaveBeenCalled()
+
+    querySelector.mockReturnValue(null)
+    await api.invoke(INVOKE_CHANNELS.windowClose)
+    expect(transport.exitApp).toHaveBeenCalledTimes(1)
+    expect(guard).toHaveBeenCalledTimes(1)
+    unregister()
+    vi.unstubAllGlobals()
   })
 
   it('decodeB64Deep leaves normal objects untouched while decoding nested { __b64 }', () => {

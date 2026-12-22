@@ -556,6 +556,14 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     },
 
     /** Drops a session's bucket entirely — called when its tab closes/disconnects. */
+    rebindSession(oldSessionId: string, newSessionId: string): void {
+      const entry = this.bySession[oldSessionId]
+      if (!entry) return
+      this.clearSession(oldSessionId)
+      entry.loading = false
+      this.bySession[newSessionId] = entry
+    },
+
     clearSession(sessionId: string): void {
       delete this.bySession[sessionId]
       delete this.requestSeq[sessionId]

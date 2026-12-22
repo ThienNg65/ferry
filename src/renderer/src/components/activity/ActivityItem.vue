@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { OperationKind, OperationState } from '@shared/contract'
 import { formatBytes, formatElapsed } from '../../utils/format'
+import ErrorDetail from '../shell/ErrorDetail.vue'
 
 const props = defineProps<{
   kind: OperationKind
@@ -34,6 +35,7 @@ const KIND_ICONS: Record<OperationKind, string> = {
   sync: 'i-lucide-refresh-cw'
 }
 
+const expanded = ref(false)
 const running = computed(() => props.state === 'started' || props.state === 'progress')
 const determinate = computed(() => props.progressTotal !== undefined && props.progressTotal > 0)
 
@@ -117,11 +119,12 @@ const statusIcon = computed(() => {
     <UProgress v-if="determinate" :model-value="percent" :color="statusColor" size="xs" />
     <UProgress v-else-if="running" :model-value="null" color="primary" size="xs" />
     <div class="flex items-center justify-between text-meta text-toned">
-      <span v-if="error" :class="kind === 'sync' ? 'max-h-32 overflow-auto whitespace-pre-wrap break-words' : 'truncate'" class="text-error">{{ error }}</span>
+      <button v-if="error" type="button" class="min-w-0 truncate text-left text-error" :aria-expanded="expanded" @click="expanded = !expanded">{{ error }}</button>
       <span v-else-if="summary">{{ summary }}</span>
       <span v-else-if="progressText">{{ progressText }}</span>
       <span v-else>{{ state }}</span>
       <span v-if="running">{{ elapsed }}</span>
     </div>
+    <ErrorDetail v-if="expanded && error" :text="error" />
   </div>
 </template>

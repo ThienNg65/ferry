@@ -798,6 +798,18 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
     },
 
     /** Tears down a session's terminal entirely — called when its tab closes/disconnects. */
+    rebindSession(oldSessionId: string, newSessionId: string): void {
+      const inst = instances.get(oldSessionId)
+      if (!inst) return
+      instances.delete(oldSessionId)
+      instances.set(newSessionId, inst)
+      const rename = (ids: string[]): string[] => ids.map((id) => (id === oldSessionId ? newSessionId : id))
+      this.knownSessionIds = rename(this.knownSessionIds)
+      this.exitedSessionIds = rename(this.exitedSessionIds)
+      this.alternateScreenSessionIds = rename(this.alternateScreenSessionIds)
+      this.dismissLastError(oldSessionId)
+    },
+
     async disposeForSession(sessionId: string): Promise<void> {
       const inFlight = disposing.get(sessionId)
       if (inFlight) {

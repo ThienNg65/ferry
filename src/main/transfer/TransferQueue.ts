@@ -5,6 +5,7 @@ import { host } from '../host/host'
 import { SessionManager } from '../ssh/SessionManager'
 import type { RemoteShell } from '../ssh/RemoteShell'
 import { SshError } from '../ssh/errors'
+import { localReason, sftpReason } from '../errorReason'
 import { commitRemoteFile } from '../fs/RemoteFsService'
 import { cleanupStagedDropPath, listRecursive, mkdirRecursive as mkdirLocalRecursive } from '../fs/LocalFsService'
 import { assertSafeLocalDownloadHandle, assertSafeLocalDownloadPath, ensureSafeLocalDownloadDirectory, prepareSafeLocalDownloadRoot } from './safeLocalDownload'
@@ -75,9 +76,12 @@ const MAX_CONCURRENT = 3
 const TREE_ITEM_CONCURRENCY = 4
 /** Minimum gap between progress broadcasts for a single transfer. */
 const PROGRESS_THROTTLE_MS = 200
-const MAX_RETRYABLE = 200
+const MAX_RETRYABLE = 5000
 const MAX_PENDING_REMOTE_CLEANUP = 500
 const PAUSE_REASON = 'pause'
+const INTERRUPT_REASON = 'interrupt'
+const CONNECTION_LOST = 'Connection lost'
+const CONNECTION_LOSS_PATTERN = /No response from server|SFTP channel closed|ECONNRESET|EPIPE|connection lost/i
 
 class TransferRestartRequired extends SshError {
   constructor(message: string) {
@@ -486,6 +490,23 @@ export class TransferQueue {
     if (idx !== -1) {
       const [job] = this.pending.splice(idx, 1)
       void this.cancelPendingJob(job)
+    }
+  }
+
+  interruptAllForSession(sessionId: string): void {
+    for (let i = 0; i < this.pending.length; ) {
+      if (this.pending[i].sessionId !== sessionId) {
+        i += 1
+        continue
+      }
+      const [job] = this.pending.splice(i, 1)
+      job.retryError = CONNECTION_LOST
+      this.paused.add(job.transferId)
+      this.rememberRetryable(job)
+      this.broadcast(this.retryEvent(job))
+    }
+    for (const job of this.active.values()) {
+      if (job.sessionId === sessionId) job.controller.abort(INTERRUPT_REASON)
     }
   }
 
@@ -948,9 +969,15 @@ export class TransferQueue {
 
   private async handleRunFailure(job: TransferJob, error: unknown): Promise<void> {
     const cancelled = (error instanceof SshError && error.code === 'CANCELLED') || job.controller.signal.aborted
-    const paused = cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON
+    const message = error instanceof Error ? error.message : String(error)
+    const interrupted =
+      !job.cancelRequested &&
+      !(error instanceof TransferRestartRequired) &&
+      (cancelled ? job.controller.signal.reason === INTERRUPT_REASON : CONNECTION_LOSS_PATTERN.test(message))
+    const paused = interrupted || (cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON)
     if (paused) this.paused.add(job.transferId)
-    job.retryError = cancelled ? undefined : error instanceof Error ? error.message : String(error)
+    const reason = typeof (error as { code?: unknown }).code === 'number' ? sftpReason(error as Error) : localReason(error)
+    job.retryError = interrupted ? CONNECTION_LOST : cancelled ? undefined : error instanceof Error ? reason : message
     job.restartRequired = (cancelled && !paused) || error instanceof TransferRestartRequired
     this.rememberRetryable(job)
     const cleanupPromise = cancelled && !paused ? this.cleanupStaging(job) : Promise.resolve()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isRpcTimeout, longOperationError } from '../../utils/longOperation'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type {
@@ -87,7 +88,8 @@ const {
   enqueueIntents,
   dismissTransferConflict,
   resolveTransferConflict,
-  transferEntry
+  withStartReport,
+  transferEntries
 } = useTransferIntents()
 
 const store = props.side === 'local' ? localFs : remoteFs
@@ -109,7 +111,10 @@ watch(headerRef, (el) => {
 }, { flush: 'post' })
 onBeforeUnmount(() => headerObserver?.disconnect())
 const fileListRef = ref<InstanceType<typeof FileList> | null>(null)
+const breadcrumbRef = ref<{ startEdit: () => void } | null>(null)
 const showNewFolder = ref(false)
+const newEntryError = ref('')
+const creatingEntry = ref(false)
 const newEntryKind = ref<'folder' | 'file'>('folder')
 const newFolderName = ref('')
 const isDropTarget = ref(false)
@@ -312,19 +317,16 @@ const sftpTargetInfo = computed<SftpTargetInfo | undefined>(() => {
   return { host: hostLabel }
 })
 
+function actionTargets(entry: FileEntry): FileEntry[] {
+  return store.selected.has(entry.path) && visibleSelectedEntries.value.length > 1 ? visibleSelectedEntries.value : [entry]
+}
+
 function onCopyFromRow(entry: FileEntry): void {
-  if (visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)) {
-    onCopyEntries(visibleSelectedEntries.value)
-    return
-  }
-  onCopyEntries([entry])
+  onCopyEntries(actionTargets(entry))
 }
 
 async function onCopyPath(mode: CopyPathMode, entry: FileEntry): Promise<void> {
-  const targets =
-    visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)
-      ? visibleSelectedEntries.value
-      : [entry]
+  const targets = actionTargets(entry)
   const text = formatCopiedPaths(targets, mode, {
     sftp: sftpTargetInfo.value,
     web: {
@@ -389,7 +391,7 @@ async function onPaste(): Promise<void> {
     if (e instanceof IpcError && e.code === 'CANCELLED') {
       return
     }
-    notify.error('Paste failed', e instanceof Error ? e.message : String(e))
+    notify.error('Paste failed', longOperationError(e))
   }
 }
 
@@ -415,7 +417,12 @@ const unregisterPaneActions = registerPaneActions(props.side, {
   },
   copy: () => onCopySelected(),
   paste: () => void onPaste(),
-  canPaste: () => canPaste.value
+  canPaste: () => canPaste.value,
+  newFolder: () => onMkdirClick(),
+  newFile: () => onTouchClick(),
+  goToPath: () => breadcrumbRef.value?.startEdit(),
+  refresh: () => void store.load(store.currentPath, { forceRefresh: true }),
+  bookmark: () => void onBookmarkFolder()
 })
 onBeforeUnmount(unregisterPaneActions)
 
@@ -655,47 +662,45 @@ function onSelect(path: string, event: MouseEvent): void {
 function onMkdirClick(): void {
   newEntryKind.value = 'folder'
   newFolderName.value = ''
+  newEntryError.value = ''
   showNewFolder.value = true
 }
 
 function onTouchClick(): void {
   newEntryKind.value = 'file'
   newFolderName.value = ''
+  newEntryError.value = ''
   showNewFolder.value = true
 }
 
 async function submitMkdir(): Promise<void> {
   const name = newFolderName.value.trim()
   const kind = newEntryKind.value
-  showNewFolder.value = false
-  if (!name) return
+  if (!name) {
+    showNewFolder.value = false
+    return
+  }
+  if (creatingEntry.value) return
+  creatingEntry.value = true
+  newEntryError.value = ''
   try {
     store.setError(null)
     await (kind === 'file' ? store.touch(name) : store.mkdir(name))
+    showNewFolder.value = false
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    notify.error(kind === 'file' ? 'Could not create file' : 'Could not create folder', message)
-    store.setError(message)
+    newEntryError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    creatingEntry.value = false
   }
 }
 
 async function onTransfer(entry: FileEntry): Promise<void> {
-  await transferEntry(props.side, entry)
+  await transferEntries(props.side, actionTargets(entry))
 }
 
 /** Toolbar "Upload/Download N selected" — enqueues every selected row (files and folders alike). */
 async function onTransferSelected(): Promise<void> {
-  const sessionId = sessions.activeSessionId
-  if (!sessionId) return
-  const targets = visibleSelectedEntries.value
-  const intents: TransferIntent[] = []
-  for (const entry of targets) {
-    const intent = buildTransferIntent(props.side, entry, sessionId)
-    if (intent) intents.push(intent)
-  }
-  if (intents.length === 0) return
-  const targetStore = props.side === 'local' ? remoteFs : localFs
-  await checkAndQueueTransfers(intents, targetStore)
+  await transferEntries(props.side, visibleSelectedEntries.value)
 }
 
 async function onTail(entry: FileEntry): Promise<void> {
@@ -723,7 +728,7 @@ async function onEdit(entry: FileEntry): Promise<void> {
         : `${entry.name} is ${formatBytes(entry.size)}. Editing downloads the whole file first, which may take a while.`,
       confirmLabel: 'Edit anyway',
       secondaryLabel: 'Download instead',
-      secondaryAction: () => onTransfer(entry)
+      secondaryAction: () => transferEntries(props.side, [entry])
     })
     if (!proceed) {
       return
@@ -814,8 +819,7 @@ async function onCompress(entry: FileEntry): Promise<void> {
     }
     notify.success('Compressed', `${entry.name} → ${zipName}`)
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    notify.error('Compress failed', message)
+    notify.error('Compress failed', longOperationError(e))
   }
 }
 
@@ -834,7 +838,7 @@ async function performExtract(
     await remoteFs.refreshSessionIfViewing(sessionId, targetParentPath)
     notify.success('Extracted', `${entry.name} → ${folderName}`)
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
+    const message = longOperationError(e)
     if (sessions.activeSessionId === sessionId) {
       remoteFs.setError(message)
     }
@@ -894,6 +898,7 @@ function onDragOver(event: DragEvent): void {
   const payload = getDragPayload()
   if (payload && payload.side !== props.side && sessions.status === 'connected') {
     event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
     isDropTarget.value = true
   }
 }
@@ -1091,15 +1096,19 @@ async function onDrop(event: DragEvent): Promise<void> {
   if (!payload || payload.side === props.side) {
     return
   }
-  await transferEntry(payload.side, payload.entry)
+  await transferEntries(payload.side, payload.entries)
 }
 
-async function moveInto(folder: FileEntry, fromPath: string, name: string): Promise<boolean> {
-  if (fromPath === folder.path || name === '' || name.includes('/') || name.includes('\\')) return false
+function pathInside(folder: FileEntry, name: string): string {
   const sep = folder.path.includes('\\') ? '\\' : '/'
-  const toPath = `${folder.path.replace(/[/\\]$/, '')}${sep}${name}`
+  return `${folder.path.replace(/[/\\]$/, '')}${sep}${name}`
+}
+
+async function moveInto(folder: FileEntry, fromPath: string, name: string, sessionId = sessions.activeSessionId): Promise<boolean> {
+  if (fromPath === folder.path || name === '' || name.includes('/') || name.includes('\\')) return false
+  const toPath = pathInside(folder, name)
   if (props.side === 'remote') {
-    await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessions.activeSessionId, fromPath, toPath)
+    await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, fromPath, toPath, false)
   } else {
     const listing = await invoke<FileListResult>(INVOKE_CHANNELS.fsLocalList, folder.path)
     if (listing.entries.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
@@ -1110,7 +1119,81 @@ async function moveInto(folder: FileEntry, fromPath: string, name: string): Prom
   return true
 }
 
-async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], sessionId: string): Promise<void> {
+async function movePaneItems(folder: FileEntry, entries: FileEntry[]): Promise<void> {
+  if (entries.some((entry) => entry.path === folder.path)) {
+    if (entries.length > 1) notify.error('Move failed', `"${folder.name}" is part of the selection.`, { transient: true })
+    return
+  }
+  const remote = props.side === 'remote'
+  const sessionId = sessions.activeSessionId
+  if (remote && !sessionId) return
+  const sourceDir = store.currentPath
+
+  const refresh = async (): Promise<void> => {
+    for (const dir of [sourceDir, folder.path]) {
+      if (remote) await remoteFs.refreshSessionIfViewing(sessionId!, dir)
+      else await localFs.refreshIfViewing(dir)
+    }
+  }
+
+  const each = async (items: FileEntry[], step: (entry: FileEntry) => Promise<unknown>) => {
+    const done: FileEntry[] = []
+    const failures: string[] = []
+    for (const entry of items) {
+      try {
+        if ((await step(entry)) !== false) done.push(entry)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        failures.push(items.length > 1 ? `${entry.name}: ${message}` : message)
+      }
+    }
+    return { done, failures }
+  }
+
+  const undo = async (moved: FileEntry[]): Promise<void> => {
+    const { failures } = await each(moved, (entry) => {
+      const from = pathInside(folder, entry.name)
+      return remote
+        ? invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, from, entry.path, false)
+        : invoke<void>(INVOKE_CHANNELS.fsLocalRename, from, entry.path, false)
+    })
+    if (failures.length) {
+      notify.error(`${failures.length} of ${moved.length} items could not be moved back`, failures.join('; '))
+    }
+    await refresh()
+  }
+
+  const move = async (): Promise<void> => {
+    const { done, failures } = await each(entries, (entry) => moveInto(folder, entry.path, entry.name, sessionId))
+    if (failures.length) {
+      notify.error(
+        entries.length === 1 ? 'Move failed' : `${failures.length} of ${entries.length} items could not be moved`,
+        failures.join('; ')
+      )
+    }
+    if (!done.length) return
+    notify.success(`Moved ${done.length === 1 ? done[0].name : `${done.length} items`} to ${folder.name}/`, undefined, {
+      action: remote && companion.isProd ? undefined : { label: 'Undo', onClick: () => void undo(done) }
+    })
+    await refresh()
+  }
+
+  if (remote && companion.isProd) {
+    const what = entries.length === 1 ? entries[0].name : `${entries.length} items`
+    await confirm({
+      title: `Move ${what} to ${folder.name}/?`,
+      prodWarning: `Connected to ${companion.prodSiteLabel}. Moving files on Production takes effect at once.`,
+      body: `Move into ${folder.path}.`,
+      items: entries.map((entry) => entry.path),
+      confirmLabel: 'Move',
+      action: move
+    })
+    return
+  }
+  await move()
+}
+
+async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], sessionId: string, onQueued?: () => void): Promise<void> {
   if (intents.length === 0) return
   let targetEntries: FileEntry[] = []
   try {
@@ -1130,7 +1213,7 @@ async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], ses
       throw e
     }
   }
-  await checkAndQueueTransfers(intents, { entries: targetEntries })
+  await checkAndQueueTransfers(intents, { entries: targetEntries }, onQueued)
 }
 
 async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void> {
@@ -1191,13 +1274,14 @@ async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void
     clearDrag()
     if (!payload) return
     if (payload.side === props.side) {
-      if (await moveInto(folder, payload.entry.path, payload.entry.name)) {
-        moved = true
-        await store.load(store.currentPath, { forceRefresh: true })
-      }
+      await movePaneItems(folder, payload.entries)
     } else if (sessionId) {
-      const intent = buildTransferIntent(payload.side, payload.entry, sessionId, folder.path)
-      if (intent) await queueIntoFolder(folder, [intent], sessionId)
+      const intents: TransferIntent[] = []
+      for (const entry of payload.entries) {
+        const intent = buildTransferIntent(payload.side, entry, sessionId, folder.path)
+        if (intent) intents.push(intent)
+      }
+      await withStartReport(intents.length, (onQueued) => queueIntoFolder(folder, intents, sessionId, onQueued))
     }
   } catch (e) {
     if (stagedToCleanupOnError.length > 0) {
@@ -1289,11 +1373,7 @@ function onStartRename(entry: FileEntry): void {
  * selection (matching the keyboard Delete path); otherwise it removes just that one row. Unlike the
  * keyboard shortcut, this path always confirms first — it's a deliberate click, not a fast-path key. */
 function onRemoveEntry(entry: FileEntry): void {
-  if (visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)) {
-    void confirmDeleteEntries(visibleSelectedEntries.value)
-    return
-  }
-  void confirmDeleteEntries([entry])
+  void confirmDeleteEntries(actionTargets(entry))
 }
 
 async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
@@ -1317,16 +1397,20 @@ async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
     confirmColor: 'error',
     destructive: true,
     action: async () => {
-      if (sessionId) {
-        if (!sessions.tabs.some((tab) => tab.sessionId === sessionId && tab.status === 'connected')) {
-          throw new Error('The original server connection ended. Reconnect and select the items again.')
+      try {
+        if (sessionId) {
+          if (!sessions.tabs.some((tab) => tab.sessionId === sessionId && tab.status === 'connected')) {
+            throw new Error('The original server connection ended. Reconnect and select the items again.')
+          }
+          if (single) await remoteFs.remove(single, sessionId)
+          else await remoteFs.removeMany(targets, sessionId)
+        } else if (single) {
+          await localFs.remove(single)
+        } else {
+          await localFs.removeMany(targets)
         }
-        if (single) await remoteFs.remove(single, sessionId)
-        else await remoteFs.removeMany(targets, sessionId)
-      } else if (single) {
-        await localFs.remove(single)
-      } else {
-        await localFs.removeMany(targets)
+      } catch (e) {
+        throw isRpcTimeout(e) ? new Error(longOperationError(e)) : e
       }
     }
   })
@@ -1475,7 +1559,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             :class="showActiveHighlight || (!ui.showLocalPane && side === 'remote') ? 'text-primary' : 'text-muted'"
             :title="side === 'local' ? 'Local' : 'Remote'"
           />
-          <PathBreadcrumb :path="store.currentPath" @navigate="store.openDir" />
+          <PathBreadcrumb ref="breadcrumbRef" :path="store.currentPath" @navigate="store.openDir" />
         </div>
         <FileToolbar
           ref="toolbarRef"
@@ -1544,7 +1628,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
       <Transition name="slide-down">
         <div
           v-if="showNewFolder"
-          class="flex items-center gap-2 border-b border-muted px-3 py-1.5"
+          class="flex flex-wrap items-center gap-2 border-b border-muted px-3 py-1.5"
           :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
         >
           <UInput
@@ -1556,7 +1640,8 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             @keyup.enter="submitMkdir"
             @keyup.esc="showNewFolder = false"
           />
-          <UButton size="xs" @click="submitMkdir">Create</UButton>
+          <UButton size="xs" :loading="creatingEntry" @click="submitMkdir">Create</UButton>
+          <p v-if="newEntryError" role="alert" class="w-full break-words text-meta text-error">{{ newEntryError }}</p>
         </div>
       </Transition>
       <Transition name="slide-down">
@@ -1605,6 +1690,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @select-many="(paths: string[]) => store.selectPaths(paths)"
         @open="onOpen"
         @remove="onRemoveEntry"
+        :action-targets="actionTargets"
         @transfer="onTransfer"
         @tail="onTail"
         @rename="onRename"
@@ -1686,7 +1772,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         :entry="previewEntry"
         :side="side"
         @tail="onTail"
-        @download="onTransfer"
+        @download="(entry: FileEntry) => transferEntries(props.side, [entry])"
         @edit="onEdit"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />

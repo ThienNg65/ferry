@@ -88,7 +88,7 @@ Load the targeted sub-document matching your task rather than guessing tokens, r
     - Designate one anchor element per navigation switch (`useTravelingIndicator` or pointer-only FLIP) via GPU-composited `transform`/`translate`/`scale`/`clip-path`, keep replacement swaps symmetric on one axis (`+dx`/`-dx`), set `pointer-events: none` on departing overlays, never use `transition-all`, and snap without animation on initial mount and resize (see [Motion System](docs/motion-system.md)).
 15. **Edge-Anchored Collapse & Synchronized File Pane Header Order:**
     - Hide controls use `panel-{left|right|bottom}-close` as the outermost button on the collapsing edge, and the show control sits in the exact same screen spot.
-    - `FilePane.vue` headers follow the strict order `[Hide Local (local only)] [Back, Forward, Up, Refresh] [PathBreadcrumb] [FileToolbar]` (actions only; selection transfer CTA is solid primary, labelled from `@[460px]`). Both Local and Remote headers share a single synchronized compact state so their column headers always align horizontally.
+    - `FilePane.vue` headers follow the strict order `[Hide Local (local only)] [Back, Forward, Up, Refresh] [PathBreadcrumb] [FileToolbar]` (actions only; selection transfer CTA is primary, solid in the active pane and soft in the other, labelled from `@[460px]`). Both Local and Remote headers share a single synchronized compact state so their column headers always align horizontally.
 
 ---
 

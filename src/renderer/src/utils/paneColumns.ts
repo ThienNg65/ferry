@@ -16,5 +16,5 @@ export function computeLocalPanePercent(clientX: number, containerLeft: number, 
 
 export const COLUMN_HIDE = {
   local: { size: '@max-[340px]:hidden', modified: '@max-[460px]:hidden', permissions: 'hidden' },
-  remote: { size: '@max-[440px]:hidden', modified: '@max-[560px]:hidden', permissions: '@max-[360px]:hidden' }
+  remote: { size: '@max-[340px]:hidden', modified: '@max-[460px]:hidden', permissions: '@max-[560px]:hidden' }
 } as const

@@ -71,3 +71,13 @@ const compactCount = new Intl.NumberFormat('en', { notation: 'compact', maximumF
 export function formatCount(n: number): string {
   return compactCount.format(n)
 }
+
+export function formatTimeLeft(ms: number): string {
+  if (!ms || ms <= 0) {
+    return ''
+  }
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s left`
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? `${minutes} min left` : `${Math.floor(minutes / 60)}h ${minutes % 60}m left`
+}
