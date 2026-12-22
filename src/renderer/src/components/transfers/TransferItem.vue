@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { TransferKind, TransferState } from '@shared/contract'
-import { formatBytes, formatSpeed } from '../../utils/format'
+import { formatBytes, formatSpeed, formatTimeLeft } from '../../utils/format'
+import ErrorDetail from '../shell/ErrorDetail.vue'
 
 const props = defineProps<{
   kind: TransferKind
@@ -60,12 +61,10 @@ const retryLabel = computed(() => {
   return props.state === 'paused' ? 'Resume transfer' : 'Retry transfer'
 })
 
-function formatEta(ms: number): string {
-  if (!ms || ms <= 0) {
-    return ''
-  }
-  const s = Math.round(ms / 1000)
-  return s < 60 ? `${s}s left` : `${Math.round(s / 60)}m left`
+const expanded = ref(false)
+
+function toggle(): void {
+  if (props.error) expanded.value = !expanded.value
 }
 
 const interrupted = computed(() => props.state === 'paused' && Boolean(props.error))
@@ -79,7 +78,7 @@ const progressRightLabel = computed(() => {
   if (props.bytesPerSec && props.bytesPerSec > 0) {
     parts.push(formatSpeed(props.bytesPerSec))
   }
-  const eta = formatEta(props.etaMs)
+  const eta = formatTimeLeft(props.etaMs)
   if (eta) {
     parts.push(eta)
   }
@@ -88,10 +87,10 @@ const progressRightLabel = computed(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1 border-b border-muted px-3 py-2 text-xs">
-    <div class="flex items-center justify-between gap-2">
+  <div class="border-b border-muted text-xs" :class="error ? 'cursor-pointer' : ''" @click="toggle">
+    <div class="relative flex h-9 items-center gap-2 px-3">
       <span
-        class="flex min-w-0 items-center gap-1.5"
+        class="flex min-w-0 flex-1 items-center gap-1.5"
         :title="kind === 'upload' ? `${localPath} → ${remotePath}` : `${remotePath} → ${localPath}`"
       >
         <UIcon
@@ -99,9 +98,29 @@ const progressRightLabel = computed(() => {
           class="size-3.5 shrink-0 text-muted"
         />
         <span class="min-w-0 shrink truncate font-medium text-highlighted">{{ fileName }}</span>
-        <span v-if="dirPath" class="shrink-[2] truncate text-muted">in {{ dirPath }}</span>
+        <span v-if="dirPath" class="min-w-0 shrink-[4] truncate text-muted">in {{ dirPath }}</span>
       </span>
-      <div class="flex shrink-0 items-center gap-1">
+      <button
+        v-if="error && !interrupted"
+        type="button"
+        class="min-w-0 max-w-[45%] shrink truncate text-meta text-error"
+        :aria-expanded="expanded"
+        @click.stop="toggle"
+      >
+        {{ error }}
+      </button>
+      <component
+        :is="interrupted ? 'button' : 'span'"
+        v-else
+        :type="interrupted ? 'button' : undefined"
+        class="shrink-0 whitespace-nowrap text-meta tabular-nums text-toned"
+        :title="error"
+        :aria-expanded="interrupted ? expanded : undefined"
+        @click.stop="toggle"
+      >{{ interrupted ? 'Interrupted · ' : '' }}{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</component>
+      <span v-if="reconnectRequired" class="shrink-0 text-meta text-toned">Reconnect to continue</span>
+      <span v-else-if="progressRightLabel" class="shrink-0 font-mono text-meta tabular-nums text-toned">{{ progressRightLabel }}</span>
+      <div class="flex shrink-0 items-center gap-1" @click.stop>
         <UTooltip v-if="pausable" text="Pause transfer">
           <UButton icon="i-lucide-pause" color="neutral" variant="ghost" size="xs" aria-label="Pause transfer" @click="emit('pause')" />
         </UTooltip>
@@ -131,13 +150,8 @@ const progressRightLabel = computed(() => {
           />
         </UTooltip>
       </div>
+      <UProgress :model-value="percent" :color="statusColor" size="2xs" class="pointer-events-none absolute inset-x-3 bottom-0" />
     </div>
-    <UProgress :model-value="percent" :color="statusColor" size="xs" />
-    <div class="flex items-center justify-between text-meta text-toned">
-      <span v-if="error && !interrupted" class="text-error truncate">{{ error }}</span>
-      <span v-else class="whitespace-nowrap tabular-nums" :title="error">{{ interrupted ? 'Interrupted · ' : '' }}{{ formatBytes(bytesTransferred) }} / {{ formatBytes(totalBytes) }} ({{ percent }}%)</span>
-      <span v-if="reconnectRequired" class="shrink-0">Reconnect to continue</span>
-      <span v-else class="font-mono tabular-nums">{{ progressRightLabel }}</span>
-    </div>
+    <ErrorDetail v-if="expanded && error" :text="error" class="px-3 py-1" />
   </div>
 </template>

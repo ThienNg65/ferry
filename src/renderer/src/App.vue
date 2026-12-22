@@ -22,6 +22,7 @@ import { useSettingsDialog } from './composables/useSettingsDialog'
 import { useHistoryDialog } from './composables/useHistoryDialog'
 import { useShortcutsDialog } from './composables/useShortcutsDialog'
 import { useEditorDialog } from './composables/useEditorDialog'
+import { useTransferTitle } from './composables/useTransferTitle'
 import { registerWindowCloseGuard } from './bridge/neutralinoApi'
 import { confirmWindowClose } from './utils/windowCloseGuard'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
@@ -437,6 +438,7 @@ function onTabShortcut(event: KeyboardEvent): void {
 }
 
 onScopeDispose(registerWindowCloseGuard(confirmWindowClose))
+useTransferTitle()
 
 onMounted(() => {
   const settingsReady = settingsStore.fetch().catch((err) => {

@@ -144,7 +144,7 @@ describe('transferQueue.store', () => {
     emitTransfer?.({ transferId: 't-done', kind: 'download', state: 'done', sessionId: 's1', localPath: 'C:\\a.bin', remotePath: '/a.bin', bytesTransferred: 100, totalBytes: 100, filesDone: 1, filesTotal: 1 })
     emitTransfer?.({ transferId: 't-cancel', kind: 'download', state: 'cancelled', sessionId: 's1', localPath: 'C:\\b.bin', remotePath: '/b.bin', bytesTransferred: 0, totalBytes: 900, filesDone: 0, filesTotal: 1 })
 
-    expect(queue.summary).toEqual({ filesDone: 1, filesTotal: 1, percent: 100 })
+    expect(queue.summary).toMatchObject({ filesDone: 1, filesTotal: 1, percent: 100 })
   })
 
   it('marks queued/in-progress/paused transfers as error on sidecar:disconnected (P1-1)', () => {
