@@ -109,7 +109,7 @@ defineExpose({ focusFilter: () => emit('open-search') })
       <UButton
         :icon="transferIcon"
         color="primary"
-        variant="solid"
+        :variant="ui.activePane === side ? 'solid' : 'soft'"
         size="xs"
         class="ferry-pressable rounded-[var(--ferry-radius-micro)] tabular-nums"
         :aria-label="side === 'local' ? `Upload ${selectedCount} selected` : `Download ${selectedCount} selected`"

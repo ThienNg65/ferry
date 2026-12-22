@@ -68,7 +68,7 @@ const LAYOUT_PICKER_SEEN_KEY = 'ferry:ui:layoutPickerSeen'
 export const DEFAULT_ACCENT_COLOR = '#0a84ff'
 export const DEFAULT_LOCAL_PANE_WIDTH = 50
 /** Below this pane width the file-pane header wraps to two rows; the narrower pane decides for both so the headers stay level. */
-export const COMPACT_HEADER_PX = 520
+export const COMPACT_HEADER_PX = 760
 export const NARROW_TOOLBAR_PX = 360
 /** Width reported for a pane that is collapsed or not yet measured, so it never forces the compact layout. */
 export const UNMEASURED_PANE_WIDTH = 100_000
