@@ -40,9 +40,8 @@ describe('ending a session with active work', () => {
     vi.clearAllMocks()
     useEditorDialog().unsavedKeys.value = []
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
-    vi.mocked(api.invoke).mockImplementation(async (channel) =>
-      channel === INVOKE_CHANNELS.sessionOpen ? { status: 'connected' } : undefined
-    )
+    vi.mocked(api.invoke).mockImplementation((async (channel: string, request?: { sessionId: string }) =>
+      channel === INVOKE_CHANNELS.sessionOpen ? { sessionId: request!.sessionId, status: 'connected' } : undefined) as never)
   })
 
   it('closes a tab at once when nothing is running', async () => {
