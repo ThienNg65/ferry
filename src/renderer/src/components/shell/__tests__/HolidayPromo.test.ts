@@ -6,6 +6,7 @@ import HolidayPromoBanner from '../HolidayPromoBanner.vue'
 import UpgradeProDialog from '../UpgradeProDialog.vue'
 import LicensePanel from '../LicensePanel.vue'
 import SiteTabBar from '../SiteTabBar.vue'
+import { useReviewPromptStore } from '../../../stores/reviewPrompt.store'
 import { useLicenseStore } from '../../../stores/license.store'
 import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
 import { openExternal } from '../../../bridge/neutralinoApi'
@@ -65,6 +66,7 @@ describe('Holiday discount promo eligibility, banner, and synced copy', () => {
     vi.setSystemTime(new Date('2026-12-24T12:00:00Z'))
     setActivePinia(createPinia())
     localStorage.clear()
+    useReviewPromptStore().persisted.sshSuccessCount = 1
     vi.clearAllMocks()
     useUpgradeDialog().close()
   })
@@ -104,6 +106,19 @@ describe('Holiday discount promo eligibility, banner, and synced copy', () => {
     await banner.get('[data-holiday-promo-dismiss]').trigger('click')
     expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
     expect(localStorage.getItem('ferry:promo:dismissed:holiday-2026')).toBe('1')
+    expect(bar.find('[data-topbar-upgrade] [data-holiday-discount-pill]').exists()).toBe(false)
+  })
+
+  it('keeps the banner and pill hidden until the first successful connection', () => {
+    const license = useLicenseStore()
+    license.status = { ...license.status, tier: 'free', isPro: false, storeBuild: false }
+    useReviewPromptStore().persisted.sshSuccessCount = 0
+
+    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    const bar = track(mount(SiteTabBar, { global: { stubs } }))
+
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+    expect(bar.find('[data-holiday-discount-pill]').exists()).toBe(false)
   })
 
   it('shows banner, -25% pill, and holiday dialog copy for Trial users', () => {

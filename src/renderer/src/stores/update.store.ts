@@ -9,10 +9,8 @@ import type {
 import { invoke, IpcError, onEvent } from '../api'
 import { useConfirm } from '../composables/useConfirm'
 import { useNotify } from '../composables/useNotify'
-import { useEditSessionsStore } from './editSessions.store'
-import { useOperationsStore } from './operations.store'
+import { listActiveWork } from '../utils/activeWork'
 import { useSessionsStore } from './sessions.store'
-import { useTransferQueueStore } from './transferQueue.store'
 
 interface UpdateStoreState {
   status: UpdateStatus
@@ -158,27 +156,7 @@ export const useUpdateStore = defineStore('update', {
       }
       this.installing = true
 
-      const activeWorkItems: string[] = []
-      const transfers = useTransferQueueStore()
-      const activeTransfers = transfers.list.filter(
-        (t) => t.state === 'queued' || t.state === 'started' || t.state === 'progress' || t.state === 'paused'
-      ).length
-      if (activeTransfers > 0) {
-        activeWorkItems.push(`${activeTransfers} active transfer${activeTransfers === 1 ? '' : 's'} will be interrupted`)
-      }
-
-      const operations = useOperationsStore()
-      if (operations.runningCount > 0) {
-        activeWorkItems.push(
-          `${operations.runningCount} running operation${operations.runningCount === 1 ? '' : 's'} will be interrupted`
-        )
-      }
-
-      const editSessions = useEditSessionsStore()
-      const dirtyEdits = editSessions.edits.filter((e) => e.dirty).length
-      if (dirtyEdits > 0) {
-        activeWorkItems.push(`${dirtyEdits} open file edit${dirtyEdits === 1 ? ' has' : 's have'} unsaved changes`)
-      }
+      const activeWorkItems = listActiveWork()
 
       const sessions = useSessionsStore()
       const activeSessions = sessions.tabs.filter((t) => t.status === 'connected' || t.connecting).length

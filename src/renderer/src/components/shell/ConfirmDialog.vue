@@ -7,6 +7,7 @@ const props = defineProps<{
   prodWarning?: string
   items?: string[]
   confirmLabel?: string
+  cancelLabel?: string
   confirmColor?: 'primary' | 'error' | 'warning'
   destructive?: boolean
   action?: () => Promise<void>
@@ -86,7 +87,7 @@ async function onConfirm(event?: MouseEvent): Promise<void> {
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" :disabled="busy" :autofocus="destructive" @click="emit('close', false)">Cancel</UButton>
+      <UButton color="neutral" variant="outline" :disabled="busy" :autofocus="destructive" @click="emit('close', false)">{{ cancelLabel ?? 'Cancel' }}</UButton>
       <UButton v-if="secondaryLabel" color="neutral" variant="soft" :disabled="busy" @click="onSecondary">{{ secondaryLabel }}</UButton>
       <UButton
         :color="confirmColor ?? 'primary'"

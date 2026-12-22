@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorDetail from '../shell/ErrorDetail.vue'
 import { computed, ref, watch } from 'vue'
 import type { HistoryEntry } from '@shared/contract'
 import { useHistoryStore } from '../../stores/history.store'
@@ -88,6 +89,7 @@ async function openClearConfirm(): Promise<void> {
 function close(): void {
   emit('update:open', false)
 }
+const expandedId = ref<string | null>(null)
 </script>
 
 <template>
@@ -121,7 +123,17 @@ function close(): void {
                   <span v-if="entry.bytes"> · {{ formatBytes(entry.bytes) }}</span>
                   <span> · {{ formatElapsed(entry.finishedAt - entry.startedAt) }}</span>
                 </div>
-                <div v-if="entry.error" class="truncate text-meta text-error">{{ entry.error }}</div>
+                <template v-if="entry.error">
+                  <button
+                    type="button"
+                    class="block max-w-full truncate text-left text-meta text-error"
+                    :aria-expanded="expandedId === entry.id"
+                    @click="expandedId = expandedId === entry.id ? null : entry.id"
+                  >
+                    {{ entry.error }}
+                  </button>
+                  <ErrorDetail v-if="expandedId === entry.id" :text="entry.error" />
+                </template>
               </div>
               <UBadge :color="statusColor[entry.status]" variant="subtle" size="sm">{{ entry.status }}</UBadge>
             </div>

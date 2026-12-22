@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampLocalPaneWidth, computeLocalPanePercent } from './paneColumns'
+import { clampLocalPaneWidth, COLUMN_HIDE, computeLocalPanePercent } from './paneColumns'
 
 describe('clampLocalPaneWidth', () => {
   it('keeps both panes at least 320px', () => {
@@ -25,5 +25,14 @@ describe('computeLocalPanePercent', () => {
   })
   it('falls back to 50% when container width is invalid', () => {
     expect(computeLocalPanePercent(200, 0, 0)).toBe(50)
+  })
+})
+
+describe('COLUMN_HIDE', () => {
+  it('hides remote columns as the pane narrows: access, then modified, then size', () => {
+    const hidesBelow = (cls: string): number => Number(cls.match(/max-\[(\d+)px\]/)![1])
+    const { permissions, modified, size } = COLUMN_HIDE.remote
+    expect(hidesBelow(permissions)).toBeGreaterThan(hidesBelow(modified))
+    expect(hidesBelow(modified)).toBeGreaterThan(hidesBelow(size))
   })
 })

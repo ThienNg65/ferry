@@ -5,6 +5,7 @@ import { BoundedLineBuffer } from './BoundedLineBuffer'
 import type { TextLineEnding } from '../../shared/contract'
 import { inspectTextBuffer } from '../fs/LocalFsService'
 import { SshError } from './errors'
+import { sftpReason } from '../errorReason'
 import { withRetry } from './retry'
 import { shellEscape } from './shellEscape'
 import { monitorSftpReadStream, type SftpReadStreamTimeouts } from './sftpReadStream'
@@ -692,7 +693,7 @@ export class RemoteShell {
       sftp.readdir(remotePath, (readErr, list) => {
         if (readErr) {
           const code = (readErr as { code?: number }).code === 2 ? 'NOT_FOUND' : 'SFTP'
-          reject(new SshError(code, `Failed to list "${remotePath}": ${readErr.message}`))
+          reject(new SshError(code, `Failed to list "${remotePath}": ${sftpReason(readErr)}`))
           return
         }
         resolve(
@@ -750,7 +751,8 @@ export class RemoteShell {
     return this.withSftpTimeout<Stats>(`SFTP stat "${remotePath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.stat(remotePath, (statErr, stats) => {
         if (statErr) {
-          reject(new SshError('NOT_FOUND', `"${remotePath}" not found: ${statErr.message}`))
+          const reason = (statErr as { code?: number }).code === 2 ? 'not found' : 'could not be opened'
+          reject(new SshError('NOT_FOUND', `"${remotePath}" ${reason}: ${sftpReason(statErr)}`))
           return
         }
         resolve(stats)
@@ -765,7 +767,7 @@ export class RemoteShell {
       sftp.lstat(remotePath, (statErr, stats) => {
         if (statErr) {
           const code = (statErr as { code?: number }).code === 2 ? 'NOT_FOUND' : 'SFTP'
-          reject(new SshError(code, `"${remotePath}" not found: ${statErr.message}`))
+          reject(new SshError(code, `"${remotePath}" ${code === 'NOT_FOUND' ? 'not found' : 'could not be opened'}: ${sftpReason(statErr)}`))
           return
         }
         resolve(stats)
@@ -836,7 +838,7 @@ export class RemoteShell {
     return this.withSftpTimeout<void>(`SFTP mkdir "${remotePath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.mkdir(remotePath, (mkdirErr) => {
         if (mkdirErr) {
-          reject(new SshError('SFTP', `Failed to create "${remotePath}": ${mkdirErr.message}`))
+          reject(new SshError('SFTP', `Failed to create "${remotePath}": ${sftpReason(mkdirErr, true)}`))
           return
         }
         resolve()
@@ -849,7 +851,7 @@ export class RemoteShell {
     return this.withSftpTimeout<void>(`SFTP touch "${remotePath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.open(remotePath, 'wx', (openErr, handle) => {
         if (openErr) {
-          reject(new SshError('SFTP', `Failed to create "${remotePath}": ${openErr.message}`))
+          reject(new SshError('SFTP', `Failed to create "${remotePath}": ${sftpReason(openErr, true)}`))
           return
         }
         sftp.close(handle, () => resolve())
@@ -866,7 +868,7 @@ export class RemoteShell {
     return this.withSftpTimeout<void>(`SFTP chmod "${remotePath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.chmod(remotePath, parseInt(mode, 8), (chmodErr) => {
         if (chmodErr) {
-          reject(new SshError('SFTP', `Failed to set permissions on "${remotePath}": ${chmodErr.message}`))
+          reject(new SshError('SFTP', `Failed to set permissions on "${remotePath}": ${sftpReason(chmodErr)}`))
           return
         }
         resolve()
@@ -880,7 +882,7 @@ export class RemoteShell {
     return this.withSftpTimeout<void>(`SFTP rename "${fromPath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.rename(fromPath, toPath, (renameErr) => {
         if (renameErr) {
-          reject(new SshError('SFTP', `Failed to rename "${fromPath}": ${renameErr.message}`))
+          reject(new SshError('SFTP', `Failed to rename "${fromPath}": ${sftpReason(renameErr, true)}`))
           return
         }
         resolve()
@@ -894,7 +896,7 @@ export class RemoteShell {
     return this.withSftpTimeout<void>(`SFTP unlink "${remotePath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.unlink(remotePath, (unlinkErr) => {
         if (unlinkErr) {
-          reject(new SshError('SFTP', `Failed to delete "${remotePath}": ${unlinkErr.message}`))
+          reject(new SshError('SFTP', `Failed to delete "${remotePath}": ${sftpReason(unlinkErr)}`))
           return
         }
         resolve()
@@ -908,7 +910,7 @@ export class RemoteShell {
     return this.withSftpTimeout<void>(`SFTP rmdir "${remotePath}"`, DEFAULT_TIMEOUT_MS, (resolve, reject) => {
       sftp.rmdir(remotePath, (rmdirErr) => {
         if (rmdirErr) {
-          reject(new SshError('SFTP', `Failed to remove directory "${remotePath}": ${rmdirErr.message}`))
+          reject(new SshError('SFTP', `Failed to remove directory "${remotePath}": ${sftpReason(rmdirErr)}`))
           return
         }
         resolve()

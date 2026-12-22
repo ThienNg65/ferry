@@ -95,6 +95,21 @@ function run(action: () => void | Promise<void>): void {
   void action()
 }
 
+let afterClose: (() => void) | null = null
+
+function runAfterClose(action: () => void): void {
+  afterClose = action
+  open.value = false
+}
+
+function onCloseAutoFocus(event: Event): void {
+  const action = afterClose
+  if (!action) return
+  afterClose = null
+  event.preventDefault()
+  action()
+}
+
 const groups = computed<PaletteGroup[]>(() => {
   const actionItems: PaletteItem[] = [
     { id: 'act-new-tab', label: 'New tab', icon: 'i-lucide-plus', onSelect: () => run(() => sessions.openNewTab()) },
@@ -285,6 +300,25 @@ const groups = computed<PaletteGroup[]>(() => {
     })
   }
 
+  if (sessions.status === 'connected') {
+    const folderCommands: [string, string, string, (() => void) | undefined, typeof run | typeof runAfterClose][] = [
+      ['file-new-folder', 'New folder', 'i-lucide-folder-plus', paneActions?.newFolder, runAfterClose],
+      ['file-new-file', 'New file', 'i-lucide-file-plus', paneActions?.newFile, runAfterClose],
+      ['file-go-to-path', 'Go to path', 'i-lucide-corner-down-right', paneActions?.goToPath, runAfterClose],
+      ['file-refresh', 'Refresh', 'i-lucide-refresh-cw', paneActions?.refresh, run],
+      ['file-bookmark', 'Bookmark this folder', 'i-lucide-bookmark', paneActions?.bookmark, run]
+    ]
+    for (const [id, label, icon, action, start] of folderCommands) {
+      if (action) fileItems.push({ id, label, icon, onSelect: () => start(action) })
+    }
+    actionItems.push({
+      id: 'act-disconnect',
+      label: 'Disconnect',
+      icon: 'i-lucide-unplug',
+      onSelect: () => run(() => void sessions.requestDisconnectTabs([sessions.activeTabId]))
+    })
+  }
+
   const snippetItems: PaletteItem[] = companion.allSnippets.map((snip) => ({
     id: `snip-${snip.id}`,
     label: snip.label,
@@ -446,7 +480,7 @@ function onPaletteKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Command palette" :ui="{ content: 'max-w-lg' }">
+  <UModal v-model:open="open" title="Command palette" :ui="{ content: 'max-w-lg' }" :content="{ onCloseAutoFocus }">
     <template #content>
       <div data-command-palette class="flex flex-col divide-y divide-default" @keydown="onPaletteKeydown">
         <div class="p-1.5">
