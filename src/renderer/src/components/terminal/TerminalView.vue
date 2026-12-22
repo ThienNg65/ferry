@@ -98,8 +98,12 @@ function attachContainer(sessionId: string, el: Element | null): void {
   if (!inst) {
     return
   }
-  inst.term.open(el as HTMLElement)
   attachedSessions.add(sessionId)
+  if (inst.term.element) {
+    el.appendChild(inst.term.element)
+    return
+  }
+  inst.term.open(el as HTMLElement)
   if (inst.WebglAddonCtor) {
     try {
       const webgl = new inst.WebglAddonCtor()

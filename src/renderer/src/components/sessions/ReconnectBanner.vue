@@ -28,7 +28,9 @@ const activeTabQuickConnect = computed(() => {
 const showQuickConnectBanner = computed(() =>
   Boolean(
     activeTabQuickConnect.value &&
-      (sessions.status === 'disconnected' || (sessions.status === 'error' && sessions.activeTab.hadConnected))
+      (sessions.activeTab.workspaceRetained ||
+        sessions.status === 'disconnected' ||
+        (sessions.status === 'error' && sessions.activeTab.hadConnected))
   )
 )
 
@@ -60,9 +62,11 @@ async function onReconnectQuickConnect(): Promise<void> {
           aria-hidden="true"
         />
         <div class="min-w-0">
-          <div class="truncate text-row font-medium text-highlighted">
+          <div class="truncate text-row font-medium text-highlighted" role="status">
             {{
-              sessions.status === 'error'
+              sessions.connecting && sessions.status === 'connecting'
+                ? 'Reconnecting…'
+                : sessions.status === 'error'
                 ? sessions.activeTab.hadConnected
                   ? 'Connection lost:'
                   : 'Connection failed:'
@@ -84,6 +88,16 @@ async function onReconnectQuickConnect(): Promise<void> {
         </div>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <UButton
+          v-if="sessions.activeTab.workspaceRetained && sessions.status === 'connecting'"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          class="max-md:min-h-11"
+          @click="sessions.cancelConnect(sessions.activeTabId)"
+        >
+          Cancel
+        </UButton>
         <template v-if="activeTabSite">
           <UButton
             v-if="sessions.restoredSiteTabs.length > 1"

@@ -4,6 +4,7 @@ import type { FileEntry } from '@shared/contract'
 export interface DragPayload {
   side: 'local' | 'remote'
   entry: FileEntry
+  entries: FileEntry[]
 }
 
 // Module-scoped (not per-component) so every FileRow/FilePane instance shares
@@ -13,8 +14,8 @@ const payload = ref<DragPayload | null>(null)
 
 /** Shares drag state between the local and remote file panes. */
 export function useDragAndDrop() {
-  function startDrag(side: 'local' | 'remote', entry: FileEntry): void {
-    payload.value = { side, entry }
+  function startDrag(side: 'local' | 'remote', entry: FileEntry, entries: FileEntry[] = [entry]): void {
+    payload.value = { side, entry, entries }
   }
   function clearDrag(): void {
     payload.value = null
