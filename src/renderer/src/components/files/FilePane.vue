@@ -86,7 +86,8 @@ const {
   enqueueIntents,
   dismissTransferConflict,
   resolveTransferConflict,
-  transferEntry
+  withStartReport,
+  transferEntries
 } = useTransferIntents()
 
 const store = props.side === 'local' ? localFs : remoteFs
@@ -311,19 +312,16 @@ const sftpTargetInfo = computed<SftpTargetInfo | undefined>(() => {
   return { host: hostLabel }
 })
 
+function actionTargets(entry: FileEntry): FileEntry[] {
+  return store.selected.has(entry.path) && visibleSelectedEntries.value.length > 1 ? visibleSelectedEntries.value : [entry]
+}
+
 function onCopyFromRow(entry: FileEntry): void {
-  if (visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)) {
-    onCopyEntries(visibleSelectedEntries.value)
-    return
-  }
-  onCopyEntries([entry])
+  onCopyEntries(actionTargets(entry))
 }
 
 async function onCopyPath(mode: CopyPathMode, entry: FileEntry): Promise<void> {
-  const targets =
-    visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)
-      ? visibleSelectedEntries.value
-      : [entry]
+  const targets = actionTargets(entry)
   const text = formatCopiedPaths(targets, mode, {
     sftp: sftpTargetInfo.value,
     web: {
@@ -679,22 +677,12 @@ async function submitMkdir(): Promise<void> {
 }
 
 async function onTransfer(entry: FileEntry): Promise<void> {
-  await transferEntry(props.side, entry)
+  await transferEntries(props.side, actionTargets(entry))
 }
 
 /** Toolbar "Upload/Download N selected" — enqueues every selected row (files and folders alike). */
 async function onTransferSelected(): Promise<void> {
-  const sessionId = sessions.activeSessionId
-  if (!sessionId) return
-  const targets = visibleSelectedEntries.value
-  const intents: TransferIntent[] = []
-  for (const entry of targets) {
-    const intent = buildTransferIntent(props.side, entry, sessionId)
-    if (intent) intents.push(intent)
-  }
-  if (intents.length === 0) return
-  const targetStore = props.side === 'local' ? remoteFs : localFs
-  await checkAndQueueTransfers(intents, targetStore)
+  await transferEntries(props.side, visibleSelectedEntries.value)
 }
 
 async function onTail(entry: FileEntry): Promise<void> {
@@ -722,7 +710,7 @@ async function onEdit(entry: FileEntry): Promise<void> {
         : `${entry.name} is ${formatBytes(entry.size)}. Editing downloads the whole file first, which may take a while.`,
       confirmLabel: 'Edit anyway',
       secondaryLabel: 'Download instead',
-      secondaryAction: () => onTransfer(entry)
+      secondaryAction: () => transferEntries(props.side, [entry])
     })
     if (!proceed) {
       return
@@ -1090,7 +1078,7 @@ async function onDrop(event: DragEvent): Promise<void> {
   if (!payload || payload.side === props.side) {
     return
   }
-  await transferEntry(payload.side, payload.entry)
+  await transferEntries(payload.side, payload.entries)
 }
 
 async function moveInto(folder: FileEntry, fromPath: string, name: string): Promise<boolean> {
@@ -1109,7 +1097,7 @@ async function moveInto(folder: FileEntry, fromPath: string, name: string): Prom
   return true
 }
 
-async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], sessionId: string): Promise<void> {
+async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], sessionId: string, onQueued?: () => void): Promise<void> {
   if (intents.length === 0) return
   let targetEntries: FileEntry[] = []
   try {
@@ -1129,7 +1117,7 @@ async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], ses
       throw e
     }
   }
-  await checkAndQueueTransfers(intents, { entries: targetEntries })
+  await checkAndQueueTransfers(intents, { entries: targetEntries }, onQueued)
 }
 
 async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void> {
@@ -1195,8 +1183,12 @@ async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void
         await store.load(store.currentPath, { forceRefresh: true })
       }
     } else if (sessionId) {
-      const intent = buildTransferIntent(payload.side, payload.entry, sessionId, folder.path)
-      if (intent) await queueIntoFolder(folder, [intent], sessionId)
+      const intents: TransferIntent[] = []
+      for (const entry of payload.entries) {
+        const intent = buildTransferIntent(payload.side, entry, sessionId, folder.path)
+        if (intent) intents.push(intent)
+      }
+      await withStartReport(intents.length, (onQueued) => queueIntoFolder(folder, intents, sessionId, onQueued))
     }
   } catch (e) {
     if (stagedToCleanupOnError.length > 0) {
@@ -1288,11 +1280,7 @@ function onStartRename(entry: FileEntry): void {
  * selection (matching the keyboard Delete path); otherwise it removes just that one row. Unlike the
  * keyboard shortcut, this path always confirms first — it's a deliberate click, not a fast-path key. */
 function onRemoveEntry(entry: FileEntry): void {
-  if (visibleSelectedEntries.value.length > 1 && store.selected.has(entry.path)) {
-    void confirmDeleteEntries(visibleSelectedEntries.value)
-    return
-  }
-  void confirmDeleteEntries([entry])
+  void confirmDeleteEntries(actionTargets(entry))
 }
 
 async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
@@ -1604,6 +1592,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         @select-many="(paths: string[]) => store.selectPaths(paths)"
         @open="onOpen"
         @remove="onRemoveEntry"
+        :action-targets="actionTargets"
         @transfer="onTransfer"
         @tail="onTail"
         @rename="onRename"
@@ -1685,7 +1674,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
         :entry="previewEntry"
         :side="side"
         @tail="onTail"
-        @download="onTransfer"
+        @download="(entry: FileEntry) => transferEntries(props.side, [entry])"
         @edit="onEdit"
       />
       <ChmodDialog v-model:open="chmodOpen" :entry="chmodTarget" @submit="onSubmitChmod" />

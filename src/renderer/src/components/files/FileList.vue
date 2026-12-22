@@ -19,6 +19,7 @@ const props = defineProps<{
   filtered?: boolean
   visibilityFiltered?: boolean
   searchFiltered?: boolean
+  actionTargets?: (entry: FileEntry) => FileEntry[]
   transferIcon?: string
   showTail?: boolean
   allowExtract?: boolean
@@ -400,6 +401,7 @@ function startResize(key: ColumnKey, event: PointerEvent): void {
               :side="side"
               :active="active"
               :transfer-icon="transferIcon"
+              :action-targets="actionTargets"
               :show-tail="showTail"
               :allow-extract="allowExtract"
               :can-compare="canCompare"
