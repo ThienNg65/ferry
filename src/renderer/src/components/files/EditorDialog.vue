@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { Codemirror } from 'vue-codemirror'
 import {
   autocompletion,
@@ -189,6 +189,12 @@ function isTabDirty(key: string): boolean {
   )
 }
 
+watchEffect(() => {
+  sharedDialog.unsavedKeys.value = tabs.value.filter((t) => isTabDirty(t.key)).map((t) => t.key)
+})
+onScopeDispose(() => {
+  sharedDialog.unsavedKeys.value = []
+})
 const isDirty = computed(() => (activeKey.value ? isTabDirty(activeKey.value) : false))
 const isLocal = computed(() => activeTab.value?.kind === 'local')
 const isVirtual = computed(() => activeTab.value?.kind === 'virtual')
@@ -894,18 +900,23 @@ const viewport = ref({
 })
 
 const liveWidth = ref<number>(
-  clampModalDimension(prefs.config.layout.modalWidth, MIN_MODAL_WIDTH, viewport.value.width - 32) ??
+  clampModalDimension(prefs.config.layout.modalWidth, MIN_MODAL_WIDTH, Infinity) ??
     getMediumModalSize(viewport.value.width, viewport.value.height).width
 )
 const liveHeight = ref<number>(
-  clampModalDimension(prefs.config.layout.modalHeight, MIN_MODAL_HEIGHT, viewport.value.height - 32) ??
+  clampModalDimension(prefs.config.layout.modalHeight, MIN_MODAL_HEIGHT, Infinity) ??
     getMediumModalSize(viewport.value.width, viewport.value.height).height
+)
+
+const shownWidth = computed(
+  () => clampModalDimension(liveWidth.value, MIN_MODAL_WIDTH, viewport.value.width - 32) ?? liveWidth.value
+)
+const shownHeight = computed(
+  () => clampModalDimension(liveHeight.value, MIN_MODAL_HEIGHT, viewport.value.height - 32) ?? liveHeight.value
 )
 
 function onWindowResize(): void {
   viewport.value = { width: window.innerWidth, height: window.innerHeight }
-  liveWidth.value = clampModalDimension(liveWidth.value, MIN_MODAL_WIDTH, window.innerWidth - 32) ?? liveWidth.value
-  liveHeight.value = clampModalDimension(liveHeight.value, MIN_MODAL_HEIGHT, window.innerHeight - 32) ?? liveHeight.value
 }
 
 function setSizePreset(preset: 'medium' | 'large' | 'fullscreen'): void {
@@ -951,8 +962,10 @@ function onResizePointerDown(edge: ResizeEdge, e: PointerEvent): void {
   startY = e.clientY
   latestX = e.clientX
   latestY = e.clientY
-  startW = liveWidth.value
-  startH = liveHeight.value
+  startW = shownWidth.value
+  startH = shownHeight.value
+  liveWidth.value = startW
+  liveHeight.value = startH
   ;(e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId)
   window.addEventListener('pointermove', onResizePointerMove)
   window.addEventListener('pointerup', onResizePointerUp)
@@ -1004,12 +1017,12 @@ function onResizeKeydown(axis: 'x' | 'y', e: KeyboardEvent): void {
   if (axis === 'x' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault()
     const delta = e.key === 'ArrowRight' ? step : -step
-    liveWidth.value = clampModalDimension(liveWidth.value + delta, MIN_MODAL_WIDTH, maxW) ?? liveWidth.value
+    liveWidth.value = clampModalDimension(shownWidth.value + delta, MIN_MODAL_WIDTH, maxW) ?? liveWidth.value
     prefs.updateLayout({ modalWidth: liveWidth.value })
   } else if (axis === 'y' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     e.preventDefault()
     const delta = e.key === 'ArrowDown' ? step : -step
-    liveHeight.value = clampModalDimension(liveHeight.value + delta, MIN_MODAL_HEIGHT, maxH) ?? liveHeight.value
+    liveHeight.value = clampModalDimension(shownHeight.value + delta, MIN_MODAL_HEIGHT, maxH) ?? liveHeight.value
     prefs.updateLayout({ modalHeight: liveHeight.value })
   }
 }
@@ -1020,8 +1033,8 @@ const dialogContentProps = computed(() => ({
     : {
         'data-resizing': isResizing.value ? 'true' : undefined,
         style: {
-          width: `${liveWidth.value}px`,
-          height: `${liveHeight.value}px`
+          width: `${shownWidth.value}px`,
+          height: `${shownHeight.value}px`
         }
       }),
   onEscapeKeyDown: (e: KeyboardEvent) => {
@@ -1032,13 +1045,19 @@ const dialogContentProps = computed(() => ({
   }
 }))
 
+const headerUi = {
+  header: 'py-2.5 pe-14 sm:pe-14',
+  wrapper: 'min-w-0 flex-1',
+  title: 'truncate',
+  description: 'mt-0 text-xs'
+}
 const modalUi = computed(() =>
   isFullscreen.value
-    ? { content: 'flex flex-col', body: 'p-0 sm:p-0 flex-1 min-h-0 flex flex-col overflow-hidden', header: 'py-2.5' }
+    ? { ...headerUi, content: 'flex flex-col', body: 'p-0 sm:p-0 flex-1 min-h-0 flex flex-col overflow-hidden' }
     : {
+        ...headerUi,
         content: 'max-w-none max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col',
-        body: 'p-0 sm:p-0 flex-1 min-h-0 flex flex-col overflow-hidden',
-        header: 'py-2.5'
+        body: 'p-0 sm:p-0 flex-1 min-h-0 flex flex-col overflow-hidden'
       }
 )
 
@@ -1091,10 +1110,20 @@ onBeforeUnmount(() => {
   removeEditorCustomCss()
 })
 
+const filePath = computed(() =>
+  activeTab.value && activeTab.value.kind !== 'virtual'
+    ? activeTab.value.remotePath ?? activeTab.value.localTempPath ?? null
+    : null
+)
 const modalTitle = computed(() => {
   if (!activeTab.value) return 'Editor'
   if (activeTab.value.kind === 'virtual') return `Personalize: ${activeTab.value.title}`
-  return `Editing: ${activeTab.value.remotePath ?? activeTab.value.localTempPath ?? activeTab.value.title}`
+  return filePath.value?.split(/[\\/]/).pop() || activeTab.value.title
+})
+const modalDescription = computed(() => {
+  if (!filePath.value) return undefined
+  const cut = Math.max(filePath.value.lastIndexOf('/'), filePath.value.lastIndexOf('\\'))
+  return filePath.value.slice(0, cut) || '/'
 })
 </script>
 
@@ -1102,11 +1131,15 @@ const modalTitle = computed(() => {
   <UModal
     :open="open"
     :title="modalTitle"
+    :description="modalDescription"
     :fullscreen="isFullscreen"
     :content="dialogContentProps"
     :ui="modalUi"
     @update:open="onUpdateOpen"
   >
+    <template #description>
+      <span class="block truncate" :title="filePath ?? undefined">{{ modalDescription }}</span>
+    </template>
     <template #actions>
       <UBadge v-if="isDirty" color="warning" variant="subtle" size="sm">Unsaved</UBadge>
       <UTooltip v-if="canDiff" text="View diff against server">

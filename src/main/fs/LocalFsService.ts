@@ -3,6 +3,7 @@ import { createWriteStream, promises as fs, type WriteStream } from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { SshError } from '../ssh/errors'
+import { localReason } from '../errorReason'
 import { logSecurityEvent } from '../host/securityLog'
 import { isStoreManaged } from '../host/distribution'
 import { MAX_STAGE_DROP_DEPTH, MAX_STAGE_DROP_ENTRIES } from '../../shared/contract'
@@ -52,7 +53,7 @@ export async function list(dirPath?: string): Promise<FileListResult> {
     dirents = await fs.readdir(resolved, { withFileTypes: true })
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'NOT_FOUND' : 'UNKNOWN'
-    throw new SshError(code, `Cannot list "${resolved}": ${(e as Error).message}`)
+    throw new SshError(code, `Cannot list "${resolved}": ${localReason(e)}`)
   }
 
   const statted = await Promise.all(
@@ -115,7 +116,7 @@ export async function mkdir(dirPath: string): Promise<void> {
   try {
     await fs.mkdir(dirPath)
   } catch (e) {
-    throw new SshError('UNKNOWN', `Cannot create "${dirPath}": ${(e as Error).message}`)
+    throw new SshError('UNKNOWN', `Cannot create "${dirPath}": ${localReason(e)}`)
   }
 }
 
@@ -124,7 +125,7 @@ export async function touch(filePath: string): Promise<void> {
   try {
     await fs.writeFile(filePath, '', { flag: 'wx' })
   } catch (e) {
-    throw new SshError('UNKNOWN', `Cannot create "${filePath}": ${(e as Error).message}`)
+    throw new SshError('UNKNOWN', `Cannot create "${filePath}": ${localReason(e)}`)
   }
 }
 
@@ -148,7 +149,7 @@ export async function rename(fromPath: string, toPath: string, replace?: boolean
     await fs.rename(fromPath, toPath)
   } catch (e) {
     if (e instanceof SshError) throw e
-    throw new SshError('UNKNOWN', `Cannot rename "${fromPath}": ${(e as Error).message}`)
+    throw new SshError('UNKNOWN', `Cannot rename "${fromPath}": ${localReason(e)}`)
   }
 }
 
@@ -202,7 +203,7 @@ export async function writeFileText(filePath: string, content: string): Promise<
   try {
     await fs.writeFile(filePath, content, 'utf-8')
   } catch (e) {
-    throw new SshError('UNKNOWN', `Cannot write to "${filePath}": ${(e as Error).message}`)
+    throw new SshError('UNKNOWN', `Cannot write to "${filePath}": ${localReason(e)}`)
   }
 }
 
@@ -238,7 +239,7 @@ export async function remove(targetPath: string, isDir: boolean): Promise<void> 
       await fs.unlink(targetPath)
     }
   } catch (e) {
-    throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${(e as Error).message}`)
+    throw new SshError('UNKNOWN', `Cannot delete "${targetPath}": ${localReason(e)}`)
   }
 }
 
@@ -257,7 +258,7 @@ export async function copyLocal(
     targetStat = await fs.stat(resolvedTargetDir)
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'NOT_FOUND' : 'UNKNOWN'
-    throw new SshError(code, `Target directory "${resolvedTargetDir}" is not accessible: ${(e as Error).message}`)
+    throw new SshError(code, `Target directory "${resolvedTargetDir}" is not accessible: ${localReason(e)}`)
   }
   if (!targetStat.isDirectory()) {
     throw new SshError('VALIDATION', `Target "${resolvedTargetDir}" is not a directory`)
@@ -386,7 +387,7 @@ export async function listRecursive(
     await walk(dirPath, '')
   } catch (e) {
     const code = (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'NOT_FOUND' : 'UNKNOWN'
-    throw new SshError(code, `Cannot list "${dirPath}": ${(e as Error).message}`)
+    throw new SshError(code, `Cannot list "${dirPath}": ${localReason(e)}`)
   }
   return results
 }
@@ -396,7 +397,7 @@ export async function mkdirRecursive(dirPath: string): Promise<void> {
   try {
     await fs.mkdir(dirPath, { recursive: true })
   } catch (e) {
-    throw new SshError('UNKNOWN', `Cannot create "${dirPath}": ${(e as Error).message}`)
+    throw new SshError('UNKNOWN', `Cannot create "${dirPath}": ${localReason(e)}`)
   }
 }
 
