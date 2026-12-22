@@ -1,3 +1,5 @@
+import { shallowReactive, toRaw } from 'vue'
+
 export interface PaneActions {
   selectedCount: () => number
   rename: () => void
@@ -7,14 +9,19 @@ export interface PaneActions {
   copy?: () => void
   paste?: () => void
   canPaste?: () => boolean
+  newFolder?: () => void
+  newFile?: () => void
+  goToPath?: () => void
+  refresh?: () => void
+  bookmark?: () => void
 }
 
-const registry = new Map<'local' | 'remote', PaneActions>()
+const registry = shallowReactive(new Map<'local' | 'remote', PaneActions>())
 
 export function registerPaneActions(side: 'local' | 'remote', actions: PaneActions): () => void {
   registry.set(side, actions)
   return () => {
-    if (registry.get(side) === actions) {
+    if (toRaw(registry).get(side) === actions) {
       registry.delete(side)
     }
   }
