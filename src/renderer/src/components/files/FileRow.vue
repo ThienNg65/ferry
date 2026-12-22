@@ -33,7 +33,7 @@ const props = defineProps<{
   webRootPath?: string
 }>()
 
-const { startDrag, clearDrag } = useDragAndDrop()
+const { startDrag, clearDrag, getDragPayload } = useDragAndDrop()
 const ui = useUiStore()
 
 /**
@@ -51,7 +51,7 @@ function onDragStart(event: DragEvent): void {
   const entries = targets()
   startDrag(props.side, props.entry, entries)
   if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'copy'
+    event.dataTransfer.effectAllowed = 'copyMove'
     event.dataTransfer.setData('text/plain', props.entry.name)
     if (entries.length > 1) showDragCount(event.dataTransfer, entries.length)
   }
@@ -104,6 +104,8 @@ const dropHover = ref(false)
 function onRowDragOver(event: DragEvent): void {
   if (props.entry.isDir) {
     event.preventDefault()
+    const payload = getDragPayload()
+    if (payload && event.dataTransfer) event.dataTransfer.dropEffect = payload.side === props.side ? 'move' : 'copy'
     dropHover.value = true
   }
 }

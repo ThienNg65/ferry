@@ -9,6 +9,7 @@ export interface SuccessOptions {
   log?: boolean
   unread?: boolean
   copyKey?: string
+  action?: NotificationAction
 }
 
 export interface ErrorOptions {
@@ -50,6 +51,25 @@ export function useNotify() {
         return
       }
       history.add({ kind: 'success', title, description, unread: opts.unread === true })
+      const action = opts.action
+      if (action) {
+        const shown = toast.add({
+          title,
+          description,
+          color: 'success',
+          icon: 'i-lucide-circle-check',
+          duration: 10_000,
+          actions: [{
+            label: action.label,
+            color: 'neutral' as const,
+            variant: 'outline' as const,
+            onClick: () => {
+              toast.remove(shown.id)
+              action.onClick()
+            }
+          }]
+        })
+      }
       announce(description ? `${title}. ${description}` : title)
     },
     error(title: string, description?: string, opts: ErrorOptions = {}): void {

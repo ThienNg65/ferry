@@ -5,6 +5,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { INVOKE_CHANNELS, type FileEntry } from '@shared/contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke, IpcError } from '../../../api'
+import { useCompanionStore } from '../../../stores/companion.store'
 import { useBookmarksStore } from '../../../stores/bookmarks.store'
 import { useLocalFsStore } from '../../../stores/localFs.store'
 import { useRemoteFsStore } from '../../../stores/remoteFs.store'
@@ -14,9 +15,11 @@ import FilePane from '../FilePane.vue'
 import FileRow from '../FileRow.vue'
 
 const notifyError = vi.hoisted(() => vi.fn())
-vi.mock('../../../composables/useConfirm', () => ({ useConfirm: () => vi.fn() }))
+const notifySuccess = vi.hoisted(() => vi.fn())
+const confirmMock = vi.hoisted(() => vi.fn())
+vi.mock('../../../composables/useConfirm', () => ({ useConfirm: () => confirmMock }))
 vi.mock('../../../composables/useNotify', () => ({
-  useNotify: () => ({ success: vi.fn(), error: notifyError, prompt: vi.fn() })
+  useNotify: () => ({ success: notifySuccess, error: notifyError, prompt: vi.fn() })
 }))
 vi.mock('../../../api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../api')>(),
@@ -177,14 +180,78 @@ describe('actions on a selected row apply to the whole selection', () => {
     expect(enqueued()).toEqual(remoteEntries.map((entry) => entry.path))
   })
 
-  it('still moves only the dragged row within one pane', async () => {
+  const renames = () => vi.mocked(invoke).mock.calls
+    .filter(([channel]) => channel === INVOKE_CHANNELS.fsRemoteRename)
+    .map(([, , from, to, replace]) => [from, to, replace])
+
+  function select(first: string, second: string): void {
+    const remoteFs = useRemoteFsStore()
+    remoteFs.selectOnly(first)
+    remoteFs.toggleSelect(second)
+  }
+
+  async function moveSelectionInto(folder: FileEntry): Promise<VueWrapper> {
     const remote = mountPane('remote')
+    await flushPromises()
+    select('/remote/b.txt', '/remote/c.txt')
+    await flushPromises()
+    await drag(remote, 'b.txt')
+    remote.getComponent(FileList).vm.$emit('drop-on', folder, dragEvent())
+    await flushPromises()
+    return remote
+  }
+
+  it('moves the whole selection without replacing, and undo puts it back', async () => {
+    await moveSelectionInto(remoteFolder)
+    expect(renames()).toEqual([
+      ['/remote/b.txt', '/remote/sub/b.txt', false],
+      ['/remote/c.txt', '/remote/sub/c.txt', false]
+    ])
+    expect(notifySuccess).toHaveBeenCalledWith('Moved 2 items to sub/', undefined, expect.anything())
+
+    vi.mocked(invoke).mockClear()
+    notifySuccess.mock.calls[0][2].action.onClick()
+    await flushPromises()
+    expect(renames()).toEqual([
+      ['/remote/sub/b.txt', '/remote/b.txt', false],
+      ['/remote/sub/c.txt', '/remote/c.txt', false]
+    ])
+  })
+
+  it('refuses a folder that is part of the selection', async () => {
+    const remote = mountPane('remote')
+    await flushPromises()
+    select('/remote/b.txt', '/remote/sub')
     await flushPromises()
     await drag(remote, 'b.txt')
     remote.getComponent(FileList).vm.$emit('drop-on', remoteFolder, dragEvent())
     await flushPromises()
-    const moves = vi.mocked(invoke).mock.calls.filter(([channel]) => channel === INVOKE_CHANNELS.fsRemoteRename)
-    expect(moves).toEqual([[INVOKE_CHANNELS.fsRemoteRename, 'server-a', '/remote/b.txt', '/remote/sub/b.txt']])
+    expect(renames()).toEqual([])
+    expect(notifyError).toHaveBeenCalledOnce()
+  })
+
+  it('reports a partly failed move and offers undo only for what moved', async () => {
+    const answer = vi.mocked(invoke).getMockImplementation()!
+    vi.mocked(invoke).mockImplementation(async (channel, ...args) => {
+      if (channel === INVOKE_CHANNELS.fsRemoteRename && args[1] === '/remote/c.txt') {
+        throw new Error('already exists')
+      }
+      return answer(channel, ...args)
+    })
+    await moveSelectionInto(remoteFolder)
+    expect(notifyError).toHaveBeenCalledWith('1 of 2 items could not be moved', 'c.txt: already exists')
+    expect(notifySuccess).toHaveBeenCalledWith('Moved b.txt to sub/', undefined, expect.anything())
+  })
+
+  it('asks before moving on Production', async () => {
+    const companion = useCompanionStore()
+    vi.spyOn(companion, 'isProd', 'get').mockReturnValue(true)
+    await moveSelectionInto(remoteFolder)
+    expect(renames()).toEqual([])
+    expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Move 2 items to sub/?',
+      items: ['/remote/b.txt', '/remote/c.txt']
+    }))
   })
 
   it.each(['row action', 'pane drop', 'folder drop'])('reports how many were queued when a %s fails part-way', async (path) => {

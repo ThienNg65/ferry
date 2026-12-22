@@ -891,6 +891,7 @@ function onDragOver(event: DragEvent): void {
   const payload = getDragPayload()
   if (payload && payload.side !== props.side && sessions.status === 'connected') {
     event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
     isDropTarget.value = true
   }
 }
@@ -1091,12 +1092,16 @@ async function onDrop(event: DragEvent): Promise<void> {
   await transferEntries(payload.side, payload.entries)
 }
 
-async function moveInto(folder: FileEntry, fromPath: string, name: string): Promise<boolean> {
-  if (fromPath === folder.path || name === '' || name.includes('/') || name.includes('\\')) return false
+function pathInside(folder: FileEntry, name: string): string {
   const sep = folder.path.includes('\\') ? '\\' : '/'
-  const toPath = `${folder.path.replace(/[/\\]$/, '')}${sep}${name}`
+  return `${folder.path.replace(/[/\\]$/, '')}${sep}${name}`
+}
+
+async function moveInto(folder: FileEntry, fromPath: string, name: string, sessionId = sessions.activeSessionId): Promise<boolean> {
+  if (fromPath === folder.path || name === '' || name.includes('/') || name.includes('\\')) return false
+  const toPath = pathInside(folder, name)
   if (props.side === 'remote') {
-    await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessions.activeSessionId, fromPath, toPath)
+    await invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, fromPath, toPath, false)
   } else {
     const listing = await invoke<FileListResult>(INVOKE_CHANNELS.fsLocalList, folder.path)
     if (listing.entries.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
@@ -1105,6 +1110,80 @@ async function moveInto(folder: FileEntry, fromPath: string, name: string): Prom
     await invoke<void>(INVOKE_CHANNELS.fsLocalRename, fromPath, toPath)
   }
   return true
+}
+
+async function movePaneItems(folder: FileEntry, entries: FileEntry[]): Promise<void> {
+  if (entries.some((entry) => entry.path === folder.path)) {
+    if (entries.length > 1) notify.error('Move failed', `"${folder.name}" is part of the selection.`, { transient: true })
+    return
+  }
+  const remote = props.side === 'remote'
+  const sessionId = sessions.activeSessionId
+  if (remote && !sessionId) return
+  const sourceDir = store.currentPath
+
+  const refresh = async (): Promise<void> => {
+    for (const dir of [sourceDir, folder.path]) {
+      if (remote) await remoteFs.refreshSessionIfViewing(sessionId!, dir)
+      else await localFs.refreshIfViewing(dir)
+    }
+  }
+
+  const each = async (items: FileEntry[], step: (entry: FileEntry) => Promise<unknown>) => {
+    const done: FileEntry[] = []
+    const failures: string[] = []
+    for (const entry of items) {
+      try {
+        if ((await step(entry)) !== false) done.push(entry)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        failures.push(items.length > 1 ? `${entry.name}: ${message}` : message)
+      }
+    }
+    return { done, failures }
+  }
+
+  const undo = async (moved: FileEntry[]): Promise<void> => {
+    const { failures } = await each(moved, (entry) => {
+      const from = pathInside(folder, entry.name)
+      return remote
+        ? invoke<void>(INVOKE_CHANNELS.fsRemoteRename, sessionId, from, entry.path, false)
+        : invoke<void>(INVOKE_CHANNELS.fsLocalRename, from, entry.path, false)
+    })
+    if (failures.length) {
+      notify.error(`${failures.length} of ${moved.length} items could not be moved back`, failures.join('; '))
+    }
+    await refresh()
+  }
+
+  const move = async (): Promise<void> => {
+    const { done, failures } = await each(entries, (entry) => moveInto(folder, entry.path, entry.name, sessionId))
+    if (failures.length) {
+      notify.error(
+        entries.length === 1 ? 'Move failed' : `${failures.length} of ${entries.length} items could not be moved`,
+        failures.join('; ')
+      )
+    }
+    if (!done.length) return
+    notify.success(`Moved ${done.length === 1 ? done[0].name : `${done.length} items`} to ${folder.name}/`, undefined, {
+      action: { label: 'Undo', onClick: () => void undo(done) }
+    })
+    await refresh()
+  }
+
+  if (remote && companion.isProd) {
+    const what = entries.length === 1 ? entries[0].name : `${entries.length} items`
+    await confirm({
+      title: `Move ${what} to ${folder.name}/?`,
+      prodWarning: `Connected to ${companion.prodSiteLabel}. Moving files on Production takes effect at once.`,
+      body: `Move into ${folder.path}.`,
+      items: entries.map((entry) => entry.path),
+      confirmLabel: 'Move',
+      action: move
+    })
+    return
+  }
+  await move()
 }
 
 async function queueIntoFolder(folder: FileEntry, intents: TransferIntent[], sessionId: string, onQueued?: () => void): Promise<void> {
@@ -1188,10 +1267,7 @@ async function onDropOnFolder(folder: FileEntry, event: DragEvent): Promise<void
     clearDrag()
     if (!payload) return
     if (payload.side === props.side) {
-      if (await moveInto(folder, payload.entry.path, payload.entry.name)) {
-        moved = true
-        await store.load(store.currentPath, { forceRefresh: true })
-      }
+      await movePaneItems(folder, payload.entries)
     } else if (sessionId) {
       const intents: TransferIntent[] = []
       for (const entry of payload.entries) {
