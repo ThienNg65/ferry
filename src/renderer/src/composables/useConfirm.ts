@@ -6,6 +6,7 @@ export interface ConfirmOptions {
   prodWarning?: string
   items?: string[]
   confirmLabel?: string
+  cancelLabel?: string
   confirmColor?: 'primary' | 'error' | 'warning'
   destructive?: boolean
   action?: () => Promise<void>

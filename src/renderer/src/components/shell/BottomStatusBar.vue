@@ -24,6 +24,7 @@ const license = useLicenseStore()
 
 const popoverOpen = ref(false)
 const isConnected = computed(() => sessions.status === 'connected')
+const workspaceAvailable = computed(() => sessions.workspaceAvailable)
 
 const totalSpeedBytesPerSec = computed(() => {
   let total = 0
@@ -41,11 +42,11 @@ const hostStatusLabel = computed(() => {
 })
 
 function isDrawerActive(target: DockTab): boolean {
-  return isConnected.value && !dock.collapsed.value && dock.tab.value === target
+  return workspaceAvailable.value && !dock.collapsed.value && dock.tab.value === target
 }
 
 function toggleDrawer(target: DockTab): void {
-  if (!isConnected.value) return
+  if (!workspaceAvailable.value) return
   if (!dock.collapsed.value && dock.tab.value === target) {
     dock.collapseDock()
   } else {
@@ -114,7 +115,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         <button
           type="button"
           aria-label="Transfers"
-          :disabled="!isConnected"
+          :disabled="!workspaceAvailable"
           :aria-pressed="isDrawerActive('transfers')"
           class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
@@ -139,7 +140,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         <button
           type="button"
           aria-label="Activity"
-          :disabled="!isConnected"
+          :disabled="!workspaceAvailable"
           :aria-pressed="isDrawerActive('activity')"
           class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
@@ -162,7 +163,7 @@ const toolPlacements: { label: string; value: ToolPlacement }[] = [
         <button
           type="button"
           aria-label="Edits"
-          :disabled="!isConnected"
+          :disabled="!workspaceAvailable"
           :aria-pressed="isDrawerActive('edits')"
           class="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium transition-colors active:opacity-80 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="
