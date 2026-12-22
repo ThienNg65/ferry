@@ -51,14 +51,17 @@ describe('transfer panel summary and bulk actions', () => {
     add('a', 'progress')
     add('b', 'paused')
     add('c', 'done')
+    add('q', 'queued')
 
     await useTransferQueueStore().pauseAll()
     await useTransferQueueStore().cancelAll()
 
     expect(vi.mocked(api.invoke).mock.calls).toEqual([
+      [INVOKE_CHANNELS.transferPause, 'q'],
       [INVOKE_CHANNELS.transferPause, 'a'],
-      [INVOKE_CHANNELS.transferCancel, 'a'],
-      [INVOKE_CHANNELS.transferCancel, 'b']
+      [INVOKE_CHANNELS.transferCancel, 'b'],
+      [INVOKE_CHANNELS.transferCancel, 'q'],
+      [INVOKE_CHANNELS.transferCancel, 'a']
     ])
   })
 

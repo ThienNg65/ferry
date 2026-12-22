@@ -170,6 +170,11 @@ interface TransferQueueState {
   unsubscribeSidecarDisconnected: (() => void) | null
 }
 
+function waitingFirst(items: Map<string, TransferItemState>): TransferItemState[] {
+  const moving = (item: TransferItemState): number => Number(item.state === 'started' || item.state === 'progress')
+  return [...items.values()].sort((a, b) => moving(a) - moving(b))
+}
+
 export const useTransferQueueStore = defineStore('transferQueue', {
   state: (): TransferQueueState => ({
     items: new Map(),
@@ -394,7 +399,7 @@ export const useTransferQueueStore = defineStore('transferQueue', {
     },
 
     async pauseAll(): Promise<void> {
-      for (const item of [...this.items.values()]) {
+      for (const item of waitingFirst(this.items)) {
         if (item.state === 'queued' || item.state === 'started' || item.state === 'progress') {
           await this.pause(item.transferId)
         }
@@ -402,7 +407,7 @@ export const useTransferQueueStore = defineStore('transferQueue', {
     },
 
     async cancelAll(): Promise<void> {
-      for (const item of [...this.items.values()]) {
+      for (const item of waitingFirst(this.items)) {
         if (['queued', 'started', 'progress', 'paused'].includes(item.state)) {
           await this.cancel(item.transferId)
         }

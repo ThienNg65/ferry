@@ -5,6 +5,7 @@ import { host } from '../host/host'
 import { SessionManager } from '../ssh/SessionManager'
 import type { RemoteShell } from '../ssh/RemoteShell'
 import { SshError } from '../ssh/errors'
+import { localReason, sftpReason } from '../errorReason'
 import { commitRemoteFile } from '../fs/RemoteFsService'
 import { cleanupStagedDropPath, listRecursive, mkdirRecursive as mkdirLocalRecursive } from '../fs/LocalFsService'
 import { assertSafeLocalDownloadHandle, assertSafeLocalDownloadPath, ensureSafeLocalDownloadDirectory, prepareSafeLocalDownloadRoot } from './safeLocalDownload'
@@ -975,7 +976,8 @@ export class TransferQueue {
       (cancelled ? job.controller.signal.reason === INTERRUPT_REASON : CONNECTION_LOSS_PATTERN.test(message))
     const paused = interrupted || (cancelled && !job.cancelRequested && job.controller.signal.reason === PAUSE_REASON)
     if (paused) this.paused.add(job.transferId)
-    job.retryError = interrupted ? CONNECTION_LOST : cancelled ? undefined : message
+    const reason = typeof (error as { code?: unknown }).code === 'number' ? sftpReason(error as Error) : localReason(error)
+    job.retryError = interrupted ? CONNECTION_LOST : cancelled ? undefined : error instanceof Error ? reason : message
     job.restartRequired = (cancelled && !paused) || error instanceof TransferRestartRequired
     this.rememberRetryable(job)
     const cleanupPromise = cancelled && !paused ? this.cleanupStaging(job) : Promise.resolve()
