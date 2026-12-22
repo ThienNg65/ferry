@@ -28,6 +28,7 @@ import { useTailStreamsStore } from './tailStreams.store'
 import { useSitesStore } from './sites.store'
 import { useMonitorStore } from './monitor.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
+import { askToEndWork, listActiveWork } from '../utils/activeWork'
 import {
   resolveConnectionFilterKey,
   resolveLegacyConnectionFilterKey,
@@ -792,8 +793,40 @@ export const useSessionsStore = defineStore('sessions', {
       void this.persistOpenTabs()
     },
 
+    workInTabs(tabIds: string[]): string[] {
+      const sessionIds = new Set(
+        this.tabs
+          .filter((t) => tabIds.includes(t.tabId))
+          .flatMap((t) => [t.sessionId, t.disconnectedSessionId])
+          .filter((id): id is string => Boolean(id))
+      )
+      return listActiveWork(sessionIds)
+    },
+
+    async requestCloseTab(tabId: string): Promise<void> {
+      const work = this.workInTabs([tabId])
+      if (work.length && !(await askToEndWork('Close this tab?', 'Close tab', work))) return
+      await this.closeTab(tabId)
+    },
+
+    async requestDisconnectTabs(tabIds: string[]): Promise<boolean> {
+      const work = this.workInTabs(tabIds)
+      if (work.length && !(await askToEndWork('Disconnect?', 'Disconnect', work))) return false
+      for (const tabId of tabIds) {
+        await this.disconnectTab(tabId)
+      }
+      return true
+    },
+
     async connect(input: QuickConnectInput): Promise<void> {
       const tab = this.activeTab
+      const sameServer =
+        tab.siteId === null &&
+        tab.quickConnectInput?.host === input.host &&
+        tab.quickConnectInput.port === input.port &&
+        tab.quickConnectInput.username === input.username
+      const work = sameServer ? [] : this.workInTabs([tab.tabId])
+      if (work.length && !(await askToEndWork('Connect to a different server?', 'Disconnect and connect', work))) return
       const priorQuickConnect = tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
       const sanitized = sanitizeQuickConnectInput(input)
       tab.quickConnectInput = sanitized
@@ -1033,8 +1066,10 @@ export const useSessionsStore = defineStore('sessions', {
       if (!this.tabs.some((t) => t.tabId === keepTabId)) {
         return
       }
-      this.setActiveTab(keepTabId)
       const toClose = this.tabs.filter((t) => t.tabId !== keepTabId)
+      const work = this.workInTabs(toClose.map((t) => t.tabId))
+      if (work.length && !(await askToEndWork('Close other tabs?', 'Close tabs', work))) return
+      this.setActiveTab(keepTabId)
       // Every closeTab updates the visible tab list before its first await.
       // Do not serialize native SSH shutdowns: one hung close must not block the rest.
       const closing = toClose.map((tab) => this.closeTab(tab.tabId, false))

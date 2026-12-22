@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onScopeDispose, onUnmounted, ref, watch } from 'vue'
 import { en } from '@nuxt/ui/locale'
 import { extendLocale } from '@nuxt/ui/composables'
 import { EVENT_CHANNELS, INVOKE_CHANNELS, LEGAL_POLICY_VERSION } from '@shared/contract'
@@ -22,6 +22,8 @@ import { useSettingsDialog } from './composables/useSettingsDialog'
 import { useHistoryDialog } from './composables/useHistoryDialog'
 import { useShortcutsDialog } from './composables/useShortcutsDialog'
 import { useEditorDialog } from './composables/useEditorDialog'
+import { registerWindowCloseGuard } from './bridge/neutralinoApi'
+import { confirmWindowClose } from './utils/windowCloseGuard'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
 import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
@@ -334,7 +336,7 @@ function onCloseTabShortcut(event: KeyboardEvent): void {
   if (event.repeat || document.querySelector('[role="dialog"]')) {
     return
   }
-  void sessions.closeTab(sessions.activeTabId)
+  void sessions.requestCloseTab(sessions.activeTabId)
 }
 
 function onTabShortcut(event: KeyboardEvent): void {
@@ -419,6 +421,8 @@ function onTabShortcut(event: KeyboardEvent): void {
     sessions.setActiveTab(tabs[(index + step + tabs.length) % tabs.length].tabId)
   }
 }
+
+onScopeDispose(registerWindowCloseGuard(confirmWindowClose))
 
 onMounted(() => {
   const settingsReady = settingsStore.fetch().catch((err) => {

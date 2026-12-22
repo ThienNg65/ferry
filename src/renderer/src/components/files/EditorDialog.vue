@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onScopeDispose, reactive, ref, shallowRef, watch, watchEffect } from 'vue'
 import { Codemirror } from 'vue-codemirror'
 import {
   autocompletion,
@@ -189,6 +189,12 @@ function isTabDirty(key: string): boolean {
   )
 }
 
+watchEffect(() => {
+  sharedDialog.unsavedKeys.value = tabs.value.filter((t) => isTabDirty(t.key)).map((t) => t.key)
+})
+onScopeDispose(() => {
+  sharedDialog.unsavedKeys.value = []
+})
 const isDirty = computed(() => (activeKey.value ? isTabDirty(activeKey.value) : false))
 const isLocal = computed(() => activeTab.value?.kind === 'local')
 const isVirtual = computed(() => activeTab.value?.kind === 'virtual')
