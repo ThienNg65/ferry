@@ -91,6 +91,11 @@ const allTabs: { id: TabId; label: string; icon: string }[] = [
 ]
 const tabs = computed(() => allTabs.filter((t) => !(t.id === 'license' && licenseStore.storeBuild)))
 const activeTab = ref<TabId>('appearance')
+watch(tabs, (availableTabs) => {
+  if (!availableTabs.some((tab) => tab.id === activeTab.value)) {
+    activeTab.value = 'appearance'
+  }
+}, { flush: 'sync' })
 const showCustomPicker = ref(false)
 
 const knownHosts = ref<KnownHostEntry[]>([])
