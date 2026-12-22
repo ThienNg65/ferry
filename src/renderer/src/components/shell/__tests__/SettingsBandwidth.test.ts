@@ -144,6 +144,8 @@ describe('SettingsDialog bandwidth speed limit units', () => {
 
     expect(invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.settingsSetBandwidthLimit, null)
     expect(settings.bandwidthLimitKBps).toBeNull()
+  })
+
   it('blocks free users from enabling the default proxy before editing its fields', async () => {
     const license = useLicenseStore()
     const guard = vi.spyOn(license, 'guard').mockReturnValue(false)
@@ -191,7 +193,5 @@ describe('SettingsDialog bandwidth speed limit units', () => {
     await flushPromises()
 
     expect(notifyMocks.error).not.toHaveBeenCalled()
-  })
-
   })
 })
