@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Filter and dispatch ferry-scrum-event to ThienLabs
-        uses: actions/github-script@d7906e4ad0b7e22a4d4d4ec025d9f5b3f883e94b # v7.0.1
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           DISPATCH_TOKEN: ${{ secrets.TOKEN }}
         with:
