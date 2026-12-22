@@ -67,9 +67,10 @@ function emitBatchSummary(allOutcomes: TransferItemState[], notify: ReturnType<t
     const action = { label: 'Show', onClick: () => useDockState().openDock('transfers') }
     if (total === 1) {
       const only = failed[0]
+      const name = basename(only.remotePath || only.localPath)
       notify.error(
         only.kind === 'download' ? 'Download failed' : 'Upload failed',
-        only.error ?? basename(only.remotePath || only.localPath),
+        name && only.error ? `${name}: ${only.error}` : (only.error ?? name),
         { action }
       )
     } else {

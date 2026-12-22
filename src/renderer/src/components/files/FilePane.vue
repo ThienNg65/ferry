@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isRpcTimeout, longOperationError } from '../../utils/longOperation'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type {
@@ -110,6 +111,8 @@ watch(headerRef, (el) => {
 onBeforeUnmount(() => headerObserver?.disconnect())
 const fileListRef = ref<InstanceType<typeof FileList> | null>(null)
 const showNewFolder = ref(false)
+const newEntryError = ref('')
+const creatingEntry = ref(false)
 const newEntryKind = ref<'folder' | 'file'>('folder')
 const newFolderName = ref('')
 const isDropTarget = ref(false)
@@ -386,7 +389,7 @@ async function onPaste(): Promise<void> {
     if (e instanceof IpcError && e.code === 'CANCELLED') {
       return
     }
-    notify.error('Paste failed', e instanceof Error ? e.message : String(e))
+    notify.error('Paste failed', longOperationError(e))
   }
 }
 
@@ -652,27 +655,35 @@ function onSelect(path: string, event: MouseEvent): void {
 function onMkdirClick(): void {
   newEntryKind.value = 'folder'
   newFolderName.value = ''
+  newEntryError.value = ''
   showNewFolder.value = true
 }
 
 function onTouchClick(): void {
   newEntryKind.value = 'file'
   newFolderName.value = ''
+  newEntryError.value = ''
   showNewFolder.value = true
 }
 
 async function submitMkdir(): Promise<void> {
   const name = newFolderName.value.trim()
   const kind = newEntryKind.value
-  showNewFolder.value = false
-  if (!name) return
+  if (!name) {
+    showNewFolder.value = false
+    return
+  }
+  if (creatingEntry.value) return
+  creatingEntry.value = true
+  newEntryError.value = ''
   try {
     store.setError(null)
     await (kind === 'file' ? store.touch(name) : store.mkdir(name))
+    showNewFolder.value = false
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    notify.error(kind === 'file' ? 'Could not create file' : 'Could not create folder', message)
-    store.setError(message)
+    newEntryError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    creatingEntry.value = false
   }
 }
 
@@ -801,8 +812,7 @@ async function onCompress(entry: FileEntry): Promise<void> {
     }
     notify.success('Compressed', `${entry.name} → ${zipName}`)
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
-    notify.error('Compress failed', message)
+    notify.error('Compress failed', longOperationError(e))
   }
 }
 
@@ -821,7 +831,7 @@ async function performExtract(
     await remoteFs.refreshSessionIfViewing(sessionId, targetParentPath)
     notify.success('Extracted', `${entry.name} → ${folderName}`)
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e)
+    const message = longOperationError(e)
     if (sessions.activeSessionId === sessionId) {
       remoteFs.setError(message)
     }
@@ -1304,16 +1314,20 @@ async function confirmDeleteEntries(entries: FileEntry[]): Promise<void> {
     confirmColor: 'error',
     destructive: true,
     action: async () => {
-      if (sessionId) {
-        if (!sessions.tabs.some((tab) => tab.sessionId === sessionId && tab.status === 'connected')) {
-          throw new Error('The original server connection ended. Reconnect and select the items again.')
+      try {
+        if (sessionId) {
+          if (!sessions.tabs.some((tab) => tab.sessionId === sessionId && tab.status === 'connected')) {
+            throw new Error('The original server connection ended. Reconnect and select the items again.')
+          }
+          if (single) await remoteFs.remove(single, sessionId)
+          else await remoteFs.removeMany(targets, sessionId)
+        } else if (single) {
+          await localFs.remove(single)
+        } else {
+          await localFs.removeMany(targets)
         }
-        if (single) await remoteFs.remove(single, sessionId)
-        else await remoteFs.removeMany(targets, sessionId)
-      } else if (single) {
-        await localFs.remove(single)
-      } else {
-        await localFs.removeMany(targets)
+      } catch (e) {
+        throw isRpcTimeout(e) ? new Error(longOperationError(e)) : e
       }
     }
   })
@@ -1531,7 +1545,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
       <Transition name="slide-down">
         <div
           v-if="showNewFolder"
-          class="flex items-center gap-2 border-b border-muted px-3 py-1.5"
+          class="flex flex-wrap items-center gap-2 border-b border-muted px-3 py-1.5"
           :class="ui.glassUiEnabled ? 'ferry-glass-well' : ''"
         >
           <UInput
@@ -1543,7 +1557,8 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             @keyup.enter="submitMkdir"
             @keyup.esc="showNewFolder = false"
           />
-          <UButton size="xs" @click="submitMkdir">Create</UButton>
+          <UButton size="xs" :loading="creatingEntry" @click="submitMkdir">Create</UButton>
+          <p v-if="newEntryError" role="alert" class="w-full break-words text-meta text-error">{{ newEntryError }}</p>
         </div>
       </Transition>
       <Transition name="slide-down">
