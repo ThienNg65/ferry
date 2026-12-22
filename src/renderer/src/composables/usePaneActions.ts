@@ -7,6 +7,11 @@ export interface PaneActions {
   copy?: () => void
   paste?: () => void
   canPaste?: () => boolean
+  newFolder?: () => void
+  newFile?: () => void
+  goToPath?: () => void
+  refresh?: () => void
+  bookmark?: () => void
 }
 
 const registry = new Map<'local' | 'remote', PaneActions>()

@@ -110,6 +110,7 @@ watch(headerRef, (el) => {
 }, { flush: 'post' })
 onBeforeUnmount(() => headerObserver?.disconnect())
 const fileListRef = ref<InstanceType<typeof FileList> | null>(null)
+const breadcrumbRef = ref<{ startEdit: () => void } | null>(null)
 const showNewFolder = ref(false)
 const newEntryError = ref('')
 const creatingEntry = ref(false)
@@ -415,7 +416,12 @@ const unregisterPaneActions = registerPaneActions(props.side, {
   },
   copy: () => onCopySelected(),
   paste: () => void onPaste(),
-  canPaste: () => canPaste.value
+  canPaste: () => canPaste.value,
+  newFolder: () => onMkdirClick(),
+  newFile: () => onTouchClick(),
+  goToPath: () => breadcrumbRef.value?.startEdit(),
+  refresh: () => void store.load(store.currentPath, { forceRefresh: true }),
+  bookmark: () => void onBookmarkFolder()
 })
 onBeforeUnmount(unregisterPaneActions)
 
@@ -1552,7 +1558,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             :class="showActiveHighlight || (!ui.showLocalPane && side === 'remote') ? 'text-primary' : 'text-muted'"
             :title="side === 'local' ? 'Local' : 'Remote'"
           />
-          <PathBreadcrumb :path="store.currentPath" @navigate="store.openDir" />
+          <PathBreadcrumb ref="breadcrumbRef" :path="store.currentPath" @navigate="store.openDir" />
         </div>
         <FileToolbar
           ref="toolbarRef"

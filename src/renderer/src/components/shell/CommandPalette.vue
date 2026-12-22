@@ -285,6 +285,25 @@ const groups = computed<PaletteGroup[]>(() => {
     })
   }
 
+  if (sessions.status === 'connected') {
+    const folderCommands: [string, string, string, (() => void) | undefined][] = [
+      ['file-new-folder', 'New folder', 'i-lucide-folder-plus', paneActions?.newFolder],
+      ['file-new-file', 'New file', 'i-lucide-file-plus', paneActions?.newFile],
+      ['file-go-to-path', 'Go to path', 'i-lucide-corner-down-right', paneActions?.goToPath],
+      ['file-refresh', 'Refresh', 'i-lucide-refresh-cw', paneActions?.refresh],
+      ['file-bookmark', 'Bookmark this folder', 'i-lucide-bookmark', paneActions?.bookmark]
+    ]
+    for (const [id, label, icon, action] of folderCommands) {
+      if (action) fileItems.push({ id, label, icon, onSelect: () => run(action) })
+    }
+    actionItems.push({
+      id: 'act-disconnect',
+      label: 'Disconnect',
+      icon: 'i-lucide-unplug',
+      onSelect: () => run(() => void sessions.requestDisconnectTabs([sessions.activeTabId]))
+    })
+  }
+
   const snippetItems: PaletteItem[] = companion.allSnippets.map((snip) => ({
     id: `snip-${snip.id}`,
     label: snip.label,

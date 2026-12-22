@@ -22,9 +22,13 @@ export interface PaneKeyboardContext {
   onClearSearch?: () => void
 }
 
+const TYPE_AHEAD_MS = 800
+
 export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent) => Promise<void> {
   const ui = useUiStore()
   let focusPath: string | null = null
+  let typed = ''
+  let typedAt = 0
   const getVisibleSelected = (): FileEntry[] =>
     ctx.filteredEntries.value.filter((e) => ctx.store.selected.has(e.path))
   return async function onKeydown(event: KeyboardEvent): Promise<void> {
@@ -199,6 +203,19 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
         event.preventDefault()
         ctx.onOpen(visibleSelected[0])
       }
+      return
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.timeStamp - typedAt > TYPE_AHEAD_MS) typed = ''
+      if (!typed && event.key === ' ') return
+      typedAt = event.timeStamp
+      typed += event.key.toLowerCase()
+      const index = ctx.filteredEntries.value.findIndex((e) => e.name.toLowerCase().startsWith(typed))
+      if (index < 0) return
+      event.preventDefault()
+      focusPath = ctx.filteredEntries.value[index].path
+      ctx.store.selectOnly(focusPath)
+      ctx.fileListRef.value?.scrollToIndex(index)
       return
     }
     if (event.key !== 'Delete') {
