@@ -58,6 +58,7 @@ export function useNotify() {
           description,
           color: 'success',
           icon: 'i-lucide-circle-check',
+          ui: { title: 'break-words', description: 'break-words' },
           duration: 10_000,
           actions: [{
             label: action.label,
@@ -99,6 +100,7 @@ export function useNotify() {
           description,
           color: 'error',
           icon: 'i-lucide-alert-circle',
+          ui: { title: 'break-words', description: 'break-words' },
           duration: opts.transient ? TRANSIENT_ERROR_MS : 0,
           actions: [copy, ...extra]
         })
