@@ -24,6 +24,7 @@ import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
+  initialTab?: 'general' | 'tunnels'
   site?: Site | null
   initialValues?: Partial<SiteInput> | null
 }>()
@@ -260,7 +261,7 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   proxyPort.value = seed?.proxy?.port ?? 1080
   proxyUsername.value = seed?.proxy?.username ?? ''
   proxyPassword.value = ''
-  activeTab.value = 'general'
+  activeTab.value = props.initialTab ?? 'general'
   tunnelRules.value = (seed?.tunnels ?? []).map((rule) => ({
     id: rule.id || crypto.randomUUID(),
     name: rule.name ?? '',

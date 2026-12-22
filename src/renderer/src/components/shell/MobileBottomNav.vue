@@ -304,7 +304,7 @@ function openUtility(action: () => void): void {
               <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
               <span>{{ !license.isPro ? 'Upgrade' : license.status.tier === 'trial' ? 'Trial' : 'Pro' }}</span>
               <span
-                v-if="holidayPromo.isPromoActive.value && holidayPromo.campaign.value"
+                v-if="holidayPromo.showBanner.value && holidayPromo.campaign.value"
                 data-holiday-discount-pill
                 class="ml-auto rounded-full bg-emerald-700 px-1.5 py-0.5 text-3xs font-semibold tabular-nums text-white dark:bg-emerald-500/25 dark:text-emerald-300"
               >

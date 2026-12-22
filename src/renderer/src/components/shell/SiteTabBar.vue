@@ -557,7 +557,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
           <ProBadge />
           <span class="hidden lg:inline">Upgrade</span>
           <span
-            v-if="holidayPromo.isPromoActive.value && holidayPromo.campaign.value"
+            v-if="holidayPromo.showBanner.value && holidayPromo.campaign.value"
             data-holiday-discount-pill
             class="rounded-full bg-emerald-700 px-1.5 py-0.25 text-3xs font-semibold tabular-nums text-white dark:bg-emerald-500/25 dark:text-emerald-300"
           >
@@ -583,7 +583,7 @@ function onCloseTab(event: MouseEvent, tabId: string): void {
             {{ license.status.trialDaysLeft }}d<span class="hidden lg:inline"> left</span>
           </span>
           <span
-            v-if="holidayPromo.isPromoActive.value && holidayPromo.campaign.value"
+            v-if="holidayPromo.showBanner.value && holidayPromo.campaign.value"
             data-holiday-discount-pill
             class="rounded-full bg-emerald-700 px-1.5 py-0.25 text-3xs font-semibold tabular-nums text-white dark:bg-emerald-500/25 dark:text-emerald-300"
           >
