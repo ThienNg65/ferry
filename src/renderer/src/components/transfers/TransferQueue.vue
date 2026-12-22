@@ -103,7 +103,7 @@ const bandwidthMenuItems = computed(() => {
       <span class="truncate text-xs text-muted">
         <template v-if="store.list.length > 0">{{ headline }}</template>
       </span>
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
         <UButton
           v-if="store.summary.failed"
           label="Failed only"

@@ -97,13 +97,13 @@ const progressRightLabel = computed(() => {
           :name="kind === 'upload' ? 'i-lucide-upload' : 'i-lucide-download'"
           class="size-3.5 shrink-0 text-muted"
         />
-        <span class="min-w-0 max-w-full shrink-0 truncate font-medium text-highlighted">{{ fileName }}</span>
-        <span v-if="dirPath" class="min-w-0 shrink-[4] truncate text-muted">in {{ dirPath }}</span>
+        <span class="min-w-0 shrink truncate font-medium text-highlighted">{{ fileName }}</span>
+        <span v-if="dirPath" class="min-w-0 shrink-[9999] truncate text-muted">in {{ dirPath }}</span>
       </span>
       <button
         v-if="error && !interrupted"
         type="button"
-        class="min-w-0 max-w-[45%] shrink truncate text-meta text-error"
+        class="min-w-0 max-w-[45%] shrink truncate text-meta text-error @max-xl:max-w-none @max-xl:flex-1 @max-xl:text-right"
         :aria-expanded="expanded"
         @click.stop="toggle"
       >
