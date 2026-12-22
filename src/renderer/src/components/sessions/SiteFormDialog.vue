@@ -24,6 +24,7 @@ import HelpTooltip from '../shell/HelpTooltip.vue'
 
 const props = defineProps<{
   open: boolean
+  initialTab?: 'general' | 'tunnels'
   site?: Site | null
   initialValues?: Partial<SiteInput> | null
 }>()
@@ -70,6 +71,7 @@ const form = reactive<SiteInput>({
   group: ''
 })
 const environment = ref<SiteEnvironment | 'none'>('none')
+const portInput = ref(String(form.port))
 
 function emptyHop(): JumpHopForm {
   return {
@@ -260,7 +262,7 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   proxyPort.value = seed?.proxy?.port ?? 1080
   proxyUsername.value = seed?.proxy?.username ?? ''
   proxyPassword.value = ''
-  activeTab.value = 'general'
+  activeTab.value = props.initialTab ?? 'general'
   tunnelRules.value = (seed?.tunnels ?? []).map((rule) => ({
     id: rule.id || crypto.randomUUID(),
     name: rule.name ?? '',
@@ -402,7 +404,6 @@ const authMethodIndex = computed(() => {
   const idx = authOptions.findIndex((o) => o.value === form.authMethod)
   return idx >= 0 ? idx : 0
 })
-const portInput = ref(String(form.port))
 type InputFieldRef = { inputRef?: HTMLInputElement; $el?: HTMLElement }
 const hostInputRef = ref<InputFieldRef | null>(null)
 const portInputRef = ref<InputFieldRef | null>(null)

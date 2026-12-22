@@ -22,6 +22,7 @@ const props = defineProps<{
   active: boolean
   side: 'local' | 'remote'
   transferIcon?: string
+  actionTargets?: (entry: FileEntry) => FileEntry[]
   showTail?: boolean
   allowExtract?: boolean
   canCompare?: boolean
@@ -32,7 +33,7 @@ const props = defineProps<{
   webRootPath?: string
 }>()
 
-const { startDrag, clearDrag } = useDragAndDrop()
+const { startDrag, clearDrag, getDragPayload } = useDragAndDrop()
 const ui = useUiStore()
 
 /**
@@ -47,11 +48,32 @@ function onDragStart(event: DragEvent): void {
     void invoke<void>(INVOKE_CHANNELS.systemStartDrag, props.entry.path)
     return
   }
-  startDrag(props.side, props.entry)
+  const entries = targets()
+  startDrag(props.side, props.entry, entries)
   if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'copy'
+    event.dataTransfer.effectAllowed = 'copyMove'
     event.dataTransfer.setData('text/plain', props.entry.name)
+    if (entries.length > 1) showDragCount(event.dataTransfer, entries.length)
   }
+}
+
+function targets(): FileEntry[] {
+  return props.actionTargets?.(props.entry) ?? [props.entry]
+}
+
+function showDragCount(dataTransfer: DataTransfer, count: number): void {
+  const badge = document.createElement('div')
+  badge.textContent = `${count} items`
+  badge.className = 'fixed -top-96 left-0 rounded-(--ferry-radius-control) bg-primary px-2 py-1 text-meta font-medium text-inverted'
+  document.body.appendChild(badge)
+  dataTransfer.setDragImage(badge, 0, 0)
+  setTimeout(() => badge.remove())
+}
+
+const targetCount = ref(1)
+
+function refreshTargetCount(): void {
+  targetCount.value = targets().length
 }
 
 const emit = defineEmits<{
@@ -82,6 +104,8 @@ const dropHover = ref(false)
 function onRowDragOver(event: DragEvent): void {
   if (props.entry.isDir) {
     event.preventDefault()
+    const payload = getDragPayload()
+    if (payload && event.dataTransfer) event.dataTransfer.dropEffect = payload.side === props.side ? 'move' : 'copy'
     dropHover.value = true
   }
 }
@@ -211,6 +235,7 @@ const isArchiveFile = computed(() => isArchive(props.entry.name))
 
 const transferTooltip = computed(() => {
   const verb = props.side === 'local' ? 'Upload' : 'Download'
+  if (targetCount.value > 1) return `${verb} ${targetCount.value} items`
   return props.entry.isDir ? `${verb} folder` : `${verb} to ${props.side === 'local' ? 'remote' : 'local'}`
 })
 
@@ -252,7 +277,7 @@ function onMouseLeave(): void {
 </script>
 
 <template>
-  <ContextMenu :items="contextMenuItems" :content="{ onCloseAutoFocus: onMenuCloseAutoFocus }">
+  <ContextMenu :items="contextMenuItems" :content="{ onCloseAutoFocus: onMenuCloseAutoFocus }" @update:open="refreshTargetCount">
   <div
     role="row"
     :aria-rowindex="rowIndex"
@@ -273,6 +298,8 @@ function onMouseLeave(): void {
     :draggable="!renaming"
     @click="emit('select', entry.path, $event)"
     @dblclick="emit('open', entry)"
+    @pointerenter="refreshTargetCount"
+    @focusin="refreshTargetCount"
     @dragstart="onDragStart"
     @dragend="clearDrag"
     @dragover="onRowDragOver"
