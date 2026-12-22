@@ -150,7 +150,7 @@ const progressRightLabel = computed(() => {
           />
         </UTooltip>
       </div>
-      <UProgress :model-value="percent" :color="statusColor" size="2xs" class="pointer-events-none absolute inset-x-3 bottom-0" />
+      <UProgress :model-value="percent" :color="statusColor" size="2xs" class="pointer-events-none absolute inset-x-3 bottom-0 w-auto" />
     </div>
     <ErrorDetail v-if="expanded && error" :text="error" class="px-3 py-1" @click.stop />
   </div>
