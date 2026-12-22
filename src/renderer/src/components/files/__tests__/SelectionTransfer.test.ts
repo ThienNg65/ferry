@@ -252,6 +252,10 @@ describe('actions on a selected row apply to the whole selection', () => {
       title: 'Move 2 items to sub/?',
       items: ['/remote/b.txt', '/remote/c.txt']
     }))
+
+    await confirmMock.mock.calls[0][0].action()
+    expect(renames()).toHaveLength(2)
+    expect(notifySuccess.mock.calls[0][2].action).toBeUndefined()
   })
 
   it.each(['row action', 'pane drop', 'folder drop'])('reports how many were queued when a %s fails part-way', async (path) => {

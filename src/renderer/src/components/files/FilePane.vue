@@ -1172,7 +1172,7 @@ async function movePaneItems(folder: FileEntry, entries: FileEntry[]): Promise<v
     }
     if (!done.length) return
     notify.success(`Moved ${done.length === 1 ? done[0].name : `${done.length} items`} to ${folder.name}/`, undefined, {
-      action: { label: 'Undo', onClick: () => void undo(done) }
+      action: remote && companion.isProd ? undefined : { label: 'Undo', onClick: () => void undo(done) }
     })
     await refresh()
   }
