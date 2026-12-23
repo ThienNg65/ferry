@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isRpcTimeout } from '../../utils/longOperation'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
@@ -66,7 +67,7 @@ onMounted(() => {
       active.operationId = event.operationId
       if (active.cancelling) void sendCancel(event.operationId)
     } else if (event.state === 'done') {
-      finishRun('Sync complete', event.summary, true)
+      finishSync(event.summary)
     } else if (event.state === 'error' || event.state === 'cancelled') {
       finishRun(event.state === 'cancelled' ? 'Sync cancelled' : 'Sync stopped', event.error, false)
     }
@@ -174,6 +175,12 @@ function finishRun(title: string, description: string | undefined, completed: bo
   }
 }
 
+function finishSync(summary: string | undefined): void {
+  const queued = Number(/(\d+) transfer\(s\) queued/.exec(summary ?? '')?.[1] ?? 0)
+  const title = queued ? `Sync started, ${queued} ${queued === 1 ? 'file' : 'files'} queued` : 'Sync complete'
+  finishRun(title, summary, true)
+}
+
 async function runSync(): Promise<void> {
   const reviewed = approval.value
   if (!props.open || !reviewed || run.value || previewing.value) return
@@ -186,12 +193,12 @@ async function runSync(): Promise<void> {
     const result = await sync.run({ requestId, options: reviewed.options, approvedPlan: reviewed.plan })
     useTransferQueueStore().excludeFromSummary(result.queuedTransferIds)
     if (run.value?.requestId === requestId) {
-      finishRun('Sync complete', `${result.deletedCount} destination item(s) deleted. ${result.queuedTransferIds.length} transfer(s) queued.`, true)
+      finishSync(`${result.deletedCount} destination item(s) deleted. ${result.queuedTransferIds.length} transfer(s) queued.`)
     }
   } catch (e) {
     if (run.value?.requestId !== requestId) return
     const message = e instanceof Error ? e.message : String(e)
-    if (!(e instanceof IpcError) && run.value.operationId && /RPC timed out/.test(message)) {
+    if (run.value.operationId && isRpcTimeout(e)) {
       status.value = 'The response timed out. Sync may still be running. Follow its outcome in Activity or request cancellation.'
     } else {
       finishRun(e instanceof IpcError && e.code === 'CANCELLED' ? 'Sync cancelled' : 'Sync stopped',

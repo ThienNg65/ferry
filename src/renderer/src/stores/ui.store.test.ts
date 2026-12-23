@@ -74,7 +74,7 @@ describe('ui store layout state', () => {
     const { ui } = await freshStore()
     expect(ui.compactHeader).toBe(false)
     ui.setPaneWidth('local', COMPACT_HEADER_PX + 20)
-    ui.setPaneWidth('remote', 700)
+    ui.setPaneWidth('remote', COMPACT_HEADER_PX + 40)
     expect(ui.compactHeader).toBe(false)
     ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
     expect(ui.compactHeader).toBe(true)
@@ -85,7 +85,7 @@ describe('ui store layout state', () => {
   it('ignores a narrow local pane width when the Local pane is hidden and syncs activePane on compact file side switch', async () => {
     const { ui } = await freshStore()
     ui.setPaneWidth('local', COMPACT_HEADER_PX - 1)
-    ui.setPaneWidth('remote', 700)
+    ui.setPaneWidth('remote', COMPACT_HEADER_PX + 40)
     expect(ui.compactHeader).toBe(true)
     ui.toggleLocalPane()
     expect(ui.showLocalPane).toBe(false)

@@ -88,7 +88,8 @@ vi.mock('../../../api', () => ({
 vi.mock('../../../bridge/neutralinoApi', () => ({
   openExternal: vi.fn(),
   isNeutralinoRuntime: () => false,
-  registerBeforeWindowClose: () => () => {}
+  registerBeforeWindowClose: () => () => {},
+  registerWindowCloseGuard: () => () => {}
 }))
 
 vi.mock('../../../composables/useNotify', () => ({

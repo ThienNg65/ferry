@@ -28,6 +28,7 @@ import { useTailStreamsStore } from './tailStreams.store'
 import { useSitesStore } from './sites.store'
 import { useMonitorStore } from './monitor.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
+import { askToEndWork, listActiveWork } from '../utils/activeWork'
 import {
   resolveConnectionFilterKey,
   resolveLegacyConnectionFilterKey,
@@ -68,6 +69,14 @@ function teardownSession(
     return Promise.resolve()
   }
   return tails.closeForSession(sessionId)
+}
+
+function carrySessionState(oldSessionId: string, newSessionId: string): void {
+  useRemoteFsStore().rebindSession(oldSessionId, newSessionId)
+  useTerminalStreamsStore().rebindSession(oldSessionId, newSessionId)
+  useTailStreamsStore().rebindSession?.(oldSessionId, newSessionId)
+  useFileFiltersStore().clearEphemeralSession(oldSessionId)
+  useMonitorStore().clearSession(oldSessionId)
 }
 
 function sanitizeQuickConnectInput(
@@ -160,6 +169,7 @@ export interface SessionTab {
   connectPromise: Promise<void> | null
   /** True once this tab has reached `'connected'` at least once — distinguishes initial connect failures from mid-session drops. */
   hadConnected: boolean
+  workspaceRetained?: boolean
   /** Snapshot of tab identity before an in-flight connect attempt so `cancelConnect` restores the picker cleanly. */
   preConnectSnapshot?: {
     siteId: string | null
@@ -255,6 +265,9 @@ export const useSessionsStore = defineStore('sessions', {
   },
 
   getters: {
+    workspaceAvailable(): boolean {
+      return this.activeTab.status === 'connected' || Boolean(this.activeTab.workspaceRetained)
+    },
     activeTab(state): SessionTab {
       return state.tabs.find((t) => t.tabId === state.activeTabId) ?? state.tabs[0]
     },
@@ -426,6 +439,7 @@ export const useSessionsStore = defineStore('sessions', {
         tab.connectPromise = null
         tab.preConnectSnapshot = null
         tab.pendingHostKeyMismatch = null
+        tab.workspaceRetained = false
       }
       for (const sessionId of sessionIdsToTeardown) {
         void teardownSession(sessionId, undefined, { preserveTails: true }).catch(() => {})
@@ -451,6 +465,9 @@ export const useSessionsStore = defineStore('sessions', {
           tab.hadConnected = true
         }
         tab.statusMessage = evt.message ?? null
+        if (wasConnected && (evt.status === 'error' || evt.status === 'disconnected') && !this.sidecarDisconnectedReason) {
+          tab.workspaceRetained = true
+        }
         if (wasConnected && evt.status === 'error') {
           if (this.sidecarDisconnectedReason) return
           const showsReconnectBanner =
@@ -590,15 +607,21 @@ export const useSessionsStore = defineStore('sessions', {
         quickConnectInput: tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
       }
       const priorSid = tab.sessionId ?? tab.disconnectedSessionId ?? null
+      const retain = Boolean(priorSid && tab.workspaceRetained && tab.siteId === siteId)
+      tab.workspaceRetained = retain
       tab.disconnectedSessionId = null
       tab.connecting = true
       tab.status = 'connecting'
-      tab.hadConnected = false
+      tab.hadConnected = retain
       const nextSessionId = crypto.randomUUID()
       tab.sessionId = nextSessionId
       if (priorSid) {
         this.clearPromptsForSession(priorSid)
-        void teardownSession(priorSid, nextSessionId)
+        if (retain) {
+          carrySessionState(priorSid, nextSessionId)
+        } else {
+          void teardownSession(priorSid, nextSessionId)
+        }
         void invoke<void>(INVOKE_CHANNELS.sessionClose, priorSid).catch(() => {})
       }
       tab.progressMessages = []
@@ -648,9 +671,19 @@ export const useSessionsStore = defineStore('sessions', {
           ? request.quickConnect.remoteInitialPath
           : useSitesStore().sites.find((site) => site.id === request.siteId)?.remoteInitialPath
         const remoteFs = useRemoteFsStore()
-        const initialLoad = siteRemotePath
-          ? remoteFs.loadForSession(result.sessionId, siteRemotePath)
-          : remoteFs.loadForSession(result.sessionId)
+        const retained = Boolean(tab.workspaceRetained)
+        const loadStartPath = (): Promise<boolean> =>
+          siteRemotePath
+            ? remoteFs.loadForSession(result.sessionId, siteRemotePath)
+            : remoteFs.loadForSession(result.sessionId)
+        const retainedFolder = retained ? remoteFs.bySession[result.sessionId]?.currentPath : undefined
+        const initialLoad = retainedFolder
+          ? remoteFs.loadForSession(result.sessionId, retainedFolder, { forceRefresh: true }).then((ok) => {
+              if (ok || isAbandoned()) return ok
+              remoteFs.ensureBucket(result.sessionId).currentPath = ''
+              return loadStartPath()
+            })
+          : loadStartPath()
         void initialLoad.then((ok) => {
           if (isAbandoned()) return
           if (!ok) {
@@ -677,14 +710,22 @@ export const useSessionsStore = defineStore('sessions', {
         }
         tab.connecting = false
         tab.preConnectSnapshot = null
+        tab.workspaceRetained = false
+        notify.dismiss('Connection lost')
+        notify.dismiss('Connection failed')
         notify.success(`Connected to ${label}`)
-        void useTerminalStreamsStore().ensureTerminal(result.sessionId).catch(() => {})
+        const terminals = useTerminalStreamsStore()
+        const staleTerminal = retained ? terminals.disposeForSession(result.sessionId).catch(() => {}) : null
+        void (staleTerminal
+          ? staleTerminal.then(() => terminals.ensureTerminal(result.sessionId))
+          : terminals.ensureTerminal(result.sessionId)
+        ).catch(() => {})
         const siteLocalPath =
           result.localInitialPath ??
           ('quickConnect' in request
             ? request.quickConnect.localInitialPath
             : useSitesStore().sites.find((s) => s.id === request.siteId)?.localInitialPath)
-        if (siteLocalPath && this.activeTabId === tab.tabId) {
+        if (siteLocalPath && !retained && this.activeTabId === tab.tabId) {
           const localFs = useLocalFsStore()
           await localFs.load(siteLocalPath)
           if (isAbandoned()) {
@@ -703,7 +744,9 @@ export const useSessionsStore = defineStore('sessions', {
       } catch (e) {
         if (startedSessionId) {
           this.clearPromptsForSession(startedSessionId)
-          void teardownSession(startedSessionId, undefined, { preserveTails: true }).catch(() => {})
+          if (!tab.workspaceRetained || isAbandoned()) {
+            void teardownSession(startedSessionId, undefined, { preserveTails: true }).catch(() => {})
+          }
         }
         if (isAbandoned()) {
           return
@@ -744,7 +787,7 @@ export const useSessionsStore = defineStore('sessions', {
           const showsReconnectBanner =
             tab.tabId === this.activeTabId &&
             ((siteId !== null && useSitesStore().sites.some((s) => s.id === siteId)) ||
-              (Boolean(tab.quickConnectInput) && tab.hadConnected))
+              Boolean(tab.quickConnectInput))
           notify.error('Connection failed', tab.statusMessage, showsReconnectBanner ? { toast: false } : undefined)
         }
         throw e
@@ -792,8 +835,41 @@ export const useSessionsStore = defineStore('sessions', {
       void this.persistOpenTabs()
     },
 
+    workInTabs(tabIds: string[]): string[] {
+      const sessionIds = new Set(
+        this.tabs
+          .filter((t) => tabIds.includes(t.tabId))
+          .flatMap((t) => [t.sessionId, t.disconnectedSessionId])
+          .filter((id): id is string => Boolean(id))
+      )
+      return listActiveWork(sessionIds)
+    },
+
+    async requestCloseTab(tabId: string): Promise<void> {
+      const work = this.workInTabs([tabId])
+      if (work.length && !(await askToEndWork('Close this tab?', 'Close tab', work))) return
+      await this.closeTab(tabId)
+    },
+
+    async requestDisconnectTabs(tabIds: string[]): Promise<boolean> {
+      const work = this.workInTabs(tabIds)
+      if (work.length && !(await askToEndWork('Disconnect?', 'Disconnect', work))) return false
+      for (const tabId of tabIds) {
+        await this.disconnectTab(tabId)
+      }
+      return true
+    },
+
     async connect(input: QuickConnectInput): Promise<void> {
       const tab = this.activeTab
+      const sameServer =
+        tab.siteId === null &&
+        tab.quickConnectInput?.host === input.host &&
+        tab.quickConnectInput.port === input.port &&
+        tab.quickConnectInput.username === input.username
+      const work = sameServer ? [] : this.workInTabs([tab.tabId])
+      if (work.length && !(await askToEndWork('Connect to a different server?', 'Disconnect and connect', work))) return
+      if (!sameServer) tab.workspaceRetained = false
       const priorQuickConnect = tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
       const sanitized = sanitizeQuickConnectInput(input)
       tab.quickConnectInput = sanitized
@@ -920,6 +996,20 @@ export const useSessionsStore = defineStore('sessions', {
       }
       const sessionId = tab.sessionId
       const snap = tab.preConnectSnapshot
+      if (tab.workspaceRetained) {
+        const parkedSessionId = crypto.randomUUID()
+        carrySessionState(sessionId, parkedSessionId)
+        tab.sessionId = parkedSessionId
+        tab.status = 'error'
+        tab.statusMessage = null
+        tab.progressMessages = []
+        tab.connecting = false
+        tab.connectPromise = null
+        tab.preConnectSnapshot = null
+        this.clearPromptsForSession(sessionId)
+        await invoke<void>(INVOKE_CHANNELS.sessionClose, sessionId)
+        return
+      }
       const preserveTails = snap?.hadConnected === true
       if (preserveTails) tab.disconnectedSessionId = sessionId
       tab.sessionId = null
@@ -954,6 +1044,7 @@ export const useSessionsStore = defineStore('sessions', {
       }
       const sid = tab.sessionId
       this.clearPromptsForSession(sid)
+      tab.workspaceRetained = false
       tab.sessionId = null
       tab.status = 'disconnected'
       tab.connecting = false
@@ -1033,8 +1124,10 @@ export const useSessionsStore = defineStore('sessions', {
       if (!this.tabs.some((t) => t.tabId === keepTabId)) {
         return
       }
-      this.setActiveTab(keepTabId)
       const toClose = this.tabs.filter((t) => t.tabId !== keepTabId)
+      const work = this.workInTabs(toClose.map((t) => t.tabId))
+      if (work.length && !(await askToEndWork('Close other tabs?', 'Close tabs', work))) return
+      this.setActiveTab(keepTabId)
       // Every closeTab updates the visible tab list before its first await.
       // Do not serialize native SSH shutdowns: one hung close must not block the rest.
       const closing = toClose.map((tab) => this.closeTab(tab.tabId, false))

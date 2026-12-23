@@ -93,7 +93,7 @@ function onEdit(): void {
   <UModal
     :open="open"
     :title="entry?.name ?? ''"
-    :ui="{ content: 'max-w-4xl' }"
+    :ui="{ content: 'max-w-4xl', header: 'pe-14 sm:pe-14', wrapper: 'min-w-0 flex-1', title: 'truncate' }"
     @update:open="emit('update:open', $event)"
   >
     <template #actions>

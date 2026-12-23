@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import type { TunnelRule } from '@shared/contract'
 import { useTunnelsStore } from '../../stores/tunnels.store'
 import { useSessionsStore } from '../../stores/sessions.store'
@@ -9,6 +9,8 @@ import CopyIcon from '../shell/CopyIcon.vue'
 import { useNotify } from '../../composables/useNotify'
 import FeatureTooltip from '../shell/FeatureTooltip.vue'
 import ProBadge from '../shell/ProBadge.vue'
+
+const SiteFormDialog = defineAsyncComponent(() => import('../sessions/SiteFormDialog.vue'))
 
 const tunnels = useTunnelsStore()
 const sessions = useSessionsStore()
@@ -22,6 +24,9 @@ onMounted(() => {
 
 const activeSessionId = computed(() => sessions.activeTab?.sessionId ?? '')
 const activeSessionConnected = computed(() => sessions.status === 'connected')
+
+const activeSite = computed(() => sites.sites.find((s) => s.id === sessions.activeTab?.siteId) ?? null)
+const siteFormOpen = ref(false)
 
 const activeSiteRules = computed<TunnelRule[]>(() => {
   const siteId = sessions.activeTab?.siteId
@@ -226,6 +231,9 @@ async function toggleTunnel(row: TunnelRow): Promise<void> {
       <p class="max-w-sm text-2xs text-muted">
         Add Local (-L) or Remote (-R) rules in a saved site's Tunnels tab to manage and copy bindings here.
       </p>
+      <UButton v-if="activeSite" size="xs" icon="i-lucide-plus" @click="siteFormOpen = true">Add tunnel</UButton>
+      <p v-else-if="activeSessionConnected" class="text-2xs font-medium text-default">Save as site first</p>
     </div>
   </div>
+  <SiteFormDialog v-if="siteFormOpen" v-model:open="siteFormOpen" :site="activeSite" initial-tab="tunnels" />
 </template>
