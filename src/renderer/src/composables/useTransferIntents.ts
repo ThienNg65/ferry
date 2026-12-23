@@ -72,7 +72,7 @@ export function useTransferIntents() {
     }
   }
 
-  async function checkAndQueueTransfers(intents: TransferIntent[], targetStore: { entries: FileEntry[] }): Promise<void> {
+  async function checkAndQueueTransfers(intents: TransferIntent[], targetStore: { entries: FileEntry[] }, onQueued?: () => void): Promise<void> {
     const conflicts: Array<{ intent: TransferIntent; target: FileEntry }> = []
     for (const intent of intents) {
       const caseInsensitive = intent.direction === 'download' && intent.localPath.includes('\\')
@@ -89,10 +89,10 @@ export function useTransferIntents() {
       transferConflict.value = { intents, targets: [...targetStore.entries], conflicts }
       return
     }
-    await enqueueIntents(intents)
+    await enqueueIntents(intents, onQueued)
   }
 
-  async function enqueueIntents(intents: TransferIntent[]): Promise<void> {
+  async function enqueueIntents(intents: TransferIntent[], onQueued?: () => void): Promise<void> {
     if (intents.length === 0) return
     const uploads = intents.filter((i) => i.direction === 'upload')
     let nestedScan: LocalUploadScanResult | null = null
@@ -145,6 +145,7 @@ export function useTransferIntents() {
             intent.selectedLocalDownloadRoot
           )
           handedOff.add(intent)
+          onQueued?.()
         } catch (err) {
           // If the IPC timed out or the sidecar disconnected, the backend may have already queued this item.
           // Retain its staged source rather than deleting a file an active upload could still be reading.
@@ -196,6 +197,16 @@ export function useTransferIntents() {
     }
   }
 
+  async function withStartReport(total: number, start: (onQueued: () => void) => Promise<void>): Promise<void> {
+    let queued = 0
+    try {
+      await start(() => queued++)
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e)
+      notify.error('Could not start transfer', total > 1 ? `${queued} of ${total} were queued. ${reason}` : reason)
+    }
+  }
+
   onScopeDispose(() => {
     if (transferConflict.value) {
       cleanupUnusedStagedPaths(transferConflict.value.intents, [])
@@ -203,16 +214,19 @@ export function useTransferIntents() {
     }
   })
 
-  /** Uploads or downloads `entry`, which belongs to `sourceSide`, into the other pane's current directory. */
-  async function transferEntry(sourceSide: 'local' | 'remote', entry: FileEntry): Promise<void> {
+  /** Uploads or downloads `entries`, which belong to `sourceSide`, into the other pane's current directory. */
+  async function transferEntries(sourceSide: 'local' | 'remote', entries: FileEntry[]): Promise<void> {
     const sessionId = sessions.activeSessionId
     if (!sessionId) return
-    const intent = buildTransferIntent(sourceSide, entry, sessionId)
-    if (!intent) return
+    const intents: TransferIntent[] = []
+    for (const entry of entries) {
+      const intent = buildTransferIntent(sourceSide, entry, sessionId)
+      if (intent) intents.push(intent)
+    }
+    if (intents.length === 0) return
     const targetStore = sourceSide === 'local' ? remoteFs : localFs
-    await checkAndQueueTransfers([intent], targetStore)
+    await withStartReport(intents.length, (onQueued) => checkAndQueueTransfers(intents, targetStore, onQueued))
   }
-
 
   return {
     transferConflict,
@@ -221,6 +235,7 @@ export function useTransferIntents() {
     enqueueIntents,
     dismissTransferConflict,
     resolveTransferConflict,
-    transferEntry
+    withStartReport,
+    transferEntries
   }
 }

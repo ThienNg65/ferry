@@ -447,3 +447,116 @@ describe('TransferQueue remote .part cleanup across disconnects', () => {
     }
   })
 })
+
+describe('TransferQueue after a dropped connection', () => {
+  type Internals = {
+    active: Map<string, TransferJob>
+    pending: TransferJob[]
+    retryable: Map<string, TransferJob>
+    paused: Set<string>
+    handleRunFailure: (job: TransferJob, error: unknown) => Promise<void>
+    rememberRetryable: (job: TransferJob) => void
+  }
+  const internals = TransferQueue.getInstance() as unknown as Internals
+  let events: Array<{ transferId: string; state: string; error?: string; restartRequired?: boolean }> = []
+  let terminal: string[] = []
+
+  TransferQueue.getInstance().onTerminalEvent((job) => terminal.push(job.transferId))
+
+  function record(): void {
+    events = []
+    terminal = []
+    setHost({
+      ...testHost,
+      broadcast: (ch, evt) => {
+        if (ch === EVENT_CHANNELS.transferEvent) events.push(evt as (typeof events)[number])
+      }
+    })
+  }
+
+  function job(transferId: string, part?: string, isTree = false): TransferJob {
+    return {
+      transferId,
+      sessionId: 'sess-drop',
+      kind: 'download',
+      localPath: part ? path.join(path.dirname(part), `${transferId}.bin`) : `/tmp/${transferId}.bin`,
+      remotePath: `/srv/${transferId}.bin`,
+      controller: new AbortController(),
+      isTree,
+      queuedAt: Date.now(),
+      staging: part ? new Map([[transferId, { path: part, offset: 7 }]]) : undefined
+    }
+  }
+
+  afterEach(() => {
+    internals.active.clear()
+    internals.pending.length = 0
+    internals.retryable.clear()
+    internals.paused.clear()
+  })
+
+  it('pauses waiting and active jobs with the reason and keeps their partial files', async () => {
+    record()
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'ferry-tq-drop-'))
+    const activePart = path.join(dir, 'a.part')
+    const pendingPart = path.join(dir, 'p.part')
+    writeFileSync(activePart, 'partial')
+    writeFileSync(pendingPart, 'partial')
+    const active = job('tx-active', activePart, true)
+    const waiting = job('tx-waiting', pendingPart)
+    internals.active.set(active.transferId, active)
+    internals.pending.push(waiting)
+
+    try {
+      TransferQueue.getInstance().interruptAllForSession('sess-drop')
+      expect(active.controller.signal.aborted).toBe(true)
+      await internals.handleRunFailure(active, new SshError('CANCELLED', 'Transfer cancelled'))
+
+      expect(events).toEqual([
+        expect.objectContaining({ transferId: 'tx-waiting', state: 'paused', error: 'Connection lost' }),
+        expect.objectContaining({ transferId: 'tx-active', state: 'paused', error: 'Connection lost' })
+      ])
+      expect(events.some((event) => event.restartRequired)).toBe(false)
+      expect(internals.pending).toEqual([])
+      expect(terminal).toEqual([])
+      expect(existsSync(activePart)).toBe(true)
+      expect(existsSync(pendingPart)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    'SFTP error during write: No response from server',
+    'SFTP channel closed during read',
+    'read ECONNRESET'
+  ])('treats a job that failed first with "%s" as interrupted', async (message) => {
+    record()
+    await internals.handleRunFailure(job('tx-early'), new SshError('SFTP', message))
+    expect(events).toEqual([expect.objectContaining({ state: 'paused', error: 'Connection lost' })])
+    expect(terminal).toEqual([])
+  })
+
+  it('still fails a job for an ordinary error', async () => {
+    record()
+    await internals.handleRunFailure(job('tx-denied'), new SshError('SFTP', 'Permission denied'))
+    expect(events).toEqual([expect.objectContaining({ state: 'error', error: 'Permission denied' })])
+    expect(terminal).toEqual(['tx-denied'])
+  })
+
+  it('leaves jobs that were already paused or failed alone', () => {
+    record()
+    const failed = { ...job('tx-failed'), retryError: 'Permission denied' }
+    internals.rememberRetryable(failed)
+    TransferQueue.getInstance().interruptAllForSession('sess-drop')
+    expect(events).toEqual([])
+    expect(failed.retryError).toBe('Permission denied')
+  })
+
+  it('keeps every job of a large batch', () => {
+    record()
+    internals.pending.push(...Array.from({ length: 1000 }, (_, index) => job(`tx-${index}`)))
+    TransferQueue.getInstance().interruptAllForSession('sess-drop')
+    expect(internals.retryable.size).toBe(1000)
+  })
+})

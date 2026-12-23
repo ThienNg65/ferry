@@ -20,26 +20,26 @@ const dock = useDockState()
 const historyDialog = useHistoryDialog()
 const settingsDialog = useSettingsDialog()
 
-const isConnected = computed(() => sessions.status === 'connected')
+const workspaceAvailable = computed(() => sessions.workspaceAvailable)
 
 const sitesActive = computed(() =>
-  ui.sitesSidebarEnabled ? (isConnected.value ? ui.sitesSidebarOpen : true) : !isConnected.value
+  ui.sitesSidebarEnabled ? (workspaceAvailable.value ? ui.sitesSidebarOpen : true) : !workspaceAvailable.value
 )
 
-const filesActive = computed(() => isConnected.value && !dock.isMaximized.value)
+const filesActive = computed(() => workspaceAvailable.value && !dock.isMaximized.value)
 
 const toolsGroupRef = ref<HTMLElement | null>(null)
 const toolIndicator = useTravelingIndicator({
   containerRef: toolsGroupRef,
   activeSelector: 'button[aria-pressed="true"]',
-  watchSource: [isConnected, () => dock.collapsed.value, () => dock.tab.value],
+  watchSource: [workspaceAvailable, () => dock.collapsed.value, () => dock.tab.value],
   axis: 'y',
   mode: 'bar',
   inset: 6
 })
 
 function isToolActive(tool: DockTab): boolean {
-  return isConnected.value && !dock.collapsed.value && dock.tab.value === tool
+  return workspaceAvailable.value && !dock.collapsed.value && dock.tab.value === tool
 }
 
 function onClickSites(): void {
@@ -52,7 +52,7 @@ function onClickSites(): void {
     }
     return
   }
-  if (isConnected.value) {
+  if (workspaceAvailable.value) {
     ui.toggleSitesSidebar()
     return
   }
@@ -64,7 +64,7 @@ function onClickSites(): void {
 }
 
 function onClickFiles(): void {
-  if (!isConnected.value) return
+  if (!workspaceAvailable.value) return
   if (dock.isMaximized.value) {
     dock.collapseDock()
   }
@@ -75,7 +75,7 @@ function onClickFiles(): void {
 }
 
 function onClickTool(tool: DockTab): void {
-  if (!isConnected.value) return
+  if (!workspaceAvailable.value) return
   if (!dock.collapsed.value && dock.tab.value === tool) {
     dock.collapseDock()
   } else {
@@ -123,7 +123,7 @@ function onRailKeydown(event: KeyboardEvent): void {
         <button
           type="button"
           aria-label="Files"
-          :disabled="!isConnected"
+          :disabled="!workspaceAvailable"
           :aria-pressed="filesActive"
           class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           :class="filesActive ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
@@ -139,7 +139,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           <button
             type="button"
             aria-label="Terminal"
-            :disabled="!isConnected"
+            :disabled="!workspaceAvailable"
             :aria-pressed="isToolActive('terminal')"
             class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('terminal') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
@@ -153,7 +153,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           <button
             type="button"
             aria-label="Log Tail"
-            :disabled="!isConnected"
+            :disabled="!workspaceAvailable"
             :aria-pressed="isToolActive('tail')"
             class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('tail') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
@@ -173,7 +173,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           <button
             type="button"
             aria-label="Monitor"
-            :disabled="!isConnected"
+            :disabled="!workspaceAvailable"
             :aria-pressed="isToolActive('monitor')"
             class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('monitor') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
@@ -188,7 +188,7 @@ function onRailKeydown(event: KeyboardEvent): void {
           <button
             type="button"
             aria-label="Tunnels"
-            :disabled="!isConnected"
+            :disabled="!workspaceAvailable"
             :aria-pressed="isToolActive('tunnels')"
             class="relative flex size-9 cursor-pointer items-center justify-center rounded-md transition-colors active:scale-95 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
             :class="isToolActive('tunnels') ? 'text-primary bg-primary/10' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"

@@ -1,5 +1,6 @@
 import type { Readable } from 'node:stream'
 import { SshError } from './errors'
+import { sftpReason } from '../errorReason'
 
 /** Reject a stalled SFTP read when no data arrives within this interval. */
 export const DEFAULT_SFTP_READ_IDLE_TIMEOUT_MS = 30_000
@@ -145,7 +146,7 @@ export function monitorSftpReadStream(stream: Readable, options: SftpReadStreamO
     }
 
     const onError = (error: Error): void => {
-      fail(new SshError('SFTP', `Failed to read "${options.remotePath}": ${error.message}`, true))
+      fail(new SshError('SFTP', `Failed to read "${options.remotePath}": ${sftpReason(error)}`, true))
     }
 
     const onAbort = (): void => {
