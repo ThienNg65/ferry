@@ -15,6 +15,9 @@ vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<d
 vi.mock('@nuxt/ui/components/Switch.vue', () => ({
   default: { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" />' }
 }))
+vi.mock('@nuxt/ui/components/Collapsible.vue', () => ({
+  default: { template: '<div><slot /></div>' }
+}))
 
 vi.mock('../../../api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../api')>(),
