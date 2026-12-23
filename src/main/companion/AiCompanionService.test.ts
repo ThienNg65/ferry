@@ -376,6 +376,14 @@ describe('AiCompanionService', () => {
     expect(classifyCommandRisk('systemctl restart nginx')).toBe('mutating')
     expect(classifyCommandRisk('rm -rf /tmp/build')).toBe('destructive')
 
+    // POSIX concatenates adjacent quoted and unquoted fragments into one command word.
+    expect(classifyCommandRisk("r'm' -rf /")).toBe('destructive')
+    expect(classifyCommandRisk('r""m -rf /')).toBe('destructive')
+    expect(classifyCommandRisk("e'v'al 'printf x'")).toBe('destructive')
+    expect(classifyCommandRisk('"$(r\\\\m -rf /)"')).toBe('destructive')
+    expect(classifyCommandRisk('sudo r""m -rf /')).toBe('destructive')
+    expect(classifyCommandRisk("echo 'rm -rf /tmp/build'")).toBe('read_only')
+
     const parsedFenced = parseStructuredCompanionResponse('```json\n{"summary":"All good"}\n```')
     expect(parsedFenced).toEqual({ summary: 'All good' })
 
