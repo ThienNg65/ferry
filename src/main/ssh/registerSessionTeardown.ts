@@ -14,7 +14,11 @@ export function registerSessionTeardown(): void {
   if (registered) return
   registered = true
   const sessions = SessionManager.getInstance()
-  sessions.onSessionClosed('pre', (id, opts) => TransferQueue.getInstance().cancelAllForSession(id, opts))
+  sessions.onSessionClosed('pre', (id, opts) =>
+    opts?.skipRemoteKill
+      ? TransferQueue.getInstance().interruptAllForSession(id)
+      : TransferQueue.getInstance().cancelAllForSession(id, opts)
+  )
   sessions.onSessionClosed('pre', (id, opts) => TailManager.getInstance().stopAllForSession(id, opts))
   sessions.onSessionClosed('post', (id) => TerminalManager.getInstance().closeAllForSession(id))
   sessions.onSessionClosed('post', (id) => OperationRegistry.getInstance().cancelAllForSession(id))

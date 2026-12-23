@@ -36,6 +36,7 @@ function basename(path: string): string {
 const isOpen = ref(false)
 const tabs = ref<EditorTabDescriptor[]>([])
 const activeTabKey = ref<string | null>(null)
+const unsavedKeys = ref<string[]>([])
 
 export function useEditorDialog() {
   function openFile(input: EditorTabInput): void {
@@ -94,6 +95,7 @@ export function useEditorDialog() {
     isOpen,
     tabs,
     activeTabKey,
+    unsavedKeys,
     openFile,
     openVirtual,
     removeTab,

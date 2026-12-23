@@ -444,6 +444,17 @@ const CHANNEL_TIMEOUT_MS: Partial<Record<InvokeChannel, number>> = {
 const beforeCloseHooks = new Set<() => Promise<void> | void>()
 
 /** Registers a cleanup/flush hook executed before the window exits via OS close or `window:close`. */
+type WindowCloseGuard = () => Promise<boolean>
+
+let windowCloseGuard: WindowCloseGuard | null = null
+
+export function registerWindowCloseGuard(guard: WindowCloseGuard): () => void {
+  windowCloseGuard = guard
+  return () => {
+    if (windowCloseGuard === guard) windowCloseGuard = null
+  }
+}
+
 export function registerBeforeWindowClose(hook: () => Promise<void> | void): () => void {
   beforeCloseHooks.add(hook)
   return () => {
@@ -525,7 +536,31 @@ export function createNeutralinoApi(
     emitLocal(EVENT_CHANNELS.windowStateChange, { ...lastWindowState })
   }
 
-  const closeWindowGracefully = (): Promise<void> => {
+  let guardPending = false
+
+  const closeWindowGracefully = async (): Promise<void> => {
+    if (closePromise) {
+      return closePromise
+    }
+    if (windowCloseGuard) {
+      if (!guardPending) {
+        guardPending = true
+        let allowed = true
+        try {
+          allowed = await windowCloseGuard()
+        } catch {
+        } finally {
+          guardPending = false
+        }
+        if (!allowed) return
+      } else if (typeof document !== 'undefined' && document.querySelector('[role="dialog"]')) {
+        return
+      }
+    }
+    return exitWindow()
+  }
+
+  const exitWindow = (): Promise<void> => {
     if (closePromise) {
       return closePromise
     }
