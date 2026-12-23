@@ -12,6 +12,7 @@ import UpgradeProDialog from '../UpgradeProDialog.vue'
 import SiteTabBar from '../SiteTabBar.vue'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('../../sessions/SiteFormDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
 vi.mock('@nuxt/ui/components/Switch.vue', () => ({
   default: { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" />' }
 }))
@@ -117,7 +118,6 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     await seeMoreBtn.trigger('click')
     expect(openExternal).toHaveBeenLastCalledWith('https://www.ferryssh.com/pricing')
 
-    // Activating a key while already on Trial (isPro stays true -> true) must still close the dialog.
     await wrapper.find('#upgrade-license-key').setValue('FERRY-1111-2222-3333-4444')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -130,15 +130,12 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     const license = useLicenseStore()
     const upgrade = useUpgradeDialog()
     const settings = useSettingsDialog()
-
     const bar = mount(SiteTabBar, { global: { stubs } })
 
-    // Free
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(true)
     await bar.find('[data-topbar-upgrade]').trigger('click')
     expect(upgrade.isOpen.value).toBe(true)
 
-    // Trial (must open UpgradeProDialog directly even though license.isPro is true)
     upgrade.close()
     license.status = { ...license.status, tier: 'trial', isPro: true, trialActive: true, trialDaysLeft: 7 }
     await flushPromises()
@@ -147,7 +144,6 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     await bar.find('[data-topbar-trial]').trigger('click')
     expect(upgrade.isOpen.value).toBe(true)
 
-    // Pro
     upgrade.close()
     license.status = { ...license.status, tier: 'personal', isPro: true, trialActive: false, trialDaysLeft: null }
     await flushPromises()
@@ -161,10 +157,8 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
   it('does not flash licensing actions before license status has loaded', async () => {
     const license = useLicenseStore()
     license.loaded = false
-
     const bar = mount(SiteTabBar, { global: { stubs } })
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
-
     license.loaded = true
     await flushPromises()
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(true)
@@ -181,23 +175,19 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
       trialActive: false,
       trialDaysLeft: null
     }
-
     const bar = mount(SiteTabBar, { global: { stubs } })
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
     expect(bar.find('[data-topbar-trial]').exists()).toBe(false)
     expect(bar.find('[data-topbar-pro]').exists()).toBe(false)
-    expect(
-      bar.findAll('button').some((b) => {
-        const label = b.attributes('aria-label') ?? ''
-        return label.includes('Upgrade') || label.includes('Pro')
-      })
-    ).toBe(false)
+    expect(bar.findAll('button').some((b) => {
+      const label = b.attributes('aria-label') ?? ''
+      return label.includes('Upgrade') || label.includes('Pro')
+    })).toBe(false)
 
     license.status = { ...license.status, tier: 'free', isPro: false, trialActive: false }
     await flushPromises()
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
 
-    // Exercise the compact layout too; it has separate CTA branches.
     window.innerWidth = 600
     window.dispatchEvent(new Event('resize'))
     await flushPromises()
@@ -208,7 +198,6 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     license.status = { ...license.status, tier: 'trial', isPro: true, trialActive: true }
     await flushPromises()
     expect(bar.find('[data-compact-trial]').exists()).toBe(false)
-
     license.status = { ...license.status, tier: 'commercial', isPro: true, trialActive: false }
     await flushPromises()
     expect(bar.find('[data-compact-pro]').exists()).toBe(false)
