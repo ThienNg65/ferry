@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { getPaneActions, registerPaneActions } from './usePaneActions'
+import { computed } from 'vue'
+import { getPaneActions, registerPaneActions, type PaneActions } from './usePaneActions'
 
 describe('usePaneActions', () => {
   it('exposes visible selectedCount alongside pane action callbacks and unregisters cleanly', () => {
@@ -18,5 +19,16 @@ describe('usePaneActions', () => {
 
     unregister()
     expect(getPaneActions('remote')).toBeUndefined()
+  })
+
+  it('reaches a computed that was read before the pane registered', () => {
+    const current = computed(() => getPaneActions('remote'))
+    expect(current.value).toBeUndefined()
+
+    const unregister = registerPaneActions('remote', { selectedCount: () => 0 } as PaneActions)
+    expect(current.value).toBeDefined()
+
+    unregister()
+    expect(current.value).toBeUndefined()
   })
 })
