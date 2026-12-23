@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { useLicenseStore } from '../stores/license.store'
+import { useReviewPromptStore } from '../stores/reviewPrompt.store'
 import { getActiveHolidayDiscount, type HolidayDiscountCampaign } from '../utils/seasonalTheme'
 
 export const HOLIDAY_PROMO_DISMISSED_PREFIX = 'ferry:promo:dismissed:'
@@ -20,23 +21,31 @@ function writeDismissed(campaignId: string): void {
   }
 }
 
+const dismissals = ref(0)
+
 export function useHolidayPromo(nowMs?: () => number) {
   const license = useLicenseStore()
+  const reviewPrompt = useReviewPromptStore()
   const campaign = computed<HolidayDiscountCampaign | null>(() =>
     getActiveHolidayDiscount(nowMs ? nowMs() : Date.now())
   )
-  const dismissed = ref(campaign.value ? readDismissed(campaign.value.id) : false)
+  const dismissed = computed(() => {
+    void dismissals.value
+    return campaign.value ? readDismissed(campaign.value.id) : false
+  })
 
   const isEligibleTier = computed(
     () => !license.storeBuild && (!license.isPro || license.status.tier === 'trial')
   )
   const isPromoActive = computed(() => Boolean(campaign.value) && isEligibleTier.value)
-  const showBanner = computed(() => isPromoActive.value && !dismissed.value)
+  const showBanner = computed(
+    () => isPromoActive.value && !dismissed.value && reviewPrompt.persisted.sshSuccessCount > 0
+  )
 
   function dismiss(): void {
-    dismissed.value = true
     if (campaign.value) {
       writeDismissed(campaign.value.id)
+      dismissals.value++
     }
   }
 

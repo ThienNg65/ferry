@@ -34,7 +34,7 @@ vi.mock('vue-codemirror', () => ({
 const stubs = {
   UModal: {
     name: 'UModal',
-    props: ['open', 'title', 'fullscreen'],
+    props: ['open', 'title', 'description', 'content', 'fullscreen'],
     emits: ['update:open'],
     template: '<section v-if="open"><slot name="actions" /><slot name="body" /><slot name="content" /></section>'
   },
@@ -214,5 +214,43 @@ describe('EditorDialog multi-tab & virtual config', () => {
 
     resolveReupload()
     await flushPromises()
+  })
+
+  it('titles a file by name with its folder below', async () => {
+    const dialog = useEditorDialog()
+    vi.mocked(invoke).mockResolvedValue({ path: '/tmp/a.yml', content: 'a', truncated: false, size: 1 } as never)
+    wrapper = mount(EditorDialog, {
+      props: { open: true, editId: null, localTempPath: null, remotePath: null },
+      global: { stubs }
+    })
+
+    dialog.openFile({ editId: 'e1', localTempPath: '/tmp/a.yml', remotePath: '/srv/deep/folder/app.yml' })
+    await flushPromises()
+
+    const modal = wrapper.findComponent({ name: 'UModal' })
+    expect(modal.props('title')).toBe('app.yml')
+    expect(modal.props('description')).toBe('/srv/deep/folder')
+  })
+
+  it('grows back to the preferred size after the window shrinks and widens again', async () => {
+    const prefs = useEditorPrefsStore()
+    prefs.updateLayout({ modalWidth: 1000, modalHeight: 700 })
+    const resizeTo = async (width: number, height: number): Promise<void> => {
+      Object.assign(window, { innerWidth: width, innerHeight: height })
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+    }
+    await resizeTo(1440, 900)
+    wrapper = mount(EditorDialog, {
+      props: { open: true, editId: null, localTempPath: null, remotePath: null },
+      global: { stubs }
+    })
+    const style = () => wrapper!.findComponent({ name: 'UModal' }).props('content').style
+
+    await resizeTo(700, 500)
+    expect(style()).toEqual({ width: '668px', height: '468px' })
+
+    await resizeTo(1440, 900)
+    expect(style()).toEqual({ width: '1000px', height: '700px' })
   })
 })

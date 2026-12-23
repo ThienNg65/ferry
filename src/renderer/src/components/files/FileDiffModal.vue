@@ -150,7 +150,9 @@ function linePrefix(kind: FileDiffLine['kind']): string {
     :ui="{
       content: 'sm:max-w-5xl h-[85vh] flex flex-col',
       body: 'p-0 sm:p-0 flex-1 overflow-hidden flex flex-col',
-      header: 'py-3',
+      header: 'py-3 pe-14 sm:pe-14',
+      wrapper: 'min-w-0 flex-1',
+      title: 'truncate',
       footer: 'justify-end'
     }"
     @update:open="(v: boolean) => { if (!v) emit('update:open', false) }"

@@ -128,6 +128,8 @@ async function copyCurrentPath(): Promise<void> {
     notify.error('Could not copy path', e instanceof Error ? e.message : String(e))
   }
 }
+
+defineExpose({ startEdit })
 </script>
 
 <template>

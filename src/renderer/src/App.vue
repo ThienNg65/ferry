@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onScopeDispose, onUnmounted, ref, watch } from 'vue'
 import { en } from '@nuxt/ui/locale'
 import { extendLocale } from '@nuxt/ui/composables'
 import { EVENT_CHANNELS, INVOKE_CHANNELS, LEGAL_POLICY_VERSION } from '@shared/contract'
@@ -22,6 +22,9 @@ import { useSettingsDialog } from './composables/useSettingsDialog'
 import { useHistoryDialog } from './composables/useHistoryDialog'
 import { useShortcutsDialog } from './composables/useShortcutsDialog'
 import { useEditorDialog } from './composables/useEditorDialog'
+import { useTransferTitle } from './composables/useTransferTitle'
+import { registerWindowCloseGuard } from './bridge/neutralinoApi'
+import { confirmWindowClose } from './utils/windowCloseGuard'
 import { useLayoutPickerDialog } from './composables/useLayoutPickerDialog'
 import { useViewportBreakpoint } from './composables/useViewportBreakpoint'
 import { useDockState } from './composables/useDockState'
@@ -41,6 +44,7 @@ import BottomStatusBar from './components/shell/BottomStatusBar.vue'
 import SitesSidebar from './components/sessions/SitesSidebar.vue'
 import SitesListPanel from './components/sessions/SitesListPanel.vue'
 import ConnectWorkspacePanel from './components/sessions/ConnectWorkspacePanel.vue'
+import ReconnectBanner from './components/sessions/ReconnectBanner.vue'
 import CompanionTrigger from './components/companion/CompanionTrigger.vue'
 
 const SessionManagerView = defineAsyncComponent(() => import('./components/sessions/SessionManagerView.vue'))
@@ -85,8 +89,21 @@ const needsLegalConsent = computed(
     (!settingsStore.termsAcceptance || settingsStore.termsAcceptance.version !== LEGAL_POLICY_VERSION)
 )
 const isConnected = computed(() => sessions.status === 'connected')
-const isConnecting = computed(() => sessions.connecting && sessions.status === 'connecting')
-const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!isConnected.value || ui.sitesSidebarOpen))
+const workspaceAvailable = computed(() => sessions.workspaceAvailable)
+const workspaceOffline = computed(() => workspaceAvailable.value && !isConnected.value)
+const isConnecting = computed(
+  () => sessions.connecting && sessions.status === 'connecting' && !workspaceAvailable.value
+)
+const showPicker = computed(() => !isConnecting.value && (!workspaceAvailable.value || sessions.status === null))
+
+function reconnectActiveTab(): void {
+  void sessions.reconnectTab(sessions.activeTabId).catch(() => {})
+}
+
+function showReconnectForm(): void {
+  sessions.activeTab.status = null
+}
+const showSitesSidebar = computed(() => ui.sitesSidebarEnabled && (!workspaceAvailable.value || ui.sitesSidebarOpen))
 
 function closeSiteDetails(): void {
   const prevId = selectedSiteId.value
@@ -100,7 +117,7 @@ function closeSiteDetails(): void {
 }
 
 function onWorkbenchPickerEsc(event: KeyboardEvent): void {
-  if (isConnected.value || isConnecting.value || !ui.sitesSidebarEnabled) return
+  if (workspaceAvailable.value || isConnecting.value || !ui.sitesSidebarEnabled) return
   if (document.querySelector('[role="dialog"]:not([data-state="closed"]), [role="menu"]:not([data-state="closed"]), [data-reka-popper-content-wrapper]')) {
     return
   }
@@ -110,7 +127,7 @@ function onWorkbenchPickerEsc(event: KeyboardEvent): void {
 }
 
 watch(
-  () => [sessions.activeTabId, isConnected.value] as const,
+  () => [sessions.activeTabId, workspaceAvailable.value] as const,
   ([tabId, connected], prev) => {
     if (!prev || prev[0] !== tabId || (connected && !prev[1])) {
       selectedSiteId.value = null
@@ -334,7 +351,7 @@ function onCloseTabShortcut(event: KeyboardEvent): void {
   if (event.repeat || document.querySelector('[role="dialog"]')) {
     return
   }
-  void sessions.closeTab(sessions.activeTabId)
+  void sessions.requestCloseTab(sessions.activeTabId)
 }
 
 function onTabShortcut(event: KeyboardEvent): void {
@@ -419,6 +436,9 @@ function onTabShortcut(event: KeyboardEvent): void {
     sessions.setActiveTab(tabs[(index + step + tabs.length) % tabs.length].tabId)
   }
 }
+
+onScopeDispose(registerWindowCloseGuard(confirmWindowClose))
+useTransferTitle()
 
 onMounted(() => {
   const settingsReady = settingsStore.fetch().catch((err) => {
@@ -610,13 +630,13 @@ watch(
         <Transition name="slide-left">
           <ActivityRail v-if="!isCompact && ui.showActivityRail" />
         </Transition>
-        <Transition :name="isTablet && isConnected ? '' : 'slide-left'">
+        <Transition :name="isTablet && workspaceAvailable ? '' : 'slide-left'">
           <SitesSidebar
             v-if="!isCompact && showSitesSidebar"
             ref="sidebarRef"
             v-model:selected-site-id="selectedSiteId"
-            :is-connected="isConnected"
-            :overlay="isTablet && isConnected"
+            :is-connected="workspaceAvailable"
+            :overlay="isTablet && workspaceAvailable"
             @close="ui.setSitesSidebarOpen(false)"
           />
         </Transition>
@@ -653,7 +673,7 @@ watch(
         </Transition>
         <Transition name="surface-settle">
           <div
-            v-if="!isConnected && !isConnecting"
+            v-if="showPicker"
             key="picker"
             class="absolute inset-0 z-10 overflow-y-auto"
           >
@@ -701,10 +721,16 @@ watch(
             <SessionManagerView v-else />
           </div>
         </Transition>
+        <ReconnectBanner
+          v-if="workspaceOffline && !showPicker"
+          class="mb-2 shrink-0"
+          @connect-site="reconnectActiveTab"
+          @edit-quick-connect="showReconnectForm"
+        />
         <div
           v-if="hasConnectedOnce"
-          v-show="isConnected"
-          class="flex h-full"
+          v-show="workspaceAvailable && !showPicker"
+          class="flex min-h-0 flex-1"
           :class="isCompact || ui.dockPosition !== 'right' ? 'flex-col' : 'flex-row'"
         >
           <div
@@ -798,6 +824,8 @@ watch(
               v-show="!isCompact || ui.compactFileSide === 'remote'"
               side="remote"
               class="flex-1"
+              :class="workspaceOffline ? 'opacity-60' : ''"
+              :inert="workspaceOffline || undefined"
             />
           </div>
           <Transition name="dock-fade">
@@ -806,7 +834,7 @@ watch(
         </div>
         <!-- Compact (< 768px) Sites surface when connected -->
         <div
-          v-if="isCompact && isConnected && ui.compactSurface === 'sites'"
+          v-if="isCompact && workspaceAvailable && ui.compactSurface === 'sites'"
           class="absolute inset-0 z-20 overflow-y-auto"
           :class="ui.glassUiEnabled ? 'ferry-glass-well' : 'bg-default'"
         >

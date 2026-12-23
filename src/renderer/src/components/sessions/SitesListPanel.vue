@@ -83,10 +83,9 @@ async function onConnectSite(site: Site, options?: { newTabIfBusy?: boolean; for
 }
 
 async function disconnectSite(site: Site): Promise<void> {
-  emit('disconnect', site)
   const openTabs = sessions.tabs.filter((t) => t.siteId === site.id && (t.status === 'connected' || t.connecting))
-  for (const tab of openTabs) {
-    await sessions.disconnectTab(tab.tabId)
+  if (await sessions.requestDisconnectTabs(openTabs.map((t) => t.tabId))) {
+    emit('disconnect', site)
   }
 }
 
