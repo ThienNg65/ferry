@@ -12,6 +12,9 @@ import UpgradeProDialog from '../UpgradeProDialog.vue'
 import SiteTabBar from '../SiteTabBar.vue'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@nuxt/ui/components/Switch.vue', () => ({
+  default: { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" />' }
+}))
 
 vi.mock('../../../api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../api')>(),
@@ -86,9 +89,9 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
           trialActive: false,
           trialDaysLeft: null,
           maskedKey: 'FERRY-****-ABCD'
-        }
+        } as never
       }
-      return undefined
+      return undefined as never
     })
 
     const dialog = useUpgradeDialog()
