@@ -12,6 +12,7 @@ import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
 import { openExternal } from '../../../bridge/neutralinoApi'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('../../sessions/SiteFormDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
 
 vi.mock('../../../api', () => ({
   invoke: vi.fn(async () => ({})),
@@ -97,6 +98,7 @@ describe('Holiday discount promo eligibility, banner, and synced copy', () => {
     const dialog = track(mount(UpgradeProDialog, { global: { stubs } }))
     expect(dialog.text()).toContain('Holiday Discount: 25% off')
     expect(dialog.text()).toContain('$29.25')
+
     const unlockBtn = dialog.findAll('button').find((b) => b.text().includes('Unlock Pro'))!
     await unlockBtn.trigger('click')
     expect(openExternal).toHaveBeenCalledWith('https://www.ferryssh.com/pricing')
