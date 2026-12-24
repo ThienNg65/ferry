@@ -116,6 +116,18 @@ export function useNotify() {
     dismiss(title: string): void {
       toast.remove(`notify:error:${title}`)
     },
+    warn(title: string, description?: string, opts: { transient?: boolean } = {}): void {
+      toast.add({
+        id: `notify:warn:${title}`,
+        title,
+        description,
+        color: 'warning',
+        icon: 'i-lucide-triangle-alert',
+        ui: { title: 'break-words', description: 'break-words' },
+        duration: opts.transient === false ? 0 : TRANSIENT_ERROR_MS
+      })
+      announce(description ? `${title}. ${description}` : title)
+    },
     prompt(title: string, description: string, actions: Array<{ label: string; onClick: () => void }>): void {
       const { id } = toast.add({
         title,

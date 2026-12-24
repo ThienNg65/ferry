@@ -34,6 +34,7 @@ import {
   resolveLegacyConnectionFilterKey,
   useFileFiltersStore
 } from './fileFilters.store'
+import { useSyncBrowsingStore } from './syncBrowsing.store'
 
 export interface RecentQuickConnect {
   host: string
@@ -869,7 +870,10 @@ export const useSessionsStore = defineStore('sessions', {
         tab.quickConnectInput.username === input.username
       const work = sameServer ? [] : this.workInTabs([tab.tabId])
       if (work.length && !(await askToEndWork('Connect to a different server?', 'Disconnect and connect', work))) return
-      if (!sameServer) tab.workspaceRetained = false
+      if (!sameServer) {
+        tab.workspaceRetained = false
+        useSyncBrowsingStore().clearTab(tab.tabId)
+      }
       const priorQuickConnect = tab.quickConnectInput ? { ...tab.quickConnectInput } : undefined
       const sanitized = sanitizeQuickConnectInput(input)
       tab.quickConnectInput = sanitized
@@ -1044,6 +1048,7 @@ export const useSessionsStore = defineStore('sessions', {
       }
       const sid = tab.sessionId
       this.clearPromptsForSession(sid)
+      useSyncBrowsingStore().clearTab(tabId)
       tab.workspaceRetained = false
       tab.sessionId = null
       tab.status = 'disconnected'
@@ -1173,6 +1178,7 @@ export const useSessionsStore = defineStore('sessions', {
       tab.connecting = false
       tab.connectPromise = null
       this.clearPromptsForSession(sid ?? disconnectedSid)
+      useSyncBrowsingStore().clearTab(tabId)
       ephemeralQuickSecrets.delete(tabId)
 
       // Update the visible tab state without ever exposing an empty `tabs` array
