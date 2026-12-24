@@ -14,6 +14,7 @@ import { useSettingsStore } from './stores/settings.store'
 import { useSitesStore } from './stores/sites.store'
 import { useTerminalStreamsStore } from './stores/terminalStreams.store'
 import { useMonitorStore } from './stores/monitor.store'
+import { useSyncBrowsingStore } from './stores/syncBrowsing.store'
 import { DEFAULT_LOCAL_PANE_WIDTH, useUiStore } from './stores/ui.store'
 import { clampLocalPaneWidth, computeLocalPanePercent } from './utils/paneColumns'
 import { initWindowBoundsPersistence } from './utils/windowBounds'
@@ -74,8 +75,18 @@ const reviewPrompt = useReviewPromptStore()
 const licenseStore = useLicenseStore()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
+const syncBrowsing = useSyncBrowsingStore()
 const ui = useUiStore()
 const { width: viewportWidth, isCompact, isTablet } = useViewportBreakpoint()
+
+watch(
+  () => ui.showLocalPane,
+  (visible) => {
+    if (!visible && !isCompact.value) {
+      syncBrowsing.clearAll()
+    }
+  }
+)
 const layoutPickerDialog = useLayoutPickerDialog()
 const selectedSiteId = ref<string | null>(null)
 const selectedSite = computed(() => sitesStore.sites.find((s) => s.id === selectedSiteId.value) ?? null)
@@ -737,11 +748,11 @@ watch(
             v-if="isCompact && ui.compactSurface === 'files'"
             role="group"
             aria-label="Active file pane"
-            class="shrink-0 border-b px-2 py-1"
+            class="flex shrink-0 items-center gap-1.5 border-b px-2 py-1"
             :class="ui.glassUiEnabled ? 'ferry-glass-chrome border-[var(--ferry-glass-chrome-border)]' : 'border-muted bg-muted'"
           >
             <div
-              class="relative grid grid-cols-2 rounded-md p-0.5"
+              class="relative grid flex-1 grid-cols-2 rounded-md p-0.5"
               :class="ui.glassUiEnabled ? 'bg-black/5 dark:bg-white/10' : 'bg-elevated/70'"
             >
               <span
@@ -769,6 +780,23 @@ watch(
                 Remote
               </button>
             </div>
+            <UTooltip
+              v-if="isConnected"
+              :text="syncBrowsing.isEnabled ? 'Disable synchronized browsing' : 'Enable synchronized browsing'"
+            >
+              <button
+                type="button"
+                data-sync-browsing-toggle
+                :disabled="!syncBrowsing.isEnabled && !syncBrowsing.canEnable"
+                :aria-label="syncBrowsing.isEnabled ? 'Disable synchronized browsing' : 'Enable synchronized browsing'"
+                :aria-pressed="syncBrowsing.isEnabled"
+                class="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+                :class="syncBrowsing.isEnabled ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-elevated/70 hover:text-highlighted'"
+                @click="syncBrowsing.toggle()"
+              >
+                <UIcon name="i-lucide-link-2" class="size-4" aria-hidden="true" />
+              </button>
+            </UTooltip>
           </div>
           <!-- Not v-show: the dock animates to full height/width and squeezes this area, so it must stay laid out. -->
           <div

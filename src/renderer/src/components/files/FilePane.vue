@@ -26,6 +26,7 @@ import { useTailStreamsStore } from '../../stores/tailStreams.store'
 import { UNMEASURED_PANE_WIDTH, useUiStore } from '../../stores/ui.store'
 import { OPEN_REMOTE_EDITOR_EVENT, useCompanionStore } from '../../stores/companion.store'
 import { useFileClipboardStore } from '../../stores/fileClipboard.store'
+import { useSyncBrowsingStore } from '../../stores/syncBrowsing.store'
 import { resolveConnectionFilterKey, resolveLegacyConnectionFilterKey, useFileFiltersStore } from '../../stores/fileFilters.store'
 import { useDragAndDrop } from '../../composables/useDragAndDrop'
 import { useNotify } from '../../composables/useNotify'
@@ -76,6 +77,7 @@ const transfers = useTransferQueueStore()
 const tailStreams = useTailStreamsStore()
 const ui = useUiStore()
 const clipboard = useFileClipboardStore()
+const syncBrowsing = useSyncBrowsingStore()
 const fileFilters = useFileFiltersStore()
 const { getDragPayload, clearDrag } = useDragAndDrop()
 const notify = useNotify()
@@ -425,6 +427,22 @@ const unregisterPaneActions = registerPaneActions(props.side, {
 })
 onBeforeUnmount(unregisterPaneActions)
 
+function onNavigateDir(path: string): void {
+  void syncBrowsing.openDir(props.side, path)
+}
+
+function onGoBack(): Promise<void> {
+  return syncBrowsing.goBack(props.side)
+}
+
+function onGoForward(): Promise<void> {
+  return syncBrowsing.goForward(props.side)
+}
+
+function onGoUp(): Promise<void> {
+  return syncBrowsing.goUp(props.side)
+}
+
 const onKeydown = usePaneKeyboard({
   side: props.side,
   store,
@@ -440,7 +458,10 @@ const onKeydown = usePaneKeyboard({
   onPaste,
   canPaste: () => canPaste.value,
   isSearchOpen: () => showFilterInput.value,
-  onClearSearch: () => clearAndCollapseFilter(true)
+  onClearSearch: () => clearAndCollapseFilter(true),
+  onGoBack,
+  onGoForward,
+  onGoUp
 })
 
 function onWindowKeydownFallback(event: KeyboardEvent): void {
@@ -533,7 +554,7 @@ async function onBookmarkFolder(): Promise<void> {
 }
 
 async function onJumpBookmark(path: string): Promise<void> {
-  await store.openDir(path)
+  await syncBrowsing.openDir(props.side, path)
 }
 
 async function onRemoveBookmark(id: string): Promise<void> {
@@ -597,6 +618,9 @@ const transferIcon = computed(() => {
 })
 
 const showTail = computed(() => props.side === 'remote' && sessions.status === 'connected')
+const showSyncBrowsing = computed(
+  () => props.side === 'local' && sessions.status === 'connected' && ui.showLocalPane && !isCompact.value
+)
 const canCompare = computed(() => sessions.status === 'connected' && Boolean(sessions.activeSessionId))
 const syncDialogOpen = ref(false)
 const compareDialogOpen = ref(false)
@@ -633,7 +657,7 @@ function onDiffWithOpposite(entry: FileEntry): void {
 
 function onOpen(entry: FileEntry): void {
   if (entry.isDir) {
-    void store.openDir(entry.path)
+    void syncBrowsing.openDir(props.side, entry.path)
     return
   }
   previewEntry.value = entry
@@ -1526,13 +1550,13 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
           </UTooltip>
           <div role="group" aria-label="Navigation" class="flex shrink-0 items-center gap-0.5">
             <UTooltip text="Back (Alt+Left)">
-              <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!store.canGoBack" @click="store.goBack()" />
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="xs" aria-label="Back" :disabled="!store.canGoBack" @click="onGoBack()" />
             </UTooltip>
             <UTooltip text="Forward (Alt+Right)">
-              <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!store.canGoForward" @click="store.goForward()" />
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="xs" aria-label="Forward" :disabled="!store.canGoForward" @click="onGoForward()" />
             </UTooltip>
             <UTooltip text="Go up one level (Backspace)">
-              <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="store.goUp()" />
+              <UButton class="ferry-pressable" icon="i-lucide-arrow-up" color="neutral" variant="ghost" size="xs" aria-label="Go up one level" @click="onGoUp()" />
             </UTooltip>
             <UTooltip text="Refresh (Ctrl+R)">
               <UButton
@@ -1558,7 +1582,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             :class="showActiveHighlight || (!ui.showLocalPane && side === 'remote') ? 'text-primary' : 'text-muted'"
             :title="side === 'local' ? 'Local' : 'Remote'"
           />
-          <PathBreadcrumb ref="breadcrumbRef" :path="store.currentPath" @navigate="store.openDir" />
+          <PathBreadcrumb ref="breadcrumbRef" :path="store.currentPath" @navigate="onNavigateDir" />
         </div>
         <FileToolbar
           ref="toolbarRef"
@@ -1571,6 +1595,9 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
           :can-bookmark="canBookmark"
           :show-sync="showTail"
           :show-hidden="ui.showHidden"
+          :show-sync-browsing="showSyncBrowsing"
+          :sync-browsing-enabled="syncBrowsing.isEnabled"
+          :sync-browsing-disabled="!syncBrowsing.isEnabled && !syncBrowsing.canEnable"
           :class="ui.compactHeader ? 'row-start-2 col-start-2 justify-self-end' : 'col-start-3'"
           @open-search="focusFilter"
           @toggle-search="showFilterInput ? clearAndCollapseFilter(true) : focusFilter()"
@@ -1586,6 +1613,7 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
           @remove-bookmark="onRemoveBookmark"
           @sync-folder="license.guard('folder_sync') && (syncDialogOpen = true)"
           @compare-folder="license.guard('folder_sync') && (compareDialogOpen = true)"
+          @toggle-sync-browsing="syncBrowsing.toggle()"
         />
       </div>
       <Transition name="slide-down">
@@ -1739,6 +1767,17 @@ async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive
             @click="ui.toggleShowHidden()"
           >
             Hidden off
+          </button>
+          <button
+            v-if="syncBrowsing.isEnabled && sessions.status === 'connected'"
+            type="button"
+            data-sync-browsing-indicator
+            title="Synchronized browsing is active (click to turn off)"
+            class="inline-flex shrink-0 items-center gap-1 rounded-xs text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+            @click="syncBrowsing.toggle()"
+          >
+            <UIcon name="i-lucide-link-2" class="size-3" aria-hidden="true" />
+            <span>Synced</span>
           </button>
         </div>
         <div class="flex shrink-0 items-center gap-2">

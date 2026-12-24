@@ -91,6 +91,11 @@ const allTabs: { id: TabId; label: string; icon: string }[] = [
 ]
 const tabs = computed(() => allTabs.filter((t) => !(t.id === 'license' && licenseStore.storeBuild)))
 const activeTab = ref<TabId>('appearance')
+watch(tabs, (availableTabs) => {
+  if (!availableTabs.some((tab) => tab.id === activeTab.value)) {
+    activeTab.value = 'appearance'
+  }
+}, { flush: 'sync' })
 const showCustomPicker = ref(false)
 
 const knownHosts = ref<KnownHostEntry[]>([])
@@ -736,7 +741,8 @@ watch(
       return
     }
     syncOrientation()
-    activeTab.value = settingsDialog.consumeRequestedTab() ?? 'appearance'
+    const requestedTab = settingsDialog.consumeRequestedTab()
+    activeTab.value = requestedTab && tabs.value.some((tab) => tab.id === requestedTab) ? requestedTab : 'appearance'
     legalDoc.value = null
     autoCheckUpdates.value = settings.autoCheckUpdates
     seedNetwork()
@@ -1488,7 +1494,7 @@ async function saveNetwork(): Promise<void> {
             </div>
 
             <div
-              v-show="activeTab === 'license'"
+              v-if="!licenseStore.storeBuild && activeTab === 'license'"
               id="settings-panel-license"
               role="tabpanel"
               aria-labelledby="settings-tab-license"
