@@ -20,6 +20,9 @@ export interface PaneKeyboardContext {
   canPaste?: () => boolean
   isSearchOpen?: () => boolean
   onClearSearch?: () => void
+  onGoBack?: () => Promise<void>
+  onGoForward?: () => Promise<void>
+  onGoUp?: () => Promise<void>
 }
 
 const TYPE_AHEAD_MS = 800
@@ -146,12 +149,16 @@ export function usePaneKeyboard(ctx: PaneKeyboardContext): (event: KeyboardEvent
     }
     if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
-      await (event.key === 'ArrowLeft' ? ctx.store.goBack() : ctx.store.goForward())
+      await (
+        event.key === 'ArrowLeft'
+          ? (ctx.onGoBack ? ctx.onGoBack() : ctx.store.goBack())
+          : (ctx.onGoForward ? ctx.onGoForward() : ctx.store.goForward())
+      )
       return
     }
     if (event.key === 'Backspace') {
       event.preventDefault()
-      await ctx.store.goUp()
+      await (ctx.onGoUp ? ctx.onGoUp() : ctx.store.goUp())
       return
     }
     if (
