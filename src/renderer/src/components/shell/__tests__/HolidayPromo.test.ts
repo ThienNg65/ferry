@@ -7,12 +7,15 @@ import UpgradeProDialog from '../UpgradeProDialog.vue'
 import LicensePanel from '../LicensePanel.vue'
 import SiteTabBar from '../SiteTabBar.vue'
 import ProBadge from '../ProBadge.vue'
+import FileVisibilityPopover from '../../files/FileVisibilityPopover.vue'
 import { useReviewPromptStore } from '../../../stores/reviewPrompt.store'
 import { useLicenseStore } from '../../../stores/license.store'
 import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
+import { useHolidayPromo } from '../../../composables/useHolidayPromo'
 import { openExternal } from '../../../bridge/neutralinoApi'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@nuxt/ui/components/Popover.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('../../sessions/SiteFormDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
 
 vi.mock('../../../api', () => ({
@@ -28,7 +31,7 @@ vi.mock('../../../composables/useNotify', () => ({
   useNotify: () => ({ success: vi.fn(), error: vi.fn(), prompt: vi.fn() })
 }))
 
-const stubs = {
+const baseStubs = {
   UModal: {
     props: ['open', 'title', 'description'],
     emits: ['update:open'],
@@ -44,14 +47,24 @@ const stubs = {
     emits: ['update:modelValue'],
     template: '<input :id="id" :type="type || \'text\'" :value="modelValue" :placeholder="placeholder" @input="$emit(\'update:modelValue\', $event.target.value)" />'
   },
+  UTextarea: {
+    props: ['modelValue', 'id', 'placeholder'],
+    emits: ['update:modelValue'],
+    template: '<textarea :id="id" :value="modelValue" :placeholder="placeholder" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+  },
   UIcon: { template: '<span />' },
   UTooltip: { template: '<span><slot /></span>' },
   FeatureTooltip: { template: '<span><slot /></span>' },
+  HelpTooltip: { template: '<span />' },
   UDropdownMenu: { template: '<div><slot /></div>' },
   ContextMenu: { template: '<div><slot /></div>' },
   FerryLogo: { template: '<span />' },
   CompanionTrigger: { template: '<span />' },
-  CopyIcon: { template: '<span />' },
+  CopyIcon: { template: '<span />' }
+}
+
+const stubs = {
+  ...baseStubs,
   ProBadge: { template: '<span>PRO</span>' }
 }
 
@@ -113,17 +126,98 @@ describe('Holiday discount promo eligibility, banner, and synced copy', () => {
     expect(bar.find('[data-topbar-upgrade] [data-holiday-discount-pill]').exists()).toBe(false)
   })
 
-
-  it('suppresses Pro badges and holiday promotions until license status has loaded', () => {
+  it('suppresses Pro badges, FileVisibilityPopover badge, and holiday promotions until license status has loaded', async () => {
     const license = useLicenseStore()
+    const upgrade = useUpgradeDialog()
     license.loaded = false
     license.status = { ...license.status, tier: 'free', isPro: false, storeBuild: false }
 
-    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
-    const badge = track(mount(ProBadge, { global: { stubs } }))
+    const promo = useHolidayPromo()
+    expect(promo.isEligibleTier.value).toBe(false)
+    expect(promo.isPromoActive.value).toBe(false)
+    expect(promo.showBanner.value).toBe(false)
 
-    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+    const badge = track(mount(ProBadge, { global: { stubs: baseStubs } }))
     expect(badge.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(false)
+
+    const emptyFilter = { include: [], exclude: [] }
+    const activeFilter = { include: ['*.log'], exclude: [] }
+
+    const inactivePopover = track(
+      mount(FileVisibilityPopover, {
+        props: { modelValue: emptyFilter },
+        global: { stubs: baseStubs }
+      })
+    )
+    expect(inactivePopover.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(false)
+    expect(inactivePopover.text().trim()).toBe('')
+
+    const activePopover = track(
+      mount(FileVisibilityPopover, {
+        props: { modelValue: activeFilter },
+        global: { stubs: baseStubs }
+      })
+    )
+    expect(activePopover.text().trim()).toBe('1')
+    expect(activePopover.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(false)
+
+    upgrade.open()
+    const freeBanner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    const freeBar = track(mount(SiteTabBar, { global: { stubs } }))
+    const freeDialog = track(mount(UpgradeProDialog, { global: { stubs } }))
+    const freePanel = track(mount(LicensePanel, { global: { stubs } }))
+
+    expect(freeBanner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+    expect(freeBar.find('[data-holiday-discount-pill]').exists()).toBe(false)
+    expect(freeBar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    expect(freeBar.find('[data-topbar-trial]').exists()).toBe(false)
+    expect(freeDialog.text()).not.toContain('Holiday Discount')
+    expect(freeDialog.text()).not.toContain('$29.25')
+    expect(freePanel.text()).not.toContain('Holiday Discount')
+    expect(freePanel.text()).not.toContain('$29.25')
+
+    license.status = {
+      ...license.status,
+      tier: 'trial',
+      isPro: true,
+      source: 'trial',
+      trialActive: true,
+      trialDaysLeft: 5,
+      storeBuild: false
+    }
+    await Promise.resolve()
+
+    expect(promo.isEligibleTier.value).toBe(false)
+    expect(promo.isPromoActive.value).toBe(false)
+    expect(promo.showBanner.value).toBe(false)
+    expect(freeBanner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+    expect(freeBar.find('[data-holiday-discount-pill]').exists()).toBe(false)
+    expect(freeBar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    expect(freeBar.find('[data-topbar-trial]').exists()).toBe(false)
+    expect(freeDialog.text()).not.toContain('Holiday Discount')
+    expect(freeDialog.text()).not.toContain('$29.25')
+    expect(freePanel.text()).not.toContain('Holiday Discount')
+    expect(freePanel.text()).not.toContain('$29.25')
+
+    license.status = {
+      ...license.status,
+      tier: 'free',
+      isPro: false,
+      source: 'none',
+      trialActive: false,
+      trialDaysLeft: null,
+      storeBuild: false
+    }
+    license.loaded = true
+    await Promise.resolve()
+
+    expect(promo.isEligibleTier.value).toBe(true)
+    expect(promo.isPromoActive.value).toBe(true)
+    expect(promo.showBanner.value).toBe(true)
+    expect(badge.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(true)
+    expect(inactivePopover.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(true)
+    expect(activePopover.text().trim()).toBe('1')
+    expect(activePopover.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(false)
   })
 
   it('keeps the banner and pill hidden until the first successful connection', () => {
