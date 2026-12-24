@@ -57,7 +57,6 @@ function samePatterns(a: string[], b: string[]): boolean {
 watch(
   () => props.modelValue,
   (next) => {
-    // Only sync drafts from external changes (e.g. tab switch or Clear filters) so trailing newlines aren't eaten mid-typing.
     if (!samePatterns(parsePatternLines(includeDraft.value), next.include)) {
       includeDraft.value = formatPatternLines(next.include)
     }
@@ -148,7 +147,7 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         :aria-expanded="open"
       >
         <span v-if="isActive" class="text-2xs font-semibold tabular-nums">{{ activeRuleCount }}</span>
-        <ProBadge />
+        <ProBadge v-else />
       </UButton>
     </FeatureTooltip>
     <template #content>
