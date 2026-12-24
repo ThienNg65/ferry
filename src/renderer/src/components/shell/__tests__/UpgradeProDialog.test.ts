@@ -10,6 +10,8 @@ import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
 import { useSettingsDialog } from '../../../composables/useSettingsDialog'
 import UpgradeProDialog from '../UpgradeProDialog.vue'
 import SiteTabBar from '../SiteTabBar.vue'
+import ProBadge from '../ProBadge.vue'
+import { useHolidayPromo } from '../../../composables/useHolidayPromo'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('../../sessions/SiteFormDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
@@ -69,6 +71,20 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     useLicenseStore().loaded = true
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 })
     window.dispatchEvent(new Event('resize'))
+  })
+
+
+  it('keeps Pro badges and holiday promotions hidden until license status loads', () => {
+    const license = useLicenseStore()
+    license.loaded = false
+
+    const badge = mount(ProBadge, { global: { stubs: { UIcon: true } } })
+    expect(badge.findComponent({ name: 'UIcon' }).exists()).toBe(false)
+    expect(useHolidayPromo().isEligibleTier.value).toBe(false)
+
+    license.loaded = true
+    expect(useHolidayPromo().isEligibleTier.value).toBe(true)
+    badge.unmount()
   })
 
   it('renders comparison table and bare-domain CTAs, and closes after Trial -> Key activation', async () => {
