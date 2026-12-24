@@ -57,6 +57,7 @@ function samePatterns(a: string[], b: string[]): boolean {
 watch(
   () => props.modelValue,
   (next) => {
+    // Only sync drafts from external changes (e.g. tab switch or Clear filters) so trailing newlines aren't eaten mid-typing.
     if (!samePatterns(parsePatternLines(includeDraft.value), next.include)) {
       includeDraft.value = formatPatternLines(next.include)
     }
