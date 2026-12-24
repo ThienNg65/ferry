@@ -6,6 +6,7 @@ import HolidayPromoBanner from '../HolidayPromoBanner.vue'
 import UpgradeProDialog from '../UpgradeProDialog.vue'
 import LicensePanel from '../LicensePanel.vue'
 import SiteTabBar from '../SiteTabBar.vue'
+import ProBadge from '../ProBadge.vue'
 import { useReviewPromptStore } from '../../../stores/reviewPrompt.store'
 import { useLicenseStore } from '../../../stores/license.store'
 import { useUpgradeDialog } from '../../../composables/useUpgradeDialog'
@@ -110,6 +111,19 @@ describe('Holiday discount promo eligibility, banner, and synced copy', () => {
     expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
     expect(localStorage.getItem('ferry:promo:dismissed:holiday-2026')).toBe('1')
     expect(bar.find('[data-topbar-upgrade] [data-holiday-discount-pill]').exists()).toBe(false)
+  })
+
+
+  it('suppresses Pro badges and holiday promotions until license status has loaded', () => {
+    const license = useLicenseStore()
+    license.loaded = false
+    license.status = { ...license.status, tier: 'free', isPro: false, storeBuild: false }
+
+    const banner = track(mount(HolidayPromoBanner, { global: { stubs } }))
+    const badge = track(mount(ProBadge, { global: { stubs } }))
+
+    expect(banner.find('[data-holiday-promo-banner]').exists()).toBe(false)
+    expect(badge.find('[role="img"][aria-label="Ferry Pro feature"]').exists()).toBe(false)
   })
 
   it('keeps the banner and pill hidden until the first successful connection', () => {
