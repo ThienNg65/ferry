@@ -69,12 +69,17 @@ export const useLocalFsStore = defineStore('localFs', {
   },
 
   actions: {
-    async load(dirPath?: string, options?: { skipHistory?: boolean }): Promise<boolean> {
+    async load(
+      dirPath?: string,
+      options?: { skipHistory?: boolean; silentError?: boolean; onError?: (error: unknown) => void }
+    ): Promise<boolean> {
       const seq = ++this.loadSeq
       const versionsAtStart = { ...this.dirVersions }
       this.loading = true
-      this.error = null
-      this.failedPath = null
+      if (!options?.silentError) {
+        this.error = null
+        this.failedPath = null
+      }
       const from = this.currentPath
       const target = dirPath ?? from
       try {
@@ -85,6 +90,8 @@ export const useLocalFsStore = defineStore('localFs', {
         if (dirPath !== undefined && !options?.skipHistory && from && result.path !== from) {
           this.history = recordVisit(this.history, from)
         }
+        this.error = null
+        this.failedPath = null
         this.currentPath = result.path
         const committedDir = normalizeLocalDir(result.path)
         if (committedDir && (this.dirVersions[committedDir] ?? 0) !== (versionsAtStart[committedDir] ?? 0)) {
@@ -103,8 +110,11 @@ export const useLocalFsStore = defineStore('localFs', {
         if (seq !== this.loadSeq) {
           return false
         }
-        this.failedPath = target
-        this.error = e instanceof Error ? e.message : String(e)
+        options?.onError?.(e)
+        if (!options?.silentError) {
+          this.failedPath = target
+          this.error = e instanceof Error ? e.message : String(e)
+        }
         return false
       } finally {
         if (seq === this.loadSeq) {
@@ -172,27 +182,29 @@ export const useLocalFsStore = defineStore('localFs', {
       this.entries = [...this.entries].sort(compareEntries(this.sortColumn, this.sortDirection))
     },
 
-    async goBack(): Promise<void> {
+    async goBack(): Promise<boolean> {
       const step = stepBack(this.history, this.currentPath)
-      if (!step) return
+      if (!step) return false
       const committed = await this.load(step.target, { skipHistory: true })
       if (committed) this.history = step.next
+      return committed
     },
 
-    async goForward(): Promise<void> {
+    async goForward(): Promise<boolean> {
       const step = stepForward(this.history, this.currentPath)
-      if (!step) return
+      if (!step) return false
       const committed = await this.load(step.target, { skipHistory: true })
       if (committed) this.history = step.next
+      return committed
     },
 
-    async openDir(dirPath: string): Promise<void> {
-      await this.load(dirPath)
+    async openDir(dirPath: string): Promise<boolean> {
+      return this.load(dirPath)
     },
 
-    async goUp(): Promise<void> {
+    async goUp(): Promise<boolean> {
       const cur = this.currentPath
-      if (!cur) return
+      if (!cur) return false
       const stripped = cur.replace(/[\\/][^\\/]+[\\/]?$/, '')
       let parent = stripped
       if (!parent) {
@@ -200,7 +212,7 @@ export const useLocalFsStore = defineStore('localFs', {
       } else if (/^[A-Za-z]:$/.test(parent)) {
         parent = `${parent}\\`
       }
-      await this.load(parent)
+      return this.load(parent)
     },
 
     async mkdir(name: string): Promise<void> {
