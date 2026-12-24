@@ -34,6 +34,7 @@ import { useUpdateStore } from './stores/update.store'
 import { useReviewPromptStore } from './stores/reviewPrompt.store'
 import CopyConfirmation from './components/shell/CopyConfirmation.vue'
 import { useLicenseStore } from './stores/license.store'
+import { useUpgradeDialog } from './composables/useUpgradeDialog'
 import UpgradeProDialog from './components/shell/UpgradeProDialog.vue'
 import TailLimitDialog from './components/shell/TailLimitDialog.vue'
 import { useCompanionStore } from './stores/companion.store'
@@ -73,6 +74,7 @@ const settingsStore = useSettingsStore()
 const updateStore = useUpdateStore()
 const reviewPrompt = useReviewPromptStore()
 const licenseStore = useLicenseStore()
+const upgradeDialog = useUpgradeDialog()
 const companion = useCompanionStore()
 const transferQueue = useTransferQueueStore()
 const syncBrowsing = useSyncBrowsingStore()
@@ -84,6 +86,14 @@ watch(
   (visible) => {
     if (!visible && !isCompact.value) {
       syncBrowsing.clearAll()
+    }
+  }
+)
+watch(
+  () => licenseStore.isPro || licenseStore.storeBuild,
+  (suppressed) => {
+    if (suppressed) {
+      upgradeDialog.close()
     }
   }
 )

@@ -372,5 +372,30 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     expect(storeLicense.loaded).toBe(true)
     expect(storeApp.findComponent(UpgradeProDialog).exists()).toBe(false)
     storeApp.unmount()
+
+    setActivePinia(createPinia())
+    useUpgradeDialog().close()
+    const proDeferred = createDeferred<LicenseStatus>()
+    vi.mocked(invoke).mockImplementation(createDefaultInvokeHandler(proDeferred.promise))
+
+    const proLicense = useLicenseStore()
+    proLicense.loaded = false
+    const proApp = trackMount(mount(App, { global: { stubs: appStubs } }))
+    await flushPromises()
+
+    useUpgradeDialog().open('file_filters')
+    await flushPromises()
+    expect(proLicense.loaded).toBe(false)
+    expect(useUpgradeDialog().isOpen.value).toBe(true)
+    expect(proApp.findComponent(UpgradeProDialog).exists()).toBe(false)
+
+    proDeferred.resolve({ ...proLicense.status, tier: 'personal', isPro: true, storeBuild: false })
+    await flushPromises()
+
+    expect(proLicense.loaded).toBe(true)
+    expect(useUpgradeDialog().isOpen.value).toBe(false)
+    expect(proApp.findComponent(UpgradeProDialog).exists()).toBe(true)
+    expect(proApp.find('[data-upgrade-modal]').exists()).toBe(false)
+    proApp.unmount()
   })
 })
