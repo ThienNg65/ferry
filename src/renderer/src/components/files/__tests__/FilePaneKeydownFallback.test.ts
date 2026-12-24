@@ -88,7 +88,7 @@ describe('window keydown fallback visibility guard', () => {
     localFs.entries = [entry]
     localFs.selected = new Set([entry.path])
 
-    const goUp = vi.spyOn(localFs, 'goUp').mockResolvedValue()
+    const goUp = vi.spyOn(localFs, 'goUp').mockResolvedValue(true)
     const selectAll = vi.spyOn(localFs, 'selectAll')
     const fileList = wrapper.findComponent({ name: 'FileList' })
     const dispatchKeydown = (key: string, options: KeyboardEventInit = {}) => {
@@ -152,7 +152,7 @@ describe('window keydown fallback visibility guard', () => {
     await vi.dynamicImportSettled()
     await flushPromises()
 
-    const goUp = vi.spyOn(remoteFs, 'goUp').mockResolvedValue()
+    const goUp = vi.spyOn(remoteFs, 'goUp').mockResolvedValue(true)
     const selectAll = vi.spyOn(remoteFs, 'selectAll')
     const fileList = wrapper.findComponent({ name: 'FileList' })
     const dispatchKeydown = (key: string, options: KeyboardEventInit = {}) => {
