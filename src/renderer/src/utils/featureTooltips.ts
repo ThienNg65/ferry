@@ -64,6 +64,11 @@ export const FEATURE_TOOLTIPS = {
     description:
       'Compares local and remote trees by file size and modified time so you can inspect text diffs or copy individual files without running a full sync.'
   },
+  syncBrowsing: {
+    title: 'Synchronized browsing',
+    description:
+      'Keep local and remote panes moving in lockstep when entering subfolders or stepping up. Pauses automatically if the matching folder does not exist on the other side.'
+  },
   chmodMatrix: {
     title: 'POSIX permissions',
     description:

@@ -17,6 +17,8 @@ import { useShortcutsDialog } from '../../composables/useShortcutsDialog'
 import { useLayoutPickerDialog } from '../../composables/useLayoutPickerDialog'
 import { getPaneActions } from '../../composables/usePaneActions'
 import { useFileClipboardStore } from '../../stores/fileClipboard.store'
+import { useSyncBrowsingStore } from '../../stores/syncBrowsing.store'
+import { useViewportBreakpoint } from '../../composables/useViewportBreakpoint'
 import { extractSnippetParams } from '../../utils/snippetParams'
 
 interface PaletteItem {
@@ -47,6 +49,8 @@ const reviewPrompt = useReviewPromptStore()
 const notify = useNotify()
 const shortcutsDialog = useShortcutsDialog()
 const layoutPickerDialog = useLayoutPickerDialog()
+const syncBrowsing = useSyncBrowsingStore()
+const { isCompact } = useViewportBreakpoint()
 
 const listboxId = useId()
 const searchQuery = ref('')
@@ -256,6 +260,15 @@ const groups = computed<PaletteGroup[]>(() => {
   }
 
   if (sessions.status === 'connected') {
+    if (ui.showLocalPane || isCompact.value) {
+      actionItems.push({
+        id: 'act-sync-browsing',
+        label: syncBrowsing.isEnabled ? 'Disable synchronized browsing' : 'Enable synchronized browsing',
+        icon: 'i-lucide-link-2',
+        disabled: !syncBrowsing.isEnabled && !syncBrowsing.canEnable,
+        onSelect: () => run(() => { syncBrowsing.toggle() })
+      })
+    }
     actionItems.push(
       { id: 'act-dock-terminal', label: 'Open Terminal dock', icon: 'i-lucide-terminal', suffix: 'Ctrl+`', onSelect: () => run(() => openDock('terminal')) },
       { id: 'act-dock-tail', label: 'Open Log Tail dock', icon: 'i-lucide-scroll-text', onSelect: () => run(() => openDock('tail')) },
