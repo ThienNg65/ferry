@@ -145,4 +145,20 @@ describe('useNotify', () => {
     expect(copyConfirmation.message.trim()).toBe('Path copied')
     expect(toastMock.add).not.toHaveBeenCalled()
   })
+
+  it('warn shows a transient warning toast and announces it', () => {
+    const ariaNotify = vi.fn()
+    ;(document as unknown as { ariaNotify: unknown }).ariaNotify = ariaNotify
+    useNotify().warn('Folder not found on remote — Sync Browsing paused', '/var/www/missing')
+    expect(toastMock.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'notify:warn:Folder not found on remote — Sync Browsing paused',
+        color: 'warning',
+        duration: 5000
+      })
+    )
+    expect(ariaNotify).toHaveBeenCalledWith(
+      'Folder not found on remote — Sync Browsing paused. /var/www/missing'
+    )
+  })
 })
