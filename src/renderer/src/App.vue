@@ -858,7 +858,7 @@ watch(
     <SettingsDialog v-model:open="settingsDialog.isOpen.value" />
     <HistoryDialog v-model:open="historyDialog.isOpen.value" />
     <ShortcutsDialog v-model:open="shortcutsDialog.isOpen.value" />
-    <UpgradeProDialog v-if="!licenseStore.storeBuild" />
+    <UpgradeProDialog v-if="licenseStore.loaded && !licenseStore.storeBuild" />
     <TailLimitDialog />
     <LayoutPickerDialog v-model:open="layoutPickerDialog.isOpen.value" :first-run="!ui.layoutPickerSeen" />
     <EditorDialog
