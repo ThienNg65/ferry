@@ -148,7 +148,7 @@ onBeforeUnmount(() => window.removeEventListener(OPEN_FILE_FILTERS_EVENT, onOpen
         :aria-expanded="open"
       >
         <span v-if="isActive" class="text-2xs font-semibold tabular-nums">{{ activeRuleCount }}</span>
-        <ProBadge  />
+        <ProBadge />
       </UButton>
     </FeatureTooltip>
     <template #content>
