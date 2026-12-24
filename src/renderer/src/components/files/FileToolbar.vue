@@ -21,6 +21,9 @@ const props = defineProps<{
   /** Shows the "Sync this folder" button — only meaningful on the remote pane while connected. */
   showSync?: boolean
   showHidden?: boolean
+  showSyncBrowsing?: boolean
+  syncBrowsingEnabled?: boolean
+  syncBrowsingDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +41,7 @@ const emit = defineEmits<{
   'remove-bookmark': [id: string]
   'sync-folder': []
   'compare-folder': []
+  'toggle-sync-browsing': []
 }>()
 
 const ui = useUiStore()
@@ -223,5 +227,27 @@ defineExpose({ focusFilter: () => emit('open-search') })
         />
       </FeatureTooltip>
     </UDropdownMenu>
+    <template v-if="showSyncBrowsing">
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        class="mx-1 h-3.5 w-px shrink-0 border-l border-muted/70"
+        aria-hidden="true"
+      />
+      <FeatureTooltip tooltip-id="syncBrowsing">
+        <UButton
+          data-sync-browsing-toggle
+          class="ferry-pressable"
+          icon="i-lucide-link-2"
+          :color="syncBrowsingEnabled ? 'primary' : 'neutral'"
+          :variant="syncBrowsingEnabled ? 'soft' : 'ghost'"
+          size="xs"
+          :disabled="syncBrowsingDisabled"
+          :aria-label="syncBrowsingEnabled ? 'Disable synchronized browsing' : 'Enable synchronized browsing'"
+          :aria-pressed="Boolean(syncBrowsingEnabled)"
+          @click="emit('toggle-sync-browsing')"
+        />
+      </FeatureTooltip>
+    </template>
   </div>
 </template>

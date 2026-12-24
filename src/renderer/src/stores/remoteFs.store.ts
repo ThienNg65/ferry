@@ -162,7 +162,10 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       return this.bySession[sessionId]
     },
 
-    async load(dirPath?: string, options?: { forceRefresh?: boolean; skipHistory?: boolean }): Promise<boolean> {
+    async load(
+      dirPath?: string,
+      options?: { forceRefresh?: boolean; skipHistory?: boolean; silentError?: boolean; onError?: (error: unknown) => void }
+    ): Promise<boolean> {
       return this.loadForSession(this.activeSessionId(), dirPath, options)
     },
 
@@ -174,7 +177,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
     async loadForSession(
       sessionId: string,
       dirPath?: string,
-      options?: { forceRefresh?: boolean; skipHistory?: boolean }
+      options?: { forceRefresh?: boolean; skipHistory?: boolean; silentError?: boolean; onError?: (error: unknown) => void }
     ): Promise<boolean> {
       const entry = this.ensureBucket(sessionId)
       const fromPath = entry.currentPath
@@ -196,7 +199,9 @@ export const useRemoteFsStore = defineStore('remoteFs', {
 
       const seq = (this.requestSeq[sessionId] ?? 0) + 1
       this.requestSeq[sessionId] = seq
-      entry.failedPath = null
+      if (!options?.silentError) {
+        entry.failedPath = null
+      }
 
       if (isCacheValid) {
         // Fast-path: instantly display cached entries (0ms)
@@ -207,6 +212,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
         entry.selectAnchor = null
         entry.loading = false
         entry.error = null
+        entry.failedPath = null
 
         // Silently revalidate in background without blocking
         void (async () => {
@@ -227,7 +233,9 @@ export const useRemoteFsStore = defineStore('remoteFs', {
 
       // Keep the last successful listing and breadcrumb while the new path loads.
       entry.loading = true
-      entry.error = null
+      if (!options?.silentError) {
+        entry.error = null
+      }
 
       let committed = false
       const run = (async () => {
@@ -241,6 +249,8 @@ export const useRemoteFsStore = defineStore('remoteFs', {
           setCache(entry, result.path, result.entries, dirPath)
 
           recordFrom(result.path)
+          entry.error = null
+          entry.failedPath = null
           entry.currentPath = result.path
           entry.entries = result.entries.sort(compareEntries(entry.sortColumn, entry.sortDirection))
           entry.selected = new Set()
@@ -250,8 +260,11 @@ export const useRemoteFsStore = defineStore('remoteFs', {
           if (this.requestSeq[sessionId] !== seq || this.bySession[sessionId] !== entry) {
             return
           }
-          entry.failedPath = target ?? ''
-          entry.error = e instanceof Error ? e.message : String(e)
+          options?.onError?.(e)
+          if (!options?.silentError) {
+            entry.failedPath = target ?? ''
+            entry.error = e instanceof Error ? e.message : String(e)
+          }
         } finally {
           const currentInFlight = inFlightLoads.get(loadKey)
           if (currentInFlight?.seq === seq) {
@@ -364,31 +377,33 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       entry.entries = [...entry.entries].sort(compareEntries(entry.sortColumn, entry.sortDirection))
     },
 
-    async openDir(dirPath: string): Promise<void> {
-      await this.load(dirPath)
+    async openDir(dirPath: string): Promise<boolean> {
+      return this.load(dirPath)
     },
 
-    async goBack(): Promise<void> {
+    async goBack(): Promise<boolean> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
       const step = stepBack(bucket.history, bucket.currentPath)
-      if (!step) return
+      if (!step) return false
       const committed = await this.loadForSession(sessionId, step.target, { skipHistory: true })
       if (committed && this.bySession[sessionId] === bucket) bucket.history = step.next
+      return committed
     },
 
-    async goForward(): Promise<void> {
+    async goForward(): Promise<boolean> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
       const step = stepForward(bucket.history, bucket.currentPath)
-      if (!step) return
+      if (!step) return false
       const committed = await this.loadForSession(sessionId, step.target, { skipHistory: true })
       if (committed && this.bySession[sessionId] === bucket) bucket.history = step.next
+      return committed
     },
 
-    async goUp(): Promise<void> {
+    async goUp(): Promise<boolean> {
       const parent = this.currentPath.replace(/\/[^/]+\/?$/, '') || '/'
-      await this.load(parent)
+      return this.load(parent)
     },
 
     async mkdir(name: string): Promise<void> {

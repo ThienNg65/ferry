@@ -12,6 +12,13 @@ import UpgradeProDialog from '../UpgradeProDialog.vue'
 import SiteTabBar from '../SiteTabBar.vue'
 
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('../../sessions/SiteFormDialog.vue', () => ({ __esModule: true, default: { template: '<div />' } }))
+vi.mock('@nuxt/ui/components/Switch.vue', () => ({
+  default: { props: ['modelValue'], template: '<input type="checkbox" :checked="modelValue" />' }
+}))
+vi.mock('@nuxt/ui/components/Collapsible.vue', () => ({
+  default: { template: '<div><slot /></div>' }
+}))
 
 vi.mock('../../../api', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../api')>(),
@@ -49,7 +56,8 @@ const stubs = {
   UDropdownMenu: { template: '<div><slot /></div>' },
   ContextMenu: { template: '<div><slot /></div>' },
   FerryLogo: { template: '<span />' },
-  CompanionTrigger: { template: '<span />' }
+  CompanionTrigger: { template: '<span />' },
+  NotificationBell: { template: '<span />' }
 }
 
 describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
@@ -58,7 +66,9 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     vi.clearAllMocks()
     useUpgradeDialog().close()
     useSettingsDialog().close()
+    useLicenseStore().loaded = true
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1280 })
+    window.dispatchEvent(new Event('resize'))
   })
 
   it('renders comparison table and bare-domain CTAs, and closes after Trial -> Key activation', async () => {
@@ -83,9 +93,9 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
           trialActive: false,
           trialDaysLeft: null,
           maskedKey: 'FERRY-****-ABCD'
-        }
+        } as never
       }
-      return undefined
+      return undefined as never
     })
 
     const dialog = useUpgradeDialog()
@@ -108,7 +118,6 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     await seeMoreBtn.trigger('click')
     expect(openExternal).toHaveBeenLastCalledWith('https://www.ferryssh.com/pricing')
 
-    // Activating a key while already on Trial (isPro stays true -> true) must still close the dialog.
     await wrapper.find('#upgrade-license-key').setValue('FERRY-1111-2222-3333-4444')
     await wrapper.find('form').trigger('submit')
     await flushPromises()
@@ -121,15 +130,12 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     const license = useLicenseStore()
     const upgrade = useUpgradeDialog()
     const settings = useSettingsDialog()
-
     const bar = mount(SiteTabBar, { global: { stubs } })
 
-    // Free
     expect(bar.find('[data-topbar-upgrade]').exists()).toBe(true)
     await bar.find('[data-topbar-upgrade]').trigger('click')
     expect(upgrade.isOpen.value).toBe(true)
 
-    // Trial (must open UpgradeProDialog directly even though license.isPro is true)
     upgrade.close()
     license.status = { ...license.status, tier: 'trial', isPro: true, trialActive: true, trialDaysLeft: 7 }
     await flushPromises()
@@ -138,7 +144,6 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     await bar.find('[data-topbar-trial]').trigger('click')
     expect(upgrade.isOpen.value).toBe(true)
 
-    // Pro
     upgrade.close()
     license.status = { ...license.status, tier: 'personal', isPro: true, trialActive: false, trialDaysLeft: null }
     await flushPromises()
@@ -146,6 +151,56 @@ describe('UpgradeProDialog and SiteTabBar tier CTA', () => {
     await bar.find('[data-topbar-pro]').trigger('click')
     expect(settings.isOpen.value).toBe(true)
     expect(settings.consumeRequestedTab()).toBe('license')
+    bar.unmount()
+  })
+
+  it('does not flash licensing actions before license status has loaded', async () => {
+    const license = useLicenseStore()
+    license.loaded = false
+    const bar = mount(SiteTabBar, { global: { stubs } })
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    license.loaded = true
+    await flushPromises()
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(true)
+    bar.unmount()
+  })
+
+  it('SiteTabBar hides Upgrade, Trial, and Pro actions in Mac App Store builds', async () => {
+    const license = useLicenseStore()
+    license.status = {
+      ...license.status,
+      storeBuild: true,
+      tier: 'commercial',
+      isPro: true,
+      trialActive: false,
+      trialDaysLeft: null
+    }
+    const bar = mount(SiteTabBar, { global: { stubs } })
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+    expect(bar.find('[data-topbar-trial]').exists()).toBe(false)
+    expect(bar.find('[data-topbar-pro]').exists()).toBe(false)
+    expect(bar.findAll('button').some((b) => {
+      const label = b.attributes('aria-label') ?? ''
+      return label.includes('Upgrade') || label.includes('Pro')
+    })).toBe(false)
+
+    license.status = { ...license.status, tier: 'free', isPro: false, trialActive: false }
+    await flushPromises()
+    expect(bar.find('[data-topbar-upgrade]').exists()).toBe(false)
+
+    window.innerWidth = 600
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(bar.find('[data-compact-upgrade]').exists()).toBe(false)
+    expect(bar.find('[data-compact-trial]').exists()).toBe(false)
+    expect(bar.find('[data-compact-pro]').exists()).toBe(false)
+
+    license.status = { ...license.status, tier: 'trial', isPro: true, trialActive: true }
+    await flushPromises()
+    expect(bar.find('[data-compact-trial]').exists()).toBe(false)
+    license.status = { ...license.status, tier: 'commercial', isPro: true, trialActive: false }
+    await flushPromises()
+    expect(bar.find('[data-compact-pro]').exists()).toBe(false)
     bar.unmount()
   })
 })
