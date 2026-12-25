@@ -6,8 +6,10 @@ import {
   toneOnClass,
   computeMemoryBreakdown,
   filterAndSortProcesses,
+  formatCommandArgs,
   formatHistoryWindow,
   loadTone,
+  resolveMemPct,
   usageTone
 } from './monitorHelpers'
 
@@ -109,6 +111,40 @@ describe('filterAndSortProcesses', () => {
       'node',
       'postgres'
     ])
+  })
+
+  it('filters by user and cmdline and sorts by user and memPct', () => {
+    const extended: MonitorProcessSample[] = [
+      { pid: 10, name: 'nginx', user: 'www-data', cmdline: 'nginx: worker', cpuPct: 2, memPct: 5, rssBytes: 1000 },
+      { pid: 20, name: 'node', user: 'deploy', cmdline: 'node /srv/api.js', cpuPct: 8, memPct: null, rssBytes: 4000 },
+      { pid: 30, name: 'redis', user: 'redis', cmdline: 'redis-server *:6379', cpuPct: 1, memPct: 15, rssBytes: 3000 }
+    ]
+    expect(filterAndSortProcesses(extended, 'www', 'cpuPct', 'desc').map((p) => p.pid)).toEqual([10])
+    expect(filterAndSortProcesses(extended, '/srv/api', 'cpuPct', 'desc').map((p) => p.pid)).toEqual([20])
+    expect(filterAndSortProcesses(extended, '', 'user', 'asc').map((p) => p.user)).toEqual([
+      'deploy',
+      'redis',
+      'www-data'
+    ])
+    expect(filterAndSortProcesses(extended, '', 'memPct', 'desc', 10000).map((p) => p.pid)).toEqual([20, 30, 10])
+  })
+})
+
+describe('formatCommandArgs', () => {
+  it('strips duplicated executable or colon prefix from cmdline', () => {
+    expect(formatCommandArgs('nginx', 'nginx: worker process')).toBe('worker process')
+    expect(formatCommandArgs('node', '/usr/bin/node /srv/api/server.js --port 3000')).toBe('/srv/api/server.js --port 3000')
+    expect(formatCommandArgs('cron', 'cron')).toBe('')
+    expect(formatCommandArgs('bash', '-bash -l')).toBe('-l')
+    expect(formatCommandArgs('worker', 'python3 worker.py')).toBe('python3 worker.py')
+  })
+})
+
+describe('resolveMemPct', () => {
+  it('prefers explicit memPct and falls back to rssBytes / totalMemBytes', () => {
+    expect(resolveMemPct({ pid: 1, name: 'a', cpuPct: 0, memPct: 12.5, rssBytes: 100 }, 1000)).toBe(12.5)
+    expect(resolveMemPct({ pid: 2, name: 'b', cpuPct: 0, rssBytes: 250 }, 1000)).toBe(25)
+    expect(resolveMemPct({ pid: 3, name: 'c', cpuPct: 0, rssBytes: 250 }, 0)).toBeNull()
   })
 })
 
