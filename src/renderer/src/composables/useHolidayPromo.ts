@@ -35,7 +35,7 @@ export function useHolidayPromo(nowMs?: () => number) {
   })
 
   const isEligibleTier = computed(
-    () => !license.storeBuild && (!license.isPro || license.status.tier === 'trial')
+    () => license.loaded && !license.storeBuild && (!license.isPro || license.status.tier === 'trial')
   )
   const isPromoActive = computed(() => Boolean(campaign.value) && isEligibleTier.value)
   const showBanner = computed(

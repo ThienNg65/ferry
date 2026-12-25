@@ -1028,7 +1028,9 @@ export const useCompanionStore = defineStore('companion', {
               })
               .join('; ')
             const rawMonitor = [
-              `CPU: ${cpuPct !== null ? `${cpuPct.toFixed(1)}%` : 'N/A'}, RAM: ${memPct}%, Swap: ${swapPct}%, Disk: ${diskPct !== null ? `${diskPct}%` : 'N/A'}`,
+              sample.hostMetricsUnavailable
+                ? `CPU: N/A, RAM: N/A, Swap: N/A (non-Linux host), Disk: ${diskPct !== null ? `${diskPct}%` : 'N/A'}`
+                : `CPU: ${cpuPct !== null ? `${cpuPct.toFixed(1)}%` : 'N/A'}, RAM: ${memPct}%, Swap: ${swapPct}%, Disk: ${diskPct !== null ? `${diskPct}%` : 'N/A'}`,
               topProcs ? `Top: ${topProcs}` : ''
             ]
               .filter(Boolean)
@@ -1437,8 +1439,12 @@ export const useCompanionStore = defineStore('companion', {
       }))
 
       const rawSummary = [
-        `CPU: ${cpuPct !== null ? `${cpuPct.toFixed(1)}%` : 'N/A'} (${coreCount} cores), LoadAvg: ${sample.loadAvg.map((n) => n.toFixed(2)).join('/')}`,
-        `Memory: ${memPct}%, Swap: ${swapPct}%, Root Disk: ${diskPct !== null ? `${diskPct}%` : 'N/A'}`,
+        sample.hostMetricsUnavailable
+          ? `CPU: N/A, LoadAvg: N/A (non-Linux host)`
+          : `CPU: ${cpuPct !== null ? `${cpuPct.toFixed(1)}%` : 'N/A'} (${coreCount} cores), LoadAvg: ${sample.loadAvg.map((n) => n.toFixed(2)).join('/')}`,
+        sample.hostMetricsUnavailable
+          ? `Memory: N/A, Swap: N/A, Root Disk: ${diskPct !== null ? `${diskPct}%` : 'N/A'}`
+          : `Memory: ${memPct}%, Swap: ${swapPct}%, Root Disk: ${diskPct !== null ? `${diskPct}%` : 'N/A'}`,
         topProcesses.length > 0
           ? `Top processes: ${topProcesses.map((p) => `${p.name}(pid=${p.pid},cpu=${p.cpuPct?.toFixed(1) ?? '?'}%,rss=${p.rssMB}MB)`).join('; ')}`
           : 'Top processes: none'
@@ -1448,7 +1454,9 @@ export const useCompanionStore = defineStore('companion', {
       this.openPanel('chat')
       this.pushMessage({
         role: 'user',
-        text: `Diagnose Resource Monitor metrics (CPU ${cpuPct !== null ? `${cpuPct.toFixed(1)}%` : 'N/A'}, RAM ${memPct}%${diskPct !== null ? `, Disk ${diskPct}%` : ''})`
+        text: sample.hostMetricsUnavailable
+          ? `Diagnose Resource Monitor processes${diskPct !== null ? ` (Disk ${diskPct}%)` : ''}`
+          : `Diagnose Resource Monitor metrics (CPU ${cpuPct !== null ? `${cpuPct.toFixed(1)}%` : 'N/A'}, RAM ${memPct}%${diskPct !== null ? `, Disk ${diskPct}%` : ''})`
       })
 
       const workspaceSignal = this.collectWorkspaceSignal({ monitorSummary })

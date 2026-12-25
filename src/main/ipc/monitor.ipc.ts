@@ -1,13 +1,17 @@
 import { handle } from './envelope'
-import { failValidation, requireNonEmptyString, requireObject } from './validation'
-import { INVOKE_CHANNELS, type MonitorStartRequest } from '../../shared/contract'
-import { FREE_MONITOR_INTERVAL_MS } from '../../shared/license'
+import { failValidation, requireEnum, requireNonEmptyString, requireObject } from './validation'
+import { INVOKE_CHANNELS, type MonitorKillProcessRequest, type MonitorStartRequest } from '../../shared/contract'
+import { FREE_MONITOR_INTERVAL_MS, FREE_MONITOR_MAX_PROCESSES } from '../../shared/license'
 import { MonitorManager } from '../monitor/MonitorManager'
-import { LicenseService } from '../license/LicenseService'
+import { MAX_PROCESSES } from '../monitor/procParse'
+import { LicenseService, requirePro } from '../license/LicenseService'
 
-/** Registers the remote resource monitor's start/stop handlers. */
+const MAX_PID = 4_194_304
+
 export function registerMonitorHandlers(): void {
-  LicenseService.getInstance().onDowngrade(() => MonitorManager.getInstance().downgradeAll(FREE_MONITOR_INTERVAL_MS))
+  LicenseService.getInstance().onDowngrade(() =>
+    MonitorManager.getInstance().downgradeAll(FREE_MONITOR_INTERVAL_MS, FREE_MONITOR_MAX_PROCESSES)
+  )
   handle<void>(INVOKE_CHANNELS.monitorStart, (req) => {
     const channel = INVOKE_CHANNELS.monitorStart
     const request = requireObject(req, channel) as unknown as MonitorStartRequest
@@ -26,10 +30,29 @@ export function registerMonitorHandlers(): void {
     }
     const isPro = LicenseService.getInstance().isPro()
     MonitorManager.getInstance().start(sessionId, isPro ? intervalMs : FREE_MONITOR_INTERVAL_MS, {
-      includeProcesses: isPro
+      includeProcesses: true,
+      maxProcesses: isPro ? MAX_PROCESSES : FREE_MONITOR_MAX_PROCESSES
     })
   })
   handle<void>(INVOKE_CHANNELS.monitorStop, (sessionId) => {
     MonitorManager.getInstance().stop(requireNonEmptyString(sessionId, 'sessionId', INVOKE_CHANNELS.monitorStop))
+  })
+  handle<void>(INVOKE_CHANNELS.monitorRefresh, async (sessionIdArg) => {
+    const sessionId = requireNonEmptyString(sessionIdArg, 'sessionId', INVOKE_CHANNELS.monitorRefresh)
+    const isPro = LicenseService.getInstance().isPro()
+    await MonitorManager.getInstance().refreshOnce(sessionId, {
+      maxProcesses: isPro ? MAX_PROCESSES : FREE_MONITOR_MAX_PROCESSES
+    })
+  })
+  handle<void>(INVOKE_CHANNELS.monitorKillProcess, async (req) => {
+    const channel = INVOKE_CHANNELS.monitorKillProcess
+    const request = requireObject(req, channel) as unknown as MonitorKillProcessRequest
+    const sessionId = requireNonEmptyString(request.sessionId, 'sessionId', channel)
+    if (typeof request.pid !== 'number' || !Number.isSafeInteger(request.pid) || request.pid < 1 || request.pid > MAX_PID) {
+      failValidation(channel, `${channel} requires "pid" to be a positive integer`)
+    }
+    const signal = requireEnum(request.signal, ['TERM', 'KILL'] as const, 'signal', channel)
+    requirePro('resource_monitor')
+    await MonitorManager.getInstance().killProcess(sessionId, request.pid, signal)
   })
 }
