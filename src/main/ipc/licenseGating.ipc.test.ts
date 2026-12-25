@@ -11,7 +11,12 @@ import type { LicenseTokenPayload } from '../../shared/license'
 
 vi.mock('../license/machineId', () => ({ getMachineHash: () => 'a'.repeat(64) }))
 const tailMock = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), activeCount: vi.fn(() => 0) }))
-const monitorMock = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }))
+const monitorMock = vi.hoisted(() => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  refreshOnce: vi.fn(async () => {}),
+  killProcess: vi.fn(async () => {})
+}))
 const syncMock = vi.hoisted(() => ({
   previewSync: vi.fn(async () => ({ toTransfer: [], toDelete: [] })),
   compareTrees: vi.fn(async () => []),
@@ -135,7 +140,14 @@ describe('Free-tier gates (authoritative sidecar enforcement)', () => {
     expect(await invoke(INVOKE_CHANNELS.tunnelsStop, { sessionId: 's', ruleId: 't1' })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
 
     expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 1000 })).ok).toBe(true)
-    expect(monitorMock.start).toHaveBeenCalledWith('s', 30_000, { includeProcesses: false })
+    expect(monitorMock.start).toHaveBeenCalledWith('s', 30_000, { includeProcesses: true, maxProcesses: 5 })
+    expect((await invoke(INVOKE_CHANNELS.monitorRefresh, 's')).ok).toBe(true)
+    expect(monitorMock.refreshOnce).toHaveBeenLastCalledWith('s', { maxProcesses: 5 })
+    expectPro(
+      await invoke(INVOKE_CHANNELS.monitorKillProcess, { sessionId: 's', pid: 1234, signal: 'TERM' }),
+      'resource_monitor'
+    )
+    expect(monitorMock.killProcess).not.toHaveBeenCalled()
 
     const opts = { sessionId: 's', localPath: 'C:\\a', remotePath: '/a', direction: 'push', deleteExtras: false }
     expectPro(await invoke(INVOKE_CHANNELS.syncPreview, opts), 'folder_sync')
@@ -171,7 +183,11 @@ describe('Pro unlocks every gate', () => {
     const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
     expect(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule })).toMatchObject({ ok: false, code: 'NOT_FOUND' })
     expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 2000 })).ok).toBe(true)
-    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true })
+    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true, maxProcesses: 200 })
+    expect((await invoke(INVOKE_CHANNELS.monitorRefresh, 's')).ok).toBe(true)
+    expect(monitorMock.refreshOnce).toHaveBeenLastCalledWith('s', { maxProcesses: 200 })
+    expect((await invoke(INVOKE_CHANNELS.monitorKillProcess, { sessionId: 's', pid: 1234, signal: 'TERM' })).ok).toBe(true)
+    expect(monitorMock.killProcess).toHaveBeenCalledWith('s', 1234, 'TERM')
     expect((await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\\a', remotePath: '/a' })).ok).toBe(true)
     expect(
       (await invoke(INVOKE_CHANNELS.sessionOpen, {
@@ -401,7 +417,11 @@ describe('Mac App Store build is fully unlocked', () => {
     tailMock.activeCount.mockReturnValue(5)
     expect((await invoke(INVOKE_CHANNELS.tailStart, { sessionId: 's', remotePath: '/x' })).ok).toBe(true)
     expect((await invoke(INVOKE_CHANNELS.monitorStart, { sessionId: 's', intervalMs: 2000 })).ok).toBe(true)
-    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true })
+    expect(monitorMock.start).toHaveBeenLastCalledWith('s', 2000, { includeProcesses: true, maxProcesses: 200 })
+    expect((await invoke(INVOKE_CHANNELS.monitorRefresh, 's')).ok).toBe(true)
+    expect(monitorMock.refreshOnce).toHaveBeenLastCalledWith('s', { maxProcesses: 200 })
+    expect((await invoke(INVOKE_CHANNELS.monitorKillProcess, { sessionId: 's', pid: 1234, signal: 'KILL' })).ok).toBe(true)
+    expect(monitorMock.killProcess).toHaveBeenCalledWith('s', 1234, 'KILL')
     expect((await invoke(INVOKE_CHANNELS.syncCompare, { sessionId: 's', localPath: 'C:\a', remotePath: '/a' })).ok).toBe(true)
     const rule = { id: 't1', type: 'local', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432 }
     expect(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule })).not.toMatchObject({ code: 'PRO_REQUIRED' })
