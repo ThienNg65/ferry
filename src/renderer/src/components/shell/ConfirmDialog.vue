@@ -91,6 +91,7 @@ async function onConfirm(event?: MouseEvent): Promise<void> {
       <UButton v-if="secondaryLabel" color="neutral" variant="soft" :disabled="busy" @click="onSecondary">{{ secondaryLabel }}</UButton>
       <UButton
         :color="confirmColor ?? 'primary'"
+        :class="confirmColor === 'warning' || confirmColor === 'error' ? 'text-neutral-950' : ''"
         :loading="busy"
         :aria-busy="busy || undefined"
         :aria-disabled="busy || undefined"
