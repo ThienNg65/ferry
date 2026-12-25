@@ -15,12 +15,13 @@ interface FakeExecResult {
   stderr: string
   code: number
 }
-type ExecImpl = (command: string, opts: { timeoutMs?: number }) => Promise<FakeExecResult>
+type ExecImpl = (command: string, opts: { timeoutMs?: number; maxOutputBytes?: number }) => Promise<FakeExecResult>
 type ShellFactory = (sessionId: string) => { exec: ExecImpl }
 
 let execImpl: ExecImpl = async () => ({ stdout: validTickOutput(), stderr: '', code: 0 })
 let shellFactory: ShellFactory = (_sessionId: string) => ({ exec: (command, opts) => execImpl(command, opts) })
 const execCommands: string[] = []
+const execOpts: Array<{ timeoutMs?: number; maxOutputBytes?: number }> = []
 
 vi.mock('../ssh/SessionManager', () => ({
   SessionManager: {
@@ -28,8 +29,9 @@ vi.mock('../ssh/SessionManager', () => ({
       shell: (sessionId: string) => {
         const { exec } = shellFactory(sessionId)
         return {
-          exec: (command: string, opts: { timeoutMs?: number }) => {
+          exec: (command: string, opts: { timeoutMs?: number; maxOutputBytes?: number }) => {
             execCommands.push(command)
+            execOpts.push(opts)
             return exec(command, opts)
           }
         }
@@ -89,6 +91,7 @@ describe('MonitorManager', () => {
     vi.resetModules()
     sent.length = 0
     execCommands.length = 0
+    execOpts.length = 0
     execImpl = async () => ({ stdout: validTickOutput(), stderr: '', code: 0 })
     shellFactory = (_sessionId: string) => ({ exec: (command, opts) => execImpl(command, opts) })
     ;({ MonitorManager } = await import('./MonitorManager'))
@@ -286,6 +289,139 @@ describe('MonitorManager', () => {
     expect(sample.memory.totalBytes).toBeGreaterThan(0)
     expect(sample.processes).toEqual([])
     expect(sample.processTotalCount).toBe(0)
+  })
+
+  it('parses GNU ps output and caps to maxProcesses, including after downgradeAll', async () => {
+    const psOut = [
+      'PID USER %CPU %MEM RSS COMMAND',
+      '101 app 30.0 2.0 20480 node server.js',
+      '102 app 25.0 2.0 20480 nginx: worker',
+      '103 app 20.0 2.0 20480 postgres',
+      '104 app 15.0 2.0 20480 redis-server',
+      '105 app 10.0 2.0 20480 cron',
+      '106 app 5.0 1.0 10240 bash'
+    ].join('\n')
+    const base = validTickOutput().split('\n@@@\n')
+    base.push(psOut)
+    execImpl = async () => ({ stdout: base.join('\n@@@\n'), stderr: '', code: 0 })
+
+    const manager = MonitorManager.getInstance()
+    manager.start('session-ps', 2000, { includeProcesses: true, maxProcesses: 5 })
+    await vi.advanceTimersByTimeAsync(0)
+
+    const samples = sampleEvents() as Array<{ processes: Array<{ pid: number; user?: string; memPct?: number | null }>; processTotalCount: number }>
+    expect(samples).toHaveLength(1)
+    expect(samples[0].processTotalCount).toBe(6)
+    expect(samples[0].processes).toHaveLength(5)
+    expect(samples[0].processes[0]).toMatchObject({ pid: 101, user: 'app', memPct: 2 })
+
+    sent.length = 0
+    manager.start('session-ps', 2000, { includeProcesses: true, maxProcesses: 200 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect((sampleEvents()[0] as { processes: unknown[] }).processes).toHaveLength(6)
+
+    sent.length = 0
+    manager.downgradeAll(30_000, 5)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect((sampleEvents()[0] as { processes: unknown[] }).processes).toHaveLength(5)
+  })
+
+  it('falls back to ps-only mode with hostMetricsUnavailable on non-Linux hosts', async () => {
+    const psOut = ['PID USER %CPU %MEM RSS COMMAND', '501 dev 8.5 3.2 32768 /usr/bin/node app.js'].join('\n')
+    const disk = ['Filesystem 1024-blocks Used Available Capacity Mounted on', '/dev/disk1 1000 500 500 50% /'].join('\n')
+    execImpl = async () => ({ stdout: ['', '', '', '', disk, '', psOut].join('\n@@@\n'), stderr: '', code: 0 })
+
+    const manager = MonitorManager.getInstance()
+    manager.start('session-mac', 2000, { includeProcesses: true })
+    await vi.advanceTimersByTimeAsync(0)
+
+    const [sample] = sampleEvents() as Array<{
+      hostMetricsUnavailable?: boolean
+      cpu: unknown
+      processes: Array<{ pid: number; name: string }>
+      disk: { mountPoint?: string } | null
+    }>
+    expect(sample.hostMetricsUnavailable).toBe(true)
+    expect(sample.cpu).toBeNull()
+    expect(sample.disk?.mountPoint).toBe('/')
+    expect(sample.processes).toEqual([
+      expect.objectContaining({ pid: 501, name: 'node' })
+    ])
+  })
+
+  it('killProcess validates pid/signal, executes kill, refreshes immediately, and maps stderr errors', async () => {
+    const manager = MonitorManager.getInstance()
+    manager.start('session-k', 30_000)
+    await vi.advanceTimersByTimeAsync(0)
+    execCommands.length = 0
+
+    await expect(manager.killProcess('session-k', 0, 'TERM')).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(manager.killProcess('session-k', -3, 'KILL')).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(manager.killProcess('session-k', 1.5, 'TERM')).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(manager.killProcess('session-k', 99999999, 'TERM')).rejects.toMatchObject({ code: 'VALIDATION' })
+    await expect(manager.killProcess('session-k', 123, 'HUP' as 'TERM')).rejects.toMatchObject({ code: 'VALIDATION' })
+    expect(execCommands).toHaveLength(0)
+
+    await manager.killProcess('session-k', 1234, 'TERM')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(execCommands[0]).toContain("kill -TERM 1234")
+    expect(execCommands.length).toBeGreaterThanOrEqual(2)
+
+    execImpl = async () => ({ stdout: '', stderr: 'kill: (1): Operation not permitted', code: 1 })
+    await expect(manager.killProcess('session-k', 1, 'KILL')).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+      message: expect.stringContaining('sudo kill -KILL 1')
+    })
+
+    execImpl = async () => ({ stdout: '', stderr: 'kill: (999): No such process', code: 1 })
+    await expect(manager.killProcess('session-k', 999, 'TERM')).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('overlays live /proc delta CPU% onto ps rows on tick 2+ and caps stdout with maxOutputBytes', async () => {
+    const psOut = ['PID USER %CPU %MEM RSS COMMAND', '101 app 0.5 2.0 20480 /usr/bin/node server.js'].join('\n')
+    const makeTick = (aggTotal: number, utime: number) => {
+      const base = validTickOutput().split('\n@@@\n')
+      base[0] = `cpu 100 0 100 ${aggTotal - 200} 0 0 0 0 0 0`
+      base.push(psOut)
+      base.push(`@P@101\n101 (node) S 1 1 1 0 -1 0 0 0 0 0 ${utime} 0 0 0 20 0 1 0 0 0 5000`)
+      return base.join('\n@@@\n')
+    }
+    let call = 0
+    execImpl = async () => {
+      call += 1
+      return { stdout: call === 1 ? makeTick(1000, 10) : makeTick(1100, 60), stderr: '', code: 0 }
+    }
+
+    const manager = MonitorManager.getInstance()
+    manager.start('session-delta', 2000, { includeProcesses: true, maxProcesses: 50 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(execOpts[0]?.maxOutputBytes).toBe(2 * 1024 * 1024)
+    expect((sampleEvents()[0] as { processes: Array<{ cpuPct: number | null }> }).processes[0].cpuPct).toBe(0.5)
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect((sampleEvents()[1] as { processes: Array<{ cpuPct: number | null; user?: string }> }).processes[0]).toMatchObject({
+      user: 'app',
+      cpuPct: 50
+    })
+  })
+
+  it('refreshOnce and killProcess refresh even when paused, and TERM schedules a 450ms follow-up refresh', async () => {
+    const manager = MonitorManager.getInstance()
+    await manager.refreshOnce('session-paused', { maxProcesses: 5 })
+    expect(execCommands).toHaveLength(1)
+    expect(sampleEvents()).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(execCommands).toHaveLength(1)
+
+    execCommands.length = 0
+    await manager.killProcess('session-paused', 1234, 'TERM')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(execCommands).toHaveLength(2)
+    expect(execCommands[0]).toContain('kill -TERM 1234')
+
+    await vi.advanceTimersByTimeAsync(450)
+    expect(execCommands).toHaveLength(3)
   })
 })
 

@@ -3,12 +3,15 @@ import {
   DEFAULT_PAGE_SIZE_BYTES,
   capProcesses,
   cpuPercentages,
+  deriveProcessName,
   parseDiskUsage,
   parseLoadAvg,
   parseMeminfo,
   parsePageSizeBytes,
   parseProcessSnapshot,
   parseProcStat,
+  parsePsOutput,
+  parseRssToBytes,
   parseUptime,
   processCpuPercentages,
   resolvePageSizeBytes,
@@ -346,5 +349,124 @@ describe('capProcesses', () => {
   it('reports the full totalCount even when not truncated', () => {
     const { totalCount } = capProcesses([{ pid: 1, name: 'a', rssBytes: 0, cpuPct: 1 }], 1000)
     expect(totalCount).toBe(1)
+  })
+
+  it('ranks by memPct when memTotalBytes is 0 (non-Linux ps-only mode)', () => {
+    const a = { pid: 1, name: 'low', rssBytes: 0, cpuPct: 1, memPct: 2 }
+    const b = { pid: 2, name: 'high', rssBytes: 0, cpuPct: 1, memPct: 40 }
+    const { processes } = capProcesses([a, b], 0, 2)
+    expect(processes.map((p) => p.pid)).toEqual([2, 1])
+  })
+})
+
+describe('parseRssToBytes', () => {
+  it('parses bare KiB and k/m/g/b suffixes', () => {
+    expect(parseRssToBytes('100')).toBe(102400)
+    expect(parseRssToBytes('10k')).toBe(10240)
+    expect(parseRssToBytes('2m')).toBe(2 * 1024 * 1024)
+    expect(parseRssToBytes('1.5G')).toBe(Math.round(1.5 * 1024 * 1024 * 1024))
+    expect(parseRssToBytes('512b')).toBe(512)
+    expect(parseRssToBytes('invalid')).toBe(0)
+  })
+})
+
+describe('deriveProcessName', () => {
+  it('handles paths, login shells, trailing colons, and kernel threads', () => {
+    expect(deriveProcessName('/usr/sbin/nginx -g "daemon off;"')).toBe('nginx')
+    expect(deriveProcessName('nginx: worker process')).toBe('nginx')
+    expect(deriveProcessName('-bash')).toBe('bash')
+    expect(deriveProcessName('[kworker/0:1-events]')).toBe('[kworker/0:1-events]')
+    expect(deriveProcessName('   ')).toBe('unknown')
+  })
+})
+
+describe('parsePsOutput', () => {
+  it('parses GNU procps-ng 6-column output and skips self-probe lines', () => {
+    const out = [
+      '  PID USER                             %CPU %MEM   RSS COMMAND',
+      ' 1042 www-data                         12.4  4.1 172032 nginx: worker process',
+      ' 2210 deploy                            6.3  9.8 411648 /usr/bin/node /srv/api/server.js --port 3000',
+      ' 9999 root                              0.0  0.0  2048 sh -c ps -ww -eo pid,user:32,%cpu,%mem,rss,args --sort=-%cpu'
+    ].join('\n')
+    expect(parsePsOutput(out)).toEqual([
+      {
+        pid: 1042,
+        name: 'nginx',
+        user: 'www-data',
+        cmdline: 'nginx: worker process',
+        cpuPct: 12.4,
+        memPct: 4.1,
+        rssBytes: 172032 * 1024
+      },
+      {
+        pid: 2210,
+        name: 'node',
+        user: 'deploy',
+        cmdline: '/usr/bin/node /srv/api/server.js --port 3000',
+        cpuPct: 6.3,
+        memPct: 9.8,
+        rssBytes: 411648 * 1024
+      }
+    ])
+  })
+
+  it('parses POSIX 5-column output without RSS and BusyBox 4-column/3-column output', () => {
+    const posix = ['PID USER %CPU %MEM ARGS', '310 alice 3,5 1,2 /usr/bin/python3 app.py'].join('\n')
+    expect(parsePsOutput(posix)).toEqual([
+      {
+        pid: 310,
+        name: 'python3',
+        user: 'alice',
+        cmdline: '/usr/bin/python3 app.py',
+        cpuPct: 3.5,
+        memPct: 1.2,
+        rssBytes: 0
+      }
+    ])
+
+    const busybox4 = ['PID USER RSS ARGS', '12 root 10m /sbin/init'].join('\n')
+    expect(parsePsOutput(busybox4, 100 * 1024 * 1024)).toEqual([
+      {
+        pid: 12,
+        name: 'init',
+        user: 'root',
+        cmdline: '/sbin/init',
+        cpuPct: null,
+        memPct: 10,
+        rssBytes: 10 * 1024 * 1024
+      }
+    ])
+
+    const busybox3 = ['PID USER COMMAND', '1 root /bin/sh'].join('\n')
+    expect(parsePsOutput(busybox3)).toEqual([
+      {
+        pid: 1,
+        name: 'sh',
+        user: 'root',
+        cmdline: '/bin/sh',
+        cpuPct: null,
+        memPct: null,
+        rssBytes: 0
+      }
+    ])
+  })
+
+  it('returns [] for headerless, malformed, or unsupported output', () => {
+    expect(parsePsOutput('')).toEqual([])
+    expect(parsePsOutput('random text')).toEqual([])
+    expect(parsePsOutput('PID ARGS USER\n1 /bin/sh root')).toEqual([])
+    expect(parsePsOutput('PID USER ARGS\n0 root bad\nnotnum root bad\n42 root')).toEqual([])
+  })
+
+  it('filters out macOS/BSD and BusyBox self-probe ps lines', () => {
+    const out = [
+      'PID USER %CPU %MEM RSS ARGS',
+      '100 dev 1.0 1.0 1000 /usr/bin/node server.js',
+      '200 dev 0.0 0.0 1000 ps -ww -Ao pid,user,%cpu,%mem,rss,args',
+      '201 dev 0.0 0.0 1000 sh -c ps -Ao pid,user,%cpu,%mem,args',
+      '202 dev 0.0 0.0 1000 ps -o pid,user,rss,args',
+      '203 dev 0.0 0.0 1000 ps -o pid,user,args'
+    ].join('\n')
+    expect(parsePsOutput(out).map((p) => p.pid)).toEqual([100])
   })
 })

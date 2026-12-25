@@ -6,6 +6,7 @@ export const PRO_MAX_AI_CHATS_PER_DAY = 75
 export const FREE_MAX_ACCENT_PRESETS = 3
 export const FREE_MAX_SCROLLBACK = 5000
 export const FREE_MONITOR_INTERVAL_MS = 30_000
+export const FREE_MONITOR_MAX_PROCESSES = 5
 export const LICENSE_TOKEN_PREFIX = 'ferry1'
 
 export type ProFeatureId =
@@ -72,7 +73,7 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
   },
   resource_monitor: {
     title: 'Remote resource monitor',
-    description: 'Free refreshes CPU, memory and storage every 30s. Pro unlocks live 1s-10s refresh, process details and spike diagnostics.'
+    description: 'Free refreshes CPU, memory, storage and top 5 processes every 30s. Pro unlocks live 1s-10s refresh, full searchable process list, SIGTERM/SIGKILL controls and spike diagnostics.'
   },
   log_tail: {
     title: 'Unlimited live log tailing',
