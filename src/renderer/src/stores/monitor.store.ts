@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
-import type { MonitorSample, MonitorStatus, MonitorStatusEvent } from '@shared/contract'
+import type { MonitorProcessSignal, MonitorSample, MonitorStatus, MonitorStatusEvent } from '@shared/contract'
 import { IpcError, invoke, onEvent } from '../api'
 import { FREE_MONITOR_INTERVAL_MS } from '@shared/license'
 import { useNotify } from '../composables/useNotify'
@@ -9,6 +9,7 @@ import { useLicenseStore } from './license.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
 import { useDockState } from '../composables/useDockState'
 import { migrateLegacyPref, readStored, writeStored } from '../utils/uiPref'
+import type { ProcessSortKey, SortDirection } from '../utils/monitorHelpers'
 
 /** ~3 minutes of history at the default 2s tick. */
 const HISTORY_LENGTH = 90
@@ -36,10 +37,22 @@ interface PerSessionMonitor {
   status: MonitorStatus | 'idle'
   statusMessage: string | null
   paused: boolean
+  processQuery: string
+  processSortKey: ProcessSortKey
+  processSortDir: SortDirection
 }
 
 function freshMonitorState(): PerSessionMonitor {
-  return { latest: null, history: [], status: 'idle', statusMessage: null, paused: false }
+  return {
+    latest: null,
+    history: [],
+    status: 'idle',
+    statusMessage: null,
+    paused: false,
+    processQuery: '',
+    processSortKey: 'cpuPct',
+    processSortDir: 'desc'
+  }
 }
 
 /** Read-only fallback for "no session (yet)" — never written into `bySession`. */
@@ -79,6 +92,15 @@ export const useMonitorStore = defineStore('monitor', {
     },
     paused(): boolean {
       return this.current.paused
+    },
+    processQuery(): string {
+      return this.current.processQuery
+    },
+    processSortKey(): ProcessSortKey {
+      return this.current.processSortKey
+    },
+    processSortDir(): SortDirection {
+      return this.current.processSortDir
     }
   },
 
@@ -177,6 +199,33 @@ export const useMonitorStore = defineStore('monitor', {
         bucket.statusMessage = message
         useNotify().error('Monitor stop failed', message)
       }
+    },
+
+    async killProcess(sessionId: string, pid: number, signal: MonitorProcessSignal): Promise<void> {
+      await invoke<void>(INVOKE_CHANNELS.monitorKillProcess, { sessionId, pid, signal })
+    },
+
+    async refresh(sessionId: string): Promise<void> {
+      this.ensureSubscription()
+      this.ensureBucket(sessionId)
+      try {
+        await invoke<void>(INVOKE_CHANNELS.monitorRefresh, sessionId)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        useNotify().error('Monitor refresh failed', message)
+      }
+    },
+
+    setProcessQuery(sessionId: string | null, query: string): void {
+      if (!sessionId) return
+      this.ensureBucket(sessionId).processQuery = query
+    },
+
+    setProcessSort(sessionId: string | null, key: ProcessSortKey, dir: SortDirection): void {
+      if (!sessionId) return
+      const bucket = this.ensureBucket(sessionId)
+      bucket.processSortKey = key
+      bucket.processSortDir = dir
     },
 
     async pause(sessionId: string): Promise<void> {

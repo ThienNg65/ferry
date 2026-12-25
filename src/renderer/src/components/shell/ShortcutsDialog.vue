@@ -35,17 +35,18 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     ]
   },
   {
-    title: 'Terminal and logs',
+    title: 'Terminal, logs, and monitor',
     rows: [
       ['Ctrl+`', 'Toggle terminal dock'],
       ['Ctrl+Shift+F', 'Search the terminal'],
       ['Ctrl+Shift+C / Ctrl+Shift+V', 'Copy / paste in the terminal'],
-      ['Ctrl+F', 'Find in log tail'],
+      ['Ctrl+F', 'Find in log tail or filter processes'],
       ['Enter / Shift+Enter', 'Next / previous log match'],
       ['Space / P', 'Pause or resume live log tail'],
       ['Home / End (or G)', 'Jump to top / latest log line'],
-      ['Up / Down', 'Step selected line in log inspector'],
-      ['Esc', 'Close log inspector']
+      ['Up / Down', 'Step log inspector or process rows'],
+      ['Enter', 'Inspect selected process command'],
+      ['Esc', 'Close log inspector or clear process filter']
     ]
   },
   {
