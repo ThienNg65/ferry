@@ -14,6 +14,14 @@ import MonitorPanel from '../../monitor/MonitorPanel.vue'
 
 const notifyErrorMock = vi.fn()
 
+vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({
+  default: { props: ['items'], template: '<div><slot /></div>' }
+}))
+
+vi.mock('@nuxt/ui/components/DropdownMenu.vue', () => ({
+  default: { props: ['items'], template: '<div><slot /></div>' }
+}))
+
 vi.mock('../../../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api')>()
   return {
@@ -42,7 +50,7 @@ const stubs = {
   HelpTooltip: { template: '<span />' },
   CompanionTrigger: { template: '<span />' },
   ProBadge: { template: '<span data-pro-badge />' },
-  ProcessTable: { template: '<div data-process-table />' }
+  ProcessTable: { props: ['readOnly'], template: '<div data-process-table :data-read-only="String(readOnly)" />' }
 }
 
 function seedConnectedSession(): void {
@@ -99,7 +107,7 @@ describe('Monitor Free 30s summary mode, ProBadge placement, and blurred Pro pro
     w.unmount()
   })
 
-  it('shows big 3 summary panels on Free with 30s polling, blurs process details with Upgrade CTA, and unlocks ProcessTable on Pro', async () => {
+  it('shows big 3 summary panels on Free with 30s polling and read-only ProcessTable, and unlocks full controls on Pro', async () => {
     seedConnectedSession()
     const monitor = useMonitorStore()
     const license = useLicenseStore()
@@ -121,21 +129,29 @@ describe('Monitor Free 30s summary mode, ProBadge placement, and blurred Pro pro
       history: [{ timestamp: Date.now(), cpuPct: 24.5 }],
       status: 'started',
       statusMessage: null,
-      paused: false
+      paused: false,
+      processQuery: '',
+      processSortKey: 'cpuPct',
+      processSortDir: 'desc'
     }
 
     const w = mount(MonitorPanel, { global: { stubs } })
     await flushPromises()
 
     expect(api.invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.monitorStart, { sessionId: 's1', intervalMs: 30_000 })
+    expect(w.text()).toContain('Snapshot (30s)')
     expect(w.text()).toContain('CPU')
     expect(w.text()).toContain('Memory')
     expect(w.text()).toContain('Storage')
     expect(w.find('[data-monitor-free-interval]').exists()).toBe(true)
-    expect(w.find('[data-monitor-pro-blur]').exists()).toBe(true)
-    expect(w.find('[data-process-table]').exists()).toBe(false)
+    expect(w.find('[data-monitor-pro-blur]').exists()).toBe(false)
+    expect(w.find('[data-process-table]').attributes('data-read-only')).toBe('true')
 
-    await w.find('[data-monitor-upgrade-btn]').trigger('click')
+    await w.find('[data-monitor-refresh]').trigger('click')
+    await flushPromises()
+    expect(api.invoke).toHaveBeenCalledWith(INVOKE_CHANNELS.monitorRefresh, 's1')
+
+    await w.find('[data-monitor-free-interval]').trigger('click')
     expect(upgrade.isOpen.value).toBe(true)
     expect(upgrade.feature.value).toBe('resource_monitor')
 
@@ -145,11 +161,11 @@ describe('Monitor Free 30s summary mode, ProBadge placement, and blurred Pro pro
     expect(upgrade.isOpen.value).toBe(true)
     expect(upgrade.feature.value).toBe('resource_monitor')
 
-    // Upgrading to Pro switches to ProcessTable and restarts with Pro interval.
     upgrade.close()
     license.status = { ...license.status, tier: 'personal', isPro: true }
     await flushPromises()
-    expect(w.find('[data-process-table]').exists()).toBe(true)
+    expect(w.text()).toContain('Live')
+    expect(w.find('[data-process-table]').attributes('data-read-only')).toBe('false')
     expect(w.find('[data-monitor-pro-blur]').exists()).toBe(false)
     expect(api.invoke).toHaveBeenLastCalledWith(INVOKE_CHANNELS.monitorStart, { sessionId: 's1', intervalMs: monitor.intervalMs })
     w.unmount()
