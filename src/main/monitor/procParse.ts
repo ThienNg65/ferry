@@ -400,13 +400,149 @@ export const MAX_PROCESSES = 200
  * so neither a CPU-heavy nor a memory-heavy process is systematically
  * excluded from the transmitted top-N, then slices to `max`.
  */
+export function parseRssToBytes(token: string): number {
+  const match = /^(\d+(?:\.\d+)?)([kmgb])?$/i.exec(token.trim())
+  if (!match) {
+    return 0
+  }
+  const value = Number(match[1])
+  if (!Number.isFinite(value) || value < 0) {
+    return 0
+  }
+  const suffix = (match[2] ?? 'k').toLowerCase()
+  const multiplier =
+    suffix === 'g'
+      ? 1024 * 1024 * 1024
+      : suffix === 'm'
+        ? 1024 * 1024
+        : suffix === 'b'
+          ? 1
+          : 1024
+  return Math.round(value * multiplier)
+}
+
+export function deriveProcessName(args: string): string {
+  const trimmed = args.trim()
+  if (!trimmed) {
+    return 'unknown'
+  }
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed
+  }
+  const first = trimmed.split(/\s+/)[0]
+  const withoutDash = first.startsWith('-') ? first.slice(1) : first
+  const segments = withoutDash.split('/').filter((s) => s.length > 0)
+  const base = segments.length > 0 ? segments[segments.length - 1] : withoutDash
+  const cleaned = base.replace(/:+$/, '')
+  return cleaned || first
+}
+
+function findHeaderIndex(headers: string[], candidates: string[]): number {
+  return headers.findIndex((h) => candidates.includes(h))
+}
+
+function splitTokensWithTail(line: string, tokenCount: number): { tokens: string[]; tail: string } | null {
+  const tokens: string[] = []
+  let idx = 0
+  const len = line.length
+  while (tokens.length < tokenCount) {
+    while (idx < len && /\s/.test(line[idx])) idx++
+    if (idx >= len) return null
+    const start = idx
+    while (idx < len && !/\s/.test(line[idx])) idx++
+    tokens.push(line.slice(start, idx))
+  }
+  while (idx < len && /\s/.test(line[idx])) idx++
+  const tail = line.slice(idx).trim()
+  if (!tail) return null
+  return { tokens, tail }
+}
+
+const SELF_PROBE_RE = /(?:^|\s)ps\s+(?:-ww\s+)?(?:-[eA]?o\s+pid,user)|cat \/proc\/stat 2>\/dev\/null; echo @@@/
+
+export function parsePsOutput(text: string, memTotalBytes: number = 0): ProcessSample[] {
+  const lines = text.split('\n')
+  let headerIdx = -1
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim().length > 0) {
+      headerIdx = i
+      break
+    }
+  }
+  if (headerIdx === -1) {
+    return []
+  }
+  const headers = lines[headerIdx].trim().split(/\s+/).map((h) => h.toUpperCase())
+  const pidIdx = findHeaderIndex(headers, ['PID'])
+  const userIdx = findHeaderIndex(headers, ['USER', 'UNAME', 'RUSER', 'EUSER'])
+  const cpuIdx = findHeaderIndex(headers, ['%CPU', 'CPU', 'PCPU'])
+  const memIdx = findHeaderIndex(headers, ['%MEM', 'MEM', 'PMEM'])
+  const rssIdx = findHeaderIndex(headers, ['RSS', 'RES'])
+  const cmdIdx = findHeaderIndex(headers, ['COMMAND', 'ARGS', 'CMD'])
+  if (pidIdx < 0 || cmdIdx < 0 || cmdIdx !== headers.length - 1) {
+    return []
+  }
+
+  const samples: ProcessSample[] = []
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const line = lines[i].trimStart()
+    if (!line) continue
+    const parsed = splitTokensWithTail(line, cmdIdx)
+    if (!parsed) continue
+    const { tokens, tail } = parsed
+    const pidToken = tokens[pidIdx]
+    if (!/^[1-9]\d*$/.test(pidToken)) continue
+    const pid = Number(pidToken)
+    if (!Number.isSafeInteger(pid)) continue
+
+    const cmdline = tail.slice(0, 512)
+    if (SELF_PROBE_RE.test(cmdline)) {
+      continue
+    }
+
+    const user = userIdx >= 0 ? tokens[userIdx] : undefined
+    let cpuPct: number | null = null
+    if (cpuIdx >= 0) {
+      const cpuVal = Number(tokens[cpuIdx].replace(',', '.'))
+      if (Number.isFinite(cpuVal) && cpuVal >= 0) {
+        cpuPct = Math.round(cpuVal * 10) / 10
+      }
+    }
+    const rssBytes = rssIdx >= 0 ? parseRssToBytes(tokens[rssIdx]) : 0
+    let memPct: number | null = null
+    if (memIdx >= 0) {
+      const memVal = Number(tokens[memIdx].replace(',', '.'))
+      if (Number.isFinite(memVal) && memVal >= 0) {
+        memPct = Math.round(memVal * 10) / 10
+      }
+    } else if (memTotalBytes > 0 && rssBytes > 0) {
+      memPct = Math.min(100, Math.round((rssBytes / memTotalBytes) * 1000) / 10)
+    }
+
+    samples.push({
+      pid,
+      name: deriveProcessName(cmdline),
+      ...(user ? { user } : {}),
+      cmdline,
+      cpuPct,
+      memPct,
+      rssBytes
+    })
+  }
+  return samples
+}
+
 export function capProcesses(
   samples: ProcessSample[],
   memTotalBytes: number,
   max: number = MAX_PROCESSES
 ): CappedProcesses {
-  const score = (s: ProcessSample): number =>
-    (s.cpuPct ?? 0) + (memTotalBytes > 0 ? (s.rssBytes / memTotalBytes) * 100 : 0)
-  const sorted = [...samples].sort((a, b) => score(b) - score(a))
+  const score = (s: ProcessSample): number => {
+    const memScore = s.memPct != null ? s.memPct : memTotalBytes > 0 ? (s.rssBytes / memTotalBytes) * 100 : 0
+    return (s.cpuPct ?? 0) + memScore
+  }
+  const sorted = [...samples].sort(
+    (a, b) => score(b) - score(a) || (b.cpuPct ?? -1) - (a.cpuPct ?? -1) || b.rssBytes - a.rssBytes || a.pid - b.pid
+  )
   return { processes: sorted.slice(0, max), totalCount: samples.length }
 }
