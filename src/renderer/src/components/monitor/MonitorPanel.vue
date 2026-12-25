@@ -33,13 +33,6 @@ const useEmbeddedHeader = computed(() =>
   Boolean(headerSlots?.active.value && headerSlots.statusEl.value && headerSlots.actionsEl.value)
 )
 
-const PREVIEW_PROCESS_ROWS = [
-  { pid: 1042, name: 'nginx: worker process', cpu: '12.4%', mem: '4.1%', rss: '168 MB' },
-  { pid: 1894, name: 'postgres: main cluster', cpu: '8.7%', mem: '14.2%', rss: '584 MB' },
-  { pid: 2210, name: 'node /srv/api/server.js', cpu: '6.3%', mem: '9.8%', rss: '402 MB' },
-  { pid: 3108, name: 'redis-server *:6379', cpu: '2.1%', mem: '3.4%', rss: '140 MB' },
-  { pid: 4512, name: 'systemd-journald', cpu: '0.9%', mem: '1.2%', rss: '49 MB' }
-]
 const hasActiveTailForSession = computed(() =>
   Boolean(sessions.activeSessionId && tailStreams.tabs.some((t) => t.sessionId === sessions.activeSessionId))
 )
@@ -123,6 +116,19 @@ function onCorrelateSpike(): void {
 function onDiagnoseSpike(): void {
   if (!license.guard('resource_monitor')) return
   if (monitor.latest) void companion.diagnoseMonitorSpike(monitor.latest)
+}
+
+const refreshing = ref(false)
+
+async function refreshNow(): Promise<void> {
+  const sessionId = sessions.activeSessionId
+  if (!sessionId || refreshing.value) return
+  refreshing.value = true
+  try {
+    await monitor.refresh(sessionId)
+  } finally {
+    refreshing.value = false
+  }
 }
 
 function togglePause(): void {
@@ -217,7 +223,7 @@ const sampleAgeLabel = computed(() => {
 
 const hasSpikeAlert = computed(() => {
   const s = monitor.latest
-  if (!s) return false
+  if (!s || s.hostMetricsUnavailable) return false
   return (
     (s.cpu?.aggregatePct ?? 0) >= 80 ||
     memPercent.value >= 85 ||
@@ -266,7 +272,9 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
                     : monitor.paused
                       ? 'Paused'
                       : monitor.latest
-                        ? 'Live'
+                        ? license.isPro
+                          ? 'Live'
+                          : 'Snapshot (30s)'
                         : 'Connecting…'
               }}
             </span>
@@ -275,7 +283,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
             </span>
           </div>
 
-          <template v-if="monitor.latest">
+          <template v-if="monitor.latest && !monitor.latest.hostMetricsUnavailable">
             <span
               class="hidden h-3 w-px shrink-0 bg-[var(--ferry-panel-border)]"
               :class="useEmbeddedHeader ? '@[640px]:inline-block' : 'sm:inline-block'"
@@ -370,6 +378,20 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
               :disabled="!sessions.activeSessionId || sessions.status !== 'connected' || monitor.status === 'unsupported'"
             />
           </UTooltip>
+          <UTooltip text="Refresh now">
+            <UButton
+              icon="i-lucide-rotate-cw"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              class="min-h-6 min-w-6"
+              aria-label="Refresh monitor"
+              data-monitor-refresh
+              :loading="refreshing"
+              :disabled="!sessions.activeSessionId || sessions.status !== 'connected' || monitor.status === 'unsupported'"
+              @click="refreshNow"
+            />
+          </UTooltip>
           <UTooltip :text="monitor.paused ? 'Resume monitoring' : 'Pause monitoring'">
             <UButton
               :icon="monitor.paused ? 'i-lucide-play' : 'i-lucide-pause'"
@@ -451,7 +473,23 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
           @click="sessions.activeSessionId && monitor.start(sessions.activeSessionId)"
         />
       </div>
-      <div class="grid shrink-0 grid-cols-1 gap-2 px-3 py-2 @[720px]:grid-cols-3">
+      <div
+        v-if="monitor.latest.hostMetricsUnavailable"
+        data-monitor-limited-os
+        class="mx-3 my-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-1.5 text-2xs text-muted"
+      >
+        <div class="flex min-w-0 items-center gap-1.5">
+          <UIcon name="i-lucide-info" class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span>Host CPU &amp; memory gauges require Linux /proc. Live process explorer is active.</span>
+        </div>
+        <div v-if="monitor.latest.disk" class="flex shrink-0 items-center gap-1.5 font-mono tabular-nums">
+          <UIcon name="i-lucide-hard-drive" class="size-3.5 text-muted" aria-hidden="true" />
+          <span>/</span>
+          <span :class="toneTextClass(usageTone(diskPercent))">{{ diskPercent }}%</span>
+          <span>({{ formatBytes(monitor.latest.disk.availableBytes) }} free)</span>
+        </div>
+      </div>
+      <div v-else class="grid shrink-0 grid-cols-1 gap-2 px-3 py-2 @[720px]:grid-cols-3">
         <!-- CPU Card -->
         <div class="flex min-w-0 flex-col justify-between gap-1 rounded-lg border border-[var(--ferry-panel-border)] bg-[var(--ferry-surface-recessed)] px-3 py-2">
           <div class="flex items-center justify-between gap-2">
@@ -645,58 +683,7 @@ const spikeAlertColor = computed<'error' | 'warning' | 'neutral'>(() => {
         </div>
       </div>
 
-      <ProcessTable v-if="license.isPro" class="min-h-0 flex-1 border-t border-muted" />
-      <div
-        v-else
-        class="relative min-h-0 flex-1 overflow-hidden border-t border-muted"
-        data-monitor-pro-blur
-      >
-        <div
-          aria-hidden="true"
-          class="pointer-events-none flex h-full flex-col select-none blur-[4px] opacity-60"
-        >
-          <div class="flex items-center gap-3 border-b border-muted bg-muted/40 px-3 py-1.5 text-2xs font-medium text-muted">
-            <span class="w-14">PID</span>
-            <span class="flex-1">Process</span>
-            <span class="w-14 text-right">CPU</span>
-            <span class="w-14 text-right">RAM</span>
-            <span class="w-16 text-right">RSS</span>
-          </div>
-          <div class="flex flex-col divide-y divide-muted/60">
-            <div
-              v-for="row in PREVIEW_PROCESS_ROWS"
-              :key="row.pid"
-              class="flex items-center gap-3 px-3 py-2 font-mono text-xs text-default"
-            >
-              <span class="w-14 text-muted tabular-nums">{{ row.pid }}</span>
-              <span class="flex-1 truncate">{{ row.name }}</span>
-              <span class="w-14 text-right tabular-nums">{{ row.cpu }}</span>
-              <span class="w-14 text-right tabular-nums">{{ row.mem }}</span>
-              <span class="w-16 text-right text-muted tabular-nums">{{ row.rss }}</span>
-            </div>
-          </div>
-        </div>
-        <div class="absolute inset-0 flex items-center justify-center bg-[var(--ferry-panel-bg)]/85 p-4">
-          <div class="flex max-w-sm flex-col items-center gap-2 rounded-lg border border-default bg-default/95 px-4 py-3 text-center shadow-sm">
-            <div class="flex items-center gap-1.5 text-xs font-semibold text-highlighted">
-              <UIcon name="i-lucide-crown" class="size-4 text-warning" aria-hidden="true" />
-              <span>Upgrade to Pro to view process details</span>
-            </div>
-            <p class="text-2xs text-muted">
-              Free refreshes CPU, Memory, and Storage every 30s. Pro unlocks live 1s to 10s polling, top processes, and spike diagnostics.
-            </p>
-            <UButton
-              size="xs"
-              color="primary"
-              icon="i-lucide-crown"
-              data-monitor-upgrade-btn
-              @click="upgradeDialog.open('resource_monitor')"
-            >
-              Upgrade to Pro
-            </UButton>
-          </div>
-        </div>
-      </div>
+      <ProcessTable :read-only="!license.isPro" class="min-h-0 flex-1 border-t border-muted" />
     </div>
   </div>
 </template>
