@@ -1034,17 +1034,28 @@ export interface MonitorSample {
   processTotalCount: number
   loadAvg: [number, number, number]
   uptimeSec: number
+  hostMetricsUnavailable?: boolean
+}
+
+export type MonitorProcessSignal = 'TERM' | 'KILL'
+
+export interface MonitorKillProcessRequest {
+  sessionId: string
+  pid: number
+  signal: MonitorProcessSignal
 }
 
 /** One process's resolved figures for a single Monitor tick. */
 export interface MonitorProcessSample {
   pid: number
+  user?: string
   /** comm — process name, truncated to 15 chars by the kernel like `ps`/`top` show. */
   name: string
   /** Optional truncated `/proc/[pid]/cmdline` for top hot processes. */
   cmdline?: string
   /** 0–100, on the same scale as MonitorSample.cpu.aggregatePct — null until a second consecutive sample exists for this pid. */
   cpuPct: number | null
+  memPct?: number | null
   rssBytes: number
 }
 
@@ -1352,6 +1363,8 @@ export const INVOKE_CHANNELS = {
   // remote resource monitor
   monitorStart: 'monitor:start',
   monitorStop: 'monitor:stop',
+  monitorKillProcess: 'monitor:killProcess',
+  monitorRefresh: 'monitor:refresh',
   // SSH port forwarding tunnels
   tunnelsList: 'tunnels:list',
   tunnelsStart: 'tunnels:start',

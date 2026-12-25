@@ -1,7 +1,7 @@
 import type { MonitorProcessSample, MonitorSample } from '@shared/contract'
 
 export type MonitorTone = 'primary' | 'warning' | 'error'
-export type ProcessSortKey = 'name' | 'pid' | 'cpuPct' | 'rssBytes'
+export type ProcessSortKey = 'name' | 'pid' | 'user' | 'cpuPct' | 'memPct' | 'rssBytes'
 export type SortDirection = 'asc' | 'desc'
 
 export interface SparklinePoint {
@@ -99,12 +99,44 @@ export function computeMemoryBreakdown(memory: MonitorSample['memory']): MemoryB
   }
 }
 
-/** Filters processes by name or PID substring and sorts by the selected column. */
+export function formatCommandArgs(name: string, cmdline?: string): string {
+  const trimmed = cmdline?.trim() ?? ''
+  if (!trimmed || trimmed === name) {
+    return ''
+  }
+  if (trimmed.startsWith(`${name}:`)) {
+    return trimmed.slice(name.length + 1).trim()
+  }
+  const spaceIdx = trimmed.search(/\s/)
+  if (spaceIdx === -1) {
+    return trimmed
+  }
+  const first = trimmed.slice(0, spaceIdx)
+  const withoutDash = first.startsWith('-') ? first.slice(1) : first
+  const segments = withoutDash.split('/').filter((s) => s.length > 0)
+  const base = (segments.length > 0 ? segments[segments.length - 1] : withoutDash).replace(/:+$/, '')
+  if (base === name) {
+    return trimmed.slice(spaceIdx + 1).trim()
+  }
+  return trimmed
+}
+
+export function resolveMemPct(proc: MonitorProcessSample, totalMemBytes: number): number | null {
+  if (proc.memPct !== undefined && proc.memPct !== null) {
+    return proc.memPct
+  }
+  if (totalMemBytes > 0) {
+    return Math.min(100, (proc.rssBytes / totalMemBytes) * 100)
+  }
+  return null
+}
+
 export function filterAndSortProcesses(
   processes: MonitorProcessSample[],
   query: string,
   sortKey: ProcessSortKey,
-  sortDir: SortDirection
+  sortDir: SortDirection,
+  totalMemBytes: number = 0
 ): MonitorProcessSample[] {
   const needle = query.trim().toLowerCase()
   const filtered = needle
@@ -112,6 +144,7 @@ export function filterAndSortProcesses(
         (p) =>
           p.name.toLowerCase().includes(needle) ||
           String(p.pid).includes(needle) ||
+          (p.user?.toLowerCase().includes(needle) ?? false) ||
           (p.cmdline?.toLowerCase().includes(needle) ?? false)
       )
     : processes
@@ -121,8 +154,16 @@ export function filterAndSortProcesses(
     if (sortKey === 'name') {
       return a.name.localeCompare(b.name) * dir
     }
+    if (sortKey === 'user') {
+      return (a.user ?? '').localeCompare(b.user ?? '') * dir || a.pid - b.pid
+    }
     if (sortKey === 'pid') {
       return (a.pid - b.pid) * dir
+    }
+    if (sortKey === 'memPct') {
+      const av = resolveMemPct(a, totalMemBytes) ?? -1
+      const bv = resolveMemPct(b, totalMemBytes) ?? -1
+      return (av - bv) * dir || (a.rssBytes - b.rssBytes) * dir
     }
     const av = sortKey === 'cpuPct' ? (a.cpuPct ?? -1) : a.rssBytes
     const bv = sortKey === 'cpuPct' ? (b.cpuPct ?? -1) : b.rssBytes

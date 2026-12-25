@@ -318,7 +318,7 @@ export const FEATURE_TOOLTIPS = {
   railMonitor: {
     title: 'Resource Monitor',
     description:
-      'View live CPU, load average, memory, swap, disk, and top processes read from Linux /proc.'
+      'View live CPU, load average, memory, swap, disk, and interactive remote processes (Linux /proc and POSIX ps).'
   },
   railTunnels: {
     title: 'SSH Tunnels',
