@@ -22,6 +22,7 @@ import { useUpgradeDialog } from '../../composables/useUpgradeDialog'
 import ProBadge from './ProBadge.vue'
 import SettingsRow from './SettingsRow.vue'
 import HelpTooltip from './HelpTooltip.vue'
+import TerminalHighlightSettings from './TerminalHighlightSettings.vue'
 
 const ui = useUiStore()
 const terminalStreams = useTerminalStreamsStore()
@@ -242,5 +243,7 @@ function onLineHeight(value: number | null | undefined): void {
         />
       </SettingsRow>
     </div>
+
+    <TerminalHighlightSettings />
   </div>
 </template>
