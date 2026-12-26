@@ -142,7 +142,7 @@ const INVALID_HOST_PUNCTUATION_RE = /[\s"'`$;\\[\]]/
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '*'])
 
-function hasControlChar(value: string): boolean {
+export function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i)
     if (code <= 0x1f || code === 0x7f) {
@@ -164,7 +164,7 @@ function isValidPort(port: number, allowZero = false): boolean {
   return port >= min && port <= 65535
 }
 
-function isValidHostToken(host: string, allowWildcard = true): boolean {
+export function isValidHostToken(host: string, allowWildcard = true): boolean {
   if (!host || host.length > 255 || host.startsWith('-')) {
     return false
   }

@@ -6,6 +6,7 @@ import { useCompanionStore } from './companion.store'
 import { useUiStore } from './ui.store'
 import { useMonitorStore } from './monitor.store'
 import { useSessionsStore } from './sessions.store'
+import { useTerminalHighlightStore } from './terminalHighlight.store'
 import { useDockState } from '../composables/useDockState'
 import { REVIEW_PROMPT_PREF_KEY, useReviewPromptStore } from './reviewPrompt.store'
 
@@ -58,6 +59,7 @@ export const useSettingsStore = defineStore('settings', {
             useDockState().reloadCollapsed()
             useMonitorStore().reloadIntervalMs()
             useSessionsStore().reloadRecentQuickConnects()
+            void useTerminalHighlightStore().load()
             try {
               useReviewPromptStore().hydrateAndRecordLaunch(prefs[REVIEW_PROMPT_PREF_KEY])
             } catch {
@@ -123,6 +125,7 @@ export const useSettingsStore = defineStore('settings', {
       localStorage.clear()
       useUiStore().resetGlassUi()
       useCompanionStore().reset()
+      useTerminalHighlightStore().reset()
       try {
         useReviewPromptStore().reset()
       } catch {
