@@ -312,7 +312,7 @@ export interface KeyGenerateResult {
  * after import, same as any other password field.
  */
 export interface ImportedSessionCandidate {
-  source: 'winscp' | 'putty' | 'sshconfig' | 'filezilla'
+  source: 'winscp' | 'putty' | 'sshconfig' | 'filezilla' | 'mobaxterm' | 'termius'
   name: string
   host: string
   port: number
@@ -320,6 +320,14 @@ export interface ImportedSessionCandidate {
   privateKeyPath?: string
   remoteInitialPath?: string
   jumpHosts?: JumpHostConfig[]
+  group?: string
+}
+
+export type SessionFileSource = 'mobaxterm' | 'termius'
+
+export interface SessionFileImportResult {
+  candidates: ImportedSessionCandidate[]
+  skipped: Record<string, number>
 }
 
 export interface FileZillaImportResult {
@@ -1283,6 +1291,7 @@ export const INVOKE_CHANNELS = {
   sitesDuplicate: 'sites:duplicate',
   sitesImportScan: 'sites:import-scan',
   sitesImportFileZilla: 'sites:import-filezilla',
+  sitesImportSessionFile: 'sites:import-session-file',
   sitesExport: 'sites:export',
   sitesExportSshConfig: 'sites:exportSshConfig',
   sitesImportJson: 'sites:import-json',

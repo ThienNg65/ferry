@@ -7,16 +7,18 @@ import {
   optionalBoolean,
   optionalString,
   requireArray,
+  requireEnum,
   requireNonEmptyString,
   requireObject,
   requireString,
   requireStringArray,
   validateSiteInput
 } from './validation'
-import { INVOKE_CHANNELS, type ExportSshConfigResult, type FileZillaImportResult, type ImportedSessionCandidate, type Site, type SiteInput } from '../../shared/contract'
+import { INVOKE_CHANNELS, type ExportSshConfigResult, type FileZillaImportResult, type ImportedSessionCandidate, type SessionFileImportResult, type Site, type SiteInput } from '../../shared/contract'
 import { SshError } from '../ssh/errors'
 import { SiteStore } from '../sites/SiteStore'
 import { scanFileZillaFile, scanImportCandidates } from '../sites/SessionImporter'
+import { scanSessionFile } from '../sites/sessionFileImport'
 import { parseSitesBackup } from '../sites/sitesBackup'
 import { formatSitesAsSshConfig } from '../sites/sshConfigExporter'
 import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from '../sites/vaultCrypto'
@@ -86,6 +88,14 @@ export function registerSitesHandlers(): void {
   handle<FileZillaImportResult>(INVOKE_CHANNELS.sitesImportFileZilla, (filePath?: unknown) => {
     const resolved = requireNonEmptyString(filePath, 'filePath', INVOKE_CHANNELS.sitesImportFileZilla)
     return scanFileZillaFile(resolved)
+  })
+
+  handle<SessionFileImportResult>(INVOKE_CHANNELS.sitesImportSessionFile, (source?: unknown, filePath?: unknown) => {
+    const channel = INVOKE_CHANNELS.sitesImportSessionFile
+    return scanSessionFile(
+      requireEnum(source, ['mobaxterm', 'termius'] as const, 'source', channel),
+      requireNonEmptyString(filePath, 'filePath', channel)
+    )
   })
 
   handle<string>(INVOKE_CHANNELS.sitesExport, () => {
