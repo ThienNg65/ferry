@@ -10,7 +10,7 @@ Ferry is a local-first SSH/SFTP desktop workspace for developers, sysadmins, and
 
 ## Features
 
-- **1-Click Migration:** Import existing saved sessions from **WinSCP**, **PuTTY**, **FileZilla** (`sitemanager.xml`), and **`~/.ssh/config`** (passwords are never imported), or export saved sites to standard OpenSSH config.
+- **1-Click Migration:** Import existing saved sessions from **WinSCP**, **PuTTY**, **FileZilla** (`sitemanager.xml`), **MobaXterm** (`.mxtsessions`), **Termius** (CSV), and **`~/.ssh/config`** (passwords are never imported), or export saved sites to standard OpenSSH config.
 - **Dual-Pane SFTP, Diff & Editor:** Side-by-side local/remote file browser with OS drag-and-drop, `Ctrl+C`/`Ctrl+V` file copy/paste, one-way folder sync with preview, local vs. remote text diff viewer, multi-tab remote code editor with DevOps linting, Copy Path submenu with site Web URL mapping, per-connection file visibility filters, archive compress/extract, bandwidth caps, and retry queue.
 - **Integrated SSH Terminal & Port Forwarding:** GPU-accelerated `@xterm/xterm` terminal and per-host SSH port forwarding (`-L`/`-R` tunnels) embedded alongside your files on the same server tab.
 - **Live Remote Log Tailing (`tail -F`):** Follow server logs as they are written with level filtering, keyword highlighting, and search.

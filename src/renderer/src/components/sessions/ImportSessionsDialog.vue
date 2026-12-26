@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { INVOKE_CHANNELS, type ImportedSessionCandidate, type SiteInput } from '@shared/contract'
+import { INVOKE_CHANNELS, type ImportedSessionCandidate, type SessionFileSource, type SiteInput } from '@shared/contract'
 import { invoke } from '../../api'
 import { FREE_MAX_SAVED_SITES } from '@shared/license'
+import { jumpRoute } from '@shared/jumpRoute'
 import { useSitesStore } from '../../stores/sites.store'
 import { useLicenseStore } from '../../stores/license.store'
 import { useUpdateStore } from '../../stores/update.store'
@@ -22,7 +23,7 @@ const sandboxed = computed(() => {
   return m === 'the Mac App Store' || m === 'the Microsoft Store'
 })
 const sshConfigPath = ref<string | undefined>(undefined)
-const fileZillaNotice = ref<string | null>(null)
+const importNotice = ref<string | null>(null)
 const loading = ref(false)
 const scanned = ref<ImportedSessionCandidate[]>([])
 const selected = reactive(new Set<number>())
@@ -33,7 +34,9 @@ const GROUP_LABELS = {
   winscp: 'Imported from WinSCP',
   putty: 'Imported from PuTTY',
   sshconfig: 'Imported from ~/.ssh/config',
-  filezilla: 'Imported from FileZilla'
+  filezilla: 'Imported from FileZilla',
+  mobaxterm: 'Imported from MobaXterm',
+  termius: 'Imported from Termius'
 } as const
 
 /** host:port:username identifies "the same connection" for dedup — matches how a human would recognize a duplicate. */
@@ -41,13 +44,19 @@ function key(host: string, port: number, username: string): string {
   return `${host.toLowerCase()}:${port}:${username.toLowerCase()}`
 }
 
-const existingKeys = computed(() => new Set(sites.sites.map((s) => key(s.host, s.port, s.username))))
+function isSaved(candidate: ImportedSessionCandidate): boolean {
+  const address = key(candidate.host, candidate.port, candidate.username)
+  const route = jumpRoute(candidate.jumpHosts)
+  return sites.sites.some(
+    (s) => key(s.host, s.port, s.username) === address && (!route || !s.jumpHosts?.length || jumpRoute(s.jumpHosts) === route)
+  )
+}
 
 const rows = computed(() =>
   scanned.value.map((candidate, index) => ({
     candidate,
     index,
-    alreadySaved: existingKeys.value.has(key(candidate.host, candidate.port, candidate.username))
+    alreadySaved: isSaved(candidate)
   }))
 )
 
@@ -67,7 +76,7 @@ function toggleSelectAll(): void {
 
 async function scan(): Promise<void> {
   error.value = null
-  fileZillaNotice.value = null
+  importNotice.value = null
   selected.clear()
   loading.value = true
   try {
@@ -92,30 +101,50 @@ async function chooseSshConfig(): Promise<void> {
   }
 }
 
-async function chooseFileZillaXml(): Promise<void> {
+async function importFromFile(
+  source: ImportedSessionCandidate['source'],
+  load: (filePath: string) => Promise<{ candidates: ImportedSessionCandidate[]; notice: string }>
+): Promise<void> {
   const picked = await invoke<string | null>(INVOKE_CHANNELS.dialogPickFile)
   if (!picked) return
   error.value = null
-  fileZillaNotice.value = null
+  importNotice.value = null
   loading.value = true
   try {
-    const result = await sites.importFileZilla(picked)
-    const nonFileZilla = scanned.value.filter((c) => c.source !== 'filezilla')
-    scanned.value = [...nonFileZilla, ...result.candidates]
+    const { candidates, notice } = await load(picked)
+    scanned.value = [...scanned.value.filter((c) => c.source !== source), ...candidates]
     selected.clear()
     rows.value.forEach((r) => {
       if (!r.alreadySaved) {
         selected.add(r.index)
       }
     })
-    fileZillaNotice.value = result.skippedNonSftp > 0
-      ? `FileZilla: ${result.candidates.length} SFTP site(s) ready; skipped ${result.skippedNonSftp} non-SFTP entry(ies).`
-      : `FileZilla: ${result.candidates.length} SFTP site(s) found.`
+    importNotice.value = notice
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     loading.value = false
   }
+}
+
+function chooseFileZillaXml(): Promise<void> {
+  return importFromFile('filezilla', async (filePath) => {
+    const { candidates, skippedNonSftp } = await sites.importFileZilla(filePath)
+    const notice = skippedNonSftp > 0
+      ? `FileZilla: ${candidates.length} SFTP site(s) ready; skipped ${skippedNonSftp} non-SFTP entry(ies).`
+      : `FileZilla: ${candidates.length} SFTP site(s) found.`
+    return { candidates, notice }
+  })
+}
+
+function chooseSessionFile(source: SessionFileSource): Promise<void> {
+  return importFromFile(source, async (filePath) => {
+    const { candidates, skipped } = await sites.importSessionFile(source, filePath)
+    const name = source === 'mobaxterm' ? 'MobaXterm' : 'Termius'
+    const ready = `${name}: ${candidates.length} SSH/SFTP ${candidates.length === 1 ? 'site' : 'sites'} ready.`
+    const counts = Object.entries(skipped).map(([label, count]) => `${count} ${label}`)
+    return { candidates, notice: counts.length > 0 ? `${ready} Skipped ${counts.join(', ')}.` : ready }
+  })
 }
 
 watch(
@@ -167,7 +196,7 @@ async function importSelected(): Promise<void> {
         privateKeyPath: candidate.privateKeyPath,
         remoteInitialPath: candidate.remoteInitialPath,
         jumpHosts: candidate.jumpHosts,
-        group: GROUP_LABELS[candidate.source]
+        group: candidate.group ?? GROUP_LABELS[candidate.source]
       }
       await sites.createSiteWithoutRefetch(input)
       // Prune as each import succeeds, so retrying after a later failure
@@ -194,7 +223,7 @@ async function importSelected(): Promise<void> {
     :dismissible="!importing"
     :close="!importing"
     title="Import sites"
-    description="Scans WinSCP, PuTTY, ~/.ssh/config, and FileZilla sitemanager.xml."
+    description="Scans WinSCP, PuTTY, ~/.ssh/config and FileZilla, or reads a MobaXterm or Termius (CSV) file."
     :ui="{ footer: 'flex-wrap justify-end', content: 'max-w-lg' }"
     @update:open="(v: boolean) => { if (!v && !importing) close() }"
   >
@@ -205,7 +234,7 @@ async function importSelected(): Promise<void> {
           variant="soft"
           icon="i-lucide-info"
           title="Passwords aren't imported"
-          description="WinSCP, PuTTY, and FileZilla passwords aren't imported for security. Set one after import if the site needs it."
+          description="WinSCP, PuTTY, FileZilla, MobaXterm, and Termius passwords aren't imported for security. Set one after import if the site needs it."
         />
 
         <div v-if="!loading" class="flex flex-wrap items-center justify-center gap-2">
@@ -227,16 +256,32 @@ async function importSelected(): Promise<void> {
             title="Default on Windows: %APPDATA%\FileZilla\sitemanager.xml"
             @click="chooseFileZillaXml"
           />
+          <UButton
+            label="MobaXterm (.mxtsessions)…"
+            icon="i-lucide-file-terminal"
+            size="xs"
+            color="neutral"
+            variant="subtle"
+            @click="chooseSessionFile('mobaxterm')"
+          />
+          <UButton
+            label="Termius (CSV)…"
+            icon="i-lucide-file-spreadsheet"
+            size="xs"
+            color="neutral"
+            variant="subtle"
+            @click="chooseSessionFile('termius')"
+          />
         </div>
-        <div v-if="fileZillaNotice" role="status" aria-live="polite" class="text-center text-xs text-muted">
-          {{ fileZillaNotice }}
+        <div v-if="importNotice" role="status" aria-live="polite" class="text-center text-xs text-muted">
+          {{ importNotice }}
         </div>
 
         <div v-if="loading" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
           Scanning for saved sessions…
         </div>
         <div v-else-if="scanned.length === 0" role="status" aria-live="polite" class="py-4 text-center text-xs text-muted">
-          No WinSCP, PuTTY, FileZilla or ~/.ssh/config sessions found on this machine.
+          No WinSCP, PuTTY, FileZilla or ~/.ssh/config sessions found on this machine. Choose a file above to import from it.
         </div>
         <template v-else>
           <div v-if="selectableCount > 0" class="flex items-center justify-between text-xs text-muted">
@@ -271,7 +316,7 @@ async function importSelected(): Promise<void> {
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-medium text-highlighted">{{ row.candidate.name }}</div>
                 <div class="truncate text-meta text-toned">
-                  {{ row.candidate.username }}@{{ row.candidate.host }}:{{ row.candidate.port }}
+                  {{ row.candidate.username }}@{{ row.candidate.host }}:{{ row.candidate.port }}{{ row.candidate.group ? ` · ${row.candidate.group}` : '' }}
                   <span v-if="row.alreadySaved">(already saved)</span>
                 </div>
               </div>
