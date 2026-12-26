@@ -427,3 +427,22 @@ describe('Mac App Store build is fully unlocked', () => {
     expect(await invoke(INVOKE_CHANNELS.tunnelsStart, { sessionId: 's', rule })).not.toMatchObject({ code: 'PRO_REQUIRED' })
   })
 })
+
+describe('Per-site terminalHighlightProfile gating', () => {
+  it('gates creating/updating/duplicating non-inherit terminalHighlightProfile on Free while preserving B2 existing sites', async () => {
+    expectPro(
+      await invoke(INVOKE_CHANNELS.sitesCreate, site(1, { terminalHighlightProfile: 'network' })),
+      'terminal_highlighting'
+    )
+    expect((await invoke(INVOKE_CHANNELS.sitesCreate, site(1, { terminalHighlightProfile: 'inherit' }))).ok).toBe(true)
+
+    goPro()
+    const proSite = (await invoke(INVOKE_CHANNELS.sitesCreate, site(2, { terminalHighlightProfile: 'network' }))).data
+    await goFree()
+
+    expectPro(await invoke(INVOKE_CHANNELS.sitesDuplicate, proSite.id), 'terminal_highlighting')
+    expect((await invoke(INVOKE_CHANNELS.sitesUpdate, proSite.id, site(2, { name: 'renamed', terminalHighlightProfile: 'network', password: undefined }))).ok).toBe(true)
+    expectPro(await invoke(INVOKE_CHANNELS.sitesUpdate, proSite.id, site(2, { terminalHighlightProfile: 'sysadmin', password: undefined })), 'terminal_highlighting')
+    expect((await invoke(INVOKE_CHANNELS.sitesUpdate, proSite.id, site(2, { terminalHighlightProfile: 'inherit', password: undefined }))).ok).toBe(true)
+  })
+})

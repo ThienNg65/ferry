@@ -7,10 +7,12 @@ import { INVOKE_CHANNELS, EVENT_CHANNELS, SEND_CHANNELS } from '@shared/contract
 import type { ClipboardTextResult, TerminalAckEvent, TerminalInputEvent, TerminalResizeEvent, TerminalDataEvent, TerminalExitEvent, TerminalOpenResult } from '@shared/contract'
 import { invoke, onEvent } from '../api'
 import { TerminalEchoPredictor, updatePendingUtf8, type BufferSnapshot } from '../utils/terminalEchoPredictor'
+import { TerminalSyntaxHighlighter } from '../utils/terminalSyntaxHighlighter'
 import { terminalKeyAction } from '../utils/terminalKeys'
 import { useNotify } from '../composables/useNotify'
 import { useUiStore } from './ui.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
+import { useTerminalHighlightStore } from './terminalHighlight.store'
 
 interface TerminalInstance {
   terminalId: string
@@ -28,6 +30,12 @@ interface TerminalInstance {
   scrollMarker: IMarker | null
   scrollMarkerLastLine: number
   decoder: TextDecoder
+  highlightDecoder: TextDecoder
+  highlighter: TerminalSyntaxHighlighter
+  highlightFlushTimer: ReturnType<typeof setTimeout> | null
+  pendingHighlightAckBytes: number
+  pendingHighlightRaw: string
+  pendingHighlightIncompleteUtf8: boolean
   pendingUtf8Bytes: number
   bufferChangeSub?: { dispose: () => void }
   osc133Sub?: { dispose: () => void }
@@ -35,6 +43,7 @@ interface TerminalInstance {
 
 const ACK_BATCH_BYTES = 100 * 1024
 const MAX_EARLY_BUFFER_BYTES = 64 * 1024
+const HIGHLIGHT_TAIL_FLUSH_MS = 16
 const PREDICTIVE_UNDERLINE_MS = 100
 const PREDICTIVE_UNDERLINE_RETRY_MS = 10
 const textEncoder = new TextEncoder()
@@ -209,7 +218,74 @@ function applyPredictionResult(
   }
 }
 
-function flushInstancePredictions(inst: TerminalInstance): Promise<void> {
+function clearHighlightFlushTimer(inst: TerminalInstance): void {
+  if (inst.highlightFlushTimer !== null) {
+    clearTimeout(inst.highlightFlushTimer)
+    inst.highlightFlushTimer = null
+  }
+}
+
+function flushHighlighterPending(sessionId: string, inst: TerminalInstance): void {
+  clearHighlightFlushTimer(inst)
+  const ackBytes = inst.pendingHighlightAckBytes
+  const rawData = inst.pendingHighlightRaw
+  const incompleteUtf8 = inst.pendingHighlightIncompleteUtf8
+  inst.pendingHighlightAckBytes = 0
+  inst.pendingHighlightRaw = ''
+  inst.pendingHighlightIncompleteUtf8 = false
+
+  const flushed = inst.highlighter.flush()
+  if (!flushed) {
+    if (ackBytes > 0) {
+      inst.unacked += ackBytes
+      if (inst.unacked >= ACK_BATCH_BYTES) {
+        const ack: TerminalAckEvent = { terminalId: inst.terminalId, bytes: inst.unacked }
+        inst.unacked = 0
+        window.api.send(SEND_CHANNELS.terminalAck, ack)
+      }
+    }
+    return
+  }
+
+  const targetTerminalId = inst.terminalId
+  const gen = inst.writeGeneration
+  const predictive = useUiStore().terminalPredictiveEcho
+  const prefix = predictive ? inst.predictor.beforeServerWrite(inst.term.cols) : ''
+  inst.term.write(prependPrefix(prefix, flushed), () => {
+    if (inst.terminalId === targetTerminalId && ackBytes > 0) {
+      inst.unacked += ackBytes
+      if (inst.unacked >= ACK_BATCH_BYTES) {
+        const ack: TerminalAckEvent = { terminalId: inst.terminalId, bytes: inst.unacked }
+        inst.unacked = 0
+        window.api.send(SEND_CHANNELS.terminalAck, ack)
+      }
+    }
+    if (
+      predictive &&
+      inst.writeGeneration === gen &&
+      instances.get(sessionId) === inst &&
+      inst.terminalId === targetTerminalId
+    ) {
+      handleAfterServerWrite(sessionId, inst, rawData, incompleteUtf8)
+    }
+  })
+}
+
+function scheduleHighlightFlush(sessionId: string, inst: TerminalInstance): void {
+  clearHighlightFlushTimer(inst)
+  inst.highlightFlushTimer = setTimeout(() => {
+    inst.highlightFlushTimer = null
+    if (instances.get(sessionId) !== inst) {
+      return
+    }
+    flushHighlighterPending(sessionId, inst)
+  }, HIGHLIGHT_TAIL_FLUSH_MS)
+}
+
+function flushInstancePredictions(inst: TerminalInstance, sessionId?: string): Promise<void> {
+  if (sessionId) {
+    flushHighlighterPending(sessionId, inst)
+  }
   clearUnderlineTimer(inst)
   const write = inst.predictor.resetForFlush(snapshotBuffer(inst))
   if (!write) {
@@ -267,22 +343,68 @@ function writeChunkWithAck(sessionId: string, inst: TerminalInstance, data: stri
   const targetTerminalId = inst.terminalId
   const gen = inst.writeGeneration
   const predictive = useUiStore().terminalPredictiveEcho
-  const prefix = predictive ? inst.predictor.beforeServerWrite(inst.term.cols) : ''
+  const flushTail =
+    predictive &&
+    (inst.predictor.getSnapshot().pendingCount > 0 || inst.predictor.getSnapshot().predictionsRendered)
   let serverData: string | undefined
   let hasIncompleteMultibyte = false
-  if (predictive) {
-    if (typeof data === 'string') {
+  let payloadToWrite: string | Uint8Array = data
+
+  if (typeof data === 'string') {
+    if (predictive) {
       serverData = data
       inst.pendingUtf8Bytes = 0
-    } else {
+    }
+    payloadToWrite = inst.highlighter.transform(data, { flushTail })
+  } else {
+    if (predictive) {
       inst.pendingUtf8Bytes = updatePendingUtf8(inst.pendingUtf8Bytes, data)
       hasIncompleteMultibyte = inst.pendingUtf8Bytes > 0
       serverData = inst.decoder.decode(data, { stream: true })
     }
+    if (inst.highlighter.hasRules()) {
+      const decoded = inst.highlightDecoder.decode(data, { stream: true })
+      payloadToWrite = inst.highlighter.transform(decoded, { flushTail })
+    } else if (serverData !== undefined) {
+      const flushedPrefix = inst.highlighter.flush()
+      inst.highlighter.scanVtState(serverData)
+      if (flushedPrefix) {
+        payloadToWrite = prependPrefix(flushedPrefix, data)
+      }
+    } else {
+      const flushedPrefix = inst.highlighter.flush()
+      inst.highlighter.scanVtState(inst.highlightDecoder.decode(data, { stream: true }))
+      if (flushedPrefix) {
+        payloadToWrite = prependPrefix(flushedPrefix, data)
+      }
+    }
   }
-  inst.term.write(prependPrefix(prefix, data), () => {
+
+  if (typeof payloadToWrite === 'string' && payloadToWrite === '' && inst.highlighter.hasPending()) {
+    inst.pendingHighlightAckBytes += bytes
+    inst.pendingHighlightRaw += serverData ?? ''
+    inst.pendingHighlightIncompleteUtf8 = hasIncompleteMultibyte
+    scheduleHighlightFlush(sessionId, inst)
+    return
+  }
+
+  const totalAckBytes = bytes + inst.pendingHighlightAckBytes
+  const combinedServerData = inst.pendingHighlightRaw
+    ? inst.pendingHighlightRaw + (serverData ?? '')
+    : serverData
+  inst.pendingHighlightAckBytes = 0
+  inst.pendingHighlightRaw = ''
+  inst.pendingHighlightIncompleteUtf8 = false
+  if (inst.highlighter.hasPending()) {
+    scheduleHighlightFlush(sessionId, inst)
+  } else {
+    clearHighlightFlushTimer(inst)
+  }
+
+  const prefix = predictive ? inst.predictor.beforeServerWrite(inst.term.cols) : ''
+  inst.term.write(prependPrefix(prefix, payloadToWrite), () => {
     if (inst.terminalId === targetTerminalId) {
-      inst.unacked += bytes
+      inst.unacked += totalAckBytes
       if (inst.unacked >= ACK_BATCH_BYTES) {
         const ack: TerminalAckEvent = { terminalId: inst.terminalId, bytes: inst.unacked }
         inst.unacked = 0
@@ -295,12 +417,13 @@ function writeChunkWithAck(sessionId: string, inst: TerminalInstance, data: stri
       instances.get(sessionId) === inst &&
       inst.terminalId === targetTerminalId
     ) {
-      handleAfterServerWrite(sessionId, inst, serverData, hasIncompleteMultibyte)
+      handleAfterServerWrite(sessionId, inst, combinedServerData, hasIncompleteMultibyte)
     }
   })
 }
 
 function emitExited(sessionId: string, inst: TerminalInstance): void {
+  flushHighlighterPending(sessionId, inst)
   clearUnderlineTimer(inst)
   const prefix = inst.predictor.beforeServerWrite(inst.term.cols)
   inst.predictor.reset()
@@ -428,6 +551,10 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
         return
       }
       const run = (async (): Promise<void> => {
+        clearHighlightFlushTimer(inst)
+        inst.pendingHighlightAckBytes = 0
+        inst.pendingHighlightRaw = ''
+        inst.pendingHighlightIncompleteUtf8 = false
         clearUnderlineTimer(inst)
         inst.predictor.reset()
         resetScrollTracker(inst)
@@ -449,8 +576,18 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           inst.rows = inst.term.rows
           this.exitedSessionIds = this.exitedSessionIds.filter((id) => id !== sessionId)
           inst.term.write('\r\n[Shell restarted]\r\n')
+          clearHighlightFlushTimer(inst)
+          inst.pendingHighlightAckBytes = 0
+          inst.pendingHighlightRaw = ''
+          inst.pendingHighlightIncompleteUtf8 = false
           clearUnderlineTimer(inst)
           inst.predictor.reset()
+          inst.highlighter.reset()
+          inst.highlightDecoder = new TextDecoder('utf-8', { fatal: false })
+          try {
+            inst.highlighter.setRules(useTerminalHighlightStore().compiledRulesForSession(sessionId))
+          } catch {
+          }
           resetScrollTracker(inst)
           inst.writeGeneration++
           drainEarlyOutput(sessionId, inst)
@@ -553,7 +690,17 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             scrollMarker: null,
             scrollMarkerLastLine: 0,
             decoder: new TextDecoder('utf-8', { fatal: false }),
+            highlightDecoder: new TextDecoder('utf-8', { fatal: false }),
+            highlighter: new TerminalSyntaxHighlighter(),
+            highlightFlushTimer: null,
+            pendingHighlightAckBytes: 0,
+            pendingHighlightRaw: '',
+            pendingHighlightIncompleteUtf8: false,
             pendingUtf8Bytes: 0
+          }
+          try {
+            inst.highlighter.setRules(useTerminalHighlightStore().compiledRulesForSession(sessionId))
+          } catch {
           }
           term.onData((data) => {
             if (data.includes('\r') && sessionId in this.lastErrorBySession) {
@@ -568,13 +715,16 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             if (!useUiStore().terminalPredictiveEcho) {
               return
             }
+            flushHighlighterPending(sessionId, inst)
             const res = inst.predictor.onInput(data, snapshotBuffer(inst))
             applyPredictionResult(sessionId, inst, res)
           })
           // Track alternate-screen transitions (vim/htop/less) reactively via official xterm API.
           if (typeof term.buffer?.onBufferChange === 'function') {
             inst.bufferChangeSub = term.buffer.onBufferChange((buf) => {
-              this.setAlternateScreen(sessionId, buf.type === 'alternate')
+              const isAlt = buf.type === 'alternate'
+              this.setAlternateScreen(sessionId, isAlt)
+              inst.highlighter.setAlternateScreen(isAlt)
             })
           }
           // Capture OSC 133;D;<exitCode> shell integration markers for 1-click "Fix last command".
@@ -766,7 +916,7 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
       if (!inst) {
         return Promise.resolve()
       }
-      return flushInstancePredictions(inst)
+      return flushInstancePredictions(inst, sessionId)
     },
 
     /** Clears active predictions across open instances when predictive local echo is disabled. */
@@ -798,6 +948,22 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
     },
 
     /** Tears down a session's terminal entirely — called when its tab closes/disconnects. */
+    syncHighlighter(sessionId: string): void {
+      const inst = instances.get(sessionId)
+      if (!inst) return
+      flushHighlighterPending(sessionId, inst)
+      try {
+        inst.highlighter.setRules(useTerminalHighlightStore().compiledRulesForSession(sessionId))
+      } catch {
+      }
+    },
+
+    syncAllHighlighters(): void {
+      for (const sessionId of instances.keys()) {
+        this.syncHighlighter(sessionId)
+      }
+    },
+
     rebindSession(oldSessionId: string, newSessionId: string): void {
       const inst = instances.get(oldSessionId)
       if (!inst) return
@@ -828,6 +994,10 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           return
         }
         instances.delete(sessionId)
+        clearHighlightFlushTimer(inst)
+        inst.pendingHighlightAckBytes = 0
+        inst.pendingHighlightRaw = ''
+        inst.pendingHighlightIncompleteUtf8 = false
         clearUnderlineTimer(inst)
         inst.bufferChangeSub?.dispose()
         inst.osc133Sub?.dispose()
