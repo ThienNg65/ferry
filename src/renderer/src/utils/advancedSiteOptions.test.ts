@@ -16,8 +16,8 @@ describe('shouldExpandAdvanced', () => {
     expect(shouldExpandAdvanced(undefined)).toBe(false)
   })
 
-  it('is false for a site with no jump hosts and no custom proxy', () => {
-    expect(shouldExpandAdvanced({ jumpHosts: [], proxyMode: 'inherit' })).toBe(false)
+  it('is false for a site with no jump hosts, no custom proxy, and inherited highlighting', () => {
+    expect(shouldExpandAdvanced({ jumpHosts: [], proxyMode: 'inherit', terminalHighlightProfile: 'inherit' })).toBe(false)
     expect(shouldExpandAdvanced({ jumpHosts: undefined, proxyMode: 'none' })).toBe(false)
     expect(shouldExpandAdvanced({ jumpHosts: undefined, proxyMode: undefined })).toBe(false)
   })
@@ -28,5 +28,9 @@ describe('shouldExpandAdvanced', () => {
 
   it('is true when the site uses a custom proxy', () => {
     expect(shouldExpandAdvanced({ jumpHosts: [], proxyMode: 'custom' })).toBe(true)
+  })
+
+  it('is true when the site overrides terminal syntax highlighting', () => {
+    expect(shouldExpandAdvanced({ jumpHosts: [], proxyMode: 'inherit', terminalHighlightProfile: 'network' })).toBe(true)
   })
 })

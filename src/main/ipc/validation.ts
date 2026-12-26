@@ -1,6 +1,15 @@
 import { SshError } from '../ssh/errors'
 import { logSecurityEvent } from '../host/securityLog'
-import type { AuthMethod, JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
+import {
+  SITE_HIGHLIGHT_PROFILES,
+  type AuthMethod,
+  type JumpHostConfig,
+  type ProxyConfig,
+  type SiteEnvironment,
+  type SiteHighlightProfile,
+  type SiteInput,
+  type TunnelRule
+} from '../../shared/contract'
 import { validateTunnelRules } from '../ssh/PortForwardingManager'
 
 const AUTH_METHODS: readonly AuthMethod[] = ['password', 'privateKey', 'agent']
@@ -191,6 +200,10 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     obj.environment === undefined || obj.environment === null || obj.environment === ''
       ? undefined
       : requireEnum(obj.environment, SITE_ENVIRONMENTS, 'environment', channel)
+  const terminalHighlightProfile =
+    obj.terminalHighlightProfile === undefined || obj.terminalHighlightProfile === null || obj.terminalHighlightProfile === ''
+      ? undefined
+      : (requireEnum(obj.terminalHighlightProfile, SITE_HIGHLIGHT_PROFILES, 'terminalHighlightProfile', channel) as SiteHighlightProfile)
 
   const out: SiteInput = {
     name,
@@ -209,6 +222,7 @@ export function validateSiteInput(value: unknown, channel: string): SiteInput {
     passphrase: optionalSecretString(obj.passphrase, 'passphrase', channel),
     group: optionalString(obj.group, 'group', channel),
     ...(environment !== undefined ? { environment } : {}),
+    ...(terminalHighlightProfile !== undefined ? { terminalHighlightProfile } : {}),
     ...(proxyMode !== undefined ? { proxyMode } : {}),
     ...(jumpHosts !== undefined ? { jumpHosts } : {}),
     ...(tunnels !== undefined ? { tunnels } : {})

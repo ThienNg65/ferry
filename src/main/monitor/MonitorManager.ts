@@ -152,6 +152,15 @@ export class MonitorManager {
   }
 
   private readonly entries = new Map<string, MonitorEntry>()
+  private readonly pausedFollowupTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  private clearPausedFollowupTimer(sessionId: string): void {
+    const timer = this.pausedFollowupTimers.get(sessionId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      this.pausedFollowupTimers.delete(sessionId)
+    }
+  }
 
   start(sessionId: string, intervalMs?: number, options?: { includeProcesses?: boolean; maxProcesses?: number }): void {
     this.stop(sessionId)
@@ -252,12 +261,12 @@ export class MonitorManager {
         )
       }
       if (/no such process|esrch/i.test(stderr)) {
-        void this.refreshOnce(sessionId, { maxProcesses: MAX_PROCESSES })
+        void this.refreshOnce(sessionId, { maxProcesses: MAX_PROCESSES }).catch(() => {})
         throw new SshError('NOT_FOUND', `Process ${pid} no longer exists.`)
       }
       throw new SshError('SSH_EXEC', stderr || `Failed to send SIG${signal} to PID ${pid} (exit ${result.code})`)
     }
-    void this.refreshOnce(sessionId, { maxProcesses: MAX_PROCESSES })
+    void this.refreshOnce(sessionId, { maxProcesses: MAX_PROCESSES }).catch(() => {})
     if (signal === 'TERM') {
       const entry = this.entries.get(sessionId)
       if (entry && !entry.stopped) {
@@ -271,14 +280,20 @@ export class MonitorManager {
           }
         }, TERM_FOLLOWUP_REFRESH_MS)
       } else {
-        setTimeout(() => {
+        this.clearPausedFollowupTimer(sessionId)
+        const timer = setTimeout(() => {
+          if (this.pausedFollowupTimers.get(sessionId) === timer) {
+            this.pausedFollowupTimers.delete(sessionId)
+          }
           void this.refreshOnce(sessionId, { maxProcesses: MAX_PROCESSES }).catch(() => {})
         }, TERM_FOLLOWUP_REFRESH_MS)
+        this.pausedFollowupTimers.set(sessionId, timer)
       }
     }
   }
 
   stop(sessionId: string): void {
+    this.clearPausedFollowupTimer(sessionId)
     const entry = this.entries.get(sessionId)
     if (!entry) {
       return
