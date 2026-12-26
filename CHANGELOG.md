@@ -2,6 +2,42 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
+## [1.16.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.15.0...ferry-v1.16.0) (2026-12-26)
+
+
+### Features
+
+* **files:** add synchronized browsing for lockstep dual-pane navigation ([#520](https://github.com/ThienNg65/ferry/issues/520)) ([e37e5ca](https://github.com/ThienNg65/ferry/commit/e37e5ca72083e6560079baa310213a40e9aeaa8b)), refs [#429](https://github.com/ThienNg65/ferry/issues/429)
+* **monitor:** add interactive remote process explorer ([#524](https://github.com/ThienNg65/ferry/issues/524)) ([8ac596e](https://github.com/ThienNg65/ferry/commit/8ac596e2ed4a3e4605bff5c3dca0136efd27913e))
+* **sites:** import sites from MobaXterm and Termius CSV files ([#531](https://github.com/ThienNg65/ferry/issues/531)) ([5a6dcfc](https://github.com/ThienNg65/ferry/commit/5a6dcfcacb491eb1ccced294b30422b9ddc68b8e))
+* **terminal:** Live SSH syntax highlighting (Sysadmin & Network presets + custom regex rules) ([#527](https://github.com/ThienNg65/ferry/issues/527)) ([a935c46](https://github.com/ThienNg65/ferry/commit/a935c46541d80ef37d45c99d869367ec9456954d))
+* **ui:** keep work visible and transfers safe ([#514](https://github.com/ThienNg65/ferry/issues/514)) ([21b113b](https://github.com/ThienNg65/ferry/commit/21b113b2c4cd863b2331893d6e0216f9fbdf7220))
+
+
+### Bug Fixes
+
+* **ci:** install npm dependencies in release-pr-checks ([#530](https://github.com/ThienNg65/ferry/issues/530)) ([e20c789](https://github.com/ThienNg65/ferry/commit/e20c789acb72fdd984272e30a32209ba6abf3245))
+* **ci:** pin valid actions/github-script v7 SHA in event bridge ([ac263a6](https://github.com/ThienNg65/ferry/commit/ac263a61b73b8450b46e09d5a932decbe65f2df8))
+* **fs:** guard and time out remote SFTP copies ([#468](https://github.com/ThienNg65/ferry/issues/468)) ([2a6ee8a](https://github.com/ThienNg65/ferry/commit/2a6ee8a97ff482e9f57e71de3ca17e433cdde107))
+* **linux:** cache and replay direct endpoint on renderer init ([#501](https://github.com/ThienNg65/ferry/issues/501)) ([9c1b049](https://github.com/ThienNg65/ferry/commit/9c1b049e267c3a79c53af7aa70e68d05216d77a3))
+* **linux:** clear direct endpoint cache on exit and verify replay ([#528](https://github.com/ThienNg65/ferry/issues/528)) ([6ecaf39](https://github.com/ThienNg65/ferry/commit/6ecaf39067ad98c84beb444f0b7d4d48c2468bb8))
+* **mas:** gate ProBadge, holiday promo, and UpgradeProDialog on license.loaded ([#519](https://github.com/ThienNg65/ferry/issues/519)) ([3401bc2](https://github.com/ThienNg65/ferry/commit/3401bc28d2cf7999ede70cdc2eb18df3b22d12df))
+* **mas:** hide unavailable license actions in Store builds ([#373](https://github.com/ThienNg65/ferry/issues/373)) ([efb8861](https://github.com/ThienNg65/ferry/commit/efb8861f9c7fd09d7629b95637f320c8983c73eb))
+* **monitor:** catch unhandled rejections from post-kill refreshOnce and cancel pending TERM timer ([#529](https://github.com/ThienNg65/ferry/issues/529)) ([f41752c](https://github.com/ThienNg65/ferry/commit/f41752c482a7be981fae92f6e2059af07e4017f7))
+* **ui:** consolidate overlapping connection error notifications ([#496](https://github.com/ThienNg65/ferry/issues/496)) ([#512](https://github.com/ThienNg65/ferry/issues/512)) ([f82339d](https://github.com/ThienNg65/ferry/commit/f82339d86fd56d59736e98af55273ffd88043911))
+* **update:** fail closed without packaged signing key ([#452](https://github.com/ThienNg65/ferry/issues/452)) ([#462](https://github.com/ThienNg65/ferry/issues/462)) ([fca0d2c](https://github.com/ThienNg65/ferry/commit/fca0d2c35fe57d6a23e5be3aae26b31101d5c07a))
+
+
+### Miscellaneous Chores
+
+* **ci:** disarm event bridge for local reconcile-first controller ([20882e7](https://github.com/ThienNg65/ferry/commit/20882e7f5d826516021240f22c48cbb92d1111f7))
+* **ci:** migrate event bridge to Ferry Scrum and remove legacy phase/approval workflows ([29f0430](https://github.com/ThienNg65/ferry/commit/29f043030ea6410754ca1a009e422e9ef20540cb))
+
+
+### Continuous Integration
+
+* bump googleapis/release-please-action ([#504](https://github.com/ThienNg65/ferry/issues/504)) ([3aa1c87](https://github.com/ThienNg65/ferry/commit/3aa1c879386bc4737af4cf28a6944fe6da5a024a))
+
 ## [1.15.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.14.1...ferry-v1.15.0) (2026-12-21)
 
 
