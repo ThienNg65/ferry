@@ -138,7 +138,7 @@ interface MatchSpan {
 
 function findNonOverlappingMatches(line: string, rules: readonly CompiledHighlightRule[]): MatchSpan[] {
   if (!line || rules.length === 0) return []
-  const candidates: MatchSpan[] = []
+  const accepted: MatchSpan[] = []
 
   for (let ruleIndex = 0; ruleIndex < rules.length; ruleIndex++) {
     const rule = rules[ruleIndex]
@@ -151,33 +151,21 @@ function findNonOverlappingMatches(line: string, rules: readonly CompiledHighlig
         re.lastIndex += 1
         continue
       }
-      candidates.push({
-        start: match.index,
-        end: match.index + match[0].length,
-        ruleIndex,
-        rule
-      })
+      const start = match.index
+      const end = start + match[0].length
+      if (!accepted.some((s) => start < s.end && end > s.start)) {
+        accepted.push({ start, end, ruleIndex, rule })
+        if (accepted.length >= MAX_MATCHES_PER_LINE) {
+          accepted.sort((a, b) => a.start - b.start)
+          return accepted
+        }
+      }
       count += 1
       if (count >= MAX_MATCHES_PER_LINE) break
     }
   }
 
-  if (candidates.length === 0) return []
-
-  candidates.sort((a, b) => {
-    if (a.start !== b.start) return a.start - b.start
-    if (a.ruleIndex !== b.ruleIndex) return a.ruleIndex - b.ruleIndex
-    return b.end - a.end
-  })
-
-  const accepted: MatchSpan[] = []
-  let cursor = 0
-  for (const span of candidates) {
-    if (span.start < cursor) continue
-    accepted.push(span)
-    cursor = span.end
-    if (accepted.length >= MAX_MATCHES_PER_LINE) break
-  }
+  accepted.sort((a, b) => a.start - b.start)
   return accepted
 }
 

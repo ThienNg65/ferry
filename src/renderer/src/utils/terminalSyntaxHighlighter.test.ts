@@ -110,4 +110,42 @@ describe('terminalSyntaxHighlighter', () => {
     expect(segs[0].rule?.ansiColor).toBe('red')
     expect(segs[2].rule?.ansiColor).toBe('cyan')
   })
+
+  it('enforces rule priority order when a higher-priority rule overlaps an earlier-starting lower-priority match', () => {
+    const custom502: TerminalHighlightRule = {
+      id: 'custom-502',
+      name: 'Highlight 502',
+      pattern: '502',
+      caseInsensitive: false,
+      color: '#ff00ff',
+      enabled: true
+    }
+    const hl = new TerminalSyntaxHighlighter()
+    hl.setRules(compileHighlightRules('sysadmin', [custom502], true))
+    const out = hl.transform('HTTP/1.1 502 Bad Gateway\n')
+    expect(out).toContain('\x1b[38;2;255;0;255m502\x1b[39m')
+    expect(out).not.toContain('\x1b[31;1mHTTP/1.1 502\x1b[39;22m')
+
+    const ruleA: TerminalHighlightRule = {
+      id: 'rule-a',
+      name: 'Rule A',
+      pattern: 'foo bar',
+      caseInsensitive: false,
+      color: '#112233',
+      enabled: true
+    }
+    const ruleB: TerminalHighlightRule = {
+      id: 'rule-b',
+      name: 'Rule B',
+      pattern: 'bar',
+      caseInsensitive: false,
+      color: '#445566',
+      enabled: true
+    }
+    const bFirst = highlightLineSegments('foo bar', compileHighlightRules('custom', [ruleB, ruleA], true))
+    expect(bFirst.find((s) => s.text === 'bar')?.rule?.id).toBe('rule-b')
+
+    const aFirst = highlightLineSegments('foo bar', compileHighlightRules('custom', [ruleA, ruleB], true))
+    expect(aFirst.find((s) => s.text === 'foo bar')?.rule?.id).toBe('rule-a')
+  })
 })
