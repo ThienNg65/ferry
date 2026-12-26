@@ -26,6 +26,7 @@ import TransferQueue from '../transfers/TransferQueue.vue'
 import LogTailViewer from '../logs/LogTailViewer.vue'
 import LogTailControls from '../logs/LogTailControls.vue'
 import TerminalView from '../terminal/TerminalView.vue'
+import TerminalHighlighterMenu from '../terminal/TerminalHighlighterMenu.vue'
 import ActivityPanel from '../activity/ActivityPanel.vue'
 import MonitorPanel from '../monitor/MonitorPanel.vue'
 import OpenEditsPanel from '../edits/OpenEditsPanel.vue'
@@ -589,6 +590,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
             class="flex shrink-0 items-center gap-1"
           />
           <div role="group" aria-label="Panel layout" class="flex shrink-0 items-center gap-0.5">
+            <TerminalHighlighterMenu v-if="tab === 'terminal'" />
             <UTooltip v-if="tab === 'terminal'" text="Find in terminal (Ctrl+Shift+F)">
               <UButton
                 class="ferry-pressable min-h-6 min-w-6"
@@ -720,6 +722,7 @@ onBeforeUnmount(() => tabStripObserver?.disconnect())
             >
               {{ sessions.activeTab.hostLabel }}
             </span>
+            <TerminalHighlighterMenu />
             <UTooltip text="Find in terminal (Ctrl+Shift+F)">
               <UButton
                 class="ferry-pressable"

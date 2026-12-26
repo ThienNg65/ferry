@@ -23,6 +23,7 @@ export type ProFeatureId =
   | 'custom_accent'
   | 'custom_layout'
   | 'terminal_customization'
+  | 'terminal_highlighting'
   | 'editor_power_customization'
 
 export type LicenseTier = 'free' | 'trial' | 'personal' | 'commercial'
@@ -110,6 +111,10 @@ export const PRO_FEATURE_META: Record<ProFeatureId, { title: string; description
   terminal_customization: {
     title: 'Pro terminal and editor themes',
     description: 'Unlock Dracula, One Dark, Nord, Gruvbox, Solarized, custom fonts, and 10k/50k scrollback.'
+  },
+  terminal_highlighting: {
+    title: 'Pro terminal syntax highlighting',
+    description: 'Unlock Network / Cisco highlighting, custom regex rules, per-site profiles, and JSON import/export.'
   },
   editor_power_customization: {
     title: 'Power editor customization',

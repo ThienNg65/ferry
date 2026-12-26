@@ -16,8 +16,10 @@
  */
 
 import type { LicenseStatus, ProFeatureId } from './license'
+import type { SiteHighlightProfile, TerminalHighlightConfig } from './terminalHighlight'
 
 export type { LicenseDeactivateResult, LicenseStatus, LicenseTier, LicenseTokenPayload, ProFeatureId } from './license'
+export * from './terminalHighlight'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Result envelope
@@ -177,6 +179,7 @@ export interface Site {
   group?: string
   environment?: SiteEnvironment
   tunnels?: TunnelRule[]
+  terminalHighlightProfile?: SiteHighlightProfile
   createdAt: string
   updatedAt: string
 }
@@ -204,6 +207,7 @@ export interface SiteInput {
   group?: string
   environment?: SiteEnvironment
   tunnels?: TunnelRule[]
+  terminalHighlightProfile?: SiteHighlightProfile
 }
 
 export type TunnelType = 'local' | 'remote'
@@ -1354,6 +1358,11 @@ export const INVOKE_CHANNELS = {
   // terminal
   terminalOpen: 'terminal:open',
   terminalClose: 'terminal:close',
+  terminalHighlightGetConfig: 'terminalHighlight:getConfig',
+  terminalHighlightSetConfig: 'terminalHighlight:setConfig',
+  terminalHighlightValidateRule: 'terminalHighlight:validateRule',
+  terminalHighlightExportJson: 'terminalHighlight:exportJson',
+  terminalHighlightImportJson: 'terminalHighlight:importJson',
   // remote unzip
   unzipRun: 'unzip:run',
   // long-running operations (Activity dock tab)
@@ -1793,4 +1802,21 @@ export interface ProfileReportPayload {
   rendererMount: number
   firstPaint: number
   rendererMountTimeOrigin: number
+}
+
+export interface TerminalHighlightValidateRequest {
+  pattern: string
+  caseInsensitive: boolean
+}
+
+export interface TerminalHighlightImportRequest {
+  filePath?: string
+  json?: string
+  mode?: 'merge' | 'replace'
+}
+
+export interface TerminalHighlightImportResult {
+  imported: number
+  skipped: number
+  config: TerminalHighlightConfig
 }

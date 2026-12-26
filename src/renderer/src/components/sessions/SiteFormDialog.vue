@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteInput, TunnelRule, TunnelType } from '@shared/contract'
+import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteHighlightProfile, SiteInput, TunnelRule, TunnelType } from '@shared/contract'
 import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
@@ -187,6 +187,22 @@ watch(proxyMode, (mode, prev) => {
     proxyMode.value = prev
   }
 })
+
+const highlightProfile = ref<SiteHighlightProfile>('inherit')
+const seedHighlightProfile = ref<SiteHighlightProfile>('inherit')
+const highlightProfileOptions: { label: string; value: SiteHighlightProfile }[] = [
+  { label: 'Use app default', value: 'inherit' },
+  { label: 'Off', value: 'off' },
+  { label: 'Sysadmin / Linux', value: 'sysadmin' },
+  { label: 'Network / Cisco', value: 'network' },
+  { label: 'Custom rules only', value: 'custom' }
+]
+
+watch(highlightProfile, (profile, prev) => {
+  if (profile !== 'inherit' && profile !== seedHighlightProfile.value && !license.guard('terminal_highlighting')) {
+    highlightProfile.value = prev
+  }
+})
 const proxyType = ref<ProxyType>('socks5')
 const proxyHost = ref('')
 const proxyPort = ref(1080)
@@ -217,6 +233,7 @@ function currentSnapshot(): string {
     proxyPort: proxyPort.value,
     proxyUsername: proxyUsername.value,
     proxyPassword: proxyPassword.value,
+    highlightProfile: highlightProfile.value,
     tunnelRules: tunnelRules.value
   })
 }
@@ -262,6 +279,8 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
   proxyPort.value = seed?.proxy?.port ?? 1080
   proxyUsername.value = seed?.proxy?.username ?? ''
   proxyPassword.value = ''
+  seedHighlightProfile.value = seed?.terminalHighlightProfile ?? 'inherit'
+  highlightProfile.value = seedHighlightProfile.value
   activeTab.value = props.initialTab ?? 'general'
   tunnelRules.value = (seed?.tunnels ?? []).map((rule) => ({
     id: rule.id || crypto.randomUUID(),
@@ -274,7 +293,13 @@ function resetForm(seed?: Site | Partial<SiteInput> | null): void {
     autoStart: Boolean(rule.autoStart)
   }))
   advancedOpen.value = shouldExpandAdvanced(
-    seed ? { jumpHosts: seed.jumpHosts as Site['jumpHosts'], proxyMode: seed.proxyMode } : null
+    seed
+      ? {
+          jumpHosts: seed.jumpHosts as Site['jumpHosts'],
+          proxyMode: seed.proxyMode,
+          terminalHighlightProfile: seed.terminalHighlightProfile
+        }
+      : null
   )
   showValidation.value = false
   touched.host = false
@@ -554,6 +579,7 @@ async function save(andConnect = false): Promise<void> {
     proxy,
     group: (form.group ?? '').trim() || undefined,
     environment: environment.value === 'none' ? undefined : environment.value,
+    terminalHighlightProfile: highlightProfile.value,
     tunnels:
       tunnelRules.value.length > 0
         ? tunnelRules.value.map(
@@ -855,6 +881,22 @@ async function save(andConnect = false): Promise<void> {
                 </div>
                 <USwitch v-model="form.forwardAgent" aria-label="Allow SSH Agent Forwarding" />
               </div>
+
+              <UFormField>
+                <template #label>
+                  <span class="inline-flex items-center gap-1">
+                    <span>Terminal syntax highlighting</span>
+                    <ProBadge />
+                    <HelpTooltip tooltip-id="siteHighlightProfile" />
+                  </span>
+                </template>
+                <USelect
+                  v-model="highlightProfile"
+                  :items="highlightProfileOptions"
+                  aria-label="Terminal syntax highlighting"
+                  class="w-full"
+                />
+              </UFormField>
 
               <div class="flex items-center justify-between rounded-md border border-default px-3 py-2">
                 <div>
