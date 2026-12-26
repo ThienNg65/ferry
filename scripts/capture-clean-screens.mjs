@@ -13,7 +13,10 @@ import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(__dirname, '..')
-const outDir = path.join(rootDir, 'docs', 'marketing', 'posters', 'sources')
+const themeArg = (process.argv.find((a) => a.startsWith('--theme=')) || '--theme=light').slice('--theme='.length).toLowerCase()
+const captureTheme = themeArg === 'dark' ? 'dark' : 'light'
+const outArg = process.argv.find((a) => a.startsWith('--out='))?.slice('--out='.length)
+const outDir = path.resolve(rootDir, outArg || path.join('docs', 'marketing', 'posters', `sources-${captureTheme}`))
 const vitePort = 45910
 const cdpPort = 9456
 
@@ -81,8 +84,9 @@ class CdpClient {
   }
 }
 
-function buildMockPreloadScript() {
+function buildMockPreloadScript(theme) {
   return `(() => {
+    const captureTheme = ${JSON.stringify(theme)};
     // Force xterm's deterministic DOM renderer during headless CDP capture so WebGL framebuffers never capture blank.
     const origGetContext = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function(type, ...args) {
@@ -110,7 +114,7 @@ function buildMockPreloadScript() {
         remoteInitialPath: '/var/www/api-gateway',
         localInitialPath: 'C:\\\\Users\\\\alex\\\\projects\\\\api-gateway',
         hasPassword: false,
-        hasPassphrase: true,
+        hasPassphrase: false,
         group: 'Production',
         environment: 'prod',
         jumpHosts: [{ host: 'bastion.prod.internal', port: 22, username: 'ops', authMethod: 'privateKey', privateKeyPath: '~/.ssh/id_ed25519_bastion', hasPassword: false, hasPassphrase: false }],
@@ -337,9 +341,9 @@ function buildMockPreloadScript() {
               defaultProxy: null,
               autoCheckUpdates: false,
               historyRetentionDays: 90,
-              termsAcceptance: { version: '1.2', acceptedAt: '2026-12-01T00:00:00.000Z' },
+              termsAcceptance: { version: '1.3', acceptedAt: '2026-12-01T00:00:00.000Z' },
               uiPrefs: {
-                'ferry:ui:theme': 'dark',
+                'ferry:ui:theme': captureTheme,
                 'ferry:ui:glassUi': 'true',
                 'ferry:ui:glassUiPromoDismissed': 'true',
                 'ferry:ui:showLocalPane': 'true',
@@ -349,17 +353,17 @@ function buildMockPreloadScript() {
                 'ferry:ui:monitorIntervalMs': '1000',
                 'ferry:ui:companionQuiet': 'true',
                 'ferry:ui:companionOnboarded': 'true',
-                'ferry:ui:companionSeenVer': '1.8.0',
+                'ferry:ui:companionSeenVer': '1.12.0',
                 'ferry:ui:companionTips': 'false',
                 'ferry:ui:companionReleases': 'false'
               }
             });
           case 'system:getAppVersion':
-            return ok({ version: '1.8.0' });
+            return ok({ version: '1.12.0' });
           case 'system:getDownloadsPath':
             return ok({ path: 'C:\\\\Users\\\\alex\\\\projects\\\\api-gateway' });
           case 'update:getStatus':
-            return ok({ status: 'idle', currentVersion: '1.8.0', managedBy: null });
+            return ok({ status: 'idle', currentVersion: '1.12.0', managedBy: null });
           case 'knownHosts:list':
             return ok([
               { hostPort: 'api-01.prod.internal:22', fingerprint: 'SHA256:8xK9mQ2vR7pL4nT1wZ6cB3yF5dJ0hG8s' },
@@ -376,8 +380,36 @@ function buildMockPreloadScript() {
             return ok([]);
           case 'companion:getReleases':
             return ok({ releases: [], source: 'bundled', fetchedAt: null, offlineFallback: false });
+          case 'license:getStatus':
+            return ok({
+              tier: 'pro',
+              isPro: true,
+              source: 'license',
+              trialActive: false,
+              trialDaysLeft: null,
+              trialExpiresAt: null,
+              trialUsed: false,
+              updatesUntil: null,
+              maskedKey: 'FERRY-PRO-****-8X2K',
+              machineHash: 'demo-machine-hash',
+              storeBuild: true,
+              aiChatsUsedToday: 2,
+              aiChatsDailyLimit: 75,
+              aiChatsDay: '2026-12-02'
+            });
           case 'companion:ai:getConfig':
-            return ok({ provider: 'none', endpoint: '', model: 'gemini-4-hydrogen', hasApiKey: false });
+            return ok({ provider: 'gemini', endpoint: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash', hasApiKey: true });
+          case 'companion:ai:chat': {
+            const reqId = args[0]?.requestId || 'req-1';
+            const replyText = 'CPU usage is steady at 38.4%, with Node taking 18.4% across 4 workers and Postgres using 1.24 GB RAM.\\n\\nOne upstream 502 spike appeared in app.log at 14:22:15 on POST /v2/webhooks/dispatch before the retry succeeded in 44ms.';
+            setTimeout(() => {
+              emit('companion:ai:stream', { requestId: reqId, summaryText: replyText });
+            }, 60);
+            return ok({
+              ok: true,
+              text: replyText
+            });
+          }
           case 'sites:import-scan':
             return ok([
               { source: 'winscp', name: 'edge-gateway-01', host: 'edge-01.prod.internal', port: 22, username: 'deploy' },
@@ -434,6 +466,14 @@ function buildMockPreloadScript() {
             setTimeout(() => pushMonitorSample(sid), 140);
             return ok(null);
           }
+          case 'sync:compare':
+            return ok([
+              { relPath: 'nginx.conf', status: 'localNewer', localSize: 2180, remoteSize: 2140, localMtime: 1796221320000, remoteMtime: 1796221140000 },
+              { relPath: 'server.ts', status: 'localNewer', localSize: 4860, remoteSize: 4720, localMtime: 1796221080000, remoteMtime: 1796220660000 },
+              { relPath: 'routes/orders.ts', status: 'localOnly', localSize: 1940, remoteSize: null, localMtime: 1796221000000, remoteMtime: null },
+              { relPath: 'dist/manifest.json', status: 'remoteOnly', localSize: null, remoteSize: 1280, localMtime: null, remoteMtime: 1796221200000 },
+              { relPath: '.env.production', status: 'sizeDiff', localSize: 428, remoteSize: 412, localMtime: 1796220900000, remoteMtime: 1796220900000 }
+            ]);
           case 'sync:preview':
             return ok({
               toTransfer: [
@@ -514,7 +554,7 @@ async function run() {
       deviceScaleFactor: 2,
       mobile: false
     })
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: buildMockPreloadScript() })
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: buildMockPreloadScript(captureTheme) })
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${vitePort}/` })
 
     const evalJs = async (expr) => {
@@ -586,24 +626,50 @@ async function run() {
     })()`)
     await sleep(300)
 
-    // 2. Click Connect on api-prod-01 tab banner -> Dual-pane + Terminal
+    // 2. Click Connect on api-prod-01 tab -> Dual-pane + Terminal
     await evalJs(`(() => {
-      const bannerBtn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Connect' && b.getBoundingClientRect().top < 220);
-      if (bannerBtn) bannerBtn.click();
+      const apiTab = [...document.querySelectorAll('button, [role="tab"]')].find(el => (el.textContent || '').includes('api-prod-01'));
+      if (apiTab) apiTab.click();
     })()`)
-    await waitForText('api-gateway', 10000)
+    await sleep(300)
+    await evalJs(`(() => {
+      const connectBtn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Connect');
+      if (connectBtn) connectBtn.click();
+    })()`)
+    await sleep(600)
+
+    const waitForSelector = async (sel, timeoutMs = 12000) => {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        const found = await evalJs(`Boolean(document.querySelector(${JSON.stringify(sel)}))`)
+        if (found) return
+        await sleep(150)
+      }
+      throw new Error(`Timed out waiting for selector: ${sel}`)
+    }
+
+    await waitForSelector('[aria-label="Workspace navigation"]', 12000)
     await sleep(400)
 
-    // Open Terminal dock tab and push demo output
+    // Open Terminal in BottomDock via Workbench toggle or ActivityRail Terminal button
     await evalJs(`(() => {
-      const tab = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Terminal');
-      if (tab) tab.click();
+      const wb = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Workbench');
+      if (wb) wb.click();
     })()`)
-    await waitForText('Tunnels', 5000)
-    await sleep(1000)
+    await sleep(300)
+    await evalJs(`(() => {
+      const termRail = document.querySelector('[aria-label="Workspace navigation"] button[aria-label="Terminal"]') || [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Terminal');
+      if (termRail) termRail.click();
+    })()`)
+    await sleep(900)
     await snap('01-workspace-terminal.png')
 
-    // 4. Navigate remote into logs/ and tail app.log
+    // 4. Return to Files if needed, navigate remote into logs/ and tail app.log
+    await evalJs(`(() => {
+      const filesBtn = document.querySelector('[aria-label="Workspace navigation"] button[aria-label="Files"]');
+      if (filesBtn) filesBtn.click();
+    })()`)
+    await sleep(350)
     await evalJs(`(() => {
       const span = [...document.querySelectorAll('span[title="logs"]')].find(el => el.getBoundingClientRect().left > 500);
       const row = span?.closest('[role="row"]');
@@ -624,18 +690,36 @@ async function run() {
       const tailItem = [...document.querySelectorAll('[role="menuitem"]')].find(i => (i.textContent || '').toLowerCase().includes('tail'));
       if (tailItem) tailItem.click();
     })()`)
-    await waitForText('Live', 5000)
+    await waitForText('Live', 6000)
     await sleep(600)
     await snap('02-log-tail.png', true)
 
-    // 5. Switch to Monitor tab
+    // 5. Switch to Monitor via ActivityRail
     await evalJs(`(() => {
-      const tab = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Monitor');
-      if (tab) tab.click();
+      const monBtn = document.querySelector('[aria-label="Workspace navigation"] button[aria-label="Monitor"]') || [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Monitor');
+      if (monBtn) monBtn.click();
     })()`)
-    await waitForText('38.4%', 6000)
+    await waitForText('38.4%', 8000)
     await sleep(600)
     await snap('03-server-monitor.png', true)
+
+    // 5b. Trigger Companion AI (Diagnose Spike) while on Monitor
+    await evalJs(`(() => {
+      const btn = document.querySelector('button[aria-label="Diagnose Spike"]') || [...document.querySelectorAll('button')].find(b => (b.textContent || '').includes('Diagnose Spike'));
+      if (btn) btn.click();
+    })()`)
+    await sleep(1200)
+    await snap('09-companion-ai.png', true)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' })
+    await sleep(250)
+
+    // Switch back to Files view before Editor / Sync / Compare dialogs
+    await evalJs(`(() => {
+      const filesBtn = document.querySelector('[aria-label="Workspace navigation"] button[aria-label="Files"]');
+      if (filesBtn) filesBtn.click();
+    })()`)
+    await sleep(450)
 
     // 6. Go up one level on remote pane to /var/www/api-gateway and open nginx.conf in EditorDialog
     await evalJs(`(() => {
@@ -687,7 +771,24 @@ async function run() {
     await sleep(400)
     await snap('05b-sync-preview.png')
 
-    // 7. Switch to New Tab and capture clean Sessions Home
+    // 6b. Open Compare folders dialog via More actions -> Compare with local folder
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' })
+    await sleep(300)
+    await evalJs(`(() => {
+      const moreBtn = document.querySelector('[aria-label="Remote file actions"] button[aria-label="More actions"]');
+      if (moreBtn) moreBtn.click();
+    })()`)
+    await waitForMenuItem('Compare with local folder', 5000)
+    await evalJs(`(() => {
+      const cmpItem = [...document.querySelectorAll('[role="menuitem"]')].find(i => (i.textContent || '').includes('Compare with local folder'));
+      if (cmpItem) cmpItem.click();
+    })()`)
+    await waitForText('Compare folders', 5000)
+    await sleep(500)
+    await snap('07-folder-compare.png')
+
+    // 7. Switch to New Tab and capture clean Sessions Home + Jump Host modal
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' })
     await sleep(250)
@@ -710,6 +811,28 @@ async function run() {
     })()`)
     await sleep(300)
     await snap('06-sessions-home.png')
+
+    // 8. Open Add site modal and expand Advanced connection options (jump host)
+    await evalJs(`(() => {
+      const addBtn = document.querySelector('button[aria-label="Add site"]') || [...document.querySelectorAll('button')].find(b => (b.textContent || '').includes('Add site'));
+      if (addBtn) addBtn.click();
+    })()`)
+    await waitForText('Advanced connection options', 5000)
+    await sleep(300)
+    await evalJs(`(() => {
+      const advBtn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').includes('Advanced connection options'));
+      if (advBtn) advBtn.click();
+    })()`)
+    await sleep(350)
+    await evalJs(`(() => {
+      const dlg = document.querySelector('[role="dialog"]');
+      if (dlg) {
+        const scroller = [...dlg.querySelectorAll('*')].find(el => el.scrollHeight > el.clientHeight + 20) || dlg;
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    })()`)
+    await sleep(300)
+    await snap('08-jump-host.png')
   } finally {
     if (cdp) cdp.close()
     try { edgeProc.kill() } catch {}
