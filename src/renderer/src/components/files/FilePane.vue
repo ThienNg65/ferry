@@ -7,6 +7,7 @@ import type {
   FileEntry,
   FileListResult,
   LocalCopyRequest,
+  RecursiveChmodScope,
   RemoteCopyRequest,
   StageDropBeginResult,
   StageDropEntryInput,
@@ -1449,7 +1450,7 @@ function onOpenChmod(entry: FileEntry): void {
   chmodOpen.value = true
 }
 
-async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive: boolean; owner: string; group: string }): Promise<void> {
+async function onSubmitChmod(entry: FileEntry, mode: string, extras: { recursive: boolean; recursiveScope: RecursiveChmodScope; owner: string; group: string }): Promise<void> {
   try {
     if (extras.recursive || extras.owner || extras.group) {
       await remoteFs.admin(entry, { mode, ...extras })

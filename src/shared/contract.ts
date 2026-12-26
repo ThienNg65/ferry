@@ -592,6 +592,8 @@ export interface TransferEvent {
 // Domain models — long-running operations (Activity dock tab)
 // ─────────────────────────────────────────────────────────────────────────────
 
+export type RecursiveChmodScope = 'all' | 'filesOnly' | 'dirsOnly'
+
 /** Request payload for `fs:remote:admin` - recursive chmod and/or chown via exec. */
 export interface RemoteAdminRequest {
   sessionId: string
@@ -600,6 +602,7 @@ export interface RemoteAdminRequest {
   owner?: string
   group?: string
   recursive?: boolean
+  recursiveScope?: RecursiveChmodScope
 }
 
 export type OperationKind =

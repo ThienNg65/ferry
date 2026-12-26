@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import type { DeleteManyResult, FileEntry, FileListResult } from '@shared/contract'
+import type { DeleteManyResult, FileEntry, FileListResult, RecursiveChmodScope } from '@shared/contract'
 import { invoke, invokeQuiet } from '../api'
 import { useSessionsStore } from './sessions.store'
 import { compareEntries, type SortColumn, type SortDirection } from '../utils/fileSort'
@@ -513,7 +513,7 @@ export const useRemoteFsStore = defineStore('remoteFs', {
       }
     },
 
-    async admin(entry: FileEntry, options: { mode?: string; owner?: string; group?: string; recursive?: boolean }): Promise<void> {
+    async admin(entry: FileEntry, options: { mode?: string; owner?: string; group?: string; recursive?: boolean; recursiveScope?: RecursiveChmodScope }): Promise<void> {
       const sessionId = this.activeSessionId()
       const bucket = this.ensureBucket(sessionId)
       const dirPath = bucket.currentPath
