@@ -112,6 +112,11 @@ export const FEATURE_TOOLTIPS = {
     description:
       'Use app default inherits the global proxy in Settings, None connects directly, and Custom routes this site through its own SOCKS5 or HTTP proxy.'
   },
+  siteHighlightProfile: {
+    title: 'Per-site terminal highlighting',
+    description:
+      'Override the default terminal syntax highlighting profile whenever connecting to this site.'
+  },
   siteTunnels: {
     title: 'SSH port forwarding',
     description:
@@ -177,6 +182,11 @@ export const FEATURE_TOOLTIPS = {
     title: 'Predictive local echo',
     description:
       'Displays typed characters immediately (dimmed until confirmed by the server) to reduce lag on slow links. Pauses automatically for password prompts and full-screen TUI apps.'
+  },
+  terminalHighlighter: {
+    title: 'Terminal syntax highlighting',
+    description:
+      'Colorizes errors, warnings, system states, IP addresses, and custom regex rules live without modifying copied plain text.'
   },
   editorToolsMenu: {
     title: 'Text transforms and macros',
