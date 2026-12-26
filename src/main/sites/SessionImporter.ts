@@ -9,7 +9,7 @@ import { runConcurrent } from '../util/concurrency'
 import type { FileZillaImportResult, ImportedSessionCandidate, JumpHostConfig } from '../../shared/contract'
 import { decodeSessionName, listRegSubkeyPaths, parseDword, parseRegValues } from './regQuery'
 
-function safeDefaultUsername(): string {
+export function safeDefaultUsername(): string {
   try {
     return os.userInfo().username
   } catch {

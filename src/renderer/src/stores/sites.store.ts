@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { INVOKE_CHANNELS } from '@shared/contract'
-import type { ExportSshConfigRequest, ExportSshConfigResult, FileZillaImportResult, ImportedSessionCandidate, Site, SiteInput } from '@shared/contract'
+import type { ExportSshConfigRequest, ExportSshConfigResult, FileZillaImportResult, ImportedSessionCandidate, SessionFileImportResult, SessionFileSource, Site, SiteInput } from '@shared/contract'
 import { invoke } from '../api'
 
 /** Defaults the site name to the hostname when the user leaves it blank. */
@@ -114,6 +114,10 @@ export const useSitesStore = defineStore('sites', {
 
     async importFileZilla(filePath: string): Promise<FileZillaImportResult> {
       return invoke<FileZillaImportResult>(INVOKE_CHANNELS.sitesImportFileZilla, filePath)
+    },
+
+    async importSessionFile(source: SessionFileSource, filePath: string): Promise<SessionFileImportResult> {
+      return invoke<SessionFileImportResult>(INVOKE_CHANNELS.sitesImportSessionFile, source, filePath)
     },
 
     async exportSshConfig(req?: ExportSshConfigRequest): Promise<ExportSshConfigResult> {
