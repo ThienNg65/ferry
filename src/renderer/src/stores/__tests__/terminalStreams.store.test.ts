@@ -846,4 +846,37 @@ describe('terminalStreams.store', () => {
       expect(vi.mocked(api.invoke)).not.toHaveBeenCalledWith(INVOKE_CHANNELS.terminalClose, 'term-ok')
     })
   })
+
+  describe('Live syntax highlighting', () => {
+    it('highlights incoming output when enabled, skips alt-screen, and counts only raw server bytes for ACK', async () => {
+      const { useTerminalStreamsStore } = await import('../terminalStreams.store')
+      const { useTerminalHighlightStore } = await import('../terminalHighlight.store')
+      const highlightStore = useTerminalHighlightStore()
+      highlightStore.defaultProfile = 'sysadmin'
+
+      const store = useTerminalStreamsStore()
+      const openPromise = store.ensureTerminal('sess-hl')
+      resolveOpen!({ terminalId: 'term-hl' })
+      await openPromise
+
+      writtenChunks.length = 0
+      const rawLine = 'ERROR 10.0.1.5\n'
+      emitTerminalData('term-hl', rawLine)
+
+      expect(writtenChunks).toHaveLength(1)
+      expect(writtenChunks[0]).toContain('\x1b[31;1mERROR\x1b[39;22m')
+      expect(writtenChunks[0]).toContain('\x1b[36m10.0.1.5\x1b[39m')
+      expect(store.getInstance('sess-hl')?.unacked).toBe(rawLine.length)
+
+      writtenChunks.length = 0
+      const bytesPayload = new TextEncoder().encode('WARN disk full\n')
+      emitTerminalData('term-hl', bytesPayload)
+      expect(writtenChunks[0]).toContain('\x1b[33;1mWARN\x1b[39;22m')
+      expect(store.getInstance('sess-hl')?.unacked).toBe(rawLine.length + bytesPayload.length)
+
+      writtenChunks.length = 0
+      emitTerminalData('term-hl', '\x1b[?1049hERROR inside vim\x1b[?1049l')
+      expect(writtenChunks[0]).toBe('\x1b[?1049hERROR inside vim\x1b[?1049l')
+    })
+  })
 })

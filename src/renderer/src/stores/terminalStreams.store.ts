@@ -7,10 +7,12 @@ import { INVOKE_CHANNELS, EVENT_CHANNELS, SEND_CHANNELS } from '@shared/contract
 import type { ClipboardTextResult, TerminalAckEvent, TerminalInputEvent, TerminalResizeEvent, TerminalDataEvent, TerminalExitEvent, TerminalOpenResult } from '@shared/contract'
 import { invoke, onEvent } from '../api'
 import { TerminalEchoPredictor, updatePendingUtf8, type BufferSnapshot } from '../utils/terminalEchoPredictor'
+import { TerminalSyntaxHighlighter } from '../utils/terminalSyntaxHighlighter'
 import { terminalKeyAction } from '../utils/terminalKeys'
 import { useNotify } from '../composables/useNotify'
 import { useUiStore } from './ui.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
+import { useTerminalHighlightStore } from './terminalHighlight.store'
 
 interface TerminalInstance {
   terminalId: string
@@ -28,6 +30,8 @@ interface TerminalInstance {
   scrollMarker: IMarker | null
   scrollMarkerLastLine: number
   decoder: TextDecoder
+  highlightDecoder: TextDecoder
+  highlighter: TerminalSyntaxHighlighter
   pendingUtf8Bytes: number
   bufferChangeSub?: { dispose: () => void }
   osc133Sub?: { dispose: () => void }
@@ -270,17 +274,30 @@ function writeChunkWithAck(sessionId: string, inst: TerminalInstance, data: stri
   const prefix = predictive ? inst.predictor.beforeServerWrite(inst.term.cols) : ''
   let serverData: string | undefined
   let hasIncompleteMultibyte = false
-  if (predictive) {
-    if (typeof data === 'string') {
+  let payloadToWrite: string | Uint8Array = data
+
+  if (typeof data === 'string') {
+    if (predictive) {
       serverData = data
       inst.pendingUtf8Bytes = 0
-    } else {
+    }
+    payloadToWrite = inst.highlighter.transform(data)
+  } else {
+    if (predictive) {
       inst.pendingUtf8Bytes = updatePendingUtf8(inst.pendingUtf8Bytes, data)
       hasIncompleteMultibyte = inst.pendingUtf8Bytes > 0
       serverData = inst.decoder.decode(data, { stream: true })
     }
+    if (inst.highlighter.hasRules()) {
+      const decoded = inst.highlightDecoder.decode(data, { stream: true })
+      payloadToWrite = inst.highlighter.transform(decoded)
+    } else if (serverData !== undefined) {
+      inst.highlighter.scanVtState(serverData)
+    } else {
+      inst.highlighter.scanVtState(inst.highlightDecoder.decode(data, { stream: true }))
+    }
   }
-  inst.term.write(prependPrefix(prefix, data), () => {
+  inst.term.write(prependPrefix(prefix, payloadToWrite), () => {
     if (inst.terminalId === targetTerminalId) {
       inst.unacked += bytes
       if (inst.unacked >= ACK_BATCH_BYTES) {
@@ -451,6 +468,12 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           inst.term.write('\r\n[Shell restarted]\r\n')
           clearUnderlineTimer(inst)
           inst.predictor.reset()
+          inst.highlighter.reset()
+          inst.highlightDecoder = new TextDecoder('utf-8', { fatal: false })
+          try {
+            inst.highlighter.setRules(useTerminalHighlightStore().compiledRulesForSession(sessionId))
+          } catch {
+          }
           resetScrollTracker(inst)
           inst.writeGeneration++
           drainEarlyOutput(sessionId, inst)
@@ -553,7 +576,13 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
             scrollMarker: null,
             scrollMarkerLastLine: 0,
             decoder: new TextDecoder('utf-8', { fatal: false }),
+            highlightDecoder: new TextDecoder('utf-8', { fatal: false }),
+            highlighter: new TerminalSyntaxHighlighter(),
             pendingUtf8Bytes: 0
+          }
+          try {
+            inst.highlighter.setRules(useTerminalHighlightStore().compiledRulesForSession(sessionId))
+          } catch {
           }
           term.onData((data) => {
             if (data.includes('\r') && sessionId in this.lastErrorBySession) {
@@ -574,7 +603,9 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
           // Track alternate-screen transitions (vim/htop/less) reactively via official xterm API.
           if (typeof term.buffer?.onBufferChange === 'function') {
             inst.bufferChangeSub = term.buffer.onBufferChange((buf) => {
-              this.setAlternateScreen(sessionId, buf.type === 'alternate')
+              const isAlt = buf.type === 'alternate'
+              this.setAlternateScreen(sessionId, isAlt)
+              inst.highlighter.setAlternateScreen(isAlt)
             })
           }
           // Capture OSC 133;D;<exitCode> shell integration markers for 1-click "Fix last command".
@@ -798,6 +829,21 @@ export const useTerminalStreamsStore = defineStore('terminalStreams', {
     },
 
     /** Tears down a session's terminal entirely — called when its tab closes/disconnects. */
+    syncHighlighter(sessionId: string): void {
+      const inst = instances.get(sessionId)
+      if (!inst) return
+      try {
+        inst.highlighter.setRules(useTerminalHighlightStore().compiledRulesForSession(sessionId))
+      } catch {
+      }
+    },
+
+    syncAllHighlighters(): void {
+      for (const sessionId of instances.keys()) {
+        this.syncHighlighter(sessionId)
+      }
+    },
+
     rebindSession(oldSessionId: string, newSessionId: string): void {
       const inst = instances.get(oldSessionId)
       if (!inst) return
