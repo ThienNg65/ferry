@@ -146,7 +146,7 @@ export const FEATURE_TOOLTIPS = {
   sitesImportExport: {
     title: 'Import and export sites',
     description:
-      'Import existing connections from WinSCP, PuTTY, or ~/.ssh/config, or export saved Ferry sites as an OpenSSH config block.'
+      'Import existing connections from WinSCP, PuTTY, FileZilla, MobaXterm, Termius (CSV), or ~/.ssh/config, or export saved Ferry sites as an OpenSSH config block.'
   },
   importSessionsInfo: {
     title: 'Duplicate detection',
