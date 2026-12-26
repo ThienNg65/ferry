@@ -1,16 +1,7 @@
 name: Ferry Scrum Event Bridge
 
 on:
-  issues:
-    types: [opened, edited, labeled]
-  issue_comment:
-    types: [created]
-  pull_request:
-    types: [opened, synchronize, closed]
-  pull_request_review:
-    types: [submitted]
-  check_suite:
-    types: [completed]
+  workflow_dispatch:
 
 permissions:
   contents: read
