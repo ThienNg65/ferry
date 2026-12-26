@@ -1,4 +1,12 @@
-import type { JumpHostConfig, ProxyConfig, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
+import {
+  SITE_HIGHLIGHT_PROFILES,
+  type JumpHostConfig,
+  type ProxyConfig,
+  type SiteEnvironment,
+  type SiteHighlightProfile,
+  type SiteInput,
+  type TunnelRule
+} from '../../shared/contract'
 import { SshError } from '../ssh/errors'
 import { validateTunnelRules } from '../ssh/PortForwardingManager'
 
@@ -125,7 +133,11 @@ function parseSite(raw: unknown, _index: number): SiteInput {
     proxyMode,
     proxy: proxyMode === 'custom' ? parseProxy(raw.proxy) : undefined,
     group: str(raw.group, 'group'),
-    environment: raw.environment === undefined ? undefined : oneOf<SiteEnvironment>(raw.environment, ENVIRONMENTS, 'environment')
+    environment: raw.environment === undefined ? undefined : oneOf<SiteEnvironment>(raw.environment, ENVIRONMENTS, 'environment'),
+    terminalHighlightProfile:
+      raw.terminalHighlightProfile === undefined
+        ? undefined
+        : oneOf<SiteHighlightProfile>(raw.terminalHighlightProfile, [...SITE_HIGHLIGHT_PROFILES], 'terminalHighlightProfile')
   }
 }
 

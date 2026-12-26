@@ -423,6 +423,108 @@ describe('MonitorManager', () => {
     await vi.advanceTimersByTimeAsync(450)
     expect(execCommands).toHaveLength(3)
   })
+
+  it('catches post-kill refreshOnce rejection on success path when paused without emitting unhandledRejection', async () => {
+    let call = 0
+    execImpl = async () => {
+      call += 1
+      if (call === 1) {
+        return { stdout: '', stderr: '', code: 0 }
+      }
+      throw new Error('post-kill refresh failed')
+    }
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const manager = MonitorManager.getInstance()
+      await expect(manager.killProcess('session-paused', 1234, 'KILL')).resolves.toBeUndefined()
+      await vi.advanceTimersByTimeAsync(0)
+      vi.useRealTimers()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(execCommands).toHaveLength(2)
+      expect(execCommands[0]).toContain('kill -KILL 1234')
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  it('catches post-kill refreshOnce rejection on ESRCH path when paused and still throws NOT_FOUND', async () => {
+    let call = 0
+    execImpl = async () => {
+      call += 1
+      if (call === 1) {
+        return { stdout: '', stderr: 'kill: (999): No such process', code: 1 }
+      }
+      throw new Error('post-kill refresh failed')
+    }
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const manager = MonitorManager.getInstance()
+      await expect(manager.killProcess('session-paused', 999, 'TERM')).rejects.toMatchObject({
+        name: 'SshError',
+        code: 'NOT_FOUND',
+        message: 'Process 999 no longer exists.'
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      vi.useRealTimers()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(execCommands).toHaveLength(2)
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  it('cancels pending paused TERM follow-up timer on stopAllForSession without broadcasting stopped', async () => {
+    const manager = MonitorManager.getInstance()
+    await manager.killProcess('session-paused', 1234, 'TERM')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(execCommands).toHaveLength(2)
+
+    await vi.advanceTimersByTimeAsync(200)
+    manager.stopAllForSession('session-paused')
+    expect(statusEvents()).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(execCommands).toHaveLength(2)
+  })
+
+  it('cancels back-to-back paused TERM follow-up timers and isolates cancellation per session', async () => {
+    const sessionCalls: string[] = []
+    shellFactory = (sessionId: string) => ({
+      exec: (command, opts) => {
+        sessionCalls.push(sessionId)
+        return execImpl(command, opts)
+      }
+    })
+    const manager = MonitorManager.getInstance()
+
+    await manager.killProcess('session-a', 1001, 'TERM')
+    await vi.advanceTimersByTimeAsync(200)
+    await manager.killProcess('session-a', 1002, 'TERM')
+    await manager.killProcess('session-b', 2002, 'TERM')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(execCommands).toHaveLength(6)
+
+    await vi.advanceTimersByTimeAsync(200)
+    manager.stopAllForSession('session-a')
+    expect(statusEvents()).toEqual([])
+
+    await vi.advanceTimersByTimeAsync(250)
+    expect(execCommands).toHaveLength(7)
+    expect(sessionCalls.at(-1)).toBe('session-b')
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(execCommands).toHaveLength(7)
+  })
 })
 
 describe('sanitizeIntervalMs', () => {
