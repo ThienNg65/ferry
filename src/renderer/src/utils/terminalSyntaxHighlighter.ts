@@ -226,6 +226,7 @@ export class TerminalSyntaxHighlighter {
   private csiBuf = ''
   private inAltScreen = false
   private lineLength = 0
+  private pendingGround = ''
   private sgr: SgrState = {
     fgActive: false,
     bgActive: false,
@@ -249,11 +250,34 @@ export class TerminalSyntaxHighlighter {
     return this.inAltScreen
   }
 
+  hasPending(): boolean {
+    return this.pendingGround.length > 0
+  }
+
+  flush(): string {
+    if (!this.pendingGround) return ''
+    const buffered = this.pendingGround
+    this.pendingGround = ''
+    if (
+      this.rules.length === 0 ||
+      this.inAltScreen ||
+      this.sgr.fgActive ||
+      this.lineLength + buffered.length > MAX_HIGHLIGHT_LINE_LENGTH
+    ) {
+      this.lineLength += buffered.length
+      return buffered
+    }
+    const out = this.highlightSingleLine(buffered)
+    this.lineLength += buffered.length
+    return out
+  }
+
   reset(): void {
     this.vtState = 'ground'
     this.csiBuf = ''
     this.inAltScreen = false
     this.lineLength = 0
+    this.pendingGround = ''
     this.sgr = {
       fgActive: false,
       bgActive: false,
@@ -271,20 +295,27 @@ export class TerminalSyntaxHighlighter {
     this.processChunk(chunk, false)
   }
 
-  transform(chunk: string): string {
-    if (!chunk) return chunk
+  transform(chunk: string, options?: { flushTail?: boolean }): string {
+    const flushTail = options?.flushTail === true
+    if (!chunk) {
+      return flushTail ? this.flush() : ''
+    }
     if (this.rules.length === 0) {
+      const prefix = this.pendingGround
+      this.pendingGround = ''
       this.scanVtState(chunk)
-      return chunk
+      return prefix + chunk
     }
     if (this.inAltScreen && !chunk.includes('\x1b') && this.vtState === 'ground') {
-      this.advanceLineLength(chunk)
-      return chunk
+      const prefix = this.pendingGround
+      this.pendingGround = ''
+      this.advanceLineLength(prefix + chunk)
+      return prefix + chunk
     }
     if (!this.inAltScreen && this.vtState === 'ground' && !this.sgr.fgActive && !chunk.includes('\x1b')) {
-      return this.highlightGroundRun(chunk, nowMs() + MAX_CHUNK_HIGHLIGHT_MS)
+      return this.highlightGroundRun(chunk, nowMs() + MAX_CHUNK_HIGHLIGHT_MS, !flushTail)
     }
-    return this.processChunk(chunk, true)
+    return this.processChunk(chunk, true, !flushTail)
   }
 
   private advanceLineLength(text: string): void {
@@ -298,29 +329,51 @@ export class TerminalSyntaxHighlighter {
     }
   }
 
-  private highlightGroundRun(text: string, deadlineMs: number): string {
-    if (!text) return text
+  private highlightGroundRun(text: string, deadlineMs: number, holdTrailingLine = false): string {
+    const combined = this.pendingGround ? this.pendingGround + text : text
+    this.pendingGround = ''
+    if (!combined) return combined
     let out = ''
     let start = 0
     let linesChecked = 0
     let timedOut = false
 
-    for (let i = 0; i <= text.length; i++) {
-      const isEnd = i === text.length
-      const ch = isEnd ? '' : text[i]
-      if (isEnd || ch === '\n' || ch === '\r') {
-        const segment = text.slice(start, i)
+    for (let i = 0; i <= combined.length; i++) {
+      const isEnd = i === combined.length
+      const ch = isEnd ? '' : combined[i]
+      const code = isEnd ? -1 : combined.charCodeAt(i)
+      const isBreak = isEnd || ch === '\n' || ch === '\r' || (code < 0x20 && code !== 0x09) || code === 0x7f
+      if (isBreak) {
+        const segment = combined.slice(start, i)
         if (segment.length > 0) {
-          if (timedOut || this.inAltScreen || this.sgr.fgActive || this.lineLength + segment.length > MAX_HIGHLIGHT_LINE_LENGTH) {
-            out += segment
+          if (
+            isEnd &&
+            holdTrailingLine &&
+            !this.inAltScreen &&
+            !this.sgr.fgActive &&
+            !timedOut &&
+            this.lineLength + segment.length <= MAX_HIGHLIGHT_LINE_LENGTH
+          ) {
+            this.pendingGround = segment
           } else {
-            out += this.highlightSingleLine(segment)
+            if (
+              timedOut ||
+              this.inAltScreen ||
+              this.sgr.fgActive ||
+              this.lineLength + segment.length > MAX_HIGHLIGHT_LINE_LENGTH
+            ) {
+              out += segment
+            } else {
+              out += this.highlightSingleLine(segment)
+            }
+            this.lineLength += segment.length
           }
-          this.lineLength += segment.length
         }
         if (!isEnd) {
           out += ch
-          this.lineLength = 0
+          if (ch === '\n' || ch === '\r') {
+            this.lineLength = 0
+          }
         }
         start = i + 1
         linesChecked += 1
@@ -352,7 +405,7 @@ export class TerminalSyntaxHighlighter {
     return out
   }
 
-  private processChunk(chunk: string, emitOutput: boolean): string {
+  private processChunk(chunk: string, emitOutput: boolean, holdTrailingLine = false): string {
     const deadlineMs = emitOutput ? nowMs() + MAX_CHUNK_HIGHLIGHT_MS : 0
     let out = ''
     let groundStart = this.vtState === 'ground' ? 0 : -1
@@ -376,13 +429,15 @@ export class TerminalSyntaxHighlighter {
       switch (this.vtState) {
         case 'ground':
           if (code === 0x1b) {
-            if (groundStart !== -1 && i > groundStart) {
-              const run = chunk.slice(groundStart, i)
+            const run = groundStart !== -1 && i > groundStart ? chunk.slice(groundStart, i) : ''
+            if (run.length > 0 || this.pendingGround.length > 0) {
               if (emitOutput && !this.inAltScreen && !this.sgr.fgActive) {
-                out += this.highlightGroundRun(run, deadlineMs)
+                out += this.highlightGroundRun(run, deadlineMs, false)
               } else {
-                if (emitOutput) out += run
-                this.advanceLineLength(run)
+                const combined = this.pendingGround + run
+                this.pendingGround = ''
+                if (emitOutput) out += combined
+                this.advanceLineLength(combined)
               }
             }
             groundStart = -1
@@ -513,13 +568,15 @@ export class TerminalSyntaxHighlighter {
     }
 
     if (this.vtState === 'ground') {
-      if (groundStart !== -1 && groundStart < chunk.length) {
-        const run = chunk.slice(groundStart)
+      const run = groundStart !== -1 && groundStart < chunk.length ? chunk.slice(groundStart) : ''
+      if (run.length > 0 || (this.pendingGround.length > 0 && !holdTrailingLine)) {
         if (emitOutput && !this.inAltScreen && !this.sgr.fgActive) {
-          out += this.highlightGroundRun(run, deadlineMs)
+          out += this.highlightGroundRun(run, deadlineMs, holdTrailingLine)
         } else {
-          if (emitOutput) out += run
-          this.advanceLineLength(run)
+          const combined = this.pendingGround + run
+          this.pendingGround = ''
+          if (emitOutput) out += combined
+          this.advanceLineLength(combined)
         }
       }
     } else if (emitOutput && seqStart !== -1 && seqStart < chunk.length) {

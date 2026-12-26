@@ -92,8 +92,7 @@ describe('terminalSyntaxHighlighter', () => {
 
     const partA = 'a'.repeat(1800)
     const partB = `${'b'.repeat(300)} ERROR\n`
-    expect(hl.transform(partA)).toBe(partA)
-    expect(hl.transform(partB)).toBe(partB)
+    expect(hl.transform(partA) + hl.transform(partB)).toBe(partA + partB)
 
     const chunk50k = '2026-12-26 10:35:22 WARN worker slow on 10.0.1.5 OK\n'.repeat(50_000)
     const start = performance.now()
@@ -147,5 +146,35 @@ describe('terminalSyntaxHighlighter', () => {
 
     const aFirst = highlightLineSegments('foo bar', compileHighlightRules('custom', [ruleA, ruleB], true))
     expect(aFirst.find((s) => s.text === 'foo bar')?.rule?.id).toBe('rule-a')
+  })
+
+  it('buffers unfinished ground text across chunks so split tokens still highlight cleanly', () => {
+    const hl = new TerminalSyntaxHighlighter()
+    hl.setRules(compileHighlightRules('sysadmin', [], false))
+
+    expect(hl.transform('ERR')).toBe('')
+    expect(hl.hasPending()).toBe(true)
+    expect(hl.transform('OR\n')).toBe('\x1b[31;1mERROR\x1b[39;22m\n')
+    expect(hl.hasPending()).toBe(false)
+
+    expect(hl.transform('ER')).toBe('')
+    expect(hl.transform('RO')).toBe('')
+    expect(hl.transform('R\n')).toBe('\x1b[31;1mERROR\x1b[39;22m\n')
+
+    expect(hl.transform('from 10.0.')).toBe('')
+    expect(hl.transform('1.42/24\r\n')).toBe('from \x1b[36m10.0.1.42/24\x1b[39m\r\n')
+
+    expect(hl.transform('user@host:~$ ')).toBe('')
+    expect(hl.flush()).toBe('user@host:~$ ')
+
+    const longA = 'x'.repeat(1800)
+    const longB = 'y'.repeat(300) + ' ERROR\n'
+    expect(hl.transform(longA)).toBe('')
+    expect(hl.transform(longB)).toBe(longA + longB)
+
+    expect(hl.transform('ERR')).toBe('')
+    expect(hl.transform('OR\x1b[?1049hERROR in vim\x1b[?1049l')).toBe(
+      '\x1b[31;1mERROR\x1b[39;22m\x1b[?1049hERROR in vim\x1b[?1049l'
+    )
   })
 })

@@ -33,15 +33,87 @@ const REDOS_PROBES: readonly string[] = [
   `2026-12-26T10:35:22Z host systemd[1]: ${'active (running) '.repeat(120)}`
 ]
 
-export function validateHighlightPatternSafe(pattern: string, caseInsensitive: boolean): HighlightValidationResult {
-  const staticCheck = validateHighlightPatternStatic(pattern, caseInsensitive)
-  if (!staticCheck.valid) {
-    return staticCheck
+export function buildRedosProbes(pattern: string, caseInsensitive: boolean): string[] {
+  const chars: string[] = []
+  const seenChars = new Set<string>()
+  const tokens: string[] = []
+  const seenTokens = new Set<string>()
+  let currentToken = ''
+  let escaped = false
+  let inClass = false
+
+  const addChar = (ch: string): void => {
+    const normalized = caseInsensitive ? ch.toLowerCase() : ch
+    if (seenChars.has(normalized) || chars.length >= 16) return
+    seenChars.add(normalized)
+    chars.push(ch)
   }
+
+  const flushToken = (): void => {
+    if (currentToken.length >= 2 && !seenTokens.has(currentToken) && tokens.length < 6) {
+      seenTokens.add(currentToken)
+      tokens.push(currentToken)
+    }
+    currentToken = ''
+  }
+
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]
+    if (escaped) {
+      escaped = false
+      if (!'dDwWsSbB123456789kxpPuU'.includes(ch)) {
+        addChar(ch)
+        currentToken += ch
+      } else {
+        flushToken()
+      }
+      continue
+    }
+    if (ch === '\\') {
+      escaped = true
+      continue
+    }
+    if (inClass) {
+      if (ch === ']') {
+        inClass = false
+      } else if (ch !== '^' && ch !== '-') {
+        addChar(ch)
+      }
+      continue
+    }
+    if (ch === '[') {
+      flushToken()
+      inClass = true
+      continue
+    }
+    if ('^$.*+?(){}|'.includes(ch)) {
+      flushToken()
+      continue
+    }
+    addChar(ch)
+    currentToken += ch
+  }
+  flushToken()
+
+  const probes: string[] = []
+  for (const ch of chars) {
+    probes.push(`${ch.repeat(32)}!`)
+    probes.push(`${ch.repeat(32)}\x00`)
+    probes.push(`!${ch.repeat(32)}!`)
+  }
+  for (const tok of tokens) {
+    probes.push(`${tok.repeat(16)}!`)
+  }
+  probes.push(...REDOS_PROBES)
+  return probes
+}
+
+export function runRedosProbe(pattern: string, caseInsensitive: boolean): HighlightValidationResult {
   try {
+    const probes = buildRedosProbes(pattern, caseInsensitive)
     runInNewContext(
       `const re = new RegExp(pattern, flags); for (const s of probes) { re.lastIndex = 0; re.exec(s); }`,
-      { pattern, flags: caseInsensitive ? 'gi' : 'g', probes: REDOS_PROBES },
+      { pattern, flags: caseInsensitive ? 'gi' : 'g', probes },
       { timeout: 25 }
     )
     return { valid: true }
@@ -51,6 +123,14 @@ export function validateHighlightPatternSafe(pattern: string, caseInsensitive: b
       error: 'Pattern is too complex or risks catastrophic backtracking (ReDoS).'
     }
   }
+}
+
+export function validateHighlightPatternSafe(pattern: string, caseInsensitive: boolean): HighlightValidationResult {
+  const staticCheck = validateHighlightPatternStatic(pattern, caseInsensitive)
+  if (!staticCheck.valid) {
+    return staticCheck
+  }
+  return runRedosProbe(pattern, caseInsensitive)
 }
 
 export function validateHighlightRuleInput(raw: unknown, channel: string): TerminalHighlightRule {

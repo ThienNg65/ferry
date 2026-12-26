@@ -292,6 +292,7 @@ interface GroupFrame {
   hasTopLevelAlt: boolean
   branches: string[]
   branchStart: number
+  startIndex: number
 }
 
 interface ParsedQuantifier {
@@ -327,20 +328,94 @@ function parseQuantifierAt(pattern: string, idx: number): ParsedQuantifier | nul
   return null
 }
 
-function branchOverlaps(branches: string[]): boolean {
+function groupBodyStart(pattern: string, openParenIdx: number): number {
+  const after = openParenIdx + 1
+  if (pattern[after] !== '?') return after
+  const next = pattern[after + 1]
+  if (next === ':' || next === '=' || next === '!') return after + 2
+  if (next === '<') {
+    const afterLt = pattern[after + 2]
+    if (afterLt === '=' || afterLt === '!') return after + 3
+    const closeAngle = pattern.indexOf('>', after + 2)
+    if (closeAngle !== -1) return closeAngle + 1
+  }
+  return after
+}
+
+function matchesEmptyString(subpattern: string, caseInsensitive: boolean): boolean {
+  try {
+    const re = new RegExp(`^(?:${subpattern})$`, caseInsensitive ? 'i' : '')
+    return re.test('')
+  } catch {
+    return false
+  }
+}
+
+function hasQuantifierOutsideClass(subpattern: string): boolean {
+  let escaped = false
+  let inClass = false
+  for (let i = 0; i < subpattern.length; i++) {
+    const ch = subpattern[i]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (ch === '\\') {
+      escaped = true
+      continue
+    }
+    if (inClass) {
+      if (ch === ']') inClass = false
+      continue
+    }
+    if (ch === '[') {
+      inClass = true
+      continue
+    }
+    if (ch === '*' || ch === '+' || ch === '?') return true
+    if (ch === '{' && /^\{\d+(?:,\d*)?\}/.test(subpattern.slice(i))) return true
+  }
+  return false
+}
+
+function extractPlainLiteral(branch: string): string | null {
+  if (!branch) return null
+  let out = ''
+  for (let i = 0; i < branch.length; i++) {
+    const ch = branch[i]
+    if (ch === '\\') {
+      if (i + 1 >= branch.length) return null
+      const esc = branch[i + 1]
+      if ('dDwWsSbB123456789kxpPuU'.includes(esc)) return null
+      out += esc
+      i += 1
+      continue
+    }
+    if ('^$.*+?()[]{}|'.includes(ch)) return null
+    out += ch
+  }
+  return out.length > 0 ? out : null
+}
+
+function branchOverlaps(branches: string[], caseInsensitive: boolean): boolean {
   if (branches.length < 2) return false
   const normalized = branches.map((b) => b.trim()).filter(Boolean)
-  if (normalized.length < 2) return false
-  if (new Set(normalized).size < normalized.length) return true
+  if (normalized.length < 2) return true
+  const folded = caseInsensitive ? normalized.map((b) => b.toLowerCase()) : normalized
+  if (new Set(folded).size < folded.length) return true
   for (let i = 0; i < normalized.length; i++) {
     for (let j = i + 1; j < normalized.length; j++) {
       const a = normalized[i]
       const b = normalized[j]
-      if (/^[a-zA-Z0-9_-]+$/.test(a) && /^[a-zA-Z0-9_-]+$/.test(b)) {
-        if (a.startsWith(b) || b.startsWith(a)) return true
+      const litA = extractPlainLiteral(a.replace(/[?*+]+$/, ''))
+      const litB = extractPlainLiteral(b.replace(/[?*+]+$/, ''))
+      if (litA !== null && litB !== null) {
+        const cmpA = caseInsensitive ? litA.toLowerCase() : litA
+        const cmpB = caseInsensitive ? litB.toLowerCase() : litB
+        if (cmpA.startsWith(cmpB) || cmpB.startsWith(cmpA)) return true
       }
       if ((a === '\\w' && b === '\\d') || (a === '\\d' && b === '\\w')) return true
-      if (a === '.' || b === '.' || a === '.*' || b === '.*') return true
+      if (a.includes('.') || b.includes('.') || a.includes('[') || b.includes('[')) return true
     }
   }
   return false
@@ -384,13 +459,16 @@ export function validateHighlightPatternStatic(pattern: string, caseInsensitive:
       continue
     }
     if (ch === '(') {
+      const bodyStart = groupBodyStart(pattern, i)
       stack.push({
         hasUnboundedQuantifier: false,
         maxRepeat: 1,
         hasTopLevelAlt: false,
         branches: [],
-        branchStart: i + 1
+        branchStart: bodyStart,
+        startIndex: bodyStart
       })
+      i = bodyStart - 1
       continue
     }
     if (ch === '|' && stack.length > 0) {
@@ -407,6 +485,10 @@ export function validateHighlightPatternStatic(pattern: string, caseInsensitive:
       }
       const q = parseQuantifierAt(pattern, i + 1)
       if (q) {
+        const groupBody = pattern.slice(frame.startIndex, i)
+        if ((q.unbounded || q.maxRepeat > 1) && matchesEmptyString(groupBody, caseInsensitive)) {
+          return { valid: false, error: 'Repeated group must not match an empty string.' }
+        }
         if (frame.hasUnboundedQuantifier && (q.unbounded || q.maxRepeat > 1)) {
           return { valid: false, error: 'Nested quantifiers are not allowed.' }
         }
@@ -416,8 +498,23 @@ export function validateHighlightPatternStatic(pattern: string, caseInsensitive:
         if (frame.maxRepeat > 1 && q.maxRepeat > 1 && frame.maxRepeat * q.maxRepeat > 32) {
           return { valid: false, error: 'Nested repetition count is too large.' }
         }
-        if (frame.hasTopLevelAlt && (q.unbounded || q.maxRepeat > 1) && branchOverlaps(frame.branches)) {
-          return { valid: false, error: 'Overlapping alternation inside a repeated group is not allowed.' }
+        if (frame.hasTopLevelAlt && (q.unbounded || q.maxRepeat > 1)) {
+          for (const branch of frame.branches) {
+            if (!branch || matchesEmptyString(branch, caseInsensitive)) {
+              return { valid: false, error: 'Optional or empty alternation branch inside a repeated group is not allowed.' }
+            }
+            if (q.unbounded && hasQuantifierOutsideClass(branch)) {
+              return { valid: false, error: 'Quantified alternation branch inside a repeated group is not allowed.' }
+            }
+          }
+          if (q.unbounded) {
+            const literals = frame.branches.map((b) => extractPlainLiteral(b))
+            if (literals.some((l) => l === null) || branchOverlaps(frame.branches, caseInsensitive)) {
+              return { valid: false, error: 'Overlapping alternation inside a repeated group is not allowed.' }
+            }
+          } else if (branchOverlaps(frame.branches, caseInsensitive)) {
+            return { valid: false, error: 'Overlapping alternation inside a repeated group is not allowed.' }
+          }
         }
         i = q.endIndex
       }

@@ -878,5 +878,40 @@ describe('terminalStreams.store', () => {
       emitTerminalData('term-hl', '\x1b[?1049hERROR inside vim\x1b[?1049l')
       expect(writtenChunks[0]).toBe('\x1b[?1049hERROR inside vim\x1b[?1049l')
     })
+
+    it('highlights tokens split across stream events and flushes non-newline prompts after 16ms or on keystroke', async () => {
+      vi.useFakeTimers()
+      const { useTerminalStreamsStore } = await import('../terminalStreams.store')
+      const { useTerminalHighlightStore } = await import('../terminalHighlight.store')
+      useTerminalHighlightStore().defaultProfile = 'sysadmin'
+
+      const store = useTerminalStreamsStore()
+      const openPromise = store.ensureTerminal('sess-split')
+      resolveOpen!({ terminalId: 'term-split' })
+      await openPromise
+
+      writtenChunks.length = 0
+      emitTerminalData('term-split', 'ERR')
+      expect(writtenChunks).toEqual([])
+
+      emitTerminalData('term-split', 'OR\n')
+      expect(writtenChunks).toEqual(['\x1b[31;1mERROR\x1b[39;22m\n'])
+      expect(store.getInstance('sess-split')?.unacked).toBe(6)
+
+      writtenChunks.length = 0
+      emitTerminalData('term-split', 'user@host:~$ ')
+      expect(writtenChunks).toEqual([])
+
+      vi.advanceTimersByTime(16)
+      expect(writtenChunks).toEqual(['user@host:~$ '])
+      expect(store.getInstance('sess-split')?.unacked).toBe(6 + 'user@host:~$ '.length)
+
+      writtenChunks.length = 0
+      emitTerminalData('term-split', 'WARN')
+      expect(writtenChunks).toEqual([])
+      typeKeystrokes('a')
+      expect(writtenChunks[0]).toBe('\x1b[33;1mWARN\x1b[39;22m')
+      expect(writtenChunks[1]).toBe('a')
+    })
   })
 })

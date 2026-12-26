@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { validateHighlightConfigInput, validateHighlightPatternSafe, validateHighlightRuleInput } from './highlightValidation'
+import {
+  buildRedosProbes,
+  runRedosProbe,
+  validateHighlightConfigInput,
+  validateHighlightPatternSafe,
+  validateHighlightRuleInput
+} from './highlightValidation'
 
 describe('highlightValidation (sidecar)', () => {
-  it('accepts safe patterns and rejects ReDoS patterns', () => {
+  it('accepts safe patterns and rejects ReDoS patterns including quantified optional alternations', () => {
     expect(validateHighlightPatternSafe('\\bERROR\\b', true)).toEqual({ valid: true })
     expect(validateHighlightPatternSafe('(a+)+', false).valid).toBe(false)
     expect(validateHighlightPatternSafe('([a-zA-Z]+)*', false).valid).toBe(false)
+    expect(validateHighlightPatternSafe('z(?:z|z?)+$', false).valid).toBe(false)
+    const probes = buildRedosProbes('z(?:z|z?)+$', false)
+    expect(probes.some((p) => p.startsWith('zzzz'))).toBe(true)
+    expect(runRedosProbe('z(?:z|z?)+$', false).valid).toBe(false)
   })
 
   it('validates rule and config payloads strictly', () => {
