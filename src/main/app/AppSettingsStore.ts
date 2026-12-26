@@ -7,12 +7,15 @@ import { keepSecretIfSameEndpoint } from '../sites/SiteStore'
 import {
   DEFAULT_BUILTIN_GEMINI_MODEL,
   DEFAULT_GEMINI_ENDPOINT,
+  defaultTerminalHighlightConfig,
   normalizeGeminiModel,
+  sanitizeTerminalHighlightConfig,
   type AppSettings,
   type CompanionAiConfigInfo,
   type CompanionAiConfigInput,
   type CompanionAiProvider,
   type ProxyConfig,
+  type TerminalHighlightConfig,
   type TermsAcceptance
 } from '../../shared/contract'
 
@@ -112,6 +115,7 @@ type StoreSchema = {
   termsAcceptance: TermsAcceptance | null
   uiPrefs: Record<string, string>
   companionAi: StoredCompanionAi | null
+  terminalHighlight?: TerminalHighlightConfig
 }
 
 function normalizeOrigin(endpoint: unknown): string | null {
@@ -135,7 +139,8 @@ function defaultStoreState(): StoreSchema {
     historyRetentionDays: 90,
     termsAcceptance: null,
     uiPrefs: {},
-    companionAi: null
+    companionAi: null,
+    terminalHighlight: defaultTerminalHighlightConfig()
   }
 }
 
@@ -454,5 +459,15 @@ export class AppSettingsStore {
       return undefined
     }
     return { type: proxy.type, host: proxy.host, port: proxy.port, username: proxy.username, password: decrypt(proxy.secretPassword) }
+  }
+
+  getTerminalHighlightConfig(): TerminalHighlightConfig {
+    return sanitizeTerminalHighlightConfig(this.store.get('terminalHighlight'))
+  }
+
+  setTerminalHighlightConfig(config: TerminalHighlightConfig): TerminalHighlightConfig {
+    const clean = sanitizeTerminalHighlightConfig(config)
+    this.store.set('terminalHighlight', clean)
+    return clean
   }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import ColorPicker from '@nuxt/ui/components/ColorPicker.vue'
 import USwitch from '@nuxt/ui/components/Switch.vue'
 import {
@@ -742,7 +742,13 @@ watch(
     }
     syncOrientation()
     const requestedTab = settingsDialog.consumeRequestedTab()
+    const requestedSection = settingsDialog.consumeRequestedSection()
     activeTab.value = requestedTab && tabs.value.some((tab) => tab.id === requestedTab) ? requestedTab : 'appearance'
+    if (requestedSection === 'highlight' && activeTab.value === 'terminal') {
+      void nextTick(() => {
+        document.getElementById('settings-terminal-highlight')?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      })
+    }
     legalDoc.value = null
     autoCheckUpdates.value = settings.autoCheckUpdates
     seedNetwork()

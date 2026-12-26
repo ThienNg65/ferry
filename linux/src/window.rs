@@ -34,10 +34,12 @@ const RECOVERY_HTML: &str = r#"<!doctype html>
 </main></body>
 </html>"#;
 
+type PendingDirectEndpoint = (serde_json::Value, String);
+
 thread_local! {
     static RELOAD_GUARD: RefCell<ReloadGuard> = const { RefCell::new(ReloadGuard::new()) };
     static ACTIVE_BRIDGE: RefCell<Option<Rc<Bridge>>> = const { RefCell::new(None) };
-    static PENDING_DIRECT_ENDPOINT: RefCell<Option<(serde_json::Value, String)>> = const { RefCell::new(None) };
+    static PENDING_DIRECT_ENDPOINT: RefCell<Option<PendingDirectEndpoint>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +90,27 @@ impl CloseGuard {
 
 fn is_direct_endpoint_event(object: &serde_json::Value) -> bool {
     object.get("event").and_then(serde_json::Value::as_str) == Some("sidecar:directEndpoint")
+}
+
+fn buffer_pre_attach_sidecar_event(
+    pending: &mut Option<PendingDirectEndpoint>,
+    object: serde_json::Value,
+    raw: String,
+) {
+    if is_direct_endpoint_event(&object) {
+        *pending = Some((object, raw));
+    }
+}
+
+fn take_pending_direct_endpoint(
+    pending: &mut Option<PendingDirectEndpoint>,
+    sidecar_running: bool,
+) -> Option<PendingDirectEndpoint> {
+    pending.take().filter(|_| sidecar_running)
+}
+
+fn clear_pending_direct_endpoint(pending: &mut Option<PendingDirectEndpoint>) {
+    *pending = None;
 }
 
 fn maximized_change_event(
@@ -177,6 +200,8 @@ pub fn build_window(app: &gtk4::Application) {
         }
     };
 
+    PENDING_DIRECT_ENDPOINT.with(|pending| clear_pending_direct_endpoint(&mut pending.borrow_mut()));
+
     let sidecar = match Sidecar::start(
         &resources,
         &app_data_dir,
@@ -185,14 +210,17 @@ pub fn build_window(app: &gtk4::Application) {
             ACTIVE_BRIDGE.with(|slot| {
                 if let Some(ref bridge) = *slot.borrow() {
                     bridge.forward_sidecar_message(obj, raw);
-                } else if is_direct_endpoint_event(&obj) {
+                } else {
                     PENDING_DIRECT_ENDPOINT.with(|pending| {
-                        *pending.borrow_mut() = Some((obj, raw));
+                        buffer_pre_attach_sidecar_event(&mut pending.borrow_mut(), obj, raw);
                     });
                 }
             });
         },
         || {
+            PENDING_DIRECT_ENDPOINT.with(|pending| {
+                clear_pending_direct_endpoint(&mut pending.borrow_mut());
+            });
             ACTIVE_BRIDGE.with(|slot| {
                 if let Some(ref b) = *slot.borrow() {
                     b.handle_sidecar_exit();
@@ -230,7 +258,9 @@ pub fn build_window(app: &gtk4::Application) {
 
     let bridge = Bridge::attach(webview.clone(), window.clone(), sidecar.clone(), &content_manager);
     ACTIVE_BRIDGE.with(|slot| *slot.borrow_mut() = Some(Rc::clone(&bridge)));
-    let pending_endpoint = PENDING_DIRECT_ENDPOINT.with(|pending| pending.borrow_mut().take());
+    let pending_endpoint = PENDING_DIRECT_ENDPOINT.with(|pending| {
+        take_pending_direct_endpoint(&mut pending.borrow_mut(), sidecar.is_running())
+    });
     if let Some((object, raw)) = pending_endpoint {
         bridge.forward_sidecar_message(object, raw);
     }
@@ -468,5 +498,56 @@ mod tests {
     fn close_guard_proceeds_without_active_bridge() {
         let mut guard = CloseGuard::new();
         assert_eq!(guard.on_close_request(false, false), CloseAction::Proceed);
+    }
+
+    #[test]
+    fn buffers_latest_pre_attach_direct_endpoint_and_drains_once_via_take() {
+        let mut pending = None;
+        let ready = serde_json::json!({
+            "event": "sidecar:ready",
+            "payload": {}
+        });
+        let first = serde_json::json!({
+            "event": "sidecar:directEndpoint",
+            "payload": { "port": 41001, "token": "first" }
+        });
+        let latest = serde_json::json!({
+            "event": "sidecar:directEndpoint",
+            "payload": { "port": 41002, "token": "latest" }
+        });
+        let other = serde_json::json!({
+            "event": "tail:line",
+            "payload": { "tailId": "t1", "line": "log" }
+        });
+
+        buffer_pre_attach_sidecar_event(&mut pending, ready, "ready-raw".to_string());
+        assert!(pending.is_none());
+
+        buffer_pre_attach_sidecar_event(&mut pending, first, "first-raw".to_string());
+        buffer_pre_attach_sidecar_event(&mut pending, latest.clone(), "latest-raw".to_string());
+        buffer_pre_attach_sidecar_event(&mut pending, other, "other-raw".to_string());
+
+        let drained = take_pending_direct_endpoint(&mut pending, true);
+        assert_eq!(drained, Some((latest, "latest-raw".to_string())));
+        assert!(pending.is_none());
+        assert!(take_pending_direct_endpoint(&mut pending, true).is_none());
+    }
+
+    #[test]
+    fn clears_pending_direct_endpoint_on_sidecar_exit_or_stopped_drain() {
+        let mut pending = None;
+        let event = serde_json::json!({
+            "event": "sidecar:directEndpoint",
+            "payload": { "port": 42001, "token": "stale" }
+        });
+
+        buffer_pre_attach_sidecar_event(&mut pending, event.clone(), "raw-1".to_string());
+        clear_pending_direct_endpoint(&mut pending);
+        assert!(pending.is_none());
+        assert!(take_pending_direct_endpoint(&mut pending, true).is_none());
+
+        buffer_pre_attach_sidecar_event(&mut pending, event, "raw-2".to_string());
+        assert!(take_pending_direct_endpoint(&mut pending, false).is_none());
+        assert!(pending.is_none());
     }
 }

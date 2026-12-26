@@ -14,9 +14,12 @@ export function requireSiteSlots(adding: number): void {
   }
 }
 
-export function requireJumpProxyForNew(input: { jumpHosts?: unknown[]; proxyMode?: string }): void {
+export function requireJumpProxyForNew(input: { jumpHosts?: unknown[]; proxyMode?: string; terminalHighlightProfile?: string }): void {
   if (input.jumpHosts && input.jumpHosts.length > 0) requirePro('jump_host')
   if (input.proxyMode === 'custom') requirePro('proxy_profile')
+  if (input.terminalHighlightProfile && input.terminalHighlightProfile !== 'inherit') {
+    requirePro('terminal_highlighting')
+  }
 }
 
 function hopChanged(prev: JumpHostInfo | undefined, next: JumpHostConfig): boolean {
@@ -58,5 +61,10 @@ export function requireJumpProxyForUpdate(siteId: string, input: SiteInput): voi
   }
   if (input.proxyMode === 'custom' && (existing.proxyMode !== 'custom' || proxyChanged(existing.proxy, input.proxy))) {
     requirePro('proxy_profile')
+  }
+  const prevHighlight = existing.terminalHighlightProfile ?? 'inherit'
+  const nextHighlight = input.terminalHighlightProfile ?? 'inherit'
+  if (nextHighlight !== 'inherit' && nextHighlight !== prevHighlight) {
+    requirePro('terminal_highlighting')
   }
 }
