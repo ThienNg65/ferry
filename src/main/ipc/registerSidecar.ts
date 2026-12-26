@@ -10,6 +10,7 @@ import { registerFsHandlers } from './fs.ipc'
 import { registerTransferHandlers } from './transfer.ipc'
 import { registerTailHandlers } from './tail.ipc'
 import { registerTerminalHandlers } from './terminal.ipc'
+import { registerTerminalHighlightHandlers } from './terminalHighlight.ipc'
 import { registerUnzipHandlers } from './unzip.ipc'
 import { registerArchiveHandlers } from './archive.ipc'
 import { registerOperationsHandlers } from './operations.ipc'
@@ -35,6 +36,7 @@ export function registerSidecarHandlers(): void {
   registerTransferHandlers()
   registerTailHandlers()
   registerTerminalHandlers()
+  registerTerminalHighlightHandlers()
   registerUnzipHandlers()
   registerArchiveHandlers()
   registerOperationsHandlers()

@@ -4,7 +4,19 @@ import { host } from '../host/host'
 import { decrypt, encrypt } from '../host/secrets'
 import { openSafeConf } from '../host/storeHelpers'
 import { SshError } from '../ssh/errors'
-import type { AuthMethod, JumpHostConfig, JumpHostInfo, ProxyConfig, ProxyInfo, Site, SiteEnvironment, SiteInput, TunnelRule } from '../../shared/contract'
+import {
+  SITE_HIGHLIGHT_PROFILES,
+  type AuthMethod,
+  type JumpHostConfig,
+  type JumpHostInfo,
+  type ProxyConfig,
+  type ProxyInfo,
+  type Site,
+  type SiteEnvironment,
+  type SiteHighlightProfile,
+  type SiteInput,
+  type TunnelRule
+} from '../../shared/contract'
 
 /** On-disk shape of a saved jump-host hop — secrets encrypted-at-rest like the top-level site. */
 interface StoredJumpHost {
@@ -53,6 +65,7 @@ interface StoredSite {
   group?: string
   environment?: SiteEnvironment
   tunnels?: TunnelRule[]
+  terminalHighlightProfile?: SiteHighlightProfile
   createdAt: string
   updatedAt: string
 }
@@ -180,6 +193,7 @@ function toPublicSite(s: StoredSite): Site {
     group: s.group,
     environment: s.environment,
     tunnels: s.tunnels && s.tunnels.length > 0 ? s.tunnels : undefined,
+    ...(s.terminalHighlightProfile ? { terminalHighlightProfile: s.terminalHighlightProfile } : {}),
     createdAt: s.createdAt,
     updatedAt: s.updatedAt
   }
@@ -244,6 +258,11 @@ function normalizeStoredSite(raw: unknown): StoredSite | null {
     jumpHosts: jumpHosts ?? [],
     // The legacy field has already been folded into `jumpHosts` when valid.
     jumpHost: undefined,
+    terminalHighlightProfile:
+      typeof s.terminalHighlightProfile === 'string' &&
+      SITE_HIGHLIGHT_PROFILES.includes(s.terminalHighlightProfile as SiteHighlightProfile)
+        ? (s.terminalHighlightProfile as SiteHighlightProfile)
+        : undefined,
     ...(proxy ? { proxy } : { proxy: undefined })
   }
 }
@@ -356,6 +375,7 @@ export class SiteStore {
       group: input.group || undefined,
       environment: input.environment,
       tunnels: input.tunnels && input.tunnels.length > 0 ? input.tunnels : undefined,
+      ...(input.terminalHighlightProfile ? { terminalHighlightProfile: input.terminalHighlightProfile } : {}),
       createdAt: now,
       updatedAt: now
     }
@@ -412,6 +432,7 @@ export class SiteStore {
       group: input.group || undefined,
       environment: input.environment,
       tunnels: input.tunnels && input.tunnels.length > 0 ? input.tunnels : undefined,
+      terminalHighlightProfile: input.terminalHighlightProfile,
       updatedAt: new Date().toISOString()
     }
     sites[idx] = updated

@@ -481,4 +481,47 @@ describe('AppSettingsStore', () => {
       else process.env.FERRY_TEST_BUILTIN_GEMINI_KEY = prevKey
     }
   })
+
+  it('persists terminalHighlight config, sanitizes malformed state, and resets cleanly', () => {
+    const store = new AppSettingsStore()
+    expect(store.getTerminalHighlightConfig()).toEqual({ defaultProfile: 'off', customRules: [] })
+
+    store.setTerminalHighlightConfig({
+      defaultProfile: 'sysadmin',
+      customRules: [
+        {
+          id: 'rule-1',
+          name: 'Deploy',
+          pattern: 'DEPLOY_OK',
+          caseInsensitive: false,
+          color: '#23d18b',
+          bold: true,
+          enabled: true
+        }
+      ]
+    })
+    expect(new AppSettingsStore().getTerminalHighlightConfig()).toEqual({
+      defaultProfile: 'sysadmin',
+      customRules: [
+        {
+          id: 'rule-1',
+          name: 'Deploy',
+          pattern: 'DEPLOY_OK',
+          caseInsensitive: false,
+          color: '#23d18b',
+          bold: true,
+          enabled: true
+        }
+      ]
+    })
+
+    disks.get('app-settings')!.terminalHighlight = {
+      defaultProfile: 'bogus',
+      customRules: [{ id: 'bad', name: 'Bad', pattern: '(a+)+', color: '#ff0000', enabled: true }]
+    }
+    expect(store.getTerminalHighlightConfig()).toEqual({ defaultProfile: 'off', customRules: [] })
+
+    store.reset()
+    expect(store.getTerminalHighlightConfig()).toEqual({ defaultProfile: 'off', customRules: [] })
+  })
 })

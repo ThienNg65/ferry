@@ -38,6 +38,10 @@ vi.mock('../sites/SessionImporter', () => ({
   scanFileZillaFile: vi.fn()
 }))
 
+vi.mock('../sites/sessionFileImport', () => ({
+  scanSessionFile: vi.fn()
+}))
+
 async function invoke(channel: string, ...args: unknown[]): Promise<IpcResult<unknown>> {
   const cb = registered.get(channel)
   if (!cb) throw new Error(`channel not registered: ${channel}`)
@@ -48,10 +52,13 @@ describe('sites.ipc', () => {
   let scanImportCandidates: typeof import('../sites/SessionImporter').scanImportCandidates
   let scanFileZillaFile: typeof import('../sites/SessionImporter').scanFileZillaFile
 
+  let scanSessionFile: typeof import('../sites/sessionFileImport').scanSessionFile
+
   beforeEach(async () => {
     registered.clear()
     vi.clearAllMocks()
     ;({ scanImportCandidates, scanFileZillaFile } = await import('../sites/SessionImporter'))
+    ;({ scanSessionFile } = await import('../sites/sessionFileImport'))
     const { registerSitesHandlers } = await import('./sites.ipc')
     registerSitesHandlers()
   })
@@ -103,6 +110,19 @@ describe('sites.ipc', () => {
     const result = await invoke('sites:import-filezilla', '/tmp/sitemanager.xml')
     expect(scanFileZillaFile).toHaveBeenCalledWith('/tmp/sitemanager.xml')
     expect(result).toEqual({ ok: true, data: { candidates: [], skippedNonSftp: 2 } })
+  })
+
+  it('sites:import-session-file forwards source and filePath and returns the parsed result', async () => {
+    vi.mocked(scanSessionFile).mockResolvedValueOnce({ candidates: [], skipped: { RDP: 1 } })
+    const result = await invoke('sites:import-session-file', 'mobaxterm', '/tmp/export.mxtsessions')
+    expect(scanSessionFile).toHaveBeenCalledWith('mobaxterm', '/tmp/export.mxtsessions')
+    expect(result).toEqual({ ok: true, data: { candidates: [], skipped: { RDP: 1 } } })
+  })
+
+  it('sites:import-session-file rejects an unknown source or a missing path', async () => {
+    await expect(invoke('sites:import-session-file', 'putty', '/tmp/a')).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    await expect(invoke('sites:import-session-file', 'termius', '')).resolves.toMatchObject({ ok: false, code: 'VALIDATION' })
+    expect(scanSessionFile).not.toHaveBeenCalled()
   })
 
   it('wraps an underlying SiteStore throw into an error envelope', async () => {
