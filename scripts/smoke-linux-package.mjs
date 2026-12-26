@@ -111,11 +111,14 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
   return new Promise((resolve, reject) => {
     const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ferry-linux-smoke-'));
     const dataDir = path.join(tempHome, 'data');
+    const tempTmpDir = path.join(tempHome, 'tmp');
     fs.mkdirSync(dataDir, { recursive: true });
+    fs.mkdirSync(tempTmpDir, { recursive: true });
     const key = Buffer.alloc(32, 7).toString('base64');
     const env = {
       ...process.env,
       HOME: tempHome,
+      TMPDIR: tempTmpDir,
       XDG_CONFIG_HOME: path.join(tempHome, 'config'),
       XDG_DATA_HOME: dataDir,
       XDG_CACHE_HOME: path.join(tempHome, 'cache'),
@@ -133,8 +136,25 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
     let stderr = '';
     let stdoutBuffer = '';
     let settled = false;
+    let licenseVerified = false;
+    let directEndpoint = null;
+    let stageDropStarted = false;
+    let rpcSeq = 0;
+    const pendingRpcs = new Map();
+
+    const invokeRpc = (channel, args, idOverride) =>
+      new Promise((resolveRpc, rejectRpc) => {
+        const id = idOverride || `smoke-rpc-${++rpcSeq}`;
+        pendingRpcs.set(id, { resolve: resolveRpc, reject: rejectRpc });
+        child.stdin.write(`${JSON.stringify({ id, channel, args })}\n`);
+      });
 
     const cleanup = () => {
+      clearTimeout(directEndpointTimer);
+      for (const waiter of pendingRpcs.values()) {
+        waiter.reject(new Error('Sidecar smoke check ended'));
+      }
+      pendingRpcs.clear();
       try {
         child.stdin.write(`${JSON.stringify({ type: 'shutdown' })}\n`);
         child.stdin.end();
@@ -163,9 +183,74 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
       resolve();
     };
 
+    const maybeRunStageDropRoundTrip = () => {
+      if (settled || stageDropStarted || !licenseVerified || !directEndpoint) {
+        return;
+      }
+      stageDropStarted = true;
+      (async () => {
+        const payload = 'ferry-linux-smoke-stage-drop';
+        const beginReply = await invokeRpc('fs:local:stage-drop-begin', [{ dirs: [] }]);
+        const stageId = beginReply?.result?.data?.stageId;
+        if (!beginReply?.result?.ok || typeof stageId !== 'string' || !stageId) {
+          throw new Error(`Unexpected stage-drop-begin response: ${JSON.stringify(beginReply)}`);
+        }
+
+        const uploadUrl = `http://127.0.0.1:${directEndpoint.port}/stage-drop?stageId=${encodeURIComponent(stageId)}&relativePath=linux-smoke.txt`;
+        const response = await fetch(uploadUrl, {
+          method: 'POST',
+          headers: {
+            Origin: 'ferry://app',
+            'X-Ferry-Token': directEndpoint.token,
+          },
+          body: payload,
+        });
+        if (response.status !== 200) {
+          throw new Error(`Expected HTTP 200 from /stage-drop, got ${response.status}`);
+        }
+        const allowOrigin = response.headers.get('access-control-allow-origin');
+        if (allowOrigin !== 'ferry://app') {
+          throw new Error(`Unexpected Access-Control-Allow-Origin header: ${allowOrigin}`);
+        }
+
+        const finishReply = await invokeRpc('fs:local:stage-drop-finish', [{ stageId }]);
+        const entries = finishReply?.result?.data;
+        if (!finishReply?.result?.ok || !Array.isArray(entries) || entries.length !== 1) {
+          throw new Error(`Unexpected stage-drop-finish response: ${JSON.stringify(finishReply)}`);
+        }
+        const stagedPath = entries[0].path;
+        const stageRoot = path.dirname(stagedPath);
+        const actualContent = fs.readFileSync(stagedPath, 'utf8');
+        if (actualContent !== payload) {
+          throw new Error(`Staged file content mismatch: expected "${payload}", got "${actualContent}"`);
+        }
+        const markerPath = path.join(stageRoot, '.ferry-stage-owner');
+        const markerContent = fs.readFileSync(markerPath, 'utf8');
+        if (markerContent !== 'ferry-stage-drop:v1\n') {
+          throw new Error(`Unexpected .ferry-stage-owner marker content: ${JSON.stringify(markerContent)}`);
+        }
+
+        const cleanupReply = await invokeRpc('fs:local:cleanup-staged-drop', [{ paths: [stagedPath] }]);
+        if (!cleanupReply?.result?.ok) {
+          throw new Error(`Unexpected cleanup-staged-drop response: ${JSON.stringify(cleanupReply)}`);
+        }
+        if (fs.existsSync(stageRoot)) {
+          throw new Error(`Staged root still exists after cleanup: ${stageRoot}`);
+        }
+
+        succeed();
+      })().catch((error) => {
+        fail(error instanceof Error ? error.message : String(error));
+      });
+    };
+
     const timer = setTimeout(() => {
       fail('Timed out waiting for Linux sidecar handshake response');
     }, 15000);
+
+    const directEndpointTimer = setTimeout(() => {
+      fail('Timed out waiting for sidecar:directEndpoint within 5000ms of init');
+    }, 5000);
 
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString('utf8');
@@ -190,14 +275,23 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
         if (!line) continue;
         try {
           const parsed = JSON.parse(line);
-          if (parsed.id === 'smoke-license-check') {
-            const data = parsed.result?.data;
-            if (!parsed.result?.ok || data?.tier !== 'free' || data?.isPro !== false || data?.storeBuild) {
-              fail(`Unexpected license status in Linux sidecar response: ${line}`);
+          if (parsed.event === 'sidecar:directEndpoint') {
+            const port = parsed.payload?.port;
+            const token = parsed.payload?.token;
+            if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof token !== 'string' || !token) {
+              fail(`Invalid sidecar:directEndpoint payload: ${line}`);
               return;
             }
-            succeed();
-            return;
+            clearTimeout(directEndpointTimer);
+            directEndpoint = { port, token };
+            maybeRunStageDropRoundTrip();
+            continue;
+          }
+          if (parsed.id && pendingRpcs.has(parsed.id)) {
+            const waiter = pendingRpcs.get(parsed.id);
+            pendingRpcs.delete(parsed.id);
+            waiter.resolve(parsed);
+            continue;
           }
         } catch (error) {
           fail(`Invalid JSON line from sidecar: ${error instanceof Error ? error.message : String(error)}`);
@@ -207,7 +301,22 @@ function verifySidecarHandshake(nodeBinary, sidecarEntry) {
     });
 
     child.stdin.write(`${JSON.stringify({ type: 'init', key, dataDir })}\n`);
-    child.stdin.write(`${JSON.stringify({ id: 'smoke-license-check', channel: 'license:getStatus', args: [] })}\n`);
+    invokeRpc('license:getStatus', [], 'smoke-license-check')
+      .then((parsed) => {
+        if (settled) return;
+        const data = parsed.result?.data;
+        if (!parsed.result?.ok || data?.tier !== 'free' || data?.isPro !== false || data?.storeBuild) {
+          fail(`Unexpected license status in Linux sidecar response: ${JSON.stringify(parsed)}`);
+          return;
+        }
+        licenseVerified = true;
+        maybeRunStageDropRoundTrip();
+      })
+      .catch((error) => {
+        if (!settled) {
+          fail(error instanceof Error ? error.message : String(error));
+        }
+      });
   });
 }
 
