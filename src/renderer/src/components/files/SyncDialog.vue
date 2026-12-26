@@ -3,7 +3,7 @@ import { isRpcTimeout } from '../../utils/longOperation'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import { EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/contract'
-import type { MonitorDiskUsage, OperationEvent, SyncDirection, SyncOptions, SyncPlan } from '@shared/contract'
+import type { MonitorDiskUsage, OperationEvent, SyncDirection, SyncOptions, SyncPlan, SyncSymlinkPolicy } from '@shared/contract'
 import { invoke, IpcError, onEvent } from '../../api'
 import { useCompanionStore } from '../../stores/companion.store'
 import { useMonitorStore } from '../../stores/monitor.store'
@@ -36,6 +36,25 @@ const localPath = ref('')
 const remotePath = ref('')
 const direction = ref<SyncDirection>('push')
 const deleteExtras = ref(false)
+const rulesOpen = ref(false)
+const excludePatternsText = ref('')
+const symlinkPolicy = ref<SyncSymlinkPolicy>('skip')
+const excludePresets = ['node_modules/**', '.git/**', '.DS_Store', '*.log'] as const
+const parsedExcludePatterns = computed(() =>
+  excludePatternsText.value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+)
+const symlinkPolicyOptions: { label: string; value: SyncSymlinkPolicy }[] = [
+  { label: 'Skip symlinks', value: 'skip' },
+  { label: 'Follow symlinks', value: 'follow' }
+]
+function togglePreset(preset: string): void {
+  const lines = parsedExcludePatterns.value
+  const exists = lines.includes(preset)
+  excludePatternsText.value = (exists ? lines.filter((p) => p !== preset) : [...lines, preset]).join('\n')
+}
 const previewing = ref(false)
 const error = ref<string | null>(null)
 const approval = shallowRef<{ options: SyncOptions; plan: SyncPlan } | null>(null)
@@ -90,7 +109,7 @@ function invalidatePreview(): void {
   if (!run.value) error.value = null
 }
 
-watch([localPath, remotePath, direction, deleteExtras, () => props.sessionId, () => sessions.status],
+watch([localPath, remotePath, direction, deleteExtras, excludePatternsText, symlinkPolicy, () => props.sessionId, () => sessions.status],
   invalidatePreview, { flush: 'sync' })
 
 watch(
@@ -102,6 +121,9 @@ watch(
       remotePath.value = props.initialRemotePath
       direction.value = 'push'
       deleteExtras.value = false
+      rulesOpen.value = false
+      excludePatternsText.value = ''
+      symlinkPolicy.value = 'skip'
       status.value = null
     }
   },
@@ -131,7 +153,9 @@ function buildOptions(): SyncOptions | null {
     localPath: localPath.value,
     remotePath: remotePath.value,
     direction: direction.value,
-    deleteExtras: deleteExtras.value
+    deleteExtras: deleteExtras.value,
+    ...(parsedExcludePatterns.value.length > 0 ? { excludePatterns: parsedExcludePatterns.value } : {}),
+    symlinkPolicy: symlinkPolicy.value
   }
 }
 
@@ -338,6 +362,51 @@ function close(): void {
           <HelpTooltip tooltip-id="syncMirrorExtras" class="mt-0.5" />
         </div>
 
+        <div class="rounded-md border border-default">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-default hover:bg-muted/50"
+            :aria-expanded="rulesOpen"
+            @click="rulesOpen = !rulesOpen"
+          >
+            <span class="inline-flex items-center gap-1.5">
+              <UIcon name="i-lucide-sliders-horizontal" class="size-3.5 text-muted" />
+              <span>Sync rules &amp; exclusions</span>
+              <UBadge v-if="parsedExcludePatterns.length > 0 || symlinkPolicy === 'follow'" size="xs" color="neutral" variant="subtle">
+                {{ parsedExcludePatterns.length }} rule(s){{ symlinkPolicy === 'follow' ? ' · Follow symlinks' : '' }}
+              </UBadge>
+            </span>
+            <UIcon :name="rulesOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" class="size-4 text-muted" />
+          </button>
+          <div v-if="rulesOpen" class="flex flex-col gap-3 border-t border-default p-3">
+            <UFormField label="Exclude patterns (glob, one per line)">
+              <div class="mb-1.5 flex flex-wrap gap-1.5">
+                <UButton
+                  v-for="preset in excludePresets"
+                  :key="preset"
+                  size="xs"
+                  :color="parsedExcludePatterns.includes(preset) ? 'primary' : 'neutral'"
+                  :variant="parsedExcludePatterns.includes(preset) ? 'soft' : 'outline'"
+                  :disabled="Boolean(run)"
+                  @click="togglePreset(preset)"
+                >
+                  {{ preset }}
+                </UButton>
+              </div>
+              <UTextarea
+                v-model="excludePatternsText"
+                :rows="3"
+                placeholder="node_modules/**&#10;.git/**&#10;*.log"
+                class="w-full font-mono text-xs"
+                :disabled="Boolean(run)"
+              />
+            </UFormField>
+            <UFormField label="Symbolic links">
+              <URadioGroup v-model="symlinkPolicy" :items="symlinkPolicyOptions" :disabled="Boolean(run)" />
+            </UFormField>
+          </div>
+        </div>
+
         <FeatureTooltip tooltip-id="syncPreview">
           <UButton
             color="neutral"
@@ -357,7 +426,12 @@ function close(): void {
         </div>
 
         <div v-if="plan" class="rounded-md border border-default p-3 text-sm">
-          <div>{{ plan.toTransfer.length }} file(s) to transfer ({{ formatBytes(plan.totalBytes) }})</div>
+          <div class="flex items-center justify-between gap-2">
+            <span>{{ plan.toTransfer.length }} file(s) to transfer ({{ formatBytes(plan.totalBytes) }})</span>
+            <span v-if="plan.excludedCount !== undefined" class="text-xs text-muted">
+              {{ plan.excludedCount }} item(s) excluded by rules
+            </span>
+          </div>
           <ul v-if="plan.toTransfer.length" class="mt-2 max-h-40 space-y-1 overflow-y-auto rounded bg-muted p-2">
             <li v-for="entry in plan.toTransfer.slice(0, 200)" :key="entry.relPath" class="flex items-center justify-between gap-2 text-xs">
               <span class="min-w-0 truncate font-mono">{{ entry.relPath }}</span>
