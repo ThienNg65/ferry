@@ -28,6 +28,7 @@ import { useTailStreamsStore } from './tailStreams.store'
 import { useSitesStore } from './sites.store'
 import { useMonitorStore } from './monitor.store'
 import { useReviewPromptStore } from './reviewPrompt.store'
+import { useTerminalHighlightStore } from './terminalHighlight.store'
 import { askToEndWork, listActiveWork } from '../utils/activeWork'
 import {
   resolveConnectionFilterKey,
@@ -60,6 +61,7 @@ function teardownSession(
   useRemoteFsStore().clearSession(sessionId)
   useFileFiltersStore().clearEphemeralSession(sessionId)
   useMonitorStore().clearSession(sessionId)
+  useTerminalHighlightStore().clearSession(sessionId)
   void useTerminalStreamsStore().disposeForSession(sessionId).catch(() => {})
   const tails = useTailStreamsStore()
   if (rebindTailsTo) {
@@ -75,6 +77,7 @@ function teardownSession(
 function carrySessionState(oldSessionId: string, newSessionId: string): void {
   useRemoteFsStore().rebindSession(oldSessionId, newSessionId)
   useTerminalStreamsStore().rebindSession(oldSessionId, newSessionId)
+  useTerminalHighlightStore().rebindSession(oldSessionId, newSessionId)
   useTailStreamsStore().rebindSession?.(oldSessionId, newSessionId)
   useFileFiltersStore().clearEphemeralSession(oldSessionId)
   useMonitorStore().clearSession(oldSessionId)
