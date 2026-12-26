@@ -869,9 +869,12 @@ async function streamRemoteFileCopy(
       opened || Boolean((writeStream as unknown as { handle?: unknown }).handle)
 
     let idleTimer: ReturnType<typeof setTimeout> | null = null
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null
     const stopIdleWatchdog = (): void => {
       if (idleTimer) clearTimeout(idleTimer)
+      if (deadlineTimer) clearTimeout(deadlineTimer)
       idleTimer = null
+      deadlineTimer = null
       readStream.removeListener('data', resetIdleWatchdog)
     }
     const resetIdleWatchdog = (): void => {
@@ -953,6 +956,14 @@ async function streamRemoteFileCopy(
     })
     readStream.on('data', resetIdleWatchdog)
     resetIdleWatchdog()
+    deadlineTimer = setTimeout(() => {
+      fail(new SshError(
+        'SSH_TIMEOUT',
+        `Copy exceeded ${DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS}ms deadline`,
+        true
+      ))
+    }, DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS)
+    deadlineTimer.unref?.()
     readStream.pipe(writeStream)
   })
 }
