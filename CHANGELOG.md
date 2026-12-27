@@ -2,6 +2,13 @@
 
 All notable changes to Ferry are documented in this file, in Keep a Changelog style.
 
+## [1.17.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.16.0...ferry-v1.17.0) (2026-12-27)
+
+
+### Features
+
+* enhance add site form ([#532](https://github.com/ThienNg65/ferry/issues/532)) ([24ec16c](https://github.com/ThienNg65/ferry/commit/24ec16c7a5a308c3ce0e8f304e33423c791e9528))
+
 ## [1.16.0](https://github.com/ThienNg65/ferry/compare/ferry-v1.15.0...ferry-v1.16.0) (2026-12-26)
 
 
