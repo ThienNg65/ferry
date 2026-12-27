@@ -1322,3 +1322,67 @@ describe('RemoteFsService.downloadForEdit cancellation', () => {
     expect(grownRes).toEqual({ size: 9, isDir: false })
   })
 })
+
+
+describe('RemoteFsService.copyRemote stream watchdog', () => {
+  it('rejects a pre-aborted copy before opening either SFTP stream', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const sftp = {
+      createReadStream: vi.fn(() => new PassThrough()),
+      createWriteStream: vi.fn(() => new PassThrough())
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => ({ isDirectory: () => true })),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async () => ({ isDirectory: () => false, isSymbolicLink: () => false })),
+      exec: vi.fn(async () => { throw new SshError('SSH_EXEC', 'Exec unavailable') })
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    await expect(copyRemote('sess-1', ['/srv/source.txt'], '/srv/dest', { signal: controller.signal }))
+      .rejects.toMatchObject({ code: 'CANCELLED' })
+    expect(sftp.createReadStream).not.toHaveBeenCalled()
+    expect(sftp.createWriteStream).not.toHaveBeenCalled()
+  })
+
+  it('enforces the overall deadline and removes a partially created destination', async () => {
+    vi.useFakeTimers()
+    const readStream = new PassThrough()
+    const writeStream = new PassThrough() as PassThrough & { handle?: Buffer }
+    writeStream.handle = Buffer.from('remote-handle')
+    writeStream.destroy = function (this: PassThrough) {
+      queueMicrotask(() => this.emit('close'))
+      return this
+    }
+    const unlink = vi.fn(async () => undefined)
+    const sftp = {
+      createReadStream: vi.fn(() => readStream),
+      createWriteStream: vi.fn(() => writeStream)
+    }
+    const shell = {
+      sftp: vi.fn(async () => sftp),
+      stat: vi.fn(async () => ({ isDirectory: () => true })),
+      readdir: vi.fn(async () => []),
+      lstat: vi.fn(async () => ({ isDirectory: () => false, isSymbolicLink: () => false })),
+      exec: vi.fn(async () => { throw new SshError('SSH_EXEC', 'Exec unavailable') }),
+      unlink
+    }
+    vi.mocked(SessionManager.getInstance).mockReturnValue({ shell: () => shell } as any)
+
+    try {
+      const pending = copyRemote('sess-1', ['/srv/source.txt'], '/srv/dest')
+      const assertion = expect(pending).resolves.toMatchObject({
+        copied: [],
+        failures: [expect.objectContaining({ error: expect.stringMatching(/deadline/i) })]
+      })
+      await vi.advanceTimersByTimeAsync(DEFAULT_SFTP_EDIT_DOWNLOAD_TIMEOUT_MS + 1)
+      await assertion
+      expect(readStream.destroyed).toBe(true)
+      expect(unlink).toHaveBeenCalledWith('/srv/dest/source.txt')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
