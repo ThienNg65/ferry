@@ -70,6 +70,7 @@ const form = reactive<SiteInput>({
   group: ''
 })
 const environment = ref<SiteEnvironment | 'none'>('none')
+const groupTyped = ref(false)
 const portInput = ref(String(form.port))
 
 function emptyHop(): JumpHopForm {
@@ -826,8 +827,16 @@ async function save(andConnect = false): Promise<void> {
                 <UFormField label="Name" class="flex-1">
                   <UInput v-model="form.name" :placeholder="form.host || 'Defaults to hostname'" class="w-full" />
                 </UFormField>
-                <UFormField label="Group" class="flex-1">
-                  <UInputMenu v-model="form.group" mode="autocomplete" :items="sites.groupNames" placeholder="Choose or type a new one" class="w-full" />
+                <UFormField label="Group" class="flex-1" @input="groupTyped = true">
+                  <UInputMenu
+                    v-model="form.group"
+                    mode="autocomplete"
+                    :items="sites.groupNames"
+                    :ignore-filter="!groupTyped"
+                    placeholder="Choose or type a new one"
+                    class="w-full"
+                    @update:open="(open: boolean) => { if (open) groupTyped = false }"
+                  />
                 </UFormField>
               </div>
               <UFormField label="Environment">

@@ -47,7 +47,7 @@ const stubs = {
     template: '<div :data-field="label"><slot name="label">{{ label }}</slot><i>{{ hint }}</i><slot /></div>'
   },
   UInput: field,
-  UInputMenu: { ...field, props: ['modelValue', 'items', 'mode'] },
+  UInputMenu: { ...field, props: ['modelValue', 'items', 'mode', 'ignoreFilter'] },
   USelect: { props: ['modelValue', 'items'], template: '<select />' },
   UButton: { template: '<button><slot /></button>' },
   UAlert: { props: ['title'], template: '<div role="alert">{{ title }}</div>' },
@@ -168,6 +168,17 @@ describe('SiteFormDialog', () => {
     await wrapper.find('[data-field="Group"] input').setValue('Clients')
     await submit(wrapper)
     expect(invokeMock.mock.calls.find(([c]) => c === INVOKE_CHANNELS.sitesUpdate)![2].group).toBe('Clients')
+  })
+
+  it('lists every group until the user types, and again when the list reopens', async () => {
+    const wrapper = await mountForm({ site: FULL_SITE })
+    const menu = wrapper.findComponent(stubs.UInputMenu)
+    expect(menu.props('ignoreFilter')).toBe(true)
+    await menu.trigger('input')
+    expect(menu.props('ignoreFilter')).toBe(false)
+    menu.vm.$emit('update:open', true)
+    await flushPromises()
+    expect(menu.props('ignoreFilter')).toBe(true)
   })
 
   it('offers existing groups as suggestions', async () => {

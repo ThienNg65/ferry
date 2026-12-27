@@ -76,7 +76,8 @@ to keep current password" placeholders.
 
 - **Optional hints:** removed. `*` marks required fields.
 - **Group:** `UInputMenu` with `mode="autocomplete"` and `sites.groupNames` as items. Free text still
-  works. The chips go away. Placeholder: "Choose or type a new one".
+  works. Opening the list shows every group; typing filters it. The chips go away. Placeholder:
+  "Choose or type a new one".
 - **Environment:** a segmented control with None, Production, Staging and Development. The last three
   have a dot using `ENVIRONMENT_DOT`. Its help tooltip stays; "Optional. Colors the tab" goes away.
 - **Proxy mode:** the same segmented control, in place of radio buttons. Labels: App default, No
