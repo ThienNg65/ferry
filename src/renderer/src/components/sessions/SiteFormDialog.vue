@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteHighlightProfile, SiteInput, TunnelRule, TunnelType } from '@shared/contract'
-import { ENVIRONMENT_OPTIONS } from '../../utils/environment'
+import { ENVIRONMENT_DOT, ENVIRONMENT_OPTIONS } from '../../utils/environment'
 import { invoke } from '../../api'
 import { useSitesStore } from '../../stores/sites.store'
 import { useLicenseStore } from '../../stores/license.store'
@@ -210,10 +210,19 @@ const proxyUsername = ref('')
 const proxyPassword = ref('')
 
 const proxyModeOptions: { label: string; value: 'inherit' | 'none' | 'custom' }[] = [
-  { label: 'Use app default', value: 'inherit' },
+  { label: 'App default', value: 'inherit' },
   { label: 'No proxy', value: 'none' },
   { label: 'Custom', value: 'custom' }
 ]
+const proxyModeIndex = computed(() => proxyModeOptions.findIndex((o) => o.value === proxyMode.value))
+const environmentIndex = computed(() => ENVIRONMENT_OPTIONS.findIndex((o) => o.value === environment.value))
+
+async function chooseProxyMode(event: Event, mode: 'inherit' | 'none' | 'custom'): Promise<void> {
+  const radios = (event.target as HTMLInputElement).closest('[role="radiogroup"]')!.querySelectorAll('input')
+  proxyMode.value = mode
+  await nextTick()
+  radios.forEach((radio) => (radio.checked = radio.value === proxyMode.value))
+}
 const proxyTypeOptions: { label: string; value: ProxyType }[] = [
   { label: 'SOCKS5', value: 'socks5' },
   { label: 'HTTP CONNECT', value: 'http' }
@@ -683,32 +692,44 @@ async function save(andConnect = false): Promise<void> {
 
         <template v-if="activeTab === 'general'">
         <div class="flex flex-col gap-3 sm:flex-row">
-          <UFormField label="Name" hint="Optional" class="flex-1">
+          <UFormField label="Name" class="flex-1">
             <UInput v-model="form.name" :placeholder="form.host || 'Defaults to hostname'" class="w-full" />
           </UFormField>
-          <UFormField label="Group" hint="Optional" class="flex-1">
-            <UInput v-model="form.group" placeholder="e.g. Work" class="w-full" />
-            <div v-if="sites.groupNames.length > 0" class="mt-1.5 flex flex-wrap gap-1">
-              <button
-                v-for="name in sites.groupNames"
-                :key="name"
-                type="button"
-                class="rounded bg-muted px-2 py-1 text-xs text-muted transition-colors hover:bg-accented hover:text-highlighted focus-visible:outline-2 focus-visible:outline-primary max-md:min-h-11 max-md:px-3"
-                @click="form.group = name"
-              >
-                {{ name }}
-              </button>
-            </div>
+          <UFormField label="Group" class="flex-1">
+            <UInputMenu v-model="form.group" mode="autocomplete" :items="sites.groupNames" placeholder="Choose or type a new one" class="w-full" />
           </UFormField>
         </div>
-        <UFormField label="Environment" hint="Optional. Colors the tab">
+        <UFormField label="Environment">
           <template #label>
-            <span class="inline-flex items-center gap-1">
+            <span id="site-form-environment-label" class="inline-flex items-center gap-1">
               <span>Environment</span>
               <HelpTooltip tooltip-id="siteEnvironment" />
             </span>
           </template>
-          <USelect v-model="environment" :items="ENVIRONMENT_OPTIONS" class="w-full" />
+          <div class="ferry-segmented-track" :style="{ '--ferry-segments': ENVIRONMENT_OPTIONS.length }" role="radiogroup" aria-labelledby="site-form-environment-label">
+            <span
+              aria-hidden="true"
+              class="ferry-segmented-indicator"
+              :style="{ transform: `translate3d(calc(${environmentIndex} * 100%), 0, 0)` }"
+            />
+            <label
+              v-for="opt in ENVIRONMENT_OPTIONS"
+              :key="opt.value"
+              class="ferry-segmented-label max-sm:px-1! max-md:min-h-11"
+              :data-checked="environment === opt.value ? 'true' : 'false'"
+            >
+              <input
+                type="radio"
+                name="site-form-environment"
+                :value="opt.value"
+                :checked="environment === opt.value"
+                class="sr-only"
+                @change="environment = opt.value"
+              />
+              <span v-if="opt.value !== 'none'" aria-hidden="true" class="mr-1.5 size-1.5 shrink-0 rounded-full max-sm:hidden" :class="ENVIRONMENT_DOT[opt.value]" />
+              <span>{{ opt.label }}</span>
+            </label>
+          </div>
         </UFormField>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_6.5rem]">
           <UFormField label="Host" required :error="hostError || undefined">
@@ -830,18 +851,17 @@ async function save(andConnect = false): Promise<void> {
         <UFormField
           v-else
           label="Agent path"
-          hint="Optional"
           description="Defaults to the Windows OpenSSH Agent pipe, or $SSH_AUTH_SOCK. Set to 'pageant' to use Pageant instead."
         >
           <UInput v-model="form.agentPath" placeholder="Leave blank for the platform default" class="w-full" />
         </UFormField>
         <div class="flex flex-col gap-3 sm:flex-row">
-          <UFormField label="Remote start path" hint="Optional" class="flex-1">
-            <UInput v-model="form.remoteInitialPath" placeholder="/" class="w-full" />
+          <UFormField label="Remote start path" class="flex-1">
+            <UInput v-model="form.remoteInitialPath" placeholder="/" :ui="{ base: 'font-mono' }" class="w-full" />
           </UFormField>
-          <UFormField label="Local start path" hint="Optional" class="flex-1">
+          <UFormField label="Local start path" class="flex-1">
             <div class="flex gap-2">
-              <UInput v-model="form.localInitialPath" placeholder="Default folder" class="w-full flex-1" />
+              <UInput v-model="form.localInitialPath" placeholder="Default folder" :ui="{ base: 'font-mono' }" class="w-full flex-1" />
               <UButton color="neutral" variant="outline" aria-label="Browse local start path" class="max-md:min-h-11" @click="browseLocalPath">
                 Browse
               </UButton>
@@ -849,11 +869,11 @@ async function save(andConnect = false): Promise<void> {
           </UFormField>
         </div>
         <div class="flex flex-col gap-3 sm:flex-row">
-          <UFormField label="Base web URL" hint="Optional" class="flex-1">
-            <UInput v-model="form.webBaseUrl" placeholder="https://example.com" class="w-full" />
+          <UFormField label="Base web URL" class="flex-1">
+            <UInput v-model="form.webBaseUrl" placeholder="https://example.com" :ui="{ base: 'font-mono' }" class="w-full" />
           </UFormField>
-          <UFormField label="Web root path" hint="Optional" class="flex-1">
-            <UInput v-model="form.webRootPath" placeholder="/var/www/html" class="w-full" />
+          <UFormField label="Web root path" class="flex-1">
+            <UInput v-model="form.webRootPath" placeholder="/var/www/html" :ui="{ base: 'font-mono' }" class="w-full" />
           </UFormField>
         </div>
 
@@ -876,10 +896,10 @@ async function save(andConnect = false): Promise<void> {
             <div class="flex flex-col gap-3 pt-3">
               <div class="flex items-center justify-between gap-3 rounded-md border border-default px-3 py-2">
                 <div>
-                  <div class="text-sm font-medium text-highlighted">Allow SSH Agent Forwarding</div>
-                  <div class="text-xs text-muted">Forwards your local SSH agent to this host. Enable only on trusted servers — remote root users can access your forwarded agent.</div>
+                  <div class="text-sm font-medium text-highlighted">Allow SSH agent forwarding</div>
+                  <div class="text-xs text-muted">Only for servers you trust. Root users there can use your agent.</div>
                 </div>
-                <USwitch v-model="form.forwardAgent" aria-label="Allow SSH Agent Forwarding" />
+                <USwitch v-model="form.forwardAgent" aria-label="Allow SSH agent forwarding" />
               </div>
 
               <UFormField>
@@ -932,23 +952,34 @@ async function save(andConnect = false): Promise<void> {
               <UFormField label="Proxy">
                 <template #label>
                   <span class="inline-flex items-center gap-1">
-                    <span>Proxy</span>
+                    <span id="site-form-proxy-label">Proxy</span>
+                    <ProBadge />
                     <HelpTooltip tooltip-id="siteProxy" />
                   </span>
                 </template>
-                <URadioGroup
-                  v-model="proxyMode"
-                  :items="proxyModeOptions"
-                  orientation="horizontal"
-                  :ui="{ fieldset: 'flex-wrap gap-y-1.5' }"
-                >
-                  <template #label="{ item }">
-                    <span class="inline-flex items-center gap-1">
-                      {{ item.label }}
-                      <ProBadge v-if="item.value === 'custom'" />
-                    </span>
-                  </template>
-                </URadioGroup>
+                <div class="ferry-segmented-track" role="radiogroup" aria-labelledby="site-form-proxy-label">
+                  <span
+                    aria-hidden="true"
+                    class="ferry-segmented-indicator"
+                    :style="{ transform: `translate3d(calc(${proxyModeIndex} * 100%), 0, 0)` }"
+                  />
+                  <label
+                    v-for="opt in proxyModeOptions"
+                    :key="opt.value"
+                    class="ferry-segmented-label max-md:min-h-11"
+                    :data-checked="proxyMode === opt.value ? 'true' : 'false'"
+                  >
+                    <input
+                      type="radio"
+                      name="site-form-proxy-mode"
+                      :value="opt.value"
+                      :checked="proxyMode === opt.value"
+                      class="sr-only"
+                      @change="chooseProxyMode($event, opt.value)"
+                    />
+                    <span>{{ opt.label }}</span>
+                  </label>
+                </div>
               </UFormField>
               <template v-if="proxyMode === 'custom'">
                 <URadioGroup
@@ -980,10 +1011,10 @@ async function save(andConnect = false): Promise<void> {
                   </UFormField>
                 </div>
                 <div class="flex flex-col gap-3 sm:flex-row">
-                  <UFormField label="Username" hint="Optional" class="flex-1">
+                  <UFormField label="Username" class="flex-1">
                     <UInput v-model="proxyUsername" class="w-full" />
                   </UFormField>
-                  <UFormField label="Password" hint="Optional" class="flex-1">
+                  <UFormField label="Password" class="flex-1">
                     <PasswordInput
                       v-model="proxyPassword"
                       label="proxy password"

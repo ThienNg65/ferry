@@ -26,6 +26,8 @@ vi.mock('@nuxt/ui/components/Collapsible.vue', () => ({
 }))
 
 import SiteFormDialog from '../SiteFormDialog.vue'
+import { useLicenseStore } from '../../../stores/license.store'
+import { useSitesStore } from '../../../stores/sites.store'
 
 const field = {
   props: ['modelValue'],
@@ -145,5 +147,43 @@ describe('SiteFormDialog', () => {
       group: 'Work', environment: 'prod', terminalHighlightProfile: 'network',
       tunnels: [{ id: 't1', name: 'Postgres', type: 'local', bindHost: '127.0.0.1', bindPort: 5432, targetHost: '127.0.0.1', targetPort: 5432, autoStart: true }]
     })
+  })
+
+  it('drops the optional hints', async () => {
+    expect((await mountForm()).text()).not.toContain('Optional')
+  })
+
+  it('saves a new group name', async () => {
+    const wrapper = await mountForm({ site: FULL_SITE })
+    await wrapper.find('[data-field="Group"] input').setValue('Clients')
+    await submit(wrapper)
+    expect(invokeMock.mock.calls.find(([c]) => c === INVOKE_CHANNELS.sitesUpdate)![2].group).toBe('Clients')
+  })
+
+  it('offers existing groups as suggestions', async () => {
+    useSitesStore().sites = [FULL_SITE]
+    const menu = (await mountForm()).findComponent(stubs.UInputMenu)
+    expect(menu.props('items')).toEqual(['Work'])
+    expect(menu.props('mode')).toBe('autocomplete')
+  })
+
+  it('saves the chosen environment', async () => {
+    const wrapper = await mountForm({ site: FULL_SITE })
+    await wrapper.find('input[name="site-form-environment"][value="staging"]').trigger('change')
+    await submit(wrapper)
+    expect(invokeMock.mock.calls.find(([c]) => c === INVOKE_CHANNELS.sitesUpdate)![2].environment).toBe('staging')
+  })
+
+  it('returns to the previous proxy choice every time the Pro guard refuses', async () => {
+    const guard = vi.spyOn(useLicenseStore(), 'guard').mockReturnValue(false)
+    const wrapper = await mountForm()
+    const radio = (v: string) => wrapper.find<HTMLInputElement>(`input[name="site-form-proxy-mode"][value="${v}"]`)
+    for (const times of [1, 2]) {
+      radio('custom').element.click()
+      await flushPromises()
+      expect(guard).toHaveBeenCalledTimes(times)
+      expect(radio('custom').element.checked).toBe(false)
+      expect(radio('inherit').element.checked).toBe(true)
+    }
   })
 })
