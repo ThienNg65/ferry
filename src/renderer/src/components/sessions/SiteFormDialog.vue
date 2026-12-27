@@ -857,7 +857,7 @@ async function save(andConnect = false): Promise<void> {
                       class="sr-only"
                       @change="environment = opt.value"
                     />
-                    <span v-if="opt.value !== 'none'" aria-hidden="true" class="mr-1.5 size-1.5 shrink-0 rounded-full max-sm:hidden" :class="ENVIRONMENT_DOT[opt.value]" />
+                    <span v-if="opt.value !== 'none'" aria-hidden="true" class="mr-1.5 size-1.5 shrink-0 rounded-full max-md:hidden" :class="ENVIRONMENT_DOT[opt.value]" />
                     <span>{{ opt.label }}</span>
                   </label>
                 </div>

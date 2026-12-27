@@ -124,7 +124,7 @@ Badges follow the form as it is edited, not only the saved site.
 - The navigation becomes one full-width select above the content. Five labels do not fit in a row,
   and a scrolling strip could hide an error marker.
 - Its options carry the badge as text: "Tunnels (2)", "Jump host and proxy (needs attention)".
-- Two-column rows stack, except Host + Port. Environment drops its dots so four labels fit at 380px.
+- Two-column rows stack, except Host + Port. Environment drops its dots below 768px so the four labels fit.
 - The dialog uses the full available height, and controls keep the existing 44px touch size.
 
 ### Accessibility and motion
