@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { INVOKE_CHANNELS } from '@shared/contract'
 import type { AuthMethod, JumpHostConfig, KeyGenerateResult, ProxyConfig, ProxyType, Site, SiteEnvironment, SiteHighlightProfile, SiteInput, TunnelRule, TunnelType } from '@shared/contract'
 import { ENVIRONMENT_DOT, ENVIRONMENT_OPTIONS } from '../../utils/environment'
@@ -99,14 +99,21 @@ interface TunnelRuleForm {
 const activeSection = ref<SiteFormSection>('connection')
 const tunnelRules = ref<TunnelRuleForm[]>([])
 const sectionTablistRef = ref<HTMLElement | null>(null)
+const sideNavQuery = window.matchMedia('(min-width: 640px)')
+const sideNav = ref(sideNavQuery.matches)
+function syncSideNav(): void {
+  sideNav.value = sideNavQuery.matches
+}
+sideNavQuery.addEventListener('change', syncSideNav)
+onBeforeUnmount(() => sideNavQuery.removeEventListener('change', syncSideNav))
 const sectionTabIndicator = useTravelingIndicator({
   containerRef: sectionTablistRef,
   activeSelector: '[role="tab"][aria-selected="true"]',
-  watchSource: [activeSection, () => props.open],
+  watchSource: [activeSection, () => props.open, sideNav],
   axis: 'y',
   mode: 'bar',
   inset: 6,
-  disabled: () => !props.open
+  disabled: () => !props.open || !sideNav.value
 })
 
 function onSectionTablistKeydown(event: KeyboardEvent): void {
@@ -427,6 +434,13 @@ const sectionItems = computed(() => {
   }))
 })
 
+const sectionPickerItems = computed(() =>
+  sectionItems.value.map((section) => {
+    const note = section.invalid ? 'needs attention' : section.badge.toLowerCase()
+    return { value: section.id, label: note ? `${section.label} (${note})` : section.label }
+  })
+)
+
 const authOptions: { label: string; value: AuthMethod }[] = [
   { label: 'Password', value: 'password' },
   { label: 'Private key', value: 'privateKey' },
@@ -613,7 +627,7 @@ async function save(andConnect = false): Promise<void> {
     :title="generateKeyOpen ? 'Generate SSH key' : isEdit ? 'Edit site' : 'Add site'"
     :description="generateKeyOpen ? 'Creates a new ed25519 keypair and links it to this site.' : undefined"
     :ui="{
-      content: 'max-w-3xl h-[37.25rem] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)]',
+      content: 'max-w-3xl h-[calc(100dvh-2rem)] sm:h-[37.25rem] max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-2rem)]',
       body: 'min-h-0 p-0 sm:p-0 overflow-hidden',
       footer: 'flex-wrap justify-end'
     }"
@@ -632,8 +646,9 @@ async function save(andConnect = false): Promise<void> {
         />
       </div>
       <form v-else id="ferry-site-form" novalidate class="flex h-full flex-col" @submit.prevent="save(false)">
-        <div class="flex min-h-0 flex-1">
+        <div class="flex min-h-0 flex-1" :class="sideNav ? 'flex-row' : 'flex-col'">
           <div
+            v-if="sideNav"
             ref="sectionTablistRef"
             role="tablist"
             aria-label="Site settings sections"
@@ -671,16 +686,21 @@ async function save(andConnect = false): Promise<void> {
             />
           </div>
 
+          <div v-else class="shrink-0 px-4 pt-4">
+            <USelect v-model="activeSection" :items="sectionPickerItems" aria-label="Section" class="w-full max-md:min-h-11" />
+          </div>
+
           <div
             id="site-form-panel"
             :key="activeSection"
             ref="panelRef"
-            role="tabpanel"
-            :aria-labelledby="`site-form-tab-${activeSection}`"
+            :role="sideNav ? 'tabpanel' : 'region'"
+            :aria-labelledby="sideNav ? `site-form-tab-${activeSection}` : undefined"
+            :aria-label="sideNav ? undefined : SITE_FORM_SECTIONS.find((section) => section.id === activeSection)?.label"
             class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6"
           >
             <template v-if="activeSection === 'connection'">
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_6.5rem]">
+              <div class="grid grid-cols-[1fr_6.5rem] gap-3">
                 <UFormField label="Host" required :error="hostError || undefined">
                   <UInput
                     ref="hostInputRef"

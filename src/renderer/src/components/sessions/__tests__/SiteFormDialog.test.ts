@@ -274,4 +274,21 @@ describe('SiteFormDialog', () => {
     expect(wrapper.find('[role="alert"]').text()).toBe('Disk full')
     expect(wrapper.find('[role="tabpanel"] [role="alert"]').exists()).toBe(false)
   })
+
+  it('uses a section picker with the badge text in a narrow window', async () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    } as unknown as MediaQueryList)
+    const wrapper = await mountForm({ site: { ...FULL_SITE, jumpHosts: [{ ...FULL_SITE.jumpHosts![0], host: '' }] } })
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    const picker = () => wrapper.findAllComponents(stubs.USelect).find((s) => s.attributes('aria-label') === 'Section')!
+    expect(picker().props('items').map((i: { label: string }) => i.label)).toEqual([
+      'Connection', 'Folders and web links', 'Jump host and proxy (on)', 'Terminal and agent (on)', 'Tunnels (1)'
+    ])
+    await submit(wrapper)
+    expect(picker().props('modelValue')).toBe('network')
+    expect(picker().props('items')[2].label).toBe('Jump host and proxy (needs attention)')
+  })
 })
