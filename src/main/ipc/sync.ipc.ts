@@ -19,7 +19,8 @@ import {
   type SyncDirection,
   type SyncOptions,
   type SyncPlan,
-  type SyncRunResult
+  type SyncRunResult,
+  type SyncSymlinkPolicy
 } from '../../shared/contract'
 import { diffLocalAndRemote } from '../diff/FileDiffService'
 import { compareTrees, previewSync, runSync, summarizeSync } from '../sync/SyncService'
@@ -27,15 +28,38 @@ import { OperationRegistry } from '../operations/OperationRegistry'
 import { requirePro } from '../license/LicenseService'
 
 const SYNC_DIRECTIONS: readonly SyncDirection[] = ['push', 'pull']
+const SYNC_SYMLINK_POLICIES: readonly SyncSymlinkPolicy[] = ['skip', 'follow']
+
+function validateExcludePatterns(value: unknown, channel: string): string[] | undefined {
+  if (value === undefined) return undefined
+  const raw = requireStringArray(value, 'excludePatterns', channel)
+  if (raw.length > 100) {
+    failValidation(channel, `${channel} allows at most 100 excludePatterns`)
+  }
+  return raw.map((pattern) => {
+    const trimmed = pattern.trim()
+    if (!trimmed || trimmed.length > 256) {
+      failValidation(channel, `${channel} requires each excludePatterns entry to be 1-256 characters`)
+    }
+    return trimmed
+  })
+}
 
 function validateSyncOptions(value: unknown, channel: string): SyncOptions {
   const obj = requireObject(value, channel)
+  const excludePatterns = validateExcludePatterns(obj.excludePatterns, channel)
+  const symlinkPolicy =
+    obj.symlinkPolicy === undefined
+      ? undefined
+      : requireEnum(obj.symlinkPolicy, SYNC_SYMLINK_POLICIES, 'symlinkPolicy', channel)
   return {
     sessionId: requireNonEmptyString(obj.sessionId, 'sessionId', channel),
     localPath: requireNonEmptyString(obj.localPath, 'localPath', channel),
     remotePath: requireNonEmptyString(obj.remotePath, 'remotePath', channel),
     direction: requireEnum(obj.direction, SYNC_DIRECTIONS, 'direction', channel),
-    deleteExtras: requireBoolean(obj.deleteExtras, 'deleteExtras', channel)
+    deleteExtras: requireBoolean(obj.deleteExtras, 'deleteExtras', channel),
+    ...(excludePatterns !== undefined ? { excludePatterns } : {}),
+    ...(symlinkPolicy !== undefined ? { symlinkPolicy } : {})
   }
 }
 
@@ -110,10 +134,17 @@ export function registerSyncHandlers(): void {
     ) {
       failValidation(channel, `${channel} requires "approvedPlan.totalBytes" to be a non-negative finite number`)
     }
+    if (
+      planObj.excludedCount !== undefined &&
+      (typeof planObj.excludedCount !== 'number' || !Number.isInteger(planObj.excludedCount) || planObj.excludedCount < 0)
+    ) {
+      failValidation(channel, `${channel} requires "approvedPlan.excludedCount" to be a non-negative integer`)
+    }
     const approvedPlan: SyncPlan = {
       toTransfer,
       toDelete,
-      totalBytes: typeof planObj.totalBytes === 'number' ? planObj.totalBytes : 0
+      totalBytes: typeof planObj.totalBytes === 'number' ? planObj.totalBytes : 0,
+      ...(typeof planObj.excludedCount === 'number' ? { excludedCount: planObj.excludedCount } : {})
     }
     const verb = opts.direction === 'push' ? 'local → remote' : 'remote → local'
     return OperationRegistry.getInstance().run(

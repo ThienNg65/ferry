@@ -195,7 +195,7 @@ describe('RemoteShell UTF-8 output', () => {
     buffered.channel.emit('data', incomplete)
     buffered.channel.stderr.emit('data', incomplete)
     buffered.channel.emit('close', 0)
-    await expect(bufferedExecution).resolves.toEqual({ stdout: '�', stderr: '�', code: 0 })
+    await expect(bufferedExecution).resolves.toEqual({ stdout: '', stderr: '', code: 0 })
 
     const withStdin = createHarness()
     const stdinExecution = withStdin.shell.execWithStdin('cat', Buffer.from('input'))
@@ -203,7 +203,7 @@ describe('RemoteShell UTF-8 output', () => {
     withStdin.channel.emit('close', 0)
     await expect(stdinExecution).resolves.toEqual({
       stdout: Buffer.alloc(0),
-      stderr: '�',
+      stderr: '',
       code: 0
     })
 
@@ -219,8 +219,8 @@ describe('RemoteShell UTF-8 output', () => {
     streamed.channel.stderr.emit('data', incomplete)
     streamed.channel.emit('close', 0)
     await expect(streamExecution).resolves.toBe(0)
-    expect(lines).toEqual(['�'])
-    expect(stderr.join('')).toBe('�')
+    expect(lines).toEqual([''])
+    expect(stderr.join('')).toBe('')
   })
 })
 
@@ -745,5 +745,37 @@ describe('RemoteShell P3-2/P3-3 hardening', () => {
   it.each(['//', '/..', '/tmp/..', '.', '..'])('deleteRecursive rejects normalized root/dot path "%s"', async (badPath) => {
     const { shell } = createHarness()
     await expect(shell.deleteRecursive(badPath)).rejects.toMatchObject({ code: 'INVALID_TARGET' })
+  })
+
+  it('prevents symlink cycles in readdirRecursive when followSymlinks is enabled', async () => {
+    const { shell } = createHarness()
+    const readdirSpy = vi.spyOn(shell, 'readdir').mockImplementation(async (dir) => {
+      if (dir === '/root') {
+        return [
+          { filename: 'sub', isDirectory: true, isSymlink: false, size: 0, mtimeMs: 1000, permissions: 0o755 } as never
+        ]
+      }
+      if (dir === '/root/sub') {
+        return [
+          { filename: 'loop', isDirectory: false, isSymlink: true, size: 0, mtimeMs: 1000, permissions: 0o777 } as never,
+          { filename: 'file.txt', isDirectory: false, isSymlink: false, size: 12, mtimeMs: 2000, permissions: 0o644 } as never
+        ]
+      }
+      return []
+    })
+    vi.spyOn(shell, 'stat').mockResolvedValue({
+      isDirectory: () => true,
+      isFile: () => false,
+      size: 0,
+      mtime: 1
+    } as never)
+    vi.spyOn(shell, 'realpath').mockImplementation(async (p) => {
+      if (p === '/root/sub/loop') return '/root'
+      return p
+    })
+
+    const entries = await shell.readdirRecursive('/root', false, true)
+    expect(entries.map((e) => e.relPath)).toEqual(['sub', 'sub/file.txt'])
+    expect(readdirSpy).toHaveBeenCalledTimes(2)
   })
 })

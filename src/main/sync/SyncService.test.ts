@@ -8,7 +8,7 @@ import { SessionManager } from '../ssh/SessionManager'
 import { RemoteShell, type SftpEntry } from '../ssh/RemoteShell'
 import { TransferQueue } from '../transfer/TransferQueue'
 import type { SyncOptions } from '../../shared/contract'
-import { computeDiff, computePlan, previewSync, runSync, type TreeItem } from './SyncService'
+import { computeDiff, computePlan, matchesExcludePattern, normalizeExcludePatterns, previewSync, runSync, type TreeItem } from './SyncService'
 
 function file(relPath: string, size: number, mtimeMs?: number): TreeItem {
   return { relPath, isDir: false, size, mtimeMs }
@@ -280,5 +280,88 @@ describe('runSync approval and recovery', () => {
       signal: new AbortController().signal,
       reportProgress: () => undefined
     })).rejects.toThrow(/folders changed/i)
+  })
+})
+
+describe('exclude patterns and symlink policy', () => {
+  it('matches filename globs, nested directory globs, and bare directory names', () => {
+    const patterns = normalizeExcludePatterns(['node_modules/**', '.git/', '*.log', 'dist', './build/*.map'])
+    expect(matchesExcludePattern('debug.log', patterns)).toBe(true)
+    expect(matchesExcludePattern('logs/app.log', patterns)).toBe(true)
+    expect(matchesExcludePattern('node_modules', patterns)).toBe(true)
+    expect(matchesExcludePattern('node_modules/pkg/index.js', patterns)).toBe(true)
+    expect(matchesExcludePattern('.git/HEAD', patterns)).toBe(true)
+    expect(matchesExcludePattern('dist/bundle.js', patterns)).toBe(true)
+    expect(matchesExcludePattern('build/app.js.map', patterns)).toBe(true)
+    expect(matchesExcludePattern('src/index.ts', patterns)).toBe(false)
+  })
+
+  it('excludes matching files from transfers and protects matching destination paths from mirror deletion', () => {
+    const plan = computePlan(
+      [
+        dir('node_modules'),
+        file('node_modules/a.js', 50, 1000),
+        file('debug.log', 20, 1000),
+        file('src/app.ts', 30, 1000)
+      ],
+      [
+        dir('node_modules'),
+        file('node_modules/old.js', 40, 1000),
+        file('server.log', 10, 1000)
+      ],
+      true,
+      ['node_modules/**', '*.log']
+    )
+    expect(plan.toTransfer).toEqual([{ relPath: 'src/app.ts', size: 30, action: 'new' }])
+    expect(plan.toDelete).toEqual([])
+    expect(plan.excludedCount).toBe(2)
+  })
+
+  it('skips symlinks by default and follows source file/directory symlinks when symlinkPolicy is follow', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'ferry-sync-sym-'))
+    try {
+      const targetDir = join(work, 'shared-lib')
+      const sourceDir = join(work, 'src')
+      await mkdir(targetDir)
+      await mkdir(sourceDir)
+      await writeFile(join(targetDir, 'lib.ts'), 'export const x = 1')
+      await writeFile(join(work, 'outside.txt'), 'hello')
+      await writeFile(join(sourceDir, 'main.ts'), 'main')
+      await symlink(join(work, 'outside.txt'), join(sourceDir, 'linked.txt'))
+      await symlink(targetDir, join(sourceDir, 'lib'), process.platform === 'win32' ? 'junction' : 'dir')
+      await symlink(join(work, 'does-not-exist'), join(sourceDir, 'broken.txt'))
+
+      vi.spyOn(SessionManager.getInstance(), 'shell').mockReturnValue({
+        readdirRecursive: vi.fn().mockResolvedValue([])
+      } as unknown as RemoteShell)
+
+      const skipped = await previewSync({
+        sessionId: 's1',
+        localPath: sourceDir,
+        remotePath: '/remote',
+        direction: 'push',
+        deleteExtras: false,
+        symlinkPolicy: 'skip'
+      })
+      expect(skipped.toTransfer.map((t) => t.relPath)).toEqual(['main.ts'])
+
+      const followed = await previewSync({
+        sessionId: 's1',
+        localPath: sourceDir,
+        remotePath: '/remote',
+        direction: 'push',
+        deleteExtras: false,
+        symlinkPolicy: 'follow'
+      })
+      expect(followed.toTransfer.map((t) => t.relPath).sort()).toEqual(['lib/lib.ts', 'linked.txt', 'main.ts'])
+    } finally {
+      vi.restoreAllMocks()
+      await rm(work, { recursive: true, force: true })
+    }
+  })
+
+  it('collapses repeated globstars in exclude patterns to avoid regex backtracking', () => {
+    expect(normalizeExcludePatterns(['a/**/**/**/**/**/b.ts', '****/dist'])).toEqual(['a/**/b.ts', '**/dist'])
+    expect(matchesExcludePattern('a/x/y/b.ts', normalizeExcludePatterns(['a/**/**/**/b.ts']))).toBe(true)
   })
 })
