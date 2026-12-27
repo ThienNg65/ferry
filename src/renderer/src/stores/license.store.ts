@@ -62,30 +62,36 @@ export const useLicenseStore = defineStore('license', {
       } catch {
       }
       this.loaded = true
+      void import('./terminalStreams.store').then((m) => m.useTerminalStreamsStore().syncAllHighlighters()).catch(() => {})
     },
 
     subscribe(): void {
       if (this.unsubscribe) return
       this.unsubscribe = onEvent<LicenseStatus>(EVENT_CHANNELS.licenseStatusChanged, (s) => {
         this.status = s
+        void import('./terminalStreams.store').then((m) => m.useTerminalStreamsStore().syncAllHighlighters()).catch(() => {})
       })
     },
 
     async startTrial(email: string): Promise<void> {
       this.status = await invoke<LicenseStatus>(INVOKE_CHANNELS.licenseStartTrial, { email })
+      void import('./terminalStreams.store').then((m) => m.useTerminalStreamsStore().syncAllHighlighters()).catch(() => {})
     },
 
     async activate(licenseKey: string): Promise<void> {
       this.status = await invoke<LicenseStatus>(INVOKE_CHANNELS.licenseActivate, { licenseKey })
+      void import('./terminalStreams.store').then((m) => m.useTerminalStreamsStore().syncAllHighlighters()).catch(() => {})
     },
 
     async importOfflineToken(token: string): Promise<void> {
       this.status = await invoke<LicenseStatus>(INVOKE_CHANNELS.licenseImportToken, { token })
+      void import('./terminalStreams.store').then((m) => m.useTerminalStreamsStore().syncAllHighlighters()).catch(() => {})
     },
 
     async deactivate(): Promise<boolean> {
       const { deactivateConfirmed, ...status } = await invoke<LicenseDeactivateResult>(INVOKE_CHANNELS.licenseDeactivate)
       this.status = status
+      void import('./terminalStreams.store').then((m) => m.useTerminalStreamsStore().syncAllHighlighters()).catch(() => {})
       return deactivateConfirmed
     },
 

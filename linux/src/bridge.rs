@@ -131,7 +131,10 @@ impl Bridge {
     }
 
     pub fn handle_sidecar_exit(&self) {
-        let pending: Vec<String> = self.in_flight_rpcs.borrow_mut().drain().collect();
+        let pending = drain_sidecar_exit_state(
+            &mut self.in_flight_rpcs.borrow_mut(),
+            &mut self.last_direct_endpoint_event.borrow_mut(),
+        );
         for id in pending {
             let failure = json!({
                 "id": id,
@@ -194,11 +197,12 @@ impl Bridge {
                     let weak = Rc::downgrade(self);
                     glib::idle_add_local_once(move || {
                         if let Some(b) = weak.upgrade() {
-                            if b.sidecar.is_running() {
-                                b.emit_raw("sidecar:ready", "{}");
-                                if let Some(event) = b.last_direct_endpoint_event.borrow().clone() {
-                                    b.emit_raw("rpc_event", &event);
-                                }
+                            let events = init_replay_events(
+                                b.sidecar.is_running(),
+                                b.last_direct_endpoint_event.borrow().as_deref(),
+                            );
+                            for (event, payload) in events {
+                                b.emit_raw(event, &payload);
                             }
                         }
                     });
@@ -544,6 +548,28 @@ fn apply_file_filters(dialog: &gtk4::FileDialog, args: &Value) {
     }
 }
 
+fn drain_sidecar_exit_state(
+    in_flight_rpcs: &mut HashSet<String>,
+    last_direct_endpoint_event: &mut Option<String>,
+) -> Vec<String> {
+    *last_direct_endpoint_event = None;
+    in_flight_rpcs.drain().collect()
+}
+
+fn init_replay_events(
+    sidecar_running: bool,
+    last_direct_endpoint_event: Option<&str>,
+) -> Vec<(&'static str, String)> {
+    if !sidecar_running {
+        return Vec::new();
+    }
+    let mut events = vec![("sidecar:ready", "{}".to_string())];
+    if let Some(event) = last_direct_endpoint_event {
+        events.push(("rpc_event", event.to_string()));
+    }
+    events
+}
+
 fn serialize_and_cache_sidecar_event(
     cache: &mut Option<String>,
     channel: &str,
@@ -702,5 +728,64 @@ mod tests {
     #[test]
     fn formats_sidecar_disconnect_payload() {
         assert_eq!(sidecar_disconnect_payload(), "\"js.ferry.sidecar\"");
+    }
+
+    #[test]
+    fn clears_cached_direct_endpoint_and_drains_in_flight_rpcs_on_sidecar_exit() {
+        let mut cache = None;
+        serialize_and_cache_sidecar_event(
+            &mut cache,
+            "sidecar:directEndpoint",
+            &json!({ "payload": { "port": 43123, "token": "stale-token" } }),
+        );
+        let mut in_flight = HashSet::new();
+        in_flight.insert("rpc-1".to_string());
+        in_flight.insert("rpc-2".to_string());
+
+        let mut drained = drain_sidecar_exit_state(&mut in_flight, &mut cache);
+        drained.sort();
+
+        assert!(cache.is_none());
+        assert!(in_flight.is_empty());
+        assert_eq!(drained, vec!["rpc-1".to_string(), "rpc-2".to_string()]);
+        assert_eq!(
+            init_replay_events(true, cache.as_deref()),
+            vec![("sidecar:ready", "{}".to_string())]
+        );
+
+        serialize_and_cache_sidecar_event(
+            &mut cache,
+            "sidecar:directEndpoint",
+            &json!({ "payload": { "port": 44999, "token": "fresh-token" } }),
+        );
+        let replayed = init_replay_events(true, cache.as_deref());
+        assert_eq!(replayed.len(), 2);
+        assert_eq!(replayed[0], ("sidecar:ready", "{}".to_string()));
+        assert_eq!(replayed[1].0, "rpc_event");
+        let detail: Value = serde_json::from_str(&replayed[1].1).unwrap();
+        assert_eq!(detail["payload"]["port"], 44999);
+        assert_eq!(detail["payload"]["token"], "fresh-token");
+    }
+
+    #[test]
+    fn replays_sidecar_ready_then_cached_direct_endpoint_on_init_while_running() {
+        let mut cache = None;
+        let cached = serialize_and_cache_sidecar_event(
+            &mut cache,
+            "sidecar:directEndpoint",
+            &json!({ "payload": { "port": 43123, "token": "active-token" } }),
+        )
+        .unwrap();
+
+        let cold_start = init_replay_events(true, cache.as_deref());
+        let reload = init_replay_events(true, cache.as_deref());
+        let expected = vec![
+            ("sidecar:ready", "{}".to_string()),
+            ("rpc_event", cached),
+        ];
+
+        assert_eq!(cold_start, expected);
+        assert_eq!(reload, expected);
+        assert!(init_replay_events(false, cache.as_deref()).is_empty());
     }
 }

@@ -10,6 +10,7 @@ import { useDockState } from '../../../composables/useDockState'
 vi.mock('@nuxt/ui/components/Popover.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('@nuxt/ui/components/Checkbox.vue', () => ({ default: { template: '<input type="checkbox" />' } }))
 vi.mock('@nuxt/ui/components/ContextMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@nuxt/ui/components/DropdownMenu.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 vi.mock('../../../composables/useNotify', () => ({
   NOTIFY_LIVE_REGION_ID: 'ferry-notify-live',
   useNotify: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() })

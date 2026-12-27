@@ -218,7 +218,7 @@ function siteMenuItems(site: Site): ContextMenuItem[] {
 const importExportMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
-      label: 'Import from WinSCP / PuTTY / SSH…',
+      label: 'Import from other apps…',
       icon: 'i-lucide-import',
       onSelect: () => {
         importOpen.value = true
@@ -535,7 +535,7 @@ defineExpose({
         </div>
         <div class="space-y-1">
           <p class="text-sm font-medium text-default">No saved sites yet</p>
-          <p class="text-xs text-muted">Save a server or import from WinSCP, PuTTY, or ~/.ssh/config.</p>
+          <p class="text-xs text-muted">Save a server or import from WinSCP, PuTTY, MobaXterm, Termius (CSV), or ~/.ssh/config.</p>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-1.5">
           <UButton icon="i-lucide-plus" :size="isCompact ? 'sm' : 'xs'" :class="isCompact ? 'min-h-11 px-3' : ''" @click="openCreateDialog">Add site</UButton>
@@ -733,7 +733,7 @@ defineExpose({
       <div class="space-y-1">
         <p class="text-balance text-sm font-medium text-default">No saved sites yet</p>
         <p class="text-pretty max-w-xs text-xs text-muted">
-          Save a server for one-click access, import existing sessions from WinSCP, PuTTY, or ~/.ssh/config, or use Quick Connect.
+          Save a server for one-click access, import existing sessions from WinSCP, PuTTY, MobaXterm, Termius (CSV), or ~/.ssh/config, or use Quick Connect.
         </p>
       </div>
       <div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">

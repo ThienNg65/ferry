@@ -5,6 +5,7 @@ import { invoke } from '../../api'
 import { useSessionsStore } from '../../stores/sessions.store'
 import { useSitesStore } from '../../stores/sites.store'
 import { useUiStore } from '../../stores/ui.store'
+import { useTerminalHighlightStore } from '../../stores/terminalHighlight.store'
 import { useSettingsDialog } from '../../composables/useSettingsDialog'
 import { useHistoryDialog } from '../../composables/useHistoryDialog'
 import { useCommandPalette } from '../../composables/useCommandPalette'
@@ -40,6 +41,7 @@ const { isOpen: open } = useCommandPalette()
 const sessions = useSessionsStore()
 const sites = useSitesStore()
 const ui = useUiStore()
+const terminalHighlight = useTerminalHighlightStore()
 const settingsDialog = useSettingsDialog()
 const historyDialog = useHistoryDialog()
 const { openDock } = useDockState()
@@ -271,6 +273,32 @@ const groups = computed<PaletteGroup[]>(() => {
     }
     actionItems.push(
       { id: 'act-dock-terminal', label: 'Open Terminal dock', icon: 'i-lucide-terminal', suffix: 'Ctrl+`', onSelect: () => run(() => openDock('terminal')) },
+      {
+        id: 'act-terminal-highlight-toggle',
+        label: terminalHighlight.effectiveProfileForSession(sessions.activeSessionId) === 'off'
+          ? 'Enable terminal syntax highlighting'
+          : 'Disable terminal syntax highlighting',
+        icon: 'i-lucide-highlighter',
+        onSelect: () => run(() => void terminalHighlight.toggleQuickForSession(sessions.activeSessionId))
+      },
+      {
+        id: 'act-terminal-highlight-sysadmin',
+        label: 'Terminal highlighting: Sysadmin / Linux',
+        icon: 'i-lucide-highlighter',
+        onSelect: () => run(() => void terminalHighlight.setSessionProfile(sessions.activeSessionId, 'sysadmin'))
+      },
+      {
+        id: 'act-terminal-highlight-network',
+        label: 'Terminal highlighting: Network / Cisco',
+        icon: 'i-lucide-highlighter',
+        onSelect: () => run(() => void terminalHighlight.setSessionProfile(sessions.activeSessionId, 'network'))
+      },
+      {
+        id: 'act-terminal-highlight-settings',
+        label: 'Manage terminal highlight rules',
+        icon: 'i-lucide-sliders-horizontal',
+        onSelect: () => run(() => settingsDialog.open('terminal', 'highlight'))
+      },
       { id: 'act-dock-tail', label: 'Open Log Tail dock', icon: 'i-lucide-scroll-text', onSelect: () => run(() => openDock('tail')) },
       { id: 'act-dock-monitor', label: 'Open Resource Monitor dock', icon: 'i-lucide-activity', onSelect: () => run(() => openDock('monitor')) },
       { id: 'act-dock-transfers', label: 'Open Transfers dock', icon: 'i-lucide-arrow-down-up', onSelect: () => run(() => openDock('transfers')) }

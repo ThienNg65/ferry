@@ -7,21 +7,24 @@ import {
   optionalBoolean,
   optionalString,
   requireArray,
+  requireEnum,
   requireNonEmptyString,
   requireObject,
   requireString,
   requireStringArray,
   validateSiteInput
 } from './validation'
-import { INVOKE_CHANNELS, type ExportSshConfigResult, type FileZillaImportResult, type ImportedSessionCandidate, type Site, type SiteInput } from '../../shared/contract'
+import { INVOKE_CHANNELS, type ExportSshConfigResult, type FileZillaImportResult, type ImportedSessionCandidate, type SessionFileImportResult, type Site, type SiteInput } from '../../shared/contract'
 import { SshError } from '../ssh/errors'
 import { SiteStore } from '../sites/SiteStore'
 import { scanFileZillaFile, scanImportCandidates } from '../sites/SessionImporter'
+import { scanSessionFile } from '../sites/sessionFileImport'
 import { parseSitesBackup } from '../sites/sitesBackup'
 import { formatSitesAsSshConfig } from '../sites/sshConfigExporter'
 import { decryptVaultPayload, encryptVaultPayload, type FerryVaultSnippet } from '../sites/vaultCrypto'
 import { AppSettingsStore } from '../app/AppSettingsStore'
 import { BookmarkStore } from '../bookmarks/BookmarkStore'
+import { LicenseService } from '../license/LicenseService'
 import { requireJumpProxyForDuplicate, requireJumpProxyForNew, requireJumpProxyForUpdate, requireSiteSlots, withoutProOnlyConfigs } from '../license/gates'
 
 async function writeFileAtomically(filePath: string, content: string): Promise<void> {
@@ -87,6 +90,14 @@ export function registerSitesHandlers(): void {
     return scanFileZillaFile(resolved)
   })
 
+  handle<SessionFileImportResult>(INVOKE_CHANNELS.sitesImportSessionFile, (source?: unknown, filePath?: unknown) => {
+    const channel = INVOKE_CHANNELS.sitesImportSessionFile
+    return scanSessionFile(
+      requireEnum(source, ['mobaxterm', 'termius'] as const, 'source', channel),
+      requireNonEmptyString(filePath, 'filePath', channel)
+    )
+  })
+
   handle<string>(INVOKE_CHANNELS.sitesExport, () => {
     return SiteStore.getInstance().exportSites()
   })
@@ -130,7 +141,9 @@ export function registerSitesHandlers(): void {
     const store = SiteStore.getInstance()
     const key = (host: string, port: number, username: string): string => `${host.toLowerCase()}:${port}:${username.toLowerCase()}`
     const existing = new Set(store.list().map((s) => key(s.host, s.port, s.username)))
-    const eligible = withoutProOnlyConfigs(incoming)
+    const eligible = withoutProOnlyConfigs(incoming).map((entry) =>
+      LicenseService.getInstance().isPro() ? entry : { ...entry, terminalHighlightProfile: undefined }
+    )
     const toCreate: SiteInput[] = []
     for (const input of eligible) {
       const k = key(input.host, input.port, input.username)
@@ -180,6 +193,7 @@ export function registerSitesHandlers(): void {
           ...(secrets.passphrase ? { passphrase: secrets.passphrase } : {}),
           ...(jumpHosts.length > 0 ? { jumpHosts } : {}),
           ...(site.tunnels && site.tunnels.length > 0 ? { tunnels: site.tunnels } : {}),
+          ...(site.terminalHighlightProfile ? { terminalHighlightProfile: site.terminalHighlightProfile } : {}),
           ...(site.proxyMode === 'custom' && proxy ? { proxy } : {})
         }
       })
@@ -229,7 +243,9 @@ export function registerSitesHandlers(): void {
       const store = SiteStore.getInstance()
       const key = (h: string, p: number, u: string): string => `${h.toLowerCase()}:${p}:${u.toLowerCase()}`
       const existing = new Set(store.list().map((s) => key(s.host, s.port, s.username)))
-      const eligible = withoutProOnlyConfigs(payload.sites)
+      const eligible = withoutProOnlyConfigs(payload.sites).map((entry) =>
+        LicenseService.getInstance().isPro() ? entry : { ...entry, terminalHighlightProfile: undefined }
+      )
       const toCreate: SiteInput[] = []
       for (const input of eligible) {
         const k = key(input.host, input.port, input.username)
