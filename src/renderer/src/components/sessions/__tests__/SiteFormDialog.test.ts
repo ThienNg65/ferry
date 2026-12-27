@@ -21,11 +21,9 @@ vi.mock('@nuxt/ui/components/Switch.vue', () => ({
     template: '<input type="checkbox" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />'
   }
 }))
-vi.mock('@nuxt/ui/components/Collapsible.vue', () => ({
-  default: { template: '<div><slot /><slot name="content" /></div>' }
-}))
 
 import SiteFormDialog from '../SiteFormDialog.vue'
+import { SITE_FORM_SECTIONS } from '../../../utils/siteFormSections'
 import { useLicenseStore } from '../../../stores/license.store'
 import { useSitesStore } from '../../../stores/sites.store'
 
@@ -115,6 +113,14 @@ async function submit(wrapper: VueWrapper): Promise<void> {
   await flushPromises()
 }
 
+function tab(wrapper: VueWrapper, id: string) {
+  return wrapper.find(`#site-form-tab-${id}`)
+}
+
+function selected(wrapper: VueWrapper): string | undefined {
+  return wrapper.find('[role="tab"][aria-selected="true"]').attributes('id')
+}
+
 describe('SiteFormDialog', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -150,7 +156,11 @@ describe('SiteFormDialog', () => {
   })
 
   it('drops the optional hints', async () => {
-    expect((await mountForm()).text()).not.toContain('Optional')
+    const wrapper = await mountForm()
+    for (const { id } of SITE_FORM_SECTIONS) {
+      await tab(wrapper, id).trigger('click')
+      expect(wrapper.text()).not.toContain('Optional')
+    }
   })
 
   it('saves a new group name', async () => {
@@ -177,6 +187,7 @@ describe('SiteFormDialog', () => {
   it('returns to the previous proxy choice every time the Pro guard refuses', async () => {
     const guard = vi.spyOn(useLicenseStore(), 'guard').mockReturnValue(false)
     const wrapper = await mountForm()
+    await tab(wrapper, 'network').trigger('click')
     const radio = (v: string) => wrapper.find<HTMLInputElement>(`input[name="site-form-proxy-mode"][value="${v}"]`)
     for (const times of [1, 2]) {
       radio('custom').element.click()
@@ -185,5 +196,82 @@ describe('SiteFormDialog', () => {
       expect(radio('custom').element.checked).toBe(false)
       expect(radio('inherit').element.checked).toBe(true)
     }
+  })
+
+  it('opens on Connection, or on Tunnels when asked', async () => {
+    expect(selected(await mountForm())).toBe('site-form-tab-connection')
+    expect(selected(await mountForm({ site: FULL_SITE, initialTab: 'tunnels' }))).toBe('site-form-tab-tunnels')
+  })
+
+  it('shows agent forwarding on the navigation', async () => {
+    const site = { ...FULL_SITE, jumpHosts: [], proxyMode: 'inherit', proxy: undefined, tunnels: [], terminalHighlightProfile: 'inherit' }
+    const wrapper = await mountForm({ site })
+    expect(tab(wrapper, 'terminal').text()).toContain('On')
+    expect(tab(wrapper, 'network').text()).not.toContain('On')
+  })
+
+  it.each([
+    ['connection', { host: '' }],
+    ['network', { jumpHosts: [{ ...FULL_SITE.jumpHosts![0], host: '' }] }],
+    ['network', { proxy: { ...FULL_SITE.proxy!, host: '' } }],
+    ['tunnels', { tunnels: [{ ...FULL_SITE.tunnels![0], targetHost: '' }] }]
+  ])('opens and marks %s when it blocks saving', async (id, change) => {
+    const wrapper = await mountForm({ site: { ...FULL_SITE, ...change } })
+    await tab(wrapper, 'files').trigger('click')
+    expect(wrapper.text()).not.toContain('Needs attention')
+    await submit(wrapper)
+    expect(selected(wrapper)).toBe(`site-form-tab-${id}`)
+    expect(tab(wrapper, id).text()).toContain('Needs attention')
+    expect(invokeMock).not.toHaveBeenCalledWith(INVOKE_CHANNELS.sitesUpdate, expect.anything(), expect.anything())
+  })
+
+  it('opens the first invalid section and focuses its first invalid field', async () => {
+    const wrapper = await mountForm({ site: { ...FULL_SITE, host: '', tunnels: [{ ...FULL_SITE.tunnels![0], targetHost: '' }] } })
+    await tab(wrapper, 'files').trigger('click')
+    await submit(wrapper)
+    expect(selected(wrapper)).toBe('site-form-tab-connection')
+    expect(document.activeElement).toBe(wrapper.find('[data-field="Host"] input').element)
+  })
+
+  it('stays on the open section when it is also invalid', async () => {
+    const wrapper = await mountForm({ site: { ...FULL_SITE, host: '', tunnels: [{ ...FULL_SITE.tunnels![0], targetHost: '' }] } })
+    await tab(wrapper, 'tunnels').trigger('click')
+    await submit(wrapper)
+    expect(selected(wrapper)).toBe('site-form-tab-tunnels')
+  })
+
+  it('clears the marker once the field is valid', async () => {
+    const wrapper = await mountForm({ site: { ...FULL_SITE, host: '' } })
+    await submit(wrapper)
+    await wrapper.find('[data-field="Host"] input').setValue('ok.example.test')
+    expect(tab(wrapper, 'connection').text()).not.toContain('Needs attention')
+  })
+
+  it('keeps values and starts each section at the top', async () => {
+    const wrapper = await mountForm()
+    await wrapper.find('[data-field="Host"] input').setValue('kept.example.test')
+    wrapper.find('[role="tabpanel"]').element.scrollTop = 120
+    await tab(wrapper, 'tunnels').trigger('click')
+    expect(wrapper.find('[role="tabpanel"]').element.scrollTop).toBe(0)
+    await tab(wrapper, 'connection').trigger('click')
+    expect(wrapper.find<HTMLInputElement>('[data-field="Host"] input').element.value).toBe('kept.example.test')
+  })
+
+  it('returns from Generate key to the same form', async () => {
+    const wrapper = await mountForm({ site: { ...FULL_SITE, authMethod: 'privateKey' } })
+    await wrapper.findAll('button').find((b) => b.text() === 'Generate')!.trigger('click')
+    expect(wrapper.find('[role="tablist"]').exists()).toBe(false)
+    wrapper.findComponent({ name: 'GenerateKeyDialog' }).vm.$emit('update:open', false)
+    await flushPromises()
+    expect(selected(wrapper)).toBe('site-form-tab-connection')
+    expect(wrapper.find<HTMLInputElement>('[data-field="Host"] input').element.value).toBe('web.example.test')
+  })
+
+  it('shows a save failure outside the scrolling section', async () => {
+    const wrapper = await mountForm({ site: FULL_SITE, initialTab: 'tunnels' })
+    invokeMock.mockRejectedValueOnce(new Error('Disk full'))
+    await submit(wrapper)
+    expect(wrapper.find('[role="alert"]').text()).toBe('Disk full')
+    expect(wrapper.find('[role="tabpanel"] [role="alert"]').exists()).toBe(false)
   })
 })
