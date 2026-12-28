@@ -16,7 +16,6 @@ vi.mock('../../../composables/useNotify', () => ({ useNotify: () => ({ success: 
 vi.mock('../../../composables/useConfirm', () => ({ useConfirm: () => vi.fn() }))
 
 vi.mock('@nuxt/ui/components/Switch.vue', () => ({ default: { render: () => null } }))
-vi.mock('@nuxt/ui/components/Collapsible.vue', () => ({ default: { render: () => null } }))
 
 const stubs = { UButton: { template: '<button><slot /></button>' }, UIcon: true, UTooltip: true, FeatureTooltip: true }
 
