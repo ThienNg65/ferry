@@ -249,13 +249,15 @@ See [the release workflow guide](../docs/ci-cd-release-workflow.md) and [ADR-000
 
 36. **Editor macros run in a QuickJS sandbox, never in host JavaScript (root cause R9 of the 2026-12 repo review).** `runUserMacroInWorker` (`editorTransforms.ts`) spawns the bundled `src/renderer/src/workers/macroWorker.ts`, which loads QuickJS (`quickjs-emscripten-core` + `@jitl/quickjs-wasmfile-release-sync`, both pinned exactly) and calls `evaluateMacro` (`utils/macroEvaluator.ts`). The macro name and context enter the VM as one JSON string, never concatenated into code. Limits: 16 MB memory, 1000 ms in-VM deadline, 128 KB stack. Keep the stack limit at or below 256 KB: at 512 KB V8's own stack overflows first, which unwinds through the WASM frames, leaves QuickJS half-unwound and makes `dispose()` abort the whole module. A native builtin such as `String.prototype.repeat` cannot be interrupted by the in-VM deadline, so the host backstop (`timeoutMs` + 2000 ms, then `worker.terminate()`) is what stops it. The worker is created per run. The CSP gained `'wasm-unsafe-eval'` (WebAssembly only, not JS eval); in Chromium with a plain static server the worker ran without it, because a worker loaded from a same-origin URL takes its CSP from its own response, so it is a safeguard for hosts that apply the page policy to workers. Guards: `macroEvaluator.test.ts` (real QuickJS), `contentSecurityPolicy.test.ts`, and the real-`worker_threads` transport tests in `editorUtils.test.ts`; do not reintroduce a mock `Worker` that replies with canned results.
 
+37. **A native radio whose value a license guard reverts must have its `checked` state reset by hand.** The click already moved `checked` in the DOM, and Vue sees no change to patch; see `chooseProxyMode` in `SiteFormDialog.vue`.
+
 ## Where to go for X
 
 | Task | Files |
 |---|---|
 | Add a new IPC channel | `shared/contract.ts` → `main/ipc/*` → `main/ipc/registerSidecar.ts` → renderer API |
 | Change SSH/SFTP behavior | `main/ssh/RemoteShell.ts` (low-level ops), `main/ssh/SessionManager.ts` (connection lifecycle) |
-| Change saved-site management UI | `renderer/src/components/sessions/SessionManagerView.vue` (list), `SiteFormDialog.vue` (add/edit form), `renderer/src/stores/sites.store.ts` (hostname-fallback logic lives here) |
+| Change saved-site management UI | `renderer/src/components/sessions/SessionManagerView.vue` (list), `SiteFormDialog.vue` (add/edit form), `renderer/src/stores/sites.store.ts` (hostname-fallback logic lives here). `SiteFormDialog.vue` has five sections with side navigation (a picker below 640px); sections and badges are defined in `renderer/src/utils/siteFormSections.ts`, and a new per-site setting goes into one of the five, with a badge rule if it is not an ordinary detail |
 | Change the file preview dialog / text-preview or log-file extension lists | `renderer/src/components/files/FilePreviewDialog.vue`, `renderer/src/utils/fileTypes.ts` |
 | Change the download default location | `main/ipc/system.ipc.ts` (`system:getDownloadsPath`), consumed in `renderer/src/components/files/FilePane.vue`'s `transferEntry` |
 | Add/change a toast or notification | `renderer/src/composables/useNotify.ts` (router), `renderer/src/stores/notifications.store.ts` (history), `renderer/src/components/shell/NotificationBell.vue` (UI); batch summaries in `stores/transferQueue.store.ts` |
